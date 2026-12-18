@@ -13,7 +13,7 @@ import {
 } from "./pianoRoll";
 import { rollRange, sequence, patternStrip, bindSequence } from "./patternStrip";
 import { drumMarkup, mountDrums, resetDrums } from "./drumEditor";
-import { identity, duplicate, defaults, grids, q, unit } from "../sequencing/music";
+import { identity, duplicate, defaults, grids, q, qp, unit } from "../sequencing/music";
 import { midi, readMidi } from "../sequencing/midi";
 import { count } from "../sequencing/rhythm";
 import { safe } from "./studio";
@@ -36,15 +36,16 @@ let page = "Roll",
   snap = "1/16",
   length = "1/8",
   voice = 1;
-let selection = new Set(),
-  clipboard: any[] = [],
+const selection = new Set();
+let clipboard: any[] = [],
   current = 0,
   trackId = "";
 const noteKeys = ["pressure", "pressureEnd", "timbre", "timbreEnd", "bend", "gate", "strength"];
 const info = (n: any) => n[4];
 const sorted = (a: any) => a.slice().sort((x: any, y: any) => x[0] - y[0] || x[1] - y[1]);
 function choose(ns: any) {
-  selection = new Set(ns.map((n: any) => info(n).id));
+  selection.clear();
+  for (const n of ns) selection.add(info(n).id);
 }
 export const isAutomation = () => page === "Automation";
 export function showAutomation() {
@@ -322,7 +323,7 @@ export function desk(api: any) {
       return edit(() => sel.forEach((n: any) => (n[0] = clamp(cursor(n[0]), 0, total - 1 / unit))));
     if (k === "−1" || k === "+1")
       return edit(() =>
-        sel.forEach((n: any) => (n[1] = clamp(n[1] + (k === "+1" ? 1 : -1), 0, 127)))
+        sel.forEach((n: any) => (n[1] = qp(clamp(n[1] + (k === "+1" ? 1 : -1), 0, 127))))
       );
   };
   panel.onchange = async (e: any) => {

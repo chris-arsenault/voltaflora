@@ -1,14 +1,33 @@
-import type { Session } from "../engine/model";
+import type { Note, Session } from "../engine/model";
 import { help } from "../components/hints";
 import { staffLayout } from "../sequencing/score";
 import { resetSequence } from "./patternStrip";
 import { drawSlide, slidePitch } from "../sequencing/slides";
-import { grids, q, unit, identity, scales, combineTies } from "../sequencing/music";
+import {
+  grids,
+  q,
+  qp,
+  unit,
+  identity,
+  scales,
+  scaleGroups,
+  combineTies,
+} from "../sequencing/music";
+import {
+  formatPitch,
+  inScale,
+  isMicrotonal,
+  isMicrotonalScale,
+  isTonic,
+  rollRows,
+  rowIndex,
+  rowPosition,
+} from "../sequencing/scales";
 import { count, beat } from "../sequencing/rhythm";
 import { clamp, roots } from "../engine/values";
 
-const pitch = (p: number) => roots[p % 12] + (Math.floor(p / 12) - 1);
-const black = (p: number) => [1, 3, 6, 8, 10].includes(p % 12);
+const pitch = (p: number) => formatPitch(p);
+const black = (p: number) => Number.isInteger(p) && [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
 const tools = ["Draw", "Select", "Slide", "Erase"];
 const paths: Record<string, string> = {
   Pan: "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
@@ -66,6 +85,70 @@ const control = (k: any, label: string, v: any, options: any) =>
     .map((x: any) => "<option " + (x === v ? "selected" : "") + ">" + x + "</option>")
     .join("") +
   "</select></label>";
+function scaleControl(v: string): string {
+  const groups = scaleGroups
+    .map(
+      (g) =>
+        '<optgroup label="' +
+        g.label +
+        '">' +
+        Object.keys(g.scales)
+          .map((x) => "<option " + (x === v ? "selected" : "") + ">" + x + "</option>")
+          .join("") +
+        "</optgroup>"
+    )
+    .join("");
+  return '<label><select aria-label="Scale" data-prfield="Scale">' + groups + "</select></label>";
+}
+function scaleStateClass(keyMember: boolean, fold: boolean): string {
+  if (keyMember) return "inKey";
+  return fold ? "outKey" : "";
+}
+function keyButtonMarkup(p: number, root: number, scale: string, fold: boolean): string {
+  const sharp = black(p);
+  const tonic = isTonic(p, root);
+  const state = scaleStateClass(inScale(p, root, scale), fold);
+  const micro = isMicrotonal(p);
+  const label = pitch(p);
+  return (
+    '<button tabindex="-1" title="Play ' +
+    label +
+    '" aria-label="Play ' +
+    label +
+    '" data-pitch="' +
+    p +
+    '" class="' +
+    (sharp ? "sharp" : "natural") +
+    (tonic ? " tonic" : "") +
+    (state ? " " + state : "") +
+    (micro ? " micro" : "") +
+    '">' +
+    label +
+    "</button>"
+  );
+}
+function rowMarkup(
+  p: number,
+  root: number,
+  scale: string,
+  fold: boolean,
+  scaleMode: boolean
+): string {
+  const tonic = isTonic(p, root);
+  const state = scaleStateClass(inScale(p, root, scale), fold);
+  const octave = scaleMode ? tonic : Number.isInteger(p) && p % 12 === 0;
+  return (
+    '<div data-row="' +
+    p +
+    '" class="' +
+    (black(p) ? "sharp " : "") +
+    (state ? state + " " : "") +
+    (tonic ? "root " : "") +
+    (isMicrotonal(p) ? "micro " : "") +
+    (octave ? "octave" : "") +
+    '"></div>'
+  );
+}
 const menu = (cmd: any, label = cmd, shortcut = "") =>
   '<button data-cmd="' + cmd + '">' + label + "<kbd>" + shortcut + "</kbd></button>";
 const attrs: Record<string, string | null> = {
@@ -98,7 +181,14 @@ export function leaveRoll() {
   active = null;
 }
 export function resetRoll(resetKey = false) {
-  Object.assign(view, { center: null, span: null, left: 0, zoom: 1 });
+  Object.assign(view, {
+    center: null,
+    centerOffset: 0,
+    focusAnchor: null,
+    span: null,
+    left: 0,
+    zoom: 1,
+  });
   view.anchor = view.staffAnchor = null;
   if (resetKey) resetSequence();
   if (resetKey)
@@ -139,12 +229,45 @@ export function dragVelocity(notes: any, initial: any, dy: any) {
   notes.forEach((n: any, i: any) => applyLane(n, "Velocity", initial[i] - dy / 127));
 }
 export function rollPitches(root: any, scale: any, fold: any, notes: any) {
-  const used = new Set(notes.map((n: any) => n[1]));
-  for (const n of notes)
-    for (const [, y] of n[4]?.slides || []) used.add(clamp(Math.round(n[1] + y), 0, 127));
-  return Array.from({ length: 128 }, (_, i) => 127 - i).filter(
-    (p) => !fold || used.has(p) || scales[scale].includes((p - root + 12) % 12)
+  return rollRows(root ?? 0, scale ?? "Minor", !!fold, notes ?? []);
+}
+function shiftOctave(
+  group: Note[],
+  dx: number,
+  semitones: number,
+  total: number,
+  start: number
+): void {
+  if (!group.length) return;
+  const lo = Math.min(...group.map((n) => n[1]));
+  const hi = Math.max(...group.map((n) => n[1]));
+  const dp = clamp(semitones, -lo, 127 - hi);
+  const dt = clamp(
+    dx,
+    start - Math.min(...group.map((n) => n[0])),
+    Math.max(0, total - Math.max(...group.map((n) => n[0] + n[2])))
   );
+  for (const n of group) {
+    n[0] = q(n[0] + dt);
+    n[1] = qp(n[1] + dp);
+  }
+}
+function arrowShift(
+  group: Note[],
+  dx: number,
+  dy: number,
+  shiftKey: boolean,
+  end: number,
+  rows: number[],
+  grid: number,
+  start: number
+): void {
+  if (shiftKey && dy) {
+    shiftOctave(group, dx, -dy * 12, end, start);
+    return;
+  }
+  const edge = dx && shiftKey ? "right" : "";
+  shiftNotes(group, dx, dy, edge, end, rows, grid, start);
 }
 export function shiftNotes(
   group: any,
@@ -168,7 +291,7 @@ export function shiftNotes(
       n[2] = q(n[2] + (edge === "left" ? -shift : shift));
     }
   } else {
-    const indexes = group.map((n: any) => rows.indexOf(n[1]));
+    const indexes = group.map((n: any) => rowIndex(rows, n[1]));
     const y = clamp(dy, -Math.min(...indexes), rows.length - 1 - Math.max(...indexes));
     const x = clamp(
       dx,
@@ -258,7 +381,7 @@ export function rollMarkup({ g, config, snap, sel, mode, voice, visible, notatio
  <div class="prTools">
   <div class="prGroup">${entries}<button class="panTool ${view.pan ? "on" : ""}" data-pr="Pan" aria-pressed="${!!view.pan}" aria-label="Pan piano roll">${icon("Pan")}Pan</button></div>
   ${notation ? staffControls(notation, snap, voice, sel) : `<div class="prGroup">${control("Snap", "Snap", snap, gridKeys)}${control("Length", "Length", view.length, ["Grid", ...gridKeys])}</div>`}
-  <div class="prGroup">${control("Root", "Key", roots[view.root], roots)}${control("Scale", "", view.scale, Object.keys(scales))}${notation ? "" : button("Fold", "Fold to scale and used pitches", view.fold)}</div>
+  <div class="prGroup">${control("Root", "Key", roots[view.root], roots)}${scaleControl(view.scale)}${notation ? "" : button("Fold", "Fold to scale and used pitches", view.fold)}</div>
   <div class="grow"></div>
   ${button("Listen", "Preview notes while editing", view.preview)}
   <div class="prGroup">${button("Minus", "Zoom out", false, "", view.zoom <= 1)}${button("Fit", "Fit phrase")}${button("Plus", "Zoom in", false, "", view.zoom >= 128)}</div>
@@ -330,7 +453,7 @@ export function mountRoll(api: any, state: any) {
     details.hidden = !open;
     $('[data-pr="details"]').setAttribute("aria-expanded", String(open));
   }
-  const rows = rollPitches(view.root, view.scale, !notation && view.fold, g.notes[0]);
+  const rows = rollPitches(view.root, view.scale, !notation && view.fold, notes);
   const total = end - start,
     bar = count(g),
     unitBeat = beat(g),
@@ -406,6 +529,15 @@ export function mountRoll(api: any, state: any) {
   function geometry(el: any, x: any, y: any, w: any, h: any) {
     Object.assign(el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
   }
+  function anchorAt(p: number | undefined) {
+    if (p != null && !staff && H)
+      view.focusAnchor = { pitch: p, offset: rowIndex(rows, p) * H - scroll.scrollTop };
+  }
+  function anchorSurviving(p: number) {
+    if (staff || !H) return;
+    const keep = rows.find((r) => inScale(r, view.root, view.scale) && r >= p) ?? rows[0];
+    anchorAt(keep);
+  }
   function syncScroll() {
     const x = scroll.scrollLeft,
       y = scroll.scrollTop;
@@ -419,8 +551,15 @@ export function mountRoll(api: any, state: any) {
         height: scroll.clientHeight,
       };
     else {
+      const midRow = clamp(
+        (y + scroll.clientHeight / 2) / H - 0.5,
+        0,
+        Math.max(0, rows.length - 1)
+      );
+      const idx = Math.round(midRow);
       view.anchor = { top: y, H, rows: rows.join() };
-      view.center = rows[clamp(Math.floor((y + scroll.clientHeight / 2) / H), 0, rows.length - 1)];
+      view.center = rows[idx];
+      view.centerOffset = midRow - idx;
     }
     if (!gesture) {
       ghost.hidden = true;
@@ -450,11 +589,11 @@ export function mountRoll(api: any, state: any) {
     lastPlay = pos;
     playhead(pos);
     head.classList.toggle("running", playing);
-    const activeKeys = new Set(),
+    const activePitches: number[] = [],
       held = new Set();
     for (const v of voices)
       if (playing && v.gate) {
-        activeKeys.add(Math.round(v.pitch));
+        activePitches.push(v.pitch);
         held.add(v.id);
       }
     for (const { el, n, voiceId } of playNotes) {
@@ -463,21 +602,21 @@ export function mountRoll(api: any, state: any) {
       el.classList.toggle("underPlayhead", hit);
       el.classList.toggle("sounding", hit && held.has(voiceId));
     }
-    if (!staff)
+    if (!staff) {
+      const activeKeys = new Set(activePitches.map((p) => rows[rowIndex(rows, p)]));
       for (const key of keys.children)
         key.classList.toggle("sounding", activeKeys.has(+key.dataset.pitch));
+    }
   }
   function contour(n: any, w: any) {
     const pins = n[4].slides,
       d = n[2] * step,
-      r = rows.indexOf(n[1]),
+      r = rowIndex(rows, n[1]),
       mid = H / 2 - 1;
-    const point = (x: number, y: any) => {
-      const target = clamp(Math.round(n[1] + y), 0, 127);
-      const row = rows.indexOf(target);
-      const dest = row < 0 ? rows.filter((p) => p > target).length : row;
-      return [x * d, mid + (dest - r) * H];
-    };
+    const point = (x: number, y: any) => [
+      x * d,
+      mid + (rowPosition(rows, clamp(n[1] + y, 0, 127)) - r) * H,
+    ];
     const points = [[0, mid], ...pins.map(([x, y]: any) => point(x, y))];
     if (pins.at(-1)![0] < 1) points.push(point(1, pins.at(-1)![1]));
     const stroke = Math.max(4, H - 5);
@@ -518,7 +657,7 @@ export function mountRoll(api: any, state: any) {
       const sel = ids.has(m.id),
         col = sel ? "#ffd186" : colors[(m.voice || 1) - 1] || colors[0];
       if (!staff) {
-        const top = rows.indexOf(p) * H,
+        const top = rowIndex(rows, p) * H,
           w = Math.max(4, Math.min(end - t, d) * step - 2);
         const tag =
           (m.accent ? "› " : "") +
@@ -531,7 +670,7 @@ export function mountRoll(api: any, state: any) {
           position(t) +
           " · velocity " +
           Math.round(v * 127) +
-          (m.slides ? " · slide to " + pitch(Math.round(slidePitch(p, m.slides, 1))) : "");
+          (m.slides ? " · slide to " + pitch(qp(slidePitch(p, m.slides, 1))) : "");
         blocks +=
           '<div data-midi="' +
           i +
@@ -610,19 +749,20 @@ export function mountRoll(api: any, state: any) {
       min = Math.min(min, n[1]);
       max = Math.max(max, n[1]);
       for (const [, y] of n[4]?.slides || []) {
-        const p = clamp(Math.round(n[1] + y), 0, 127);
+        const p = clamp(n[1] + y, 0, 127);
         min = Math.min(min, p);
         max = Math.max(max, p);
       }
     }
-    const center = view.center ?? Math.round((min + max) / 2);
+    const center = view.center ?? (min + max) / 2;
+    const inRange = rows.filter((p) => p >= min - 1e-4 && p <= max + 1e-4).length;
     // Keep the keyboard steady when a new note extends the pitch range.
-    view.span ??= Math.max(view.fold ? 14 : 20, rows.indexOf(min) - rows.indexOf(max) + 4);
-    H = clamp(
-      Math.floor(height / view.span),
-      globalThis.matchMedia?.("(pointer:coarse), (max-width:740px)").matches ? 23 : 13,
-      27
-    );
+    view.span ??= Math.max(view.fold ? 14 : 20, inRange + 3);
+    const minRowH = globalThis.matchMedia?.("(pointer:coarse), (max-width:740px)").matches
+      ? 23
+      : 13;
+    const fillRowH = Math.min(34, Math.ceil(height / Math.max(1, rows.length)));
+    H = Math.max(clamp(Math.floor(height / view.span), minRowH, 27), fillRowH);
     // Fit always shows the whole loop, including long phrases on fine grids.
     const limit = Math.min(
       128,
@@ -635,6 +775,7 @@ export function mountRoll(api: any, state: any) {
     step = (w - 2 * inset) / total;
     sheet.style.width = ruler.style.width = lane.style.width = w + "px";
     if (notation) {
+      panel.classList.remove("scaleMode");
       staff = staffLayout({
         g,
         notes,
@@ -653,43 +794,18 @@ export function mountRoll(api: any, state: any) {
       keys.innerHTML = staff.signature;
       $(".prRows").innerHTML = staff.art;
     } else {
+      const scaleMode = !!view.fold || isMicrotonalScale(view.scale) || rows.length !== 128;
+      panel.classList.toggle("scaleMode", scaleMode);
       sheet.style.height = keys.style.height = rows.length * H + "px";
       panel.style.setProperty("--prH", H + "px");
-      const keyLayout = [view.root, view.scale, ...rows].join();
+      const keyLayout = [view.root, view.scale, view.fold, scaleMode, ...rows].join();
       if (keys.dataset.layout !== keyLayout) {
         keys.dataset.layout = keyLayout;
         keys.innerHTML = rows
-          .map((p) => {
-            const sharp = black(p),
-              tonic = p % 12 === view.root;
-            return (
-              '<button tabindex="-1" title="Play ' +
-              pitch(p) +
-              '" aria-label="Play ' +
-              pitch(p) +
-              '" data-pitch="' +
-              p +
-              '" class="' +
-              (sharp ? "sharp" : "natural") +
-              (tonic ? " tonic" : "") +
-              '">' +
-              pitch(p) +
-              "</button>"
-            );
-          })
+          .map((p) => keyButtonMarkup(p, view.root, view.scale, !!view.fold))
           .join("");
         $(".prRows").innerHTML = rows
-          .map(
-            (p) =>
-              '<div data-row="' +
-              p +
-              '" class="' +
-              (black(p) ? "sharp " : "") +
-              (scales[view.scale].includes((p - view.root + 12) % 12) ? "inKey " : "") +
-              (p % 12 === view.root ? "root " : "") +
-              (p % 12 === 0 ? "octave" : "") +
-              '"></div>'
-          )
+          .map((p) => rowMarkup(p, view.root, view.scale, !!view.fold, scaleMode))
           .join("");
       }
     }
@@ -736,10 +852,14 @@ export function mountRoll(api: any, state: any) {
           ? a.offset + staff.top
           : Math.max(0, (staff.height - height) / 2);
     } else {
-      const near = rows.reduce((a, p) => (Math.abs(p - center) < Math.abs(a - center) ? p : a));
+      const focus = view.focusAnchor;
+      view.focusAnchor = null;
       const same = anchor && anchor.H === H && anchor.rows === rows.join();
-      if (!same) scroll.scrollTop = (rows.indexOf(near) + 0.5) * H - height / 2;
-      else if (scroll.scrollTop !== anchor.top) scroll.scrollTop = anchor.top;
+      if (focus) scroll.scrollTop = rowIndex(rows, focus.pitch) * H - focus.offset;
+      else if (!same) {
+        const offset = view.center != null ? (view.centerOffset ?? 0) : 0;
+        scroll.scrollTop = (rowIndex(rows, center) + 0.5 + offset) * H - height / 2;
+      } else if (scroll.scrollTop !== anchor.top) scroll.scrollTop = anchor.top;
     }
     scroll.scrollLeft = left * step;
     syncScroll();
@@ -821,7 +941,7 @@ export function mountRoll(api: any, state: any) {
       box.hidden = false;
       d.ids = new Set(d.additive ? selected : []);
       for (const n of notes) {
-        const y = staff ? staff.yFor(n[1]) : (rows.indexOf(n[1]) + 0.5) * H;
+        const y = staff ? staff.yFor(n[1]) : (rowIndex(rows, n[1]) + 0.5) * H;
         const x = (n[0] - start) * step;
         if (x < b && (staff ? x : x + n[2] * step) > a && y >= lo && y <= hi) d.ids.add(n[4].id);
       }
@@ -877,7 +997,7 @@ export function mountRoll(api: any, state: any) {
       showKey(pos.p);
       audition(pos.p, d.note[3]);
       info.textContent =
-        pitch(src[1]) + " → " + pitch(pos.p) + " · " + (pos.p - src[1]) + " semitones";
+        pitch(src[1]) + " → " + pitch(pos.p) + " · " + +(pos.p - src[1]).toFixed(2) + " semitones";
       drawNotes(d.list, d.ids);
       return;
     }
@@ -949,6 +1069,7 @@ export function mountRoll(api: any, state: any) {
     if ((e.button === 2 && !el) || (!key && !stem && !el && view.tool === "Slide" && !e.shiftKey))
       return;
     if (el && e.shiftKey && !e.button) {
+      anchorSurviving(n[1]);
       edit(() => {
         g.notes[0] = g.notes[0].filter((a: any) => a !== n);
         choose(sel.filter((a: any) => a !== n));
@@ -1045,11 +1166,13 @@ export function mountRoll(api: any, state: any) {
     }
     if (d.kind === "erase") {
       const dead = d.ids;
-      if (dead.size)
+      if (dead.size) {
+        anchorSurviving(d.start.p);
         edit(() => {
           g.notes[0] = g.notes[0].filter((n: any) => !dead.has(n[4].id));
           choose([]);
         });
+      }
       return;
     }
     if (d.kind === "existing" && !d.dragged) {
@@ -1057,6 +1180,7 @@ export function mountRoll(api: any, state: any) {
       pick([d.note]);
       return;
     }
+    anchorAt(d.note?.[1]);
     edit(() => {
       const changes = new Map(d.list.map((a: any) => [a[4].id, a]));
       g.notes[0] = g.notes[0].map((n: any) => changes.get(n[4].id) || n);
@@ -1100,18 +1224,7 @@ export function mountRoll(api: any, state: any) {
     if (k.startsWith("arrow") && sel.length) {
       const dx = ({ arrowleft: -grid, arrowright: grid } as Record<string, number>)[k] || 0;
       const dy = ({ arrowup: -1, arrowdown: 1 } as Record<string, number>)[k] || 0;
-      edit(() =>
-        shiftNotes(
-          sel,
-          dx,
-          dy * (e.shiftKey ? 12 : 1),
-          dx && e.shiftKey ? "right" : "",
-          end,
-          e.shiftKey && dy ? rollPitches(0, "Chromatic", false, []) : rows,
-          grid,
-          start
-        )
-      );
+      edit(() => arrowShift(sel, dx, dy, !!e.shiftKey, end, rows, grid, start));
       if (dy && view.preview) preview(sel[0][1], sel[0][3]);
       return true;
     }
@@ -1160,10 +1273,10 @@ export function mountRoll(api: any, state: any) {
       if (!k) return;
       if (k === "Snap") setSnap(v);
       if (k === "Length") view.length = v;
-      if (view.fold && (k === "Root" || k === "Scale")) view.span = null;
       if (k === "Root" || k === "Scale") {
+        view.span = null;
         const field = k.toLowerCase();
-        return api.update(
+        return api.writeNotes(
           () => (g.gen = { ...g.gen, [field]: k === "Root" ? roots.indexOf(v) : v })
         );
       }

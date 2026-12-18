@@ -1,5 +1,5 @@
 import type { Session } from "../engine/model";
-import { identity } from "../sequencing/music";
+import { identity, qp } from "../sequencing/music";
 import { divisions } from "../sequencing/rhythm";
 import { literal, number, options } from "./rackText";
 import { parseJSON } from "./documents";
@@ -8,11 +8,24 @@ import { checkSwing } from "../sequencing/groove";
 export const sounds = ["kick", "snare", "hat", "openhat", "tom", "clap", "rim", "trigger"];
 const notes = "C C# D D# E F F# G G# A A# B".split(" ");
 const json = JSON.stringify;
+function accidentalOffset(acc: string): number {
+  if (!acc) return 0;
+  return acc === "#" || acc === "♯" ? 1 : -1;
+}
+function formatTextPitch(p: number): string {
+  if (Number.isInteger(p)) return notes[p % 12] + (Math.floor(p / 12) - 1);
+  const near = Math.max(0, Math.min(127, Math.round(p)));
+  const cents = Math.round((p - near) * 100);
+  const base = notes[near % 12] + (Math.floor(near / 12) - 1);
+  if (!cents) return base;
+  return base + (cents > 0 ? "+" : "") + cents + "c";
+}
 function pitch(s: any) {
-  if (/^\d+$/.test(s)) return +s;
-  const m = /^([A-G])([#b]?)(-?\d+)$/i.exec(s);
-  if (!m) throw Error("Use C4, F#3, Bb5 or a MIDI note number");
-  return (+m[3] + 1) * 12 + notes.indexOf(m[1].toUpperCase()) + (m[2] === "#" ? 1 : m[2] ? -1 : 0);
+  if (/^\d+(?:\.\d+)?$/.test(s)) return qp(+s);
+  const m = /^([A-G])([#b♯♭]?)(-?\d+)(?:([+-]\d+(?:\.\d+)?)c)?$/i.exec(s);
+  if (!m) throw Error("Use C4, F#3, Bb5, E4-50c or a MIDI note number");
+  const base = (+m[3] + 1) * 12 + notes.indexOf(m[1].toUpperCase()) + accidentalOffset(m[2]);
+  return qp(base + Number(m[4] || 0) / 100);
 }
 function time(s: string) {
   const n = s.split("/").map(number);
@@ -200,16 +213,7 @@ function noteLines(ns: any, linked = false) {
   const links = new Set(ns.map((n: any) => n[4]?.to).filter(Boolean));
   return ns.map(([x, p, d, v, s]: any) => {
     const meta = { ...s };
-    let line =
-      "Play " +
-      notes[p % 12] +
-      (Math.floor(p / 12) - 1) +
-      " at " +
-      x +
-      " for " +
-      d +
-      " velocity " +
-      v;
+    let line = "Play " + formatTextPitch(p) + " at " + x + " for " + d + " velocity " + v;
     if (!linked && !links.has(meta.id) && !meta.to) delete meta.id;
     for (const k of marks)
       if (meta[k]) {

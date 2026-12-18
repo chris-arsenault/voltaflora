@@ -8,28 +8,65 @@ const naturals = [0, 2, 4, 5, 7, 9, 11];
 const names = "CDEFGAB";
 const sharpOrder = [3, 0, 4, 1, 5, 2, 6],
   flatOrder = [6, 2, 5, 1, 4, 0, 3];
+const modeOffsets: Record<string, number> = {
+  Minor: 3,
+  "Harmonic minor": 3,
+  "Melodic minor": 3,
+  Pentatonic: 3,
+  Blues: 3,
+  "Phrygian dominant": 3,
+  Hijaz: 3,
+  "Hijaz Rast": 3,
+  Bayati: 3,
+  Saba: 3,
+  Hirajoshi: 3,
+  Mixolydian: 7,
+  Phrygian: 8,
+  "In Sen": 8,
+  Lydian: 5,
+  Locrian: 1,
+  Dorian: 10,
+};
+const neutralKey = new Set([
+  "Chromatic",
+  "Quarter-tone",
+  "Whole tone",
+  "Diminished",
+  "Double harmonic",
+  "Hijaz Kar",
+  "Sikah",
+]);
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 const natural = (d: number) => 12 * Math.floor(d / 7) + naturals[mod(d, 7)];
 const letter = (d: number) => names[mod(d, 7)] + (Math.floor(d / 7) - 1);
+function centSuffix(p: number, base: number): string {
+  const cents = Math.round((p - base) * 100);
+  if (!cents) return "";
+  return (cents > 0 ? "+" : "−") + Math.abs(cents) + "¢";
+}
 export function spelling(root: any, scale: any) {
-  const fifths =
-    scale === "Chromatic"
-      ? 0
-      : [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5][
-          (root + (scale === "Minor" ? 3 : scale === "Dorian" ? 10 : 0)) % 12
-        ];
+  const fifths = neutralKey.has(scale)
+    ? 0
+    : [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5][(root + (modeOffsets[scale] ?? 0)) % 12];
   const keys = (fifths < 0 ? flatOrder : sharpOrder).slice(0, Math.abs(fifths));
   const alter = (d: any) => (keys.includes(mod(d, 7)) ? Math.sign(fifths) : 0);
   const degree = (p: number) => {
-    const d = Math.floor(p / 12) * 7 + naturals.findLastIndex((v) => v <= p % 12);
+    const base = clamp(Math.round(p), 0, 127);
+    const d = Math.floor(base / 12) * 7 + naturals.findLastIndex((v) => v <= base % 12);
     // Prefer the written degree in the key signature, including E-sharp.
-    for (const k of [d, d + 1, d - 1]) if (natural(k) + alter(k) === p) return k;
-    return d + Number(fifths < 0 && natural(d) !== p);
+    for (const k of [d, d + 1, d - 1]) if (natural(k) + alter(k) === base) return k;
+    return d + Number(fifths < 0 && natural(d) !== base);
   };
   const noteName = (p: any) => {
-    const d = degree(p),
+    const base = clamp(Math.round(p), 0, 127);
+    const d = degree(base),
       s = letter(d);
-    return s[0] + (p > natural(d) ? "♯" : p < natural(d) ? "♭" : "") + s.slice(1);
+    return (
+      s[0] +
+      (base > natural(d) ? "♯" : base < natural(d) ? "♭" : "") +
+      s.slice(1) +
+      centSuffix(p, base)
+    );
   };
   return { fifths, alter, degree, noteName };
 }
@@ -171,16 +208,17 @@ export function staffLayout({
   const art = svg(width, h, lines),
     signature = svg(leftWidth, h, header);
   function ghost(p: any, t: any) {
+    const midiPitch = clamp(Math.round(p), 0, 127);
     const x = xFor(t),
-      y = yFor(p);
-    const n = p - natural(degree(p));
+      y = yFor(midiPitch);
+    const n = midiPitch - natural(degree(midiPitch));
     return svg(
       width,
       h,
-      ledger(p, x) +
+      ledger(midiPitch, x) +
         head(x, y) +
         line(x + 6, y, x + 6, y - 30, 1.7) +
-        (n !== alter(degree(p)) ? group(x - 15, y, sign(n)) : "")
+        (n !== alter(degree(midiPitch)) ? group(x - 15, y, sign(n)) : "")
     );
   }
   function rests(list: any) {
@@ -241,9 +279,10 @@ export function staffLayout({
     const key = (t: any, n: any) => q(t) + "/" + voice(n) + "/" + staff(degree(n[1]));
     for (const n of ordered) {
       const [t, p, d] = n,
-        degreeId = degree(p),
+        midiPitch = clamp(Math.round(p), 0, 127),
+        degreeId = degree(midiPitch),
         k = Math.floor(t / bar) + "/" + degreeId;
-      const accidental = p - natural(degreeId);
+      const accidental = midiPitch - natural(degreeId);
       if ((accidentals.get(k) ?? alter(degreeId)) !== accidental) signs.set(n, accidental);
       accidentals.set(k, accidental);
       onset.set(key(t, n), n);

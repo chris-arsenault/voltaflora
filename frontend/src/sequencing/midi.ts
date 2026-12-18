@@ -1,10 +1,59 @@
 import type { Session } from "../engine/model";
 import { groove } from "./groove";
-import { PPQ, unit, q } from "./music";
+import { PPQ, unit, q, qp } from "./music";
 function vlq(n: any) {
   const a = [n & 127];
   while ((n >>>= 7)) a.unshift(128 | (n & 127));
   return a;
+}
+function pitchWheel(offset: number, range: number): number {
+  return Math.max(0, Math.min(16383, 8192 + Math.round((8192 * offset) / range)));
+}
+function emitBendEvents(
+  events: number[][],
+  ch: number,
+  t: number,
+  len: number,
+  base: number,
+  detune: number,
+  slides: ReadonlyArray<readonly [number, number]> | undefined
+): void {
+  const pins = slides ? slides.map(([f, off]): [number, number] => [f, off + detune]) : [];
+  const range = Math.max(
+    1,
+    Math.ceil(Math.max(Math.abs(detune), ...pins.map((pin) => Math.abs(pin[1]))))
+  );
+  for (const [key, value] of [
+    [101, 0],
+    [100, 0],
+    [6, range],
+    [38, 0],
+    [101, 127],
+    [100, 127],
+  ])
+    events.push([t, 176 + ch, key, value]);
+  if (detune) {
+    const w = pitchWheel(detune, range);
+    events.push([t, 224 + ch, w & 127, w >> 7]);
+  }
+  let x0 = 0,
+    y0 = detune;
+  for (const [fraction, offset] of pins) {
+    const x1 = Math.round(fraction * len),
+      y1 = Math.max(-base, Math.min(127 - base, offset));
+    const steps = y0 === y1 ? 1 : Math.max(1, Math.ceil((x1 - x0) / 10));
+    for (let j = 1; j <= steps; j++) {
+      const wheel = pitchWheel(y0 + ((y1 - y0) * j) / steps, range);
+      events.push([
+        t + Math.round(x0 + ((x1 - x0) * j) / steps),
+        224 + ch,
+        wheel & 127,
+        wheel >> 7,
+      ]);
+    }
+    x0 = x1;
+    y0 = y1;
+  }
 }
 export function midi(g: Pick<Session, "bpm" | "meter" | "notes"> & { swing?: Session["swing"] }) {
   const clock = groove(g),
@@ -17,46 +66,17 @@ export function midi(g: Pick<Session, "bpm" | "meter" | "notes"> & { swing?: Ses
   for (const [x, p, d, v, m] of g.notes[0].slice().sort((a: any, b: any) => a[0] - b[0])) {
     const t = at(x),
       len = Math.max(1, at(x + d) - t),
-      end = t + len;
+      end = t + len,
+      base = Math.max(0, Math.min(127, Math.round(p))),
+      detune = qp(p - base);
     let ch = 0;
-    if (m?.slides) {
+    if (m?.slides || detune) {
       ch = free.findIndex((until, i) => i !== 0 && i !== 9 && until <= t);
       if (ch < 0) throw Error("MIDI export supports 14 simultaneous sliding notes.");
       free[ch] = end;
-      const range = Math.max(
-        1,
-        Math.ceil(Math.max(...m.slides.map((pin: any) => Math.abs(pin[1]))))
-      );
-      for (const [key, value] of [
-        [101, 0],
-        [100, 0],
-        [6, range],
-        [38, 0],
-        [101, 127],
-        [100, 127],
-      ])
-        events.push([t, 176 + ch, key, value]);
-      let x0 = 0,
-        y0 = 0;
-      for (const [fraction, offset] of m.slides) {
-        const x1 = Math.round(fraction * len),
-          y1 = Math.max(-p, Math.min(127 - p, offset));
-        const steps = y0 === y1 ? 1 : Math.max(1, Math.ceil((x1 - x0) / 10));
-        for (let j = 1; j <= steps; j++) {
-          const y = y0 + ((y1 - y0) * j) / steps;
-          const wheel = Math.max(0, Math.min(16383, 8192 + Math.round((8192 * y) / range)));
-          events.push([
-            t + Math.round(x0 + ((x1 - x0) * j) / steps),
-            224 + ch,
-            wheel & 127,
-            wheel >> 7,
-          ]);
-        }
-        x0 = x1;
-        y0 = y1;
-      }
+      emitBendEvents(events, ch, t, len, base, detune, m?.slides);
     }
-    events.push([t, 144 + ch, p, Math.max(1, Math.round(v * 127))], [end, 128 + ch, p, 0]);
+    events.push([t, 144 + ch, base, Math.max(1, Math.round(v * 127))], [end, 128 + ch, base, 0]);
     if (ch) events.push([end, 224 + ch, 0, 64]);
   }
   let prev = 0;
@@ -148,6 +168,7 @@ export function readMidi(bytes: any) {
       range: 2,
       hi: 127,
       lo: 127,
+      bend: 0,
       open: new Set<any>(),
     }));
     let time = 0,
@@ -177,40 +198,46 @@ export function readMidi(bytes: any) {
         if (p === 6 && !channel.hi && !channel.lo) channel.range = v;
       } else if (kind === 14) {
         const offset = ((((v << 7) | p) - 8192) * channel.range) / 8192;
+        channel.bend = offset;
         for (const a of channel.open) {
-          if (time <= a.start) continue;
+          if (time <= a.start) {
+            a.bend = offset;
+            continue;
+          }
+          const rel = offset - a.bend;
           const pins = a.pins;
           if (pins.at(-1)?.[0] === time) pins.pop();
           // Collapse linear runs without losing corners.
           if (pins.length >= 2) {
             const [x0, y0] = pins.at(-2),
               [x1, y1] = pins.at(-1);
-            if (Math.abs(y1 - y0 - ((offset - y0) * (x1 - x0)) / (time - x0)) < 0.008) pins.pop();
+            if (Math.abs(y1 - y0 - ((rel - y0) * (x1 - x0)) / (time - x0)) < 0.008) pins.pop();
           }
           if (pins.length === 128) pins.pop();
-          pins.push([time, offset]);
+          pins.push([time, rel]);
         }
       } else if (kind === 9 && v) {
-        const a = { start: time, velocity: v, pins: [] };
+        const a = { start: time, velocity: v, bend: channel.bend, pins: [] };
         channel.open.delete(open.get(key));
         open.set(key, a);
         channel.open.add(a);
       } else if ((kind === 8 || kind === 9) && open.has(key)) {
         const a = open.get(key),
-          { start: t, velocity, pins } = a;
+          { start: t, velocity, bend, pins } = a;
         open.delete(key);
         channel.open.delete(a);
+        const detune = Math.abs(bend) < 0.01 ? 0 : bend;
         const n: any[] = [
           q((t * 4) / ppq),
-          p,
+          qp(Math.max(0, Math.min(127, p + detune))),
           Math.max(1 / unit, q(((time - t) * 4) / ppq)),
           velocity / 127,
         ];
-        if (pins.some((pin: any) => pin[1]))
+        if (pins.some((pin: any) => Math.abs(pin[1]) >= 0.01))
           n.push({
             slides: pins.map(([x, y]: any) => [
               (x - t) / (time - t),
-              Math.abs(y - Math.round(y)) < 0.02 ? Math.round(y) : y,
+              Math.abs(y - Math.round(y)) < 0.02 ? Math.round(y) : qp(y),
             ]),
           });
         out.push(n);

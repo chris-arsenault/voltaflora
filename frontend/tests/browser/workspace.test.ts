@@ -350,3 +350,51 @@ test.runIf(engine === "chromium")(
     }
   }
 );
+
+test("fold piano roll without misaligned keys or drag jumps and author microtonal Hijaz notes", async () => {
+  const page = await openEditor();
+  try {
+    await click(page, "[data-do=Composer]", "[data-pr=Fold]");
+    await page.selectOption("[data-prfield=Root]", "B");
+    await page.selectOption("[data-prfield=Scale]", "Major");
+    const layout = await page.evaluate(() => {
+      const keysBox = document.querySelector(".prKeys")!.getBoundingClientRect();
+      const widths = [...document.querySelectorAll(".prKeys button")].map(
+        (b) => b.getBoundingClientRect().width
+      );
+      return {
+        scaleMode: document.querySelector(".piano")!.classList.contains("scaleMode"),
+        fullWidth: widths.every((w) => Math.abs(w - keysBox.width) <= 3),
+        octaves: document.querySelectorAll(".prRows .octave").length,
+        outKey: document.querySelectorAll(".prKeys button.outKey").length,
+      };
+    });
+    expect(layout.scaleMode).toBe(true);
+    expect(layout.fullWidth).toBe(true);
+    expect(layout.octaves).toBeGreaterThan(8);
+    expect(layout.outKey).toBeGreaterThan(0);
+
+    const c4 = page.locator('.prNote[aria-label^="C4 "]');
+    const box = (await c4.boundingBox())!;
+    const rowH = (await page.locator(".prRows > div").first().boundingBox())!.height;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - rowH, { steps: 3 });
+    const duringY = (await page.locator(".prNote.picked").boundingBox())!.y;
+    await page.mouse.up();
+    const afterY = (await page.locator(".prNote.picked").boundingBox())!.y;
+    expect(Math.abs(afterY - duringY)).toBeLessThanOrEqual(1);
+
+    await page.click("[data-seq=clear]");
+    await page.selectOption("[data-prfield=Root]", "D");
+    await page.selectOption("[data-prfield=Scale]", "Hijaz");
+    const sheetBox = (await page.locator(".prSheet").boundingBox())!;
+    const microRow = (await page.locator('.prRows [data-row="63.25"]').boundingBox())!;
+    await page.mouse.click(sheetBox.x + 60, microRow.y + microRow.height / 2);
+    expect(await page.locator('.prNote[aria-label^="D♯4+25¢"]').count()).toBe(1);
+    await page.keyboard.press("Shift+ArrowUp");
+    expect(await page.locator('.prNote[aria-label^="D♯5+25¢"]').count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+});

@@ -75,11 +75,7 @@ function checkPatch(doc: any) {
     assert(
       ns.every(
         ([x, y, l, v]: any) =>
-          Number.isInteger(y) &&
-          range(x, 0, 4096) &&
-          range(y, 0, 127) &&
-          range(l, 0.00001, 4096) &&
-          range(v, 0, 1)
+          range(x, 0, 4096) && range(y, 0, 127) && range(l, 0.00001, 4096) && range(v, 0, 1)
       )
     );
     for (const note of ns) {

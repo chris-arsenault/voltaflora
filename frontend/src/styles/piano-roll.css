@@ -37,6 +37,7 @@ main:has(.sketchDesk),.sketchDesk,.piano{display:flex;flex:1 0 auto;flex-directi
 .prTools label{font-size:11px;gap:6px;color:#a3b1b3}
 .prTools label+label{margin-left:8px}
 .prTools select{padding:0 4px 0 7px;font-size:12px;color:#e6eeec;background:#181c1f;border:1px solid #3a4144}
+.prTools select optgroup{background:#181c1f;color:#8bb5a3;font-weight:600}
 .prTools .prGroup+.prGroup{border-left:1px solid #3b4144;padding-left:7px}
 .prTools [data-prfield=Root]{min-width:48px}
 .prTools [data-prfield=Scale]{margin-left:-6px}
@@ -69,10 +70,23 @@ main:has(.sketchDesk),.sketchDesk,.piano{display:flex;flex:1 0 auto;flex-directi
 .prKeys button.sharp.tonic{color:#93ffcf;background:#184935}
 .prKeys button:is(.prHot,:hover,.sounding){color:#112a21;background:#71eab4}
 .prKeys button.sounding{background:var(--prGold)}
+.piano.scaleMode .prKeys{background:#171c1e}
+.piano.scaleMode .prKeys button{width:100%;border-radius:0;padding:0 8px;font-size:10.5px;z-index:0;background:linear-gradient(90deg,#9aa5a6,#c2cccb 72%,#b5c0bf);color:#364547;box-shadow:inset 0 -1px #5f6a6b}
+.piano.scaleMode .prKeys button.sharp{width:100%;border-radius:0;padding:0 8px;font-size:10.5px;background:linear-gradient(90deg,#252b2e,#2f373a 75%,#293033);color:#c3cecf;box-shadow:inset 0 -1px #151a1c}
+.piano.scaleMode .prKeys button.sharp:after{display:none}
+.piano.scaleMode .prKeys button.micro{background:linear-gradient(90deg,#2e2a20,#3d3626 75%,#342e21);color:#f3d59b;box-shadow:inset 3px 0 #d9a44d,inset 0 -1px #1b1812}
+.piano.scaleMode .prKeys button.tonic{color:#084730;font-weight:700;background:linear-gradient(90deg,#8be2b4,#aff1cc 75%,#9be8bf);box-shadow:inset 3px 0 #1f8f63,inset 0 -1px #5ea380}
+.piano.scaleMode .prKeys button.sharp.tonic{color:#9effd4;background:linear-gradient(90deg,#163e2e,#1e543e 75%,#194735);box-shadow:inset 3px 0 #4ce0a0,inset 0 -1px #0f2b20}
+.piano.scaleMode .prKeys button.outKey{background:#181c1e;color:#6c7a7c;font-style:italic;box-shadow:inset 0 -1px #101416}
+.piano.scaleMode .prKeys button:is(.prHot,:hover){color:#112a21;background:#71eab4}
+.piano.scaleMode .prKeys button.sounding{color:#231804;background:var(--prGold)}
 .prRows>div{height:var(--prH);background:#1a1e21;border-bottom:1px solid #0f1416}
 .prRows .sharp{background:#13171a}
 .prRows .inKey{background:#242a2d}
 .prRows .sharp.inKey{background:#202629}
+.prRows .micro{background:#23211b}
+.prRows .micro.inKey{background:#2a261d}
+.prRows .outKey{background:#14181a}
 .prRows .root{background:#263e39}
 .prRows .octave{border-bottom-color:#49605d}
 .prRows .prHot{background:#364748}

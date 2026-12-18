@@ -43,7 +43,7 @@ export function drawSlide(n: any, source: any, from: any, to: any, target: any) 
   const pins = [];
   for (const [x, y] of old || []) if (x * len < a - 1e-6) pins.push([(x * len) / n[2], y]);
   if (a > 0) pins.push([a / n[2], slideAt(old, a / len)]);
-  pins.push([b / n[2], target - n[1]]);
+  pins.push([b / n[2], Math.round((target - n[1]) * 100) / 100]);
   if (pins.length > 128) return;
   if (pins.some((p) => p[1] !== 0)) n[4].slides = pins;
   else delete n[4].slides;
