@@ -1,0 +1,84 @@
+# Playing and patching
+
+[Voltaflora](../README.md) · [Engine guide](architecture.md)
+
+## Choose what repeats
+
+| Goal | Control | What changes |
+| --- | --- | --- |
+| Hear one combination of melody and drums | Select a bar and enable **Loop bar** | Playback follows that bar on both rows. Disable it to restore the previous loop range. |
+| Audition a sound with different notes | Enable **Scratchpad** in the footer | A separate one-bar phrase plays with its own automation. Rack edits still affect the instrument. |
+| Make the rhythm or pitch generator part of the sound | Add a sequencer in **Rack** | Its clock, outputs and modulation are part of the patch. Try a Cartesian sequencer with separate clocks for the two axes. |
+
+### Make a variation
+
+Each cell in the pattern strip refers to a pattern in its own row. Two melody cells marked **1** share edits. Drum pattern **1** is independent of melody pattern **1**.
+
+To change just the second appearance, select its cell and choose **Duplicate** before editing. Shift-click a cell or choose **×** to clear that occurrence. Empty trailing bars disappear automatically. Clicking the bar number removes the entire column across both rows.
+
+| Gesture | Piano roll | Drums |
+| --- | --- | --- |
+| Click empty space | Add a note | Add a hit |
+| Click an event | Select the note | Select the hit |
+| Shift-click an event | Remove the note | Remove the hit |
+| Right-drag vertically | Adjust velocity | Adjust the active Velocity, Chance, Ratchets or Nudge value |
+| Shift-drag from empty space | Select a group | Erase across steps |
+
+Drag a note's right edge to another key for a slide. Use Ctrl-click or Command-click to toggle individual notes in a selection. The transport's swing setting affects both rows.
+
+## Write a patch as text
+
+Paste this into **Files → Agent text**, choose **Review import**, and check the destination. Play a few notes with different velocities.
+
+```text
+Voltaflora patch 1 "Touch"
+Voices 4
+Add osc as lead
+Set lead.Wave to Tri
+Add env
+Set env.Release to 350 ms
+Add vca
+Set vca.Level to 0.25
+Connect note.Pitch to lead.Pitch
+Connect note.Gate to env.Gate
+Connect lead.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+Map note.Velocity to vca.Level by 0.65
+```
+
+Follow one note through the patch. Pitch tunes the oscillator. Gate stays high while the note is held, then falls to start the envelope's release. A Trigger gives a brief pulse at the start, useful for resetting a sequencer or striking a resonator. The envelope shapes the amplifier. Velocity changes its level because the last line explicitly maps it there.
+
+Try replacing the last line with `Map note.Velocity to env.Release by 0.25`. Harder notes now ring longer. The amount is a fraction of the knob's travel. It does not add 0.25 milliseconds.
+
+### Edit the same connections visually
+
+- Drag an output to a socket for a cable, or to a knob for a modulation route. Drag the colored arc to change depth and right-click it to shape the response.
+- Hover a cable to inspect the live signal. Right-click to branch or disconnect. Drag a processor's title onto a cable to insert it.
+- Solid cables carry voices. Dashed cables carry a shared signal. Click a striped bundle to inspect its individual note signals. Escape regroups them.
+- Minimize a module to keep its plugs visible. Collapse a section to hide its wiring. Both keep the audio running.
+
+### Put reverb on both instruments
+
+Add a send, put Reverb between its input and **OUT**, and set Mix to 100%. Turn up the corresponding send on Instrument and Drums independently. New sends start at zero. Both feeds follow their source's level and pan. The return fader controls the combined wet signal.
+
+Each drum pad can run a sampler or a different patch. Pads sum into the kit bus, which feeds the Drums strip directly when the bus is empty. If one pad is silent, audition that pad, check its trigger connection and output, then check the kit bus and Drums fader.
+
+### Automate a phrase
+
+Right-click a rack knob and choose **Automate**, or select a target in **Sequence → Automation**. Select a range on the ruler and draw a curve, or arm the lane and move the knob during playback. **Repeat** links copies through the end. **Detach** lets one copy diverge. Ctrl+D duplicates into the next range.
+
+Automation supplies the starting knob position over time. Modulation then moves it further. If a velocity mapping seems to stop working at the top of a sweep, lower the automation peak to leave room for the mapping.
+
+## Choose the right file
+
+| Load | What it replaces |
+| --- | --- |
+| Project | Entire session, including sound banks, kit, sequence, scratchpad and master volume |
+| Patch into the main instrument | Instrument graph, voice settings, modulation, rack automation, sends and mixer |
+| Patch into a pad | That pad's sound, preserving its beat and mix controls |
+| Kit | Pad sounds, balance, choke groups and kit bus |
+| Sequence | Piano roll, drums, patterns, scratchpad and timing |
+| Notes or Drums | One musical row, keeping the other row and current meter |
+
+A project file can also supply individual parts. Check the import preview for the destination and what will be replaced. For a portable backup, download the full project before experimenting with imports.
