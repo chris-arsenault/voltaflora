@@ -1,0 +1,33 @@
+Voltaflora patch 1 "Copper Rain"
+# A velocity-sensitive struck voice with a dark stereo tail.
+Voices 4
+Add complex as bell
+Set bell.Ratio to 2
+Set bell.Index to 0.36
+Add env as strike
+Set strike.Attack to 3 ms
+Set strike.Decay to 370 ms
+Set strike.Sustain to 14%
+Set strike.Release to 530 ms
+Set strike.Gain to 0.22
+Add filter as tone
+Set tone.Cutoff to 1400 Hz
+Set tone.Res to 0.27
+Add vca as amp
+Set amp.Level to 0.72
+Connect note.Pitch to bell.Pitch
+Connect note.Gate to strike.Gate
+Connect bell.Out to tone.In
+Connect tone.Out to amp.In
+Connect strike.Env to amp.CV
+Connect amp.Out to instrument
+Map note.Velocity to strike.Gain by 0.78
+Map note.Velocity to bell.Index by 0.13
+Map note.Accent to tone.Cutoff by 0.21
+Send A
+Add reverb as hall in A
+Set hall.Decay to 3.4 s
+Set hall.Mix to 100%
+Set strips.MainSendA to 24%
+Connect Ain.Stereo to hall.In
+Connect hall.Out to Aout.In

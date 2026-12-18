@@ -174,20 +174,6 @@
       "count": 3
     }
   },
-  "src/documents/agentGuide.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 1
-    },
-    "sonarjs/unused-import": {
-      "count": 1
-    }
-  },
   "src/documents/documents.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 21
@@ -1356,7 +1342,7 @@
       "count": 3
     },
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/no-nested-conditional": {
       "count": 4

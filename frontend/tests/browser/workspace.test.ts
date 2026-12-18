@@ -69,15 +69,20 @@ async function click(page: Page, ...selectors: string[]) {
 test("review a song, play through the worklet, edit sequence views and recover after reload", async () => {
   const page = await openEditor();
   try {
-    await click(
-      page,
-      "[data-do=files]",
-      "[data-f=text]",
-      "[data-f=song]",
-      "[data-f=review]",
-      "[data-apply]",
-      "[data-do=play]"
-    );
+    await click(page, "[data-do=files]", "[data-f=text]");
+    expect(await page.locator('a.fileLink[href="/agent-guide.txt"]').isVisible()).toBe(true);
+    const guide = await page.evaluate(async () => {
+      const response = await fetch("/agent-guide.txt");
+      return {
+        status: response.status,
+        type: response.headers.get("content-type"),
+        head: (await response.text()).slice(0, 32),
+      };
+    });
+    expect(guide.status).toBe(200);
+    expect(guide.type).toContain("text/plain");
+    expect(guide.head).toBe("VOLTAFLORA 1  /  AUTHORING GUIDE");
+    await click(page, "[data-f=song]", "[data-f=review]", "[data-apply]", "[data-do=play]");
     await page.waitForFunction(() => document.body.dataset.processor);
     if (
       engine === "firefox" &&

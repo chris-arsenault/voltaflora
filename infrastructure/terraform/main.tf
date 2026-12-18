@@ -38,8 +38,8 @@ module "frontend" {
   vpc            = module.ctx.vpc
   og_artifact    = module.ctx.og_server
 
-  # Serve samples, credits and Olos masks directly from the static origin.
-  static_asset_path_patterns = ["/audio/*", "/masks/*"]
+  # Serve plain-text guides, samples, credits and Olos masks directly from the static origin.
+  static_asset_path_patterns = ["*.txt", "/audio/*", "/masks/*"]
 
   og_config = {
     site_name = "Voltaflora"

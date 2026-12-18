@@ -14,7 +14,9 @@
 .fileKinds button:hover,.fileTabs button:hover{color:white}
 .fileInfo{font-size:13px;line-height:1.5;margin:9px 0 11px;color:#b2c2bf}
 .fileActions{flex-wrap:wrap;margin-bottom:10px}
-.fileActions button,.fileBottom button{font-size:13px}
+.fileActions button,.fileBottom button,.fileLink{font-size:13px}
+.fileLink{display:inline-flex;align-items:center;justify-content:center;border:1px solid #3a3e40;border-radius:6px;background:#25292b;color:inherit;text-decoration:none;min-height:28px;padding:0 8px;white-space:nowrap;font-weight:500}
+.fileLink:hover{background:#343a3a;color:white}
 .fileDesk small{color:#9dabab;font-size:11px}
 .fileLabel{display:grid;gap:8px;font-size:13px;margin:16px 0 12px;color:#b6c4c0}
 .fileLabel input:not([type=range]){width:100%;font-size:15px;min-height:40px;background:#101415;color:#f3f5f4}
@@ -24,7 +26,7 @@
 .fileContent :is(textarea,input):focus{outline:1px solid #76a48b}
 .fileStatus:not(:empty){margin-top:12px;font-size:13px;color:var(--mint);overflow-wrap:anywhere}
 .fileStatus.error{color:#ffb899}
-@media(max-width:540px){.fileDesk{padding:16px 12px}.fileKinds button{font-size:12px;padding:0 2px}.fileItem{padding:0 8px}.fileActions button{font-size:12px;padding-inline:8px}.fileActions .grow{display:none}}
+@media(max-width:540px){.fileDesk{padding:16px 12px}.fileKinds button{font-size:12px;padding:0 2px}.fileItem{padding:0 8px}.fileActions button,.fileLink{font-size:12px;padding-inline:8px}.fileActions .grow{display:none}}
 
 .patchDestination,.loadConfirm{--accent:#9df4bb}
 [data-accent=drum]{--accent:#ffbb86}

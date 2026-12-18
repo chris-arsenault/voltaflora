@@ -1,4 +1,5 @@
 import type { ModuleNode } from "../src/engine/model";
+import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { factory } from "../src/modules/modules";
@@ -87,7 +88,11 @@ test("invalid import diagnostics and atomic rejection", async () => {
   const { preset, Ensemble } = await import("../src/engine/ensemble");
   const { pollen } = await import("../src/modules/modules");
   const { describe, readDocument } = await import("../src/documents/recipe");
-  const { guide, sample, exampleProject } = await import("../src/documents/agentGuide");
+  const publicText = (name: string) =>
+    readFileSync(new URL("../public/" + name, import.meta.url), "utf8");
+  const guideText = publicText("agent-guide.txt");
+  const sample = publicText("example.patch.txt");
+  const exampleProject = publicText("example.project.txt");
   const { documentOf, fromLegacy, patchOf, partOf, prepare, labels } =
     await import("../src/documents/documents");
   const { put } = await import("../src/views/fileDesk");
@@ -163,7 +168,7 @@ test("invalid import diagnostics and atomic rejection", async () => {
   console.log(
     "Passed independent patch, sketch, notes and drums, preserved scratchpad and linked patterns, and same-name saves."
   );
-  assert.ok(guide().includes(sample) && guide().includes(exampleProject));
+  assert.ok(guideText.includes(sample) && guideText.includes(exampleProject));
   for (const old of [
     base,
     factory(),

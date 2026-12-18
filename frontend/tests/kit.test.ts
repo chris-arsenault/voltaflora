@@ -1,4 +1,5 @@
 import type { ModuleNode, Mapping } from "../src/engine/model";
+import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { make, types } from "../src/modules/modules";
@@ -75,7 +76,7 @@ test("modular kits, mixed pad voices, typed cross-patch events, chance, stereo s
   const { bloom } = await import("../src/library/sketch");
   const { prepare, documentOf } = await import("../src/documents/documents");
   const { readDocument, describe } = await import("../src/documents/recipe");
-  const { guide } = await import("../src/documents/agentGuide");
+  const guideText = readFileSync(new URL("../public/agent-guide.txt", import.meta.url), "utf8");
   const { removePad } = await import("../src/sequencing/drumPatterns");
   const { pcm, importSample } = await import("../src/modules/percussion");
   const { Ensemble } = await import("../src/engine/ensemble");
@@ -144,7 +145,7 @@ test("modular kits, mixed pad voices, typed cross-patch events, chance, stereo s
     assert.equal(describe(restored, "drums"), describe(song, "drums"));
     assert.ok(start(restored).bus.peak > 0);
   }
-  const example = guide()!.match(/Voltaflora kit 1 "Wire kit"[\s\S]*?\n\n/)![0];
+  const example = guideText.match(/Voltaflora kit 1 "Wire kit"[\s\S]*?\n\n/)![0];
   const loaded = prepare(song, readDocument(example)).g;
   assert.equal(loaded.kit.bus.wires.filter((w: any) => w[0] === "kit.Pair").length, 1);
   assert.deepEqual(documentOf(song, "sketch"), documentOf(loaded, "sketch"));
@@ -182,6 +183,12 @@ test("catalog coverage, compact note sockets, waveform handle targets, trim boun
       .filter((k) => !hidden.includes(k))
       .sort()
   );
+  const guideText = readFileSync(new URL("../public/agent-guide.txt", import.meta.url), "utf8");
+  for (const k of Object.keys(types).filter(
+    (id) => !["summer", "kit", "strips", "sendin", "sendout"].includes(id)
+  )) {
+    assert.match(guideText, new RegExp("^" + k + " — ", "m"));
+  }
   const song = bloom(),
     n = ensureKit(song).pads[0].patch.nodes.find((n: ModuleNode) => n.t === "sampler");
   assert.equal(pointAt(n, 26, 9, 430, 125), "Start");

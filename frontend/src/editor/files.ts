@@ -40,6 +40,12 @@ export function download(data: any, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+async function loadExample(kind: "patch" | "project") {
+  const response = await fetch("/example." + kind + ".txt");
+  if (!response.ok) throw Error("Could not load example " + kind + ".");
+  return response.text();
+}
+
 export async function renderWav() {
   try {
     await loadBanks(studioState.g, studioState.work);
@@ -207,6 +213,7 @@ export function fileDesk(
       dialog: dlg,
       modal,
       download,
+      example: loadExample,
       commit: loadDocument,
       renamed: (message: string) => {
         draw();

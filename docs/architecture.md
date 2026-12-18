@@ -32,14 +32,14 @@ For example, a base level of 0.25 plus velocity 0.8 at depth 0.65 gives 0.77. If
 
 - [documents.ts](../frontend/src/documents/documents.ts) defines what each save owns. Follow `documentOf` when exporting and `prepare` when importing. Test replacement against a populated session so unintended changes to other parts are visible.
 - [recipe.ts](../frontend/src/documents/recipe.ts) reads and writes the text format with [rackText.ts](../frontend/src/documents/rackText.ts) and [musicText.ts](../frontend/src/documents/musicText.ts). The UI calls the music document **Sequence**. Its serialized kind is still `sketch`. Keep that distinction when editing labels.
-- [agentGuide.ts](../frontend/src/documents/agentGuide.ts) builds the downloadable guide from the registry and supplies the built-in examples. Update format instructions there when adding syntax. A second hand-maintained socket catalog would drift.
+- [agent-guide.txt](../frontend/public/agent-guide.txt), [example.patch.txt](../frontend/public/example.patch.txt) and [example.project.txt](../frontend/public/example.project.txt) are served directly as static plain-text assets. Update `agent-guide.txt` when adding syntax or modules.
 - [fileDesk.ts](../frontend/src/views/fileDesk.ts) stores named saves under `voltaflora-library-1`. [recovery.ts](../frontend/src/documents/recovery.ts) maintains a separate working project under `voltaflora-scratch-1` with a 500 ms debounce. Failed restoration pauses automatic writes to protect the previous copy. Export current work before troubleshooting storage.
 
 ## Add a module
 
 1. Find a similar module in [modules.ts](../frontend/src/modules/modules.ts) or one of its imported families. Choose a stable type ID and declare the accepted input domains, output domains, parameter ranges, defaults, units and description. IDs and socket names appear in saved patches.
 2. Implement `prepare(ctx)` directly or supply the corresponding [kernel](../frontend/src/modules/kernels.ts). It returns a tick function. Read input cells through `r`, write output cells through `o`, read converted parameters from `p`, and keep DSP state in `s`. Use `sr` for sample-rate-dependent calculations. Allocate buffers during preparation and reuse them during rendering.
-3. Add the type to [catalog.ts](../frontend/src/components/catalog.ts). Check that the browser and generated agent guide expose it. If it needs a live display, trace [visualSpec.ts](../frontend/src/components/visualSpec.ts) through the worklet feed to [visualPanels.ts](../frontend/src/components/visualPanels.ts).
+3. Add the type to [catalog.ts](../frontend/src/components/catalog.ts) and [agent-guide.txt](../frontend/public/agent-guide.txt). If it needs a live display, trace [visualSpec.ts](../frontend/src/components/visualSpec.ts) through the worklet feed to [visualPanels.ts](../frontend/src/components/visualPanels.ts).
 4. Exercise an actual patch. Check rejected connections, overlapping notes and release tails, bypass, text export and reimport. For a shared effect, verify where voices sum. For a new factory patch, identify a connection whose removal should audibly change the result.
 
 ## Run the checks
@@ -71,6 +71,6 @@ The original engine and editor have extensive dynamic data and long functions. T
 
 ## Browser icons and link previews
 
-The Ahara website module serves the shared OG server's HTML at the site root. Terraform gives the server the Vite entry script, stylesheet and default preview metadata. There are no project-specific public URLs. The OG server uses static metadata without reading local songs. CloudFront serves `/assets/*` and `/audio/*` from the website bucket, including sample credits.
+The Ahara website module serves the shared OG server's HTML at the site root. Terraform gives the server the Vite entry script, stylesheet and default preview metadata. There are no project-specific public URLs. The OG server uses static metadata without reading local songs. CloudFront serves `*.txt`, `/assets/*`, `/audio/*` and `/masks/*` from the website bucket, including the agent guide and sample credits.
 
 Edit [favicon.svg](../frontend/public/favicon.svg) for the icon and [brand.ts](../frontend/brand.ts) for the 1200×630 preview artwork. From `frontend`, run `pnpm run brand` with Playwright Chromium and Red Hat Text installed, then commit the generated files under `public/`. The development page uses the same icon paths as Ahara's HTML. Keep the preview image path in [Terraform](../infrastructure/terraform/main.tf) in sync.

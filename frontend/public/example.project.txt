@@ -1,0 +1,43 @@
+Voltaflora project 1 "Steps at dusk"
+Master volume 0.6
+Patch "Lantern"
+Voices 4
+Add osc as lead
+Set lead.Wave to Tri
+Add env
+Add vca
+Connect note.Pitch to lead.Pitch
+Connect note.Gate to env.Gate
+Connect lead.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+Map note.Velocity to vca.Level by 0.55
+Set vca.Level to 0.35
+
+Sketch "Dusk"
+Bars 2
+Tempo 110
+Meter 4/4
+Swing "16th swing" at 56
+Instrument order 1 1
+Pattern 1
+Play D3 at 0 for 3 velocity 0.84 accent
+Play A3 at 3 for 1 velocity 0.56 staccato
+Play C4 at 6 for 2 velocity 0.7
+Play F4 at 9 for 5 velocity 0.68 with {"slides":[[0.5,0],[1,-2]]}
+Pad 1 plays kick on 1/16
+Pad 2 plays snare on 1/16
+Pad 3 plays hat on 1/16
+Drum order 1 2
+Beat 1
+Hits 1 at 0 6 10
+Hits 2 at 4 12
+Hits 3 at 2 6 10 14
+Beat 2
+Hits 1 at 0 7 10
+Hits 2 at 4 12
+Hits 3 at 2 6 10
+Hit 3 at 14 velocity 0.6 chance 85 ratchets 3
+Scratchpad
+Play D3 at 0 for 6
+Play A3 at 8 for 6

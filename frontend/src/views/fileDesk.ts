@@ -16,7 +16,6 @@ import {
   prepare,
 } from "../documents/documents";
 import { readDocument, describe } from "../documents/recipe";
-import { guide, sample, exampleProject } from "../documents/agentGuide";
 import { bloom, copperBells } from "../library/sketch";
 import { preset } from "../engine/ensemble";
 import { factory, pollen } from "../modules/modules";
@@ -122,7 +121,7 @@ const metric = (g: Session, k: any) => {
   );
 };
 export function files(api: any, mode = "open", kind = "patch") {
-  const { g, alternate, bank, dialog, modal, download, commit, renamed, wav } = api;
+  const { g, alternate, bank, dialog, modal, download, example, commit, renamed, wav } = api;
   const { padIndex = null, patchOnly } = api;
   const pad = Number.isInteger(padIndex) ? g.kit.pads[padIndex] : null;
   let items: any[] = [],
@@ -234,9 +233,23 @@ export function files(api: any, mode = "open", kind = "patch") {
       draft = textSource();
       draftKind = kind;
     }
-    return `<div class="fileActions">${button("guide", "Download agent guide")}${button("sample", "Example patch")}${patchOnly ? "" : button("song", "Example project")}<div class="grow"></div>${button("reset", "Current " + kind, "ghost")}</div>
+    return `<div class="fileActions"><a class="fileLink" href="/agent-guide.txt" target="_blank" rel="noopener">Agent guide</a>${button("sample", "Example patch")}${patchOnly ? "" : button("song", "Example project")}<div class="grow"></div>${button("reset", "Current " + kind, "ghost")}</div>
    <textarea aria-label="Voltaflora text" spellcheck="false" placeholder='Voltaflora patch 1 "My sound"'>${safe(draft)}</textarea>
    <div class="fileActions">${button("review", "Review import", "primary")}${button("copy", "Copy text")}${button("draft", "Download draft")}<div class="grow"></div></div>`;
+  }
+  async function loadDraft(target: "patch" | "project") {
+    for (const control of dialog.querySelectorAll("textarea, .fileActions button"))
+      control.disabled = true;
+    try {
+      const text = await example(target);
+      if (!dialog.open || $(".fileContent") !== container) return;
+      kind = draftKind = target;
+      draft = text;
+      render();
+    } catch (error) {
+      if (dialog.open && $(".fileContent") === container) render();
+      throw error;
+    }
   }
   function review(doc: any, presetName?: any) {
     const kinds = available(doc);
@@ -385,19 +398,13 @@ export function files(api: any, mode = "open", kind = "patch") {
         render();
         $("textarea").focus();
         return;
-      case "guide":
-        download(guide(), "Voltaflora-Agent-Guide.txt", "text/plain;charset=utf-8");
-        return;
       case "reset":
         draft = textSource();
         render();
         return;
       case "sample":
       case "song":
-        kind = draftKind = cmd === "sample" ? "patch" : "project";
-        draft = cmd === "sample" ? sample : exampleProject;
-        render();
-        return;
+        return loadDraft(cmd === "sample" ? "patch" : "project");
       case "copy":
         try {
           await navigator.clipboard.writeText(draft);
