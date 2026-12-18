@@ -68,3 +68,9 @@ The unit suites exercise the engine outside the browser. For an editor or workle
 The TypeScript compiler runs with strict checking. React renders the workspace, transport, scratchpad controls, swing selector and sound browsers. Existing rack, sequencer, dialog and canvas interactions retain their imperative implementations.
 
 The original engine and editor have extensive dynamic data and long functions. The migration records outstanding lint violations by file and rule in [the ESLint baseline](../frontend/eslint-suppressions.json). ESLint fails if a count increases or becomes stale. Run `pnpm --dir frontend exec eslint . --prune-suppressions` after removing violations. The initial baseline leaves type coverage and the Ahara complexity limits as follow-up work. The new React components, library transfer code, browser journeys and compatibility tests have no baseline entries.
+
+## Browser icons and link previews
+
+The Ahara website module serves the shared OG server's HTML at the site root. Terraform gives the server the Vite entry script, stylesheet and default preview metadata. There are no project-specific public URLs. The OG server uses static metadata without reading local songs. CloudFront serves `/assets/*` and `/audio/*` from the website bucket, including sample credits.
+
+Edit [favicon.svg](../frontend/public/favicon.svg) for the icon and [brand.ts](../frontend/brand.ts) for the 1200×630 preview artwork. From `frontend`, run `pnpm run brand` with Playwright Chromium and Red Hat Text installed, then commit the generated files under `public/`. The development page uses the same icon paths as Ahara's HTML. Keep the preview image path in [Terraform](../infrastructure/terraform/main.tf) in sync.

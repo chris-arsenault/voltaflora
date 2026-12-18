@@ -24,14 +24,31 @@ provider "aws" {
   }
 }
 
+module "ctx" {
+  source = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/platform-context"
+}
+
 module "frontend" {
   source         = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/website"
   prefix         = "voltaflora"
   hostname       = "voltaflora.ahara.io"
   site_directory = "${path.module}/../../frontend/dist"
-  # Public recordings need no dedicated KMS key. Fail missing worklets and samples with HTTP errors.
-  encrypt      = false
-  spa_fallback = false
+  encrypt        = false
+  spa_fallback   = false
+  vpc            = module.ctx.vpc
+  og_artifact    = module.ctx.og_server
+
+  # The HTML origin must never answer sample or credit requests.
+  static_asset_path_patterns = ["/audio/*"]
+
+  og_config = {
+    site_name = "Voltaflora"
+    defaults = {
+      title       = "Modular Synthesizer & Sequencer"
+      description = "Build a synth from scratch, patch effects and sequence melodies and drums in your browser with Voltaflora."
+      image       = "/voltaflora-share.png"
+    }
+  }
 }
 
 output "url" {
