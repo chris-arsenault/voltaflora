@@ -338,7 +338,12 @@ const sampler = {
     };
   },
 };
-function drum(name: string, i: any) {
+const drumDefaults = [450, 270, 150],
+  drumScales = [450, 270, 90],
+  drumMaxTimes = [1.45, 0.9, 0.28];
+function drum(name: string, i: number) {
+  const timeScale = drumScales[i],
+    maxTime = drumMaxTimes[i];
   return {
     name,
     color: "#ffb486",
@@ -349,26 +354,36 @@ function drum(name: string, i: any) {
     pitched: true,
     params: {
       Tune: [-24, 24, 0, "st"],
-      Decay: [10, 1500, [450, 270, 150][i], "ms"],
+      Decay: [10, 1500, drumDefaults[i], "ms"],
       Sweep: [0, 36, 0, "st"],
       Drive: [1, 8, 1, "×"],
     },
     prepare({ o, r, s, p, sr }: KernelContext) {
+      let lastKey = Number.NaN,
+        baseStep = 0;
       return () => {
         const high = r.Trigger.v > 0;
         if (high && !s.high) {
-          s.age = 0;
-          s.phase = 0;
+          s.age = s.phase = 0;
           s.velocity = r.Velocity.v;
         }
         s.high = high;
-        if (!(s.age < 3)) {
+        const t = s.age,
+          time = t < 3 ? (t * timeScale) / p.Decay : maxTime;
+        if (!(t < 3) || time >= maxTime) {
+          s.age = 3;
           o.Out.v = 0;
           return;
         }
-        const t = s.age;
-        s.phase += 2 ** ((r.Pitch.v - 36 + p.Tune + p.Sweep * Math.exp(-70 * t)) / 12) / sr;
-        const time = (t * [450, 270, 90][i]) / p.Decay;
+        const key = r.Pitch.v - 36 + p.Tune;
+        if (p.Sweep && t < 0.28) s.phase += 2 ** ((key + p.Sweep * Math.exp(-70 * t)) / 12) / sr;
+        else {
+          if (key !== lastKey) {
+            lastKey = key;
+            baseStep = 2 ** (key / 12) / sr;
+          }
+          s.phase += baseStep;
+        }
         o.Out.v =
           Math.tanh(p.Drive * timbre(i, time, Math.random() * 2 - 1, s.phase / (time || 1))) *
           s.velocity;

@@ -17,7 +17,8 @@ function random(s: any) {
 function reset(s: any, value: any) {
   s.random = Math.imul(value, 2654435761) >>> 0 || 1;
 }
-function shape(x: number, bend: any) {
+function shape(x: number, bend: number) {
+  if (bend === 0) return 1 - (1 - x);
   return bend > 0 ? x ** (1 + 3 * bend) : 1 - (1 - x) ** (1 - 3 * bend);
 }
 function slope({ o, r, p, s, sr, host }: KernelContext) {
@@ -47,10 +48,12 @@ function slope({ o, r, p, s, sr, host }: KernelContext) {
       }
     } else {
       const diff = clamp(r.In.v, -1, 1) - s.level;
-      const rate = step / (diff > 0 ? p.Rise : p.Fall);
-      s.level +=
-        Math.sign(diff) *
-        Math.min(Math.abs(diff), rate * Math.max(0.03, 1 + p.Bend * (1 - 2 * Math.abs(diff))));
+      if (diff !== 0) {
+        const rate = step / (diff > 0 ? p.Rise : p.Fall);
+        s.level +=
+          Math.sign(diff) *
+          Math.min(Math.abs(diff), rate * Math.max(0.03, 1 + p.Bend * (1 - 2 * Math.abs(diff))));
+      }
     }
     o.Out.v = s.level;
     o.Inv.v = -s.level;

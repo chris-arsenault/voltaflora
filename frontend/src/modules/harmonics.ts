@@ -44,18 +44,39 @@ function source(name: string, description: string, params: any, jacks: any, prep
     prepare(ctx: any) {
       const { s, p, r, o, sr } = ctx,
         tick = prepare(ctx);
+      let lastPitch = NaN,
+        hz = 0,
+        step = 0;
       return () => {
         const high = r.Sync.v > 0;
         if (high && !s.high) s.a = 0;
-        const hz = clamp(440 * 2 ** ((r.Pitch.v + p.Tune - 69) / 12), 5, sr * 0.45);
+        const pitch = r.Pitch.v + p.Tune;
+        if (pitch !== lastPitch) {
+          lastPitch = pitch;
+          hz = clamp(440 * 2 ** ((pitch - 69) / 12), 5, sr * 0.45);
+          step = hz / sr;
+        }
         s.sync = high && !s.high;
         s.high = high;
-        o.Out.v = tick(s.a, hz / sr, hz);
-        s.a = (s.a + hz / sr) % 1;
+        o.Out.v = tick(s.a, step, hz);
+        s.a = (s.a + step) % 1;
       };
     },
   };
 }
+const pdTableSize = 16384;
+const pdSinTable = Float64Array.from({ length: pdTableSize + 1 }, (_, i) =>
+  Math.sin((tau * i) / pdTableSize)
+);
+function fastSinTurns(turns: number): number {
+  const u = (turns - Math.floor(turns)) * pdTableSize;
+  const idx = u | 0;
+  return pdSinTable[idx] + (pdSinTable[idx + 1] - pdSinTable[idx]) * (u - idx);
+}
+function fastCosTurns(turns: number): number {
+  return fastSinTurns(turns + 0.25);
+}
+
 const v = (p: any, r: any, k: any) => clamp(p[k] + r[k].v);
 export const harmonics = {
   vector: source(
@@ -83,20 +104,28 @@ export const harmonics = {
     "Warp the phase of a cosine through a moving breakpoint. Resonance adds a synced sweep.",
     { Bend: u(0.32), Resonance: u(0.2), Sweep: [1, 16, 4, "×"] },
     ["Bend", "Resonance"],
-    ({ p, r }: any) =>
-      (t: any, d: number) => {
-        const m = 0.5 + (v(p, r, "Bend") - 0.5) * 0.94 * (1 - 2 * d),
-          mix = v(p, r, "Resonance");
+    ({ p, r }: any) => {
+      const inBend = r.Bend,
+        inRes = r.Resonance;
+      return (t: number, d: number) => {
+        const bend = clamp(p.Bend + inBend.v);
+        const m = 0.5 + (bend - 0.5) * 0.94 * (1 - 2 * d);
+        const mix = clamp(p.Resonance + inRes.v);
+        const dry = 1 - mix;
+        const invM = 0.5 / m;
+        const inv1M = 0.5 / (1 - m);
+        const sweep = Math.min(p.Sweep, 0.44 / d);
+        const stepQuarter = d * 0.25;
         let out = 0;
         for (let i = 0; i < 4; i++) {
-          const x = (t + d * i * 0.25) % 1,
-            a = x < m ? (0.5 * x) / m : 0.5 + (0.5 * (x - m)) / (1 - m);
-          out +=
-            (1 - mix) * Math.cos(tau * a) +
-            mix * Math.sin(tau * x * Math.min(p.Sweep, 0.44 / d)) * (1 - x);
+          const raw = t + stepQuarter * i;
+          const x = raw >= 1 ? raw - 1 : raw;
+          const a = x < m ? x * invM : 0.5 + (x - m) * inv1M;
+          out += dry * fastCosTurns(a) + mix * fastSinTurns(x * sweep) * (1 - x);
         }
         return out * 0.22;
-      }
+      };
+    }
   ),
   additive: source(
     "Additive",
@@ -155,27 +184,72 @@ export const harmonics = {
       F3: [-1000, 2500, 0, "Hz"],
     },
     ["Vowel", "Width", "Brightness"],
-    ({ p, r, s }: any) =>
-      (t: number, d: number, f: number) => {
-        const a = (s.vowel = v(p, r, "Vowel") * 4),
-          i = Math.min(3, Math.floor(a)),
-          b = v(p, r, "Brightness"),
-          width = v(p, r, "Width");
-        let out = 0.2 * Math.sin(tau * t);
+    ({ p, r, s }: any) => {
+      const inVowel = r.Vowel,
+        inBright = r.Brightness,
+        inWidth = r.Width;
+      const ks = new Float64Array(3),
+        mixes = new Float64Array(3),
+        gains = new Float64Array(3),
+        cuts = new Float64Array(3),
+        offsets = new Float64Array(3);
+      let lastA = NaN,
+        lastB = NaN,
+        lastF = NaN,
+        lastF1 = NaN,
+        lastF2 = NaN,
+        lastF3 = NaN;
+      function updateFormants(a: number, b: number, d: number, f: number): void {
+        lastA = a;
+        lastB = b;
+        lastF = f;
+        lastF1 = p.F1;
+        lastF2 = p.F2;
+        lastF3 = p.F3;
+        offsets[0] = lastF1;
+        offsets[1] = lastF2;
+        offsets[2] = lastF3;
+        const i = Math.min(3, Math.floor(a)),
+          frac = a - i,
+          row0 = vowel[i],
+          row1 = vowel[i + 1];
         for (let j = 0; j < 3; j++) {
-          const hz = Math.max(
-            90,
-            vowel[i][j] + (a - i) * (vowel[i + 1][j] - vowel[i][j]) + p["F" + (j + 1)]
-          );
+          const hz = Math.max(90, row0[j] + frac * (row1[j] - row0[j]) + offsets[j]);
           const center = Math.max(1, hz / f),
-            k = Math.floor(center),
-            mix = center - k;
-          out +=
-            ((1 - mix) * Math.sin(tau * t * k) + mix * Math.sin(tau * t * (k + 1))) *
-            ((0.68 * (j ? b : 1)) / (1 + j * 0.28)) *
-            clamp((0.46 - (k + 1) * d) * 20);
+            k = Math.floor(center);
+          ks[j] = k;
+          mixes[j] = center - k;
+          gains[j] = (0.68 * (j ? b : 1)) / (1 + j * 0.28);
+          cuts[j] = clamp((0.46 - (k + 1) * d) * 20);
         }
-        return Math.tanh(out * (1 + width * Math.cos(tau * t)));
       }
+      return (t: number, d: number, f: number) => {
+        const a = clamp(p.Vowel + inVowel.v) * 4,
+          b = clamp(p.Brightness + inBright.v),
+          width = clamp(p.Width + inWidth.v);
+        s.vowel = a;
+        if (
+          a !== lastA ||
+          b !== lastB ||
+          f !== lastF ||
+          p.F1 !== lastF1 ||
+          p.F2 !== lastF2 ||
+          p.F3 !== lastF3
+        ) {
+          updateFormants(a, b, d, f);
+        }
+        const phase = tau * t;
+        let out = 0.2 * Math.sin(phase);
+        for (let j = 0; j < 3; j++) {
+          const cut = cuts[j];
+          if (cut === 0) continue;
+          const k = ks[j],
+            mix = mixes[j];
+          out +=
+            ((1 - mix) * Math.sin(phase * k) + mix * Math.sin(phase * (k + 1))) * gains[j] * cut;
+        }
+        return Math.tanh(out * (1 + width * Math.cos(phase)));
+      };
+    }
   ),
 };

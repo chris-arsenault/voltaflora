@@ -10,6 +10,7 @@ import { toast } from "./dom";
 import { sequence } from "../views/patternStrip";
 import { composer } from "./scratchpad";
 import { clampActiveInstrument } from "./selection";
+import { healthMonitor, reportProcessorCrash, reportSuspendedContext } from "./audioHealth";
 
 export const publisher = new Publisher();
 
@@ -20,6 +21,17 @@ export async function ensureAudio() {
       await studioState.ctx.audioWorklet.addModule(processorUrl);
       studioState.work = new AudioWorkletNode(studioState.ctx, "voltaflora", {
         outputChannelCount: [2],
+      });
+      healthMonitor.clearFault("processorerror");
+      studioState.work.addEventListener("processorerror", () => {
+        studioState.run = false;
+        studioState.audioReady = null;
+        studioState.work = undefined;
+        const failedCtx = studioState.ctx;
+        studioState.ctx = undefined;
+        void failedCtx?.close().catch(() => {});
+        reportProcessorCrash();
+        transport();
       });
       studioState.work.connect(studioState.ctx.destination);
       studioState.work.port.onmessage = (e) => {
@@ -61,6 +73,11 @@ export async function play(reset = false) {
   ++studioState.previewSerial;
   try {
     await ensureAudio();
+    if (studioState.run && studioState.ctx && studioState.ctx.state !== "running") {
+      reportSuspendedContext(studioState.ctx.state);
+    } else if (studioState.ctx?.state === "running") {
+      healthMonitor.clearFault("suspended");
+    }
     studioState.work!.port.postMessage({ mode: studioState.mode, run: studioState.run, reset });
     transport();
   } catch (e: any) {

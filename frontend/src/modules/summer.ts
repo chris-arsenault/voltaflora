@@ -15,17 +15,42 @@ function inlet({ family, n, r, host }: any, key: string) {
       pair.r = stereo ? input.r || 0 : input.v;
       return pair;
     };
+  let cachedSize = 0,
+    norm = 1;
+  if (stereo) {
+    return () => {
+      if (family.size !== cachedSize) {
+        cachedSize = family.size;
+        norm = Math.sqrt(cachedSize);
+      }
+      let l = 0,
+        r = 0;
+      for (let i = 0; i < cachedSize; i++) {
+        const h = family.stacks[i];
+        const s = h.signals[src];
+        l += (s.l || 0) * h.left;
+        r += (s.r || 0) * h.right;
+      }
+      pair.l = l / norm;
+      pair.r = r / norm;
+      return pair;
+    };
+  }
   return () => {
+    if (family.size !== cachedSize) {
+      cachedSize = family.size;
+      norm = Math.sqrt(cachedSize);
+    }
     let l = 0,
       r = 0;
-    for (let i = 0; i < family.size; i++) {
-      const h = family.stacks[i],
-        s = h.signals[src];
-      l += (stereo ? s.l || 0 : s.v) * h.left;
-      r += (stereo ? s.r || 0 : s.v) * h.right;
+    for (let i = 0; i < cachedSize; i++) {
+      const h = family.stacks[i];
+      const v = h.signals[src].v;
+      l += v * h.left;
+      r += v * h.right;
     }
-    pair.l = l / Math.sqrt(family.size);
-    pair.r = r / Math.sqrt(family.size);
+    pair.l = l / norm;
+    pair.r = r / norm;
     return pair;
   };
 }
@@ -91,23 +116,52 @@ function sourceReader(ctx: KernelContext, key: string): () => StereoPair {
   };
 }
 const sendGain = [0, 1, 0, "sendGain"];
-function peakPair(host: any, key: string) {
+function defMeter(
+  meters: Record<string, number>,
+  key: string,
+  get: () => number,
+  set: (v: number) => void
+) {
+  Object.defineProperty(meters, key, { enumerable: true, configurable: true, get, set });
+}
+function peakPair(host: { meters?: Record<string, number> }, key: string) {
   const meters = (host.meters ??= {}),
-    left = key + "L",
-    right = key + "R";
-  return (l: any, r: any) => {
-    meters[left] = Math.max(Math.abs(l), (meters[left] || 0) * 0.9997);
-    meters[right] = Math.max(Math.abs(r), (meters[right] || 0) * 0.9997);
+    lKey = key + "L",
+    rKey = key + "R";
+  let lPeak = meters[lKey] || 0,
+    rPeak = meters[rKey] || 0;
+  defMeter(
+    meters,
+    lKey,
+    () => lPeak,
+    (v) => (lPeak = v)
+  );
+  defMeter(
+    meters,
+    rKey,
+    () => rPeak,
+    (v) => (rPeak = v)
+  );
+  return (l: number, r: number) => {
+    lPeak = Math.max(Math.abs(l), lPeak * 0.9997);
+    rPeak = Math.max(Math.abs(r), rPeak * 0.9997);
   };
 }
 function channel(ctx: any, key: string) {
-  const meter = peakPair(ctx.host, "in" + key);
-  const read = sourceReader(ctx, key),
+  const meter = peakPair(ctx.host, "in" + key),
+    read = sourceReader(ctx, key),
     c: Record<string, any> = { l: 0, r: 0 },
-    p = ctx.p;
-  const meters = (ctx.host.meters ??= {});
-  const level = key + "Vol",
+    p = ctx.p,
+    meters = ctx.host.meters,
+    level = key + "Vol",
     panKey = key + "Pan";
+  let outPeak = meters[key] || 0;
+  defMeter(
+    meters,
+    key,
+    () => outPeak,
+    (v) => (outPeak = v)
+  );
   return () => {
     const pair = read(),
       x = p[panKey],
@@ -119,7 +173,7 @@ function channel(ctx: any, key: string) {
     }
     c.l = v * (pair.l * c.ll + pair.r * c.rl);
     c.r = v * (pair.r * c.rr + pair.l * c.lr);
-    meters[key] = Math.max(Math.abs(c.l), Math.abs(c.r), (meters[key] || 0) * 0.9997);
+    outPeak = Math.max(Math.abs(c.l), Math.abs(c.r), outPeak * 0.9997);
     return c;
   };
 }
@@ -152,11 +206,32 @@ export const busTypes = {
     },
     prepare(ctx: any) {
       const { o, p, n } = ctx;
-      const strips = activeSources(n).map((k) => ({
-        read: channel(ctx, k),
-        dry: o[k + "Dry"],
-        taps: (n.channels || []).map((bus: any) => ({ out: o[k + bus], key: k + "Send" + bus })),
-      }));
+      const allStrips = activeSources(n).map((k) => {
+        const instIdx = sourceInstrumentIndex(k);
+        const hasWire = Boolean(ctx.family?.inputs?.has(n.id + "." + k));
+        const live = hasWire || instIdx >= 1;
+        const read = channel(ctx, k);
+        const dry = o[k + "Dry"];
+        const taps = (n.channels || []).map((bus: any) => ({
+          out: o[k + bus],
+          key: k + "Send" + bus,
+        }));
+        if (!live) {
+          put(dry, 0, 0);
+          for (const tap of taps) put(tap.out, 0, 0);
+        }
+        return { live, read, dry, taps };
+      });
+      const strips = allStrips.filter((s) => s.live);
+      if (!strips.length) return () => {};
+      if (strips.length === 1 && !strips[0].taps.length) {
+        const read0 = strips[0].read,
+          dry0 = strips[0].dry;
+        return () => {
+          const c = read0();
+          put(dry0, c.l, c.r);
+        };
+      }
       return () => {
         for (let i = 0; i < strips.length; i++) {
           const strip = strips[i],

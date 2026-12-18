@@ -7,11 +7,11 @@ import { bindHints } from "../components/hints";
 import { watchCable, cables } from "./connections";
 import { active } from "./selection";
 import { $, main } from "./dom";
-import { activeDisplay } from "./samplePanel";
+import { activeDisplay, requestDisplay } from "./samplePanel";
 import { pitchLabel } from "../components/visualPanels";
 import { initLocks } from "../documents/validation";
 import { draw } from "./draw";
-import { animate } from "./animation";
+import { animate, paint } from "./animation";
 import { installActions } from "./installActions";
 import { installControls } from "./installControls";
 import { installPointer } from "./installPointer";
@@ -78,7 +78,24 @@ document.addEventListener("visibilitychange", () => {
 
 requestAnimationFrame(animate);
 
-new ResizeObserver(() => cables()).observe(main);
+let scrollFrame = 0;
+main.addEventListener(
+  "scroll",
+  () => {
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      requestDisplay();
+      if (studioState.tab === "Rack") paint(true);
+    });
+  },
+  { passive: true }
+);
+
+new ResizeObserver(() => {
+  cables();
+  requestDisplay();
+}).observe(main);
 
 new ResizeObserver(() =>
   document.body.style.setProperty("--scratchHeight", $("footer").offsetHeight + "px")

@@ -22,48 +22,191 @@ export const filterParams = {
 export const delayParams = { Type: [0, 2, 0, "echoMode", 1], Age: [0, 1, 0.42, "%"] };
 export const filterDescription =
   "Select low, band, high, notch, peak or four-pole ladder on Out. Drive adds saturation. Bias shifts its symmetry. CV spans five octaves.";
-export function filterCell(state: any, p: any, sr: number) {
-  const stages = (state.ladder ??= new Float64Array(4));
+interface FilterCache {
+  cutoff: number;
+  cv: number;
+  amount: number;
+  target: number;
+  svfCut: number;
+  svfG: number;
+  ladderCut: number;
+  ladderG: number;
+  ladderG4: number;
+  bias: number;
+  biasTanh: number;
+}
+
+interface FilterAuxFlags {
+  high: boolean;
+  band: boolean;
+  notch: boolean;
+  outHigh?: { v: number; tapped?: boolean };
+  outBand?: { v: number; tapped?: boolean };
+  outNotch?: { v: number; tapped?: boolean };
+}
+
+function createFilterCache(): FilterCache {
+  return {
+    cutoff: NaN,
+    cv: NaN,
+    amount: NaN,
+    target: 0,
+    svfCut: NaN,
+    svfG: 0,
+    ladderCut: NaN,
+    ladderG: 0,
+    ladderG4: 0,
+    bias: NaN,
+    biasTanh: 0,
+  };
+}
+
+function stepFilterCutoff(
+  state: Record<string, number>,
+  cutoff: number,
+  cv: number,
+  amount: number,
+  slew: number,
+  sr: number,
+  cache: FilterCache
+): number {
+  if (cutoff !== cache.cutoff || cv !== cache.cv || amount !== cache.amount) {
+    cache.cutoff = cutoff;
+    cache.cv = cv;
+    cache.amount = amount;
+    const factor = cv === 0 || amount === 0 ? 1 : 2 ** (cv * 5 * amount);
+    cache.target = clamp(cutoff * factor, 20, sr * 0.43);
+  }
+  state.cut += slew * (cache.target - state.cut);
+  return state.cut;
+}
+
+function saturateFilterInput(
+  input: number,
+  drive: number,
+  bias: number,
+  cache: FilterCache
+): number {
+  if (!drive && !bias) return input;
+  if (bias !== cache.bias) {
+    cache.bias = bias;
+    cache.biasTanh = Math.tanh(bias);
+  }
+  const gain = 1 + 8 * drive * drive;
+  return (Math.tanh(gain * input + bias) - cache.biasTanh) * (1 + 0.45 * drive);
+}
+
+function runLadderStages(
+  stages: Float64Array,
+  input: number,
+  G: number,
+  G4: number,
+  res: number
+): number {
+  const tail = (1 - G) * (((stages[0] * G + stages[1]) * G + stages[2]) * G + stages[3]);
+  let v = Math.tanh((input - res * tail) / (1 + res * G4));
+  for (let i = 0; i < 4; i++) {
+    const delta = G * (v - stages[i]);
+    v = stages[i] + delta;
+    stages[i] = v + delta;
+    if (i < 3) v = Math.tanh(v);
+  }
+  return v;
+}
+
+function evalLadderMode(
+  stages: Float64Array,
+  x: number,
+  prev: number,
+  cut: number,
+  resParam: number,
+  sr: number,
+  cache: FilterCache
+): number {
+  if (cut !== cache.ladderCut) {
+    cache.ladderCut = cut;
+    const k = Math.tan((Math.PI * 0.5 * cut) / sr);
+    const G = k / (1 + k);
+    cache.ladderG = G;
+    cache.ladderG4 = G ** 4;
+  }
+  const G = cache.ladderG;
+  const G4 = cache.ladderG4;
+  const res = 3.98 * resParam;
+  const mid = runLadderStages(stages, (x + prev) * 0.5, G, G4, res);
+  return (mid + runLadderStages(stages, x, G, G4, res)) * (0.5 + 0.31 * res);
+}
+
+function collectGeneratorSources(
+  used: Set<string>,
+  list: Array<Record<string, unknown> | undefined>
+): void {
+  for (const gen of list) {
+    if (!gen) continue;
+    for (const src of Object.values(gen)) {
+      if (typeof src === "string") used.add(src);
+    }
+  }
+}
+
+function collectGraphSources(g: KernelContext["host"]["g"]): Set<string> | null {
+  if (!g || !Array.isArray(g.wires)) return null;
+  const used = new Set<string>();
+  for (const [src] of g.wires) used.add(src);
+  for (const m of g.mods ?? []) {
+    used.add(m.src);
+    if (m.via) used.add(m.via);
+  }
+  collectGeneratorSources(used, [g.generator, ...(g.generators ?? [])]);
+  return used;
+}
+
+function usedFilterAux(host: KernelContext["host"], nodeId: string) {
+  const used = collectGraphSources(host?.g);
+  if (!used) return { high: true, band: true, notch: true };
+  return {
+    high: used.has(nodeId + ".High"),
+    band: used.has(nodeId + ".Band"),
+    notch: used.has(nodeId + ".Notch"),
+  };
+}
+
+export function filterCell(state: any, p: any, sr: number, aux?: FilterAuxFlags) {
+  const stages: Float64Array = (state.ladder ??= new Float64Array(4));
   const slew = 1 - Math.exp(-480 / sr);
+  const cache = createFilterCache();
   state.cut ??= p.Cutoff;
   state.prev ??= 0;
   state.ic1 ??= 0;
   state.ic2 ??= 0;
-  // Two substeps and a delay-free linear feedback estimate keep the
-  // resonant ladder controllable near the top of the cutoff range.
-  function ladder(input: any, G: any, res: any) {
-    const tail = (1 - G) * (((stages[0] * G + stages[1]) * G + stages[2]) * G + stages[3]);
-    let v = Math.tanh((input - res * tail) / (1 + res * G ** 4));
-    for (let i = 0; i < 4; i++) {
-      const delta = G * (v - stages[i]);
-      v = stages[i] + delta;
-      stages[i] = v + delta;
-      if (i < 3) v = Math.tanh(v);
-    }
-    return v;
-  }
   return (input: any, cv = 0) => {
-    const cut = (state.cut +=
-      slew * (clamp(p.Cutoff * 2 ** (cv * 5 * (p.Amount ?? 0)), 20, sr * 0.43) - state.cut));
-    const drive = p.Drive ?? 0,
-      bias = (p.Bias ?? 0) * 0.65,
-      gain = 1 + 8 * drive * drive;
-    const x =
-      drive || bias
-        ? (Math.tanh(gain * input + bias) - Math.tanh(bias)) * (1 + 0.45 * drive)
-        : input;
-    const g = Math.tan((Math.PI * cut) / sr),
+    const cut = stepFilterCutoff(state, p.Cutoff, cv, p.Amount ?? 0, slew, sr, cache);
+    const x = saturateFilterInput(input, p.Drive ?? 0, (p.Bias ?? 0) * 0.65, cache);
+    const mode = p.Mode;
+    const needHigh = Boolean(mode === 2 || aux?.high || aux?.outHigh?.tapped);
+    const needBand = Boolean(mode === 1 || aux?.band || aux?.outBand?.tapped);
+    const needNotch = Boolean(mode === 3 || aux?.notch || aux?.outNotch?.tapped);
+    if (mode === 5 && !needHigh && !needBand && !needNotch) {
+      const out = evalLadderMode(stages, x, state.prev, cut, p.Res, sr, cache);
+      state.prev = x;
+      return out;
+    }
+    if (cut !== cache.svfCut) {
+      cache.svfCut = cut;
+      cache.svfG = Math.tan((Math.PI * cut) / sr);
+    }
+    const g = cache.svfG,
       q = 2 - 1.94 * p.Res;
     const a = (state.ic1 + g * (x - state.ic2)) / (1 + g * (g + q)),
       b = state.ic2 + g * a;
     state.ic1 = 2 * a - state.ic1;
     state.ic2 = 2 * b - state.ic2;
     const hi = x - q * a - b;
-    state.high = Math.tanh(hi);
-    state.band = Math.tanh(a);
-    state.notch = Math.tanh(hi + b);
-    let out;
-    switch (p.Mode) {
+    if (needHigh) state.high = Math.tanh(hi);
+    if (needBand) state.band = Math.tanh(a);
+    if (needNotch) state.notch = Math.tanh(hi + b);
+    let out: number;
+    switch (mode) {
       case 1:
         out = state.band;
         break;
@@ -76,14 +219,9 @@ export function filterCell(state: any, p: any, sr: number) {
       case 4:
         out = Math.tanh(b - hi);
         break;
-      case 5: {
-        const k = Math.tan((Math.PI * 0.5 * cut) / sr),
-          G = k / (1 + k),
-          res = 3.98 * p.Res;
-        const mid = ladder((x + state.prev) * 0.5, G, res);
-        out = (mid + ladder(x, G, res)) * (0.5 + 0.31 * res);
+      case 5:
+        out = evalLadderMode(stages, x, state.prev, cut, p.Res, sr, cache);
         break;
-      }
       default:
         out = Math.tanh(b);
     }
@@ -91,13 +229,20 @@ export function filterCell(state: any, p: any, sr: number) {
     return out;
   };
 }
-export function monoFilter({ s, p, sr, o, r }: KernelContext) {
-  const process = filterCell(s, p, sr);
+export function monoFilter({ s, p, sr, o, r, n, host }: KernelContext) {
+  const flags = usedFilterAux(host, n.id);
+  const aux: FilterAuxFlags = {
+    ...flags,
+    outHigh: o.High,
+    outBand: o.Band,
+    outNotch: o.Notch,
+  };
+  const process = filterCell(s, p, sr, aux);
   return () => {
     o.Out.v = process(r.In.v, r.CV.v);
-    o.High.v = s.high;
-    o.Band.v = s.band;
-    o.Notch.v = s.notch;
+    if (aux.high || o.High.tapped) o.High.v = s.high;
+    if (aux.band || o.Band.tapped) o.Band.v = s.band;
+    if (aux.notch || o.Notch.tapped) o.Notch.v = s.notch;
   };
 }
 export function stereoFilter(s: any, p: any, sr: number, host: any, out: any) {
@@ -150,6 +295,12 @@ export function delayHead(s: any, p: any, sr: number, offset = 0) {
   s.smooth ??= 0;
   s.held ??= 0;
   s.clock ??= 0;
+  let tapeAge = NaN,
+    tapeA = 0,
+    bbdAge = NaN,
+    bbdLag = NaN,
+    bbdStep = 0,
+    bbdK = 0;
   return {
     drift(lag: any) {
       if (p.Type !== 1) return 0;
@@ -165,22 +316,30 @@ export function delayHead(s: any, p: any, sr: number, offset = 0) {
       if (!p.Type) return v;
       const age = p.Age;
       if (p.Type === 1) {
-        const a = 1 - Math.exp((-tau * (15500 - 13200 * age)) / sr);
-        s.low += a * (v - s.low);
+        if (age !== tapeAge) {
+          tapeAge = age;
+          tapeA = 1 - Math.exp((-tau * (15500 - 13200 * age)) / sr);
+        }
+        s.low += tapeA * (v - s.low);
         const gain = 1 + 2.8 * age;
         return Math.tanh(s.low * gain) / gain;
       }
       // A longer bucket transfer means a slower clock and more loss at
       // high frequencies. Filter on both sides of the sample-and-hold.
-      const clock = Math.min(sr, ((4096 - 3072 * age) * sr) / Math.max(1, lag));
-      const k = 1 - Math.exp((-tau * Math.min(15000, 0.35 * clock)) / sr);
-      s.low += k * (v - s.low);
-      s.clock += clock / sr;
+      if (age !== bbdAge || lag !== bbdLag) {
+        bbdAge = age;
+        bbdLag = lag;
+        const clock = Math.min(sr, ((4096 - 3072 * age) * sr) / Math.max(1, lag));
+        bbdK = 1 - Math.exp((-tau * Math.min(15000, 0.35 * clock)) / sr);
+        bbdStep = clock / sr;
+      }
+      s.low += bbdK * (v - s.low);
+      s.clock += bbdStep;
       if (s.clock >= 1) {
         s.clock--;
         s.held = Math.tanh((1 + age) * s.low) / (1 + age);
       }
-      s.smooth += k * (s.held - s.smooth);
+      s.smooth += bbdK * (s.held - s.smooth);
       return s.smooth;
     },
   };

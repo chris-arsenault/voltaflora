@@ -8,6 +8,7 @@ import { count, beat } from "../sequencing/rhythm";
 import { ensureAudio } from "./playback";
 import { clampActiveInstrument } from "./selection";
 import { getVariationSlot } from "../library/multiInstrument";
+import { syncAudioHealth } from "./audioHealth";
 
 const visualizer = {
   connect: () => ensureAudio(),
@@ -43,6 +44,7 @@ export function renderControls() {
     checkpoint,
     changeSwing,
   });
+  syncAudioHealth();
 }
 
 export function clockText() {

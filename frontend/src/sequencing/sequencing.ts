@@ -256,7 +256,6 @@ export const sequencing = {
   },
 };
 const mod = (x: number, n: number) => ((x % n) + n) % n;
-const period = (rate: string, c: any) => times[rate] || (rate === "Beat" ? c.beat : c.bar);
 function transportClock({ host, family, sr }: any) {
   if (family) return () => family.transport;
   const c: Record<string, any> = { turn: 0, loop: 0, epoch: 0 };
@@ -279,8 +278,11 @@ function timer(ctx: any, key = "Clock", reset = "Reset", rate = "rate") {
     input = r[key],
     ext = !!input?.contract;
   const a = (s[key] ??= { index: -1, elapsed: 0 });
+  const rateKey = q[rate];
+  const fixedSpan = times[rateKey] || 0;
+  const isBeat = rateKey === "Beat";
   return (c: any, launch = false) => {
-    const span = period(q[rate], c),
+    const span = fixedSpan || (isBeat ? c.beat : c.bar),
       time = q.swing ? c.time : c.straight;
     const high = input?.v > 0,
       rst = r[reset]?.v > 0;
@@ -379,12 +381,13 @@ function walk(a: any, len: number, d: any) {
 }
 function axis(a: any, len: number, d: any, port: any, advance: any, reset: any) {
   const addr = locate(port, len);
+  a.end = false;
+  if (addr < 0 && !advance && !reset) return false;
   if (reset) {
     a.step = -1;
     a.i = d === "Reverse" ? len - 1 : 0;
     a.address = -1;
   }
-  a.end = false;
   if (addr >= 0) {
     const change = addr !== a.address;
     a.address = a.i = addr;
@@ -392,7 +395,7 @@ function axis(a: any, len: number, d: any, port: any, advance: any, reset: any) 
   }
   if (advance) a.i = walk(a, len, d);
   a.i = mod(a.i, len);
-  return advance || reset;
+  return true;
 }
 function router({ n, s, p, r, o, sr }: KernelContext) {
   const q = n.seq,
@@ -511,6 +514,7 @@ function steps(ctx: any) {
   y.clocked = !!r.YClock?.contract;
   const relative = q.relative && r.Root?.contract;
   const base = () => (q.relative ? (relative ? r.Root.v : p.Base) : 60) + p.Transpose + r.Offset.v;
+  let lastRawTarget = Number.NaN;
   s.target ??= 60;
   s.current ??= 60;
   s.serial ??= 0;
@@ -627,7 +631,11 @@ function steps(ctx: any) {
       trigger = s.live && !tie;
     }
     if (!arp) {
-      s.target = clamp(base() + (s.interval || 0), 0, 127);
+      const rawTarget = base() + (s.interval || 0);
+      if (rawTarget !== lastRawTarget) {
+        lastRawTarget = rawTarget;
+        s.target = clamp(rawTarget, 0, 127);
+      }
       if (s.glide > 0) s.current += (s.target - s.current) / s.glide--;
       else s.current = s.target;
     }
@@ -639,12 +647,17 @@ function steps(ctx: any) {
       s.sub++;
       trigger = true;
     }
-    const backwards =
-      q.direction === "Reverse" ||
-      (q.direction === "Pendulum" && len > 1 && x.step % (2 * len - 2) >= len - 1);
-    const next = mod(i + (backwards ? -1 : 1), len);
-    const holding = s.tie || (!grid && q.gate?.[next] === 2 && s.sub === s.ratchets - 1);
-    const on = s.live && (holding || (progress < s.ratchets && progress % 1 < p.Width));
+    let on = false;
+    if (s.live) {
+      if (s.tie || (progress < s.ratchets && progress % 1 < p.Width)) {
+        on = true;
+      } else if (!grid && q.gate && s.sub === s.ratchets - 1) {
+        const backwards =
+          q.direction === "Reverse" ||
+          (q.direction === "Pendulum" && len > 1 && x.step % (2 * len - 2) >= len - 1);
+        on = q.gate[mod(i + (backwards ? -1 : 1), len)] === 2;
+      }
+    }
     o.Gate.v = +!!on;
     o.Trigger.v = +!!trigger;
     o.Gate.attack = !!trigger;

@@ -5,7 +5,7 @@ import { confirmLoad } from "../components/loadConfirm";
 import { update } from "./history";
 import type { Lane } from "../engine/model";
 import { toast, $ } from "./dom";
-import { showUsage } from "../audio/usage";
+import { syncAudioHealth } from "./audioHealth";
 import { renderControls } from "./transport";
 import { desk } from "../views/desk";
 import { deskApi } from "./deskController";
@@ -65,7 +65,7 @@ export function scratchLoad(name: string, notes: any, lanes?: any, next: any = "
   });
 }
 
-export const refreshUsage = () => showUsage(studioState.work ? studioState.display.cpu : 0);
+export const refreshUsage = () => syncAudioHealth();
 
 export function foot() {
   renderControls();

@@ -167,12 +167,18 @@ export const extensions: Record<string, any> = {
     { L: audio, R: audio },
     { Pair: "stereo" },
     {},
-    ({ o, r }: KernelContext) =>
-      () => {
-        o.Pair.l = r.L.v;
-        o.Pair.r = r.R.v;
-        o.Pair.v = (r.L.v + r.R.v) * 0.5;
-      }
+    ({ o, r }: KernelContext) => {
+      const inL = r.L,
+        inR = r.R,
+        pair = o.Pair;
+      return () => {
+        const l = inL.v,
+          right = inR.v;
+        pair.l = l;
+        pair.r = right;
+        pair.v = (l + right) * 0.5;
+      };
+    }
   ),
   split: add(
     "Stereo Split",
@@ -180,11 +186,15 @@ export const extensions: Record<string, any> = {
     { In: ["stereo"] },
     { L: "audio", R: "audio" },
     {},
-    ({ o, r }: KernelContext) =>
-      () => {
-        o.L.v = r.In.l || 0;
-        o.R.v = r.In.r || 0;
-      }
+    ({ o, r }: KernelContext) => {
+      const inPair = r.In,
+        outL = o.L,
+        outR = o.R;
+      return () => {
+        outL.v = inPair.l || 0;
+        outR.v = inPair.r || 0;
+      };
+    }
   ),
   stereoout: add(
     "Stereo Output",

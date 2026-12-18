@@ -1,6 +1,6 @@
 import type { ModuleNode } from "../engine/model";
 import { types, actual, ports } from "../modules/modules";
-import { activeDisplay, cursors } from "./samplePanel";
+import { activeDisplay, cursors, isNearViewport } from "./samplePanel";
 import { studioState } from "./state";
 import { windowOf, waveform } from "../samples/waveform";
 import { ready } from "../samples/sampleBanks";
@@ -135,8 +135,9 @@ export function panelDisplay(el: any, n: ModuleNode, large = false) {
   c.restore();
 }
 
-export function paint() {
+export function paint(visibleOnly = false) {
   for (const el of all("[data-display]")) {
+    if (visibleOnly && !isNearViewport(el)) continue;
     const n = node(el.dataset.display!);
     if (n) panelDisplay(el, n);
   }
@@ -162,7 +163,7 @@ export function animate(now: any) {
       Object.keys(studioState.liveHeads).length ||
       studioState.hadHeads)
   )
-    paint();
+    paint(true);
   studioState.hadDisplay = running;
   studioState.hadHeads = Object.keys(studioState.liveHeads).length > 0;
   const pads = studioState.mode || !studioState.run ? [] : studioState.display.pads || [];

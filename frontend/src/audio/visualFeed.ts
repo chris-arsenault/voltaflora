@@ -9,20 +9,36 @@ function ring(size: number) {
   let position = 0,
     count = 0;
   return {
-    push(value: any) {
+    push(value: number) {
       data[position] = value;
-      position = (position + 1) % size;
+      if (++position === size) position = 0;
       if (count < size) count++;
     },
     read() {
       const result = new Float32Array(count);
+      if (!count) return result;
       const start = (position + size - count) % size;
-      for (let i = 0; i < count; i++) result[i] = data[(start + i) % size];
+      const firstLen = Math.min(count, size - start);
+      result.set(data.subarray(start, start + firstLen), 0);
+      if (firstLen < count) result.set(data.subarray(0, count - firstLen), firstLen);
       return result;
     },
   };
 }
+function pushMonoAudioJob(
+  cell: { v: number },
+  left: ReturnType<typeof ring>,
+  jobs: Array<() => void>,
+  onPeak: (abs: number) => void
+): void {
+  jobs.push(() => {
+    const v = cell.v;
+    onPeak(v < 0 ? -v : v);
+    left.push(v);
+  });
+}
 function stream(cell: any, sr: number, jobs: any, percussion = false) {
+  cell.tapped = true;
   const type = cell.contract.domain,
     stereo = type === "stereo",
     audio = type === "audio" || stereo;
@@ -47,7 +63,11 @@ function stream(cell: any, sr: number, jobs: any, percussion = false) {
     jobs.push(() => {
       for (let j = 0; j < cell.v; j++) lanes[j] = Math.max(lanes[j], Math.abs(cell.data[j]));
     });
-  if (!packet)
+  if (!packet && audio && !stereo && !percussion) {
+    pushMonoAudioJob(cell, left, jobs, (abs) => {
+      if (abs > peak) peak = abs;
+    });
+  } else if (!packet)
     jobs.push(() => {
       ++frame;
       const v = stereo ? cell.l || 0 : cell.v;

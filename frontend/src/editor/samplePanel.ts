@@ -161,16 +161,26 @@ export async function loadSample(n: ModuleNode, file: any) {
   }
 }
 
+export function isNearViewport(el: Element): boolean {
+  const container = document.querySelector("main");
+  if (!container) return true;
+  const view = container.getBoundingClientRect();
+  if (view.height <= 0 || view.width <= 0) return true;
+  const box = el.getBoundingClientRect();
+  if (box.height <= 0 && box.width <= 0) return false;
+  return box.bottom >= view.top - 200 && box.top <= view.bottom + 200;
+}
+
 export function requestDisplay() {
   if (!studioState.work) return;
+  const visibleElements =
+    studioState.tab === "Rack"
+      ? all("[data-display],[data-seq]").filter(
+          (el) => isNearViewport(el) || el.dataset.display === studioState.detail
+        )
+      : [];
   const desired = {
-    ids:
-      studioState.tab === "Rack"
-        ? Array.from(
-            all("[data-display],[data-seq]"),
-            (el) => el.dataset.display || el.dataset.seq
-          ).sort()
-        : [],
+    ids: Array.from(visibleElements, (el) => el.dataset.display || el.dataset.seq).sort(),
     probe: null,
   };
   const key = JSON.stringify(desired);

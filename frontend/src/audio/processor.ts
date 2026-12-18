@@ -1,4 +1,5 @@
 import { installBank, releaseUnused } from "../samples/sampleBanks";
+import { sampleLoadBreakdown, type LoadDetail } from "./diagnostics";
 import { RenderLoad } from "./usage";
 import { visualFeed, monitorVoice, padActivity } from "./visualFeed";
 import { cableMeter } from "./cableMeter";
@@ -54,6 +55,7 @@ class Rack extends AudioWorkletProcessor {
   observed: any;
   watched: any;
   load = new RenderLoad();
+  loadDetail: LoadDetail | null = null;
   constructor() {
     super();
     this.engine = new Ensemble(sampleRate);
@@ -195,6 +197,15 @@ class Rack extends AudioWorkletProcessor {
     for (const part of e.parts) part.events.restart = true;
     this.remaining = Math.floor(sampleRate * 0.36);
   }
+  private refreshLoadDetail(e: Ensemble): void {
+    if (!e.running || !e.g) {
+      this.loadDetail = null;
+      return;
+    }
+    if (this.loadDetail === null || this.count % 256 === 0) {
+      this.loadDetail = sampleLoadBreakdown(e);
+    }
+  }
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
     this.load.begin();
     const [l, r] = outputs[0],
@@ -286,7 +297,9 @@ class Rack extends AudioWorkletProcessor {
       report[10] = focus;
       report[11] = e.running ? (this.watched?.tap?.read() ?? null) : null;
       const display = (report[13] = live ? p.visuals.read(monitor) : {});
+      this.refreshLoadDetail(e);
       display.cpu = this.load.value;
+      display.loadDetail = this.loadDetail;
       display.live = live;
       display.mode = e.mode;
       display.preview = !!preview;

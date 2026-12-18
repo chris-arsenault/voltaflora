@@ -317,7 +317,7 @@ export class Events {
       v.quiet = peak < 1e-5 ? v.quiet + 1 : 0;
       if (v.quiet > part.quietFrames) {
         v.state = "idle";
-        if (this.track.settings.sleep)
+        if (part.family.sleep)
           for (let u = 0; u < copies; u++) {
             const h = part.stacks[i * copies + u];
             for (let k = 0; k < h.tail.length; k++) {

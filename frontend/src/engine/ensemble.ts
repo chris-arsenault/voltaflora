@@ -14,6 +14,15 @@ import { compile } from "./plan";
 import { resolve } from "./voices";
 import { types, make, ports, order, validate } from "../modules/modules";
 import { count, upgrade, seconds, drumSample } from "../sequencing/rhythm";
+import {
+  canSkipPadTrack,
+  computeQuietFrames,
+  invalidateRestCheck,
+  isVoiceIdleNow,
+  recordRestCheck,
+  resolveSleepMode,
+  stepSleepingPadTrack,
+} from "./padSleep";
 
 export const defaults: Record<string, any> = {
   voices: 4,
@@ -244,7 +253,7 @@ export function laneCount(track: any, mode: any) {
   return Math.max(track.settings.voices, track.chord?.length || 1) * track.settings.unison;
 }
 
-function buildTrack(track: any, g: Session, previous: any, sr: number, clock: any) {
+function buildTrack(track: any, g: Session, previous: any, sr: number, clock: any, isPad = false) {
   validate(track);
   const cfg = track.settings,
     stacks: any[] = [];
@@ -267,8 +276,8 @@ function buildTrack(track: any, g: Session, previous: any, sr: number, clock: an
   family.speaker = track.nodes.some((n: ModuleNode) => n.t === "summer" || n.t === "instout");
   family.global = { ...clock.bank };
   family.transport = clock;
-  const sleep = (family.sleep =
-    cfg.sleep && !track.nodes.some((n: ModuleNode) => n.seq && n.t !== "busclock"));
+  const sleepMode = resolveSleepMode(track, isPad);
+  const sleep = (family.sleep = sleepMode.sleep);
   const capacity = laneCount(track, 0) / total;
   const events =
     previous?.events.pool.length === capacity ? previous.events : new Events(track, capacity, sr);
@@ -328,6 +337,8 @@ function buildTrack(track: any, g: Session, previous: any, sr: number, clock: an
     )
     .map(([s]: any) => s);
   for (const h of stacks) {
+    h.idleChecked = false;
+    h.canSleep = false;
     h.tail = tails.map((k: any) => h.signals[k]);
     for (const commit of h.commits)
       commits.push(
@@ -364,16 +375,10 @@ function buildTrack(track: any, g: Session, previous: any, sr: number, clock: an
     program: ops,
     peak: previous?.peak || 0,
     prev: previous?.prev || 0,
-    quietFrames: Math.ceil(
-      sr *
-        track.nodes.reduce(
-          (gap: any, n: ModuleNode) =>
-            family.poly.has(n.id)
-              ? Math.max(gap, types[n.t].tailGap ?? (n.t === "delay" ? 1 : 0))
-              : gap,
-          0.01
-        )
-    ),
+    isPad,
+    verifyAtRest: sleepMode.verifyAtRest,
+    quietFrames: computeQuietFrames(track, family.poly, g.bpm, sr, false),
+    sharedQuietFrames: computeQuietFrames(track, family.poly, g.bpm, sr, true),
     amp: 1 / Math.sqrt(stacks.length),
   };
 }
@@ -386,14 +391,26 @@ function runVoice(
   phase: number,
   dr: any,
   events: any,
-  sleep: any
+  sleep: any,
+  verifyAtRest = false
 ) {
   h.mode = m;
   h.phase = phase;
   h.edit = edit;
   h.dr = dr;
   if (!edit) h.performance.read(m, t);
-  h.idle = !!(sleep && edit && events.pool[h.slot].state === "idle");
+  h.idle = isVoiceIdleNow(
+    h,
+    events.pool[h.slot].state,
+    Boolean(sleep),
+    Boolean(edit),
+    verifyAtRest
+  );
+  if (h.idle && h.wasIdle && edit && !h.performance.pulse) {
+    h.l = h.r = 0;
+    return;
+  }
+  h.wasIdle = h.idle;
   events.publish(h);
   const b = h.performance.bus,
     goal = b.Pitch.v;
@@ -443,7 +460,7 @@ export class Ensemble extends Engine {
     this.delta = 1 / (this.sr * seconds(g));
     this.clock ??= { bank: signalBank(), turn: 0, loop: 0, epoch: 0 };
     this.syncLayerInputs(g);
-    const build = (track: Session, prev: any) => {
+    const build = (track: Session, prev: any, isPad = false) => {
       const key = signature(track);
       if (prev && key === prev.signature) {
         prev.track = track;
@@ -456,11 +473,12 @@ export class Ensemble extends Engine {
         }
         track.mods.forEach((m: Mapping, i) => (prev.bound.mods[i].depth = m.depth));
         updateLanes(prev, track);
+        invalidateRestCheck(prev);
         if (prev.score !== JSON.stringify([track.notes, g.bpm, g.meter, track.bars, g.swing]))
           this.reschedule(prev);
         return prev;
       }
-      return Object.assign(buildTrack(track, g, prev, this.sr, this.clock), {
+      return Object.assign(buildTrack(track, g, prev, this.sr, this.clock, isPad), {
         signature: key,
         score: JSON.stringify([track.notes, g.bpm, g.meter, track.bars, g.swing]),
       });
@@ -478,7 +496,8 @@ export class Ensemble extends Engine {
           meter: g.meter,
           swing: g.swing,
         },
-        prev
+        prev,
+        pads.length > 0
       );
       p.pads = pads;
       return p;
@@ -583,6 +602,7 @@ export class Ensemble extends Engine {
     if (!n) return;
     n.p[k] = v;
     for (const voice of part.stacks) voice.setKnob(id, k, v);
+    invalidateRestCheck(part);
   }
   disturb(id: string, i: number, focus: Focus = null) {
     const part = this.partForFocus(focus);
@@ -615,7 +635,17 @@ export class Ensemble extends Engine {
       v.clipPhase = m ? phase : local / tr.bars;
       v.kitL = inputL;
       v.kitR = inputR;
-      runVoice(v, m, edit, local * this.length, phase, this.dr, events, family.sleep);
+      runVoice(
+        v,
+        m,
+        edit,
+        local * this.length,
+        phase,
+        this.dr,
+        events,
+        family.sleep,
+        Boolean(part.verifyAtRest)
+      );
       if (part === this.parts[0] && v.copy === 0 && (k === 0 || v.performance.bus.Gate.v))
         this.monitor = v;
     }
@@ -632,6 +662,7 @@ export class Ensemble extends Engine {
     part.a = family.speaker ? family.output.l : family.l + a * amp;
     part.b = family.speaker ? family.output.r : family.r + b * amp;
     part.peak = Math.max(Math.abs(part.a), Math.abs(part.b), part.peak * 0.9999);
+    recordRestCheck(part);
   }
   private computeSequenceSilence(count: number): void {
     const anySolo = this.parts.some((p) => Boolean(p.track.solo));
@@ -793,15 +824,21 @@ export class Ensemble extends Engine {
           d.age += 1 / sr;
         }
       if (!m && this.bus) {
+        const localWall = bar + wall;
+        const localFrame = Math.floor(localWall / this.delta + 1e-5);
         for (let j = 0; j < this.kit.length; j++) {
           const d = this.kit[j];
-          this.processTrack(d.part, phase, bar + phase, 0, 0, bar + wall);
+          if (canSkipPadTrack(d.part, Boolean(d.fired && !d.silent))) {
+            stepSleepingPadTrack(d.part, localFrame);
+            continue;
+          }
+          this.processTrack(d.part, phase, bar + phase, 0, 0, localWall);
           if (!d.silent && !d.choked) {
             l += d.part.a * d.left;
             r += d.part.b * d.right;
           }
         }
-        this.processTrack(this.bus, phase, bar + phase, l, r, bar + wall);
+        this.processTrack(this.bus, phase, bar + phase, l, r, localWall);
         l = this.bus.a;
         r = this.bus.b;
       }

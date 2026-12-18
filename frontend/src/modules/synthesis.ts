@@ -113,17 +113,28 @@ export const instruments = {
     description:
       "Two oscillators. A bipolar modulator drives the carrier frequency through zero. Blend the folded and clean carrier.",
     prepare({ r, o, p, s, sr, n }: KernelContext) {
+      let lastPitch = NaN,
+        f = 0,
+        lastModTune = NaN,
+        modTuneScale = 1;
+      function updateRates(): void {
+        const pitch = r.Pitch.v + (n.tune || 0);
+        if (pitch !== lastPitch) {
+          lastPitch = pitch;
+          f = frequency(pitch) / sr;
+        }
+        const modTune = n.modTune || 0;
+        if (modTune !== lastModTune) {
+          lastModTune = modTune;
+          modTuneScale = 2 ** (modTune / 12);
+        }
+      }
       return () => {
-        const f = frequency(r.Pitch.v + (n.tune || 0)) / sr;
+        updateRates();
         if (r.Sync.v && !s.z) s.a = s.b = 0;
         s.z = r.Sync.v;
         s.b = periodic(
-          s.b +
-            clamp(
-              f * p.Ratio * 2 ** ((n.modTune || 0) / 12) * (1 + (n.back || 0) * s.c),
-              -0.46,
-              0.46
-            )
+          s.b + clamp(f * p.Ratio * modTuneScale * (1 + (n.back || 0) * s.c), -0.46, 0.46)
         );
         const mod = (o.Mod.v = wave(n.modWave, s.b));
         const pm = n.topology === "Phase",

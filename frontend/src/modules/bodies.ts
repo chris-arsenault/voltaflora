@@ -156,7 +156,7 @@ function string(ctx: any) {
     const strike = excite(back);
     pluck[pos] = strike;
     const direct = strike - 0.8 * pluck[(pos + len - Math.max(1, Math.round(period * at))) % len];
-    const injection = direct + Math.tanh(r.In.v) * p.Drive * 0.12;
+    const injection = direct + (r.In.v === 0 ? 0 : Math.tanh(r.In.v)) * p.Drive * 0.12;
     const x = dispersed * g + injection;
     // Unity gain for quiet waves, a soft knee on overdriven recirculation.
     buf[pos] =
@@ -170,6 +170,12 @@ function string(ctx: any) {
   };
 }
 const circle = [1, 1.593, 2.136, 2.296, 2.653, 2.918, 3.156, 3.5, 3.599, 3.652, 4.06, 4.23];
+function sameVec(prev: Float64Array, next: Float64Array): boolean {
+  for (let i = 0; i < prev.length; i++) {
+    if (prev[i] !== next[i]) return false;
+  }
+  return true;
+}
 function modes(ctx: any) {
   const { n, s, p, r, o, sr } = ctx,
     drum = n.t === "membrane",
@@ -180,85 +186,102 @@ function modes(ctx: any) {
   const a = new Float64Array(N),
     b = a.slice(),
     inGain = a.slice(),
-    outGain = a.slice();
+    outGain = a.slice(),
+    prevKey = new Float64Array(12).fill(Number.NaN),
+    nextKey = new Float64Array(12);
   let tick = 0,
     bridge = 0,
     fundamental = 0;
   return () => {
     if (!(tick++ & 15)) {
       const depth = read(r, p, "Damping"),
-        time = decay(r, p);
-      let f = hz(r, p),
-        ratio = 1,
-        scatter = 0,
-        filter = 0,
-        aperture = 1,
-        loading = 1;
-      if (drum) {
-        ratio = 0.5 + read(r, p, "Aspect") * 1.5;
-        const rim = read(r, p, "Rim");
-        scatter = read(r, p, "Spread") * 0.04 + rim * 0.008;
-        const mass = read(r, p, "Mass"),
-          tension = read(r, p, "Tension");
-        filter = 0.025 + (1 - rim) * 0.14 + 0.1 * mass;
-        loading = (0.75 + 0.5 * tension) / (1 + 0.42 * mass);
-        if (p.Tuning)
-          f *=
-            Math.sqrt((0.08 + read(r, p, "Tension")) / (0.08 + read(r, p, "Mass"))) *
-            (0.86 + 0.28 * rim);
-      } else {
-        const length = 0.08 + 2 * read(r, p, "Length"),
-          diam = 0.015 + 0.3 * read(r, p, "Diameter");
-        aperture = 0.025 + 0.975 * read(r, p, "Aperture");
-        const volume = 0.0003 + 0.08 * read(r, p, "Volume");
-        ratio = clamp(length / diam, 1, 7);
-        filter = read(r, p, "Absorption") * 0.28 + (diam * 0.15) / length;
-        loading = 0.68 + Math.min(0.45, diam / length) + (p.Geometry >= 2 ? 0.16 - volume * 2 : 0);
-        if (p.Tuning) {
-          const natural = [
-            343 / (4 * (length + 0.3 * diam)),
-            343 / (2 * (length + 0.6 * diam)),
-            (343 / tau) *
-              Math.sqrt(
-                (Math.PI * ((diam * aperture) / 2) ** 2) / (volume * (length + 0.85 * diam))
-              ),
-            171.5 / Math.cbrt(volume),
-          ][p.Geometry];
-          f *= natural / 130.81278265;
+        time = decay(r, p),
+        at = 0.025 + 0.95 * read(r, p, "Position");
+      let f = hz(r, p);
+      nextKey[0] = depth;
+      nextKey[1] = time;
+      nextKey[2] = f;
+      nextKey[3] = at;
+      nextKey[4] = p.Tuning;
+      nextKey[5] = drum ? p.Shape : p.Geometry;
+      nextKey[6] = drum ? read(r, p, "Aspect") : read(r, p, "Length");
+      nextKey[7] = drum ? read(r, p, "Rim") : read(r, p, "Diameter");
+      nextKey[8] = drum ? read(r, p, "Spread") : read(r, p, "Aperture");
+      nextKey[9] = drum ? read(r, p, "Mass") : read(r, p, "Volume");
+      nextKey[10] = drum ? read(r, p, "Tension") : read(r, p, "Absorption");
+      if (!sameVec(prevKey, nextKey)) {
+        prevKey.set(nextKey);
+        let ratio = 1,
+          scatter = 0,
+          filter = 0,
+          aperture = 1,
+          loading = 1;
+        if (drum) {
+          ratio = 0.5 + nextKey[6] * 1.5;
+          const rim = nextKey[7];
+          scatter = nextKey[8] * 0.04 + rim * 0.008;
+          const mass = nextKey[9],
+            tension = nextKey[10];
+          filter = 0.025 + (1 - rim) * 0.14 + 0.1 * mass;
+          loading = (0.75 + 0.5 * tension) / (1 + 0.42 * mass);
+          if (p.Tuning) f *= Math.sqrt((0.08 + tension) / (0.08 + mass)) * (0.86 + 0.28 * rim);
+        } else {
+          const length = 0.08 + 2 * nextKey[6],
+            diam = 0.015 + 0.3 * nextKey[7];
+          aperture = 0.025 + 0.975 * nextKey[8];
+          const volume = 0.0003 + 0.08 * nextKey[9];
+          ratio = clamp(length / diam, 1, 7);
+          filter = nextKey[10] * 0.28 + (diam * 0.15) / length;
+          loading =
+            0.68 + Math.min(0.45, diam / length) + (p.Geometry >= 2 ? 0.16 - volume * 2 : 0);
+          if (p.Tuning) {
+            const natural = [
+              343 / (4 * (length + 0.3 * diam)),
+              343 / (2 * (length + 0.6 * diam)),
+              (343 / tau) *
+                Math.sqrt(
+                  (Math.PI * ((diam * aperture) / 2) ** 2) / (volume * (length + 0.85 * diam))
+                ),
+              171.5 / Math.cbrt(volume),
+            ][p.Geometry];
+            f *= natural / 130.81278265;
+          }
         }
-      }
-      fundamental = f = clamp(f, 14, sr * 0.43);
-      const at = 0.025 + 0.95 * read(r, p, "Position");
-      for (let i = 0; i < N; i++) {
-        const m = (i % 4) + 1,
-          l = 1 + (i >> 2);
-        const box = Math.sqrt((m * m + ratio * ratio * l * l) / (1 + ratio * ratio));
-        const mult = drum
-          ? (p.Shape ? box : circle[i]) * (1 + scatter * i)
-          : p.Geometry === 0
-            ? 2 * i + 1
-            : p.Geometry === 1
-              ? i + 1
-              : p.Geometry === 2
-                ? i
-                  ? 2 + i * ratio
-                  : 1
-                : box;
-        const freq = f * mult,
-          cut = clamp((0.475 - freq / sr) * 20);
-        const angle = tau * Math.min(0.475, freq / sr);
-        const radius = Math.exp((-6.908 * (1 + depth * i * 0.75 + filter * i * i)) / (sr * time));
-        a[i] = radius * Math.cos(angle);
-        b[i] = radius * Math.sin(angle);
-        inGain[i] = loading * Math.sin(Math.PI * at * (i + 1)) * cut;
-        outGain[i] =
-          (cut / (1 + 0.49 * i)) * (drum ? 1 : i ? aperture * (p.Geometry === 2 ? 0.24 : 1) : 1);
+        fundamental = f = clamp(f, 14, sr * 0.43);
+        const needBox = drum ? Boolean(p.Shape) : p.Geometry >= 3;
+        for (let i = 0; i < N; i++) {
+          const m = (i % 4) + 1,
+            l = 1 + (i >> 2);
+          const box = needBox
+            ? Math.sqrt((m * m + ratio * ratio * l * l) / (1 + ratio * ratio))
+            : 1;
+          const mult = drum
+            ? (p.Shape ? box : circle[i]) * (1 + scatter * i)
+            : p.Geometry === 0
+              ? 2 * i + 1
+              : p.Geometry === 1
+                ? i + 1
+                : p.Geometry === 2
+                  ? i
+                    ? 2 + i * ratio
+                    : 1
+                  : box;
+          const freq = f * mult,
+            cut = clamp((0.475 - freq / sr) * 20);
+          const angle = tau * Math.min(0.475, freq / sr);
+          const radius = Math.exp((-6.908 * (1 + depth * i * 0.75 + filter * i * i)) / (sr * time));
+          a[i] = radius * Math.cos(angle);
+          b[i] = radius * Math.sin(angle);
+          inGain[i] = loading * Math.sin(Math.PI * at * (i + 1)) * cut;
+          outGain[i] =
+            (cut / (1 + 0.49 * i)) * (drum ? 1 : i ? aperture * (p.Geometry === 2 ? 0.24 : 1) : 1);
+        }
       }
     }
     const noise = drum ? 0 : (s.noise / 2147483648 - 1) * read(r, p, "Turbulence") * 0.012;
+    const inDrive = r.In.v === 0 ? 0 : Math.tanh(r.In.v);
     const impulse =
-      (excite(bridge) * (0.025 + 0.025 * clamp(fundamental / 950)) +
-        Math.tanh(r.In.v) * p.Drive * 0.003) *
+      (excite(bridge) * (0.025 + 0.025 * clamp(fundamental / 950)) + inDrive * p.Drive * 0.003) *
       (48000 / sr);
     const drive = impulse + noise * (r.Gate.v > 0 ? 1 : 0);
     let wet = 0;

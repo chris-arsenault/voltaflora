@@ -3,78 +3,146 @@ import { withBypass } from "./bypass";
 import { signature, polyPort, owner, oscillatorBank } from "./voices";
 import { noteInput } from "./expression";
 import { response, contract } from "./bindings";
-import { types, actual, clamp, order, validate, ports } from "../modules/modules";
+import { types, clamp, order, validate, ports } from "../modules/modules";
+import { compileActual } from "./values";
 
 import { count } from "../sequencing/rhythm";
-import { laneValue } from "../sequencing/automation";
+import { laneValue, createLaneReader } from "../sequencing/automation";
 export { laneValue };
+
+function automationSpan(g: { meter?: number[]; bars?: number }, mode: number): number {
+  const span = count(g);
+  return mode ? span : span * (g.bars || 1);
+}
+
+interface CompiledRoute extends Mapping {
+  route: number;
+  ref: Mapping;
+  smooth: number;
+  lastDelta: number;
+  alpha: number;
+  signal: { v: number };
+  type: string;
+  side?: { v: number };
+  pitched: boolean;
+}
+
+function isSimpleSingleRoute(m: CompiledRoute): boolean {
+  const fastType =
+    ["audio", "cv", "trigger", "gate"].includes(m.type) ||
+    (m.type === "velocity" && m.low == null && m.high == null);
+  return Boolean(
+    !m.side &&
+    !m.transfer &&
+    !m.slew &&
+    m.curve === 1 &&
+    (!m.polarity || m.polarity === "native") &&
+    fastType
+  );
+}
+
+function buildPureAutoTick(
+  host: {
+    mode: number;
+    clipPhase?: number;
+    phase: number;
+    g: { meter?: number[]; bars?: number };
+    baselines: Record<string, number>;
+  },
+  n: ModuleNode,
+  key: string,
+  dest: string,
+  laneReaders: Array<((x: number, total: number) => number) | null>,
+  commit: (v: number) => void
+): () => void {
+  let lastBaseline = Number.NaN;
+  return () => {
+    const mode = host.mode;
+    const reader = laneReaders[mode];
+    if (!reader) {
+      commit(n.p[key]);
+      return;
+    }
+    const v = reader(host.clipPhase ?? host.phase, automationSpan(host.g, mode));
+    if (v !== lastBaseline) {
+      lastBaseline = v;
+      host.baselines[dest] = v;
+    }
+    commit(v);
+  };
+}
+
 function parameter(host: any, n: ModuleNode, key: string, outputs: any, controls: any) {
   const dest = n.id + "." + key;
   const spec = signature(n, types[n.t]).params[key];
-  const lanes = host.g.lanes.map((ls: any) => ls.find((l: Lane) => l.on && l.dest === dest));
-  const routes = host.g.mods
+  const toActual = compileActual(spec);
+  const lanes: Array<Lane | undefined> = host.g.lanes.map((ls: Lane[]) =>
+    ls.find((l: Lane) => l.on && l.dest === dest)
+  );
+  const laneReaders = lanes.map((l) => (l ? createLaneReader(l) : null));
+  const hasLane = laneReaders.some(Boolean);
+  const routes: CompiledRoute[] = host.g.mods
     .filter((m: Mapping) => m.dest === dest)
     .map((m: Mapping) => ({
       ...m,
       route: host.g.mods.indexOf(m),
       ref: m,
       smooth: 0,
+      lastDelta: Number.NaN,
       alpha: m.slew ? 1 - Math.exp(-1000 / (host.sr * m.slew)) : 1,
       signal: host.signals[m.src],
       type: outputs[m.src],
       side: host.signals[m.via],
       pitched: outputs[m.via] === "pitch",
     }));
-  let previous: any;
-  function commit(v: any) {
+  let previous = Number.NaN;
+  function commit(v: number) {
     const x = clamp(v);
     if (previous === x) return;
     previous = x;
     host.effective[dest] = x;
-    controls[key] = actual(spec, x);
+    controls[key] = toActual(x);
   }
   commit(n.p[key]);
-  if (!routes.length && !lanes.some(Boolean)) {
+  if (!routes.length && !hasLane) {
     host.setters[dest] = commit;
     return;
   }
+  if (!routes.length) return buildPureAutoTick(host, n, key, dest, laneReaders, commit);
   // Specialize common single-source maps without lowering modulation rate.
-  if (routes.length === 1 && !lanes.some(Boolean)) {
-    const { signal, curve, depth, type, side, transfer, slew, polarity, low, high } = routes[0];
-    if (
-      !side &&
-      !transfer &&
-      !slew &&
-      curve === 1 &&
-      (!polarity || polarity === "native") &&
-      (["audio", "cv", "trigger", "gate"].includes(type) ||
-        (type === "velocity" && low == null && high == null))
-    ) {
-      const m = routes[0];
-      return () => {
-        const delta = m.ref.depth * signal.v;
+  if (routes.length === 1 && !hasLane && isSimpleSingleRoute(routes[0])) {
+    const m = routes[0];
+    return () => {
+      const delta = m.ref.depth * m.signal.v;
+      if (delta !== m.lastDelta) {
+        m.lastDelta = delta;
         host.modActivity[m.route] = delta;
-        commit(n.p[key] + delta);
-      };
-    }
+      }
+      commit(n.p[key] + delta);
+    };
   }
+  let lastBaseline = Number.NaN;
   return () => {
-    const lane = lanes[host.mode];
-    let v = lane
-      ? laneValue(
-          lane,
-          host.clipPhase ?? host.phase,
-          count(host.g) * (host.mode ? 1 : host.g.bars || 1)
-        )
-      : n.p[key];
-    if (lane) host.baselines[dest] = v;
+    const mode = host.mode;
+    const reader = laneReaders[mode];
+    let v = n.p[key];
+    if (reader) {
+      v = reader(host.clipPhase ?? host.phase, automationSpan(host.g, mode));
+      if (v !== lastBaseline) {
+        lastBaseline = v;
+        host.baselines[dest] = v;
+      }
+    }
     for (let j = 0; j < routes.length; j++) {
       const m = routes[j];
       const scale = m.side ? clamp(m.pitched ? m.side.v / 127 : m.side.v, -1, 1) : 1;
       const value = response(m.signal.v, m.type, m);
       m.smooth += m.alpha * (value - m.smooth);
       const delta = m.ref.depth * scale * m.smooth;
-      host.modActivity[m.route] = delta;
+      if (delta !== m.lastDelta) {
+        m.lastDelta = delta;
+        host.modActivity[m.route] = delta;
+      }
       v += delta;
     }
     commit(v);

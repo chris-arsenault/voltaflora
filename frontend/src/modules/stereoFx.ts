@@ -99,14 +99,14 @@ function reverb(s: any, p: any, sr: number, host: any, out: any) {
     s.pre += 0.002 * ((p.Pre * sr) / 1000 - s.pre);
     let a = read(l, s.a, s.pre),
       b = read(r, s.a, s.pre);
-    s.a = (s.a + 1) % l.length;
+    if (++s.a === l.length) s.a = 0;
     for (let i = 0; i < 4; i++) {
       const d = diffusion[i],
-        x = i % 2 ? b : a,
+        x = i & 1 ? b : a,
         y = d.data[d.at] - 0.62 * x;
       d.data[d.at] = x + 0.62 * y;
-      d.at = (d.at + 1) % d.data.length;
-      if (i % 2) b = y;
+      if (++d.at === d.data.length) d.at = 0;
+      if (i & 1) b = y;
       else a = y;
     }
     let total = 0,
@@ -179,33 +179,50 @@ function phaser(s: any, p: any, sr: number, host: any, out: any) {
 // moving, so changing sync does not clear the delay or bend the echo pitch.
 function syncDelay(s: any, p: any, sr: number, host: any, out: any) {
   const length = secondsFor(divisions.length - 1, 35);
+  const fadeStep = 1 / (0.018 * sr);
   function head(key: string) {
     const h = (s[key] ??= { line: buffer(sr, length), fade: 1 });
+    const hLine: Float32Array = h.line;
     const color = delayHead(h, p, sr, key === "Left" ? 0 : 0.17);
+    let lastDiv = Number.NaN,
+      lastBpm = Number.NaN,
+      targetLag = 0;
     return () => {
-      const lag = sr * secondsFor(p[key], host.g.bpm);
-      h.lag ??= lag;
-      if (h.lag !== lag && h.fade >= 1) {
+      const div = p[key],
+        bpm = host.g.bpm;
+      if (div !== lastDiv || bpm !== lastBpm) {
+        lastDiv = div;
+        lastBpm = bpm;
+        targetLag = sr * secondsFor(div, bpm);
+      }
+      h.lag ??= targetLag;
+      if (h.lag !== targetLag && h.fade >= 1) {
         h.prev = h.lag;
-        h.lag = lag;
+        h.lag = targetLag;
         h.fade = 0;
       }
-      const sample = read(h.line, s.a, h.lag + color.drift(h.lag));
-      if (h.fade >= 1) return color.color(sample, h.lag);
-      const old = read(h.line, s.a, h.prev);
-      h.fade = Math.min(1, h.fade + 1 / (0.018 * sr));
-      return color.color(old + (sample - old) * h.fade, h.lag);
+      const curLag = h.lag;
+      const sample = read(hLine, s.a, curLag + color.drift(curLag));
+      if (h.fade >= 1) return color.color(sample, curLag);
+      const old = read(hLine, s.a, h.prev);
+      h.fade = Math.min(1, h.fade + fadeStep);
+      return color.color(old + (sample - old) * h.fade, curLag);
     };
   }
   const left = head("Left"),
-    right = head("Right");
+    right = head("Right"),
+    leftLine: Float32Array = s.Left.line,
+    rightLine: Float32Array = s.Right.line,
+    lineLen = leftLine.length;
   return (l: any, r: any) => {
     const a = left(),
       b = right(),
-      cross = (b - a) * p.Cross;
-    s.Left.line[s.a] = l + (a + cross) * p.Feedback;
-    s.Right.line[s.a] = r + (b - cross) * p.Feedback;
-    s.a = (s.a + 1) % s.Left.line.length;
+      cross = (b - a) * p.Cross,
+      fb = p.Feedback,
+      pos = s.a;
+    leftLine[pos] = l + (a + cross) * fb;
+    rightLine[pos] = r + (b - cross) * fb;
+    s.a = pos + 1 === lineLen ? 0 : pos + 1;
     out.l = a;
     out.r = b;
   };

@@ -23,11 +23,13 @@ export function withBypass(tick: () => void, { n, s, r, o, sr }: KernelContext) 
   const input = r.In,
     stereo = input.contract?.domain === "stereo",
     step = 1 / (0.006 * sr);
-  s.dry ??= +!!n.bypass;
+  let dryLevel = (s.dry ??= +!!n.bypass);
   return () => {
     tick();
-    if (!n.bypass && !s.dry) return;
-    const mix = (s.dry = n.bypass ? Math.min(1, s.dry + step) : Math.max(0, s.dry - step));
+    if (!n.bypass && dryLevel === 0) return;
+    const mix = n.bypass ? Math.min(1, dryLevel + step) : Math.max(0, dryLevel - step);
+    dryLevel = mix;
+    s.dry = mix;
     for (let j = 0; j < outputs.length; j++) {
       const output = outputs[j];
       if (output.contract.domain === "stereo") {

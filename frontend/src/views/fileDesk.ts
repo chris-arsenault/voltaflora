@@ -92,6 +92,28 @@ function stageMetricTarget(next: Session, padIdx: number | null | undefined, slo
   return next;
 }
 
+function projectSliceNotice(doc: { kind?: string; kit?: unknown }, target: string): string {
+  if (doc.kind !== "project" || target === "project") return "";
+  const suffix = doc.kit ? " and drum kit." : ".";
+  return (
+    "Imports only the " +
+    labels[target].toLowerCase() +
+    " from this project; choose Project above to load its full sequence" +
+    suffix
+  );
+}
+
+function resolveReviewTarget(
+  docKind: string,
+  currentKind: string,
+  kinds: string[],
+  isPatchOnly: boolean,
+  preferDocKind: boolean
+): string {
+  if (preferDocKind && !isPatchOnly) return docKind;
+  return kinds.includes(currentKind) ? currentKind : docKind;
+}
+
 function renderDestinationBar(
   g: Session,
   kind: string,
@@ -340,7 +362,7 @@ export function files(api: any, mode = "open", kind = "patch") {
       throw error;
     }
   }
-  function review(doc: any, presetName?: any) {
+  function review(doc: any, presetName?: any, preferDocKind = false) {
     const kinds = available(doc);
     if (patchOnly && !kinds.includes("patch"))
       throw Error(
@@ -353,6 +375,8 @@ export function files(api: any, mode = "open", kind = "patch") {
       const next = pending.g;
       const where = loadTarget(g, target, pending.padIndex, bank, slot ?? 0);
       const extra = [];
+      const sliceNotice = patchOnly ? "" : projectSliceNotice(doc, target);
+      if (sliceNotice) extra.push(sliceNotice);
       if (["notes", "drums"].includes(target)) {
         if (d.meter && d.meter.join("/") !== g.meter.join("/"))
           extra.push(
@@ -382,7 +406,7 @@ export function files(api: any, mode = "open", kind = "patch") {
         apply: () => commit(pending, target),
       };
     }
-    const target = kinds.includes(kind) ? kind : doc.kind;
+    const target = resolveReviewTarget(doc.kind, kind, kinds, Boolean(patchOnly), preferDocKind);
     confirmLoad(
       stage(target),
       patchOnly ? [] : kinds.map((k) => ({ label: labels[k], stage: () => stage(k) }))
@@ -457,7 +481,7 @@ export function files(api: any, mode = "open", kind = "patch") {
           },
         });
       }
-      review(readDocument(value));
+      review(readDocument(value), undefined, true);
     } catch (e: any) {
       mode = "text";
       draft = value;
@@ -521,7 +545,7 @@ export function files(api: any, mode = "open", kind = "patch") {
         return exportText(draft, d.name, d.kind);
       }
       case "review":
-        return review(readDocument(draft));
+        return review(readDocument(draft), undefined, true);
       case "back":
         mode = "open";
         return render();

@@ -46,14 +46,9 @@
       "count": 1
     }
   },
-  "src/audio/usage.ts": {
-    "sonarjs/no-nested-conditional": {
-      "count": 1
-    }
-  },
   "src/audio/visualFeed.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 38
+      "count": 37
     },
     "complexity": {
       "count": 7
@@ -709,7 +704,7 @@
   },
   "src/engine/ensemble.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 54
+      "count": 53
     },
     "complexity": {
       "count": 7
@@ -724,7 +719,7 @@
       "count": 4
     },
     "sonarjs/no-nested-conditional": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/unused-import": {
       "count": 1
@@ -778,10 +773,10 @@
   },
   "src/engine/plan.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 10
     },
     "complexity": {
-      "count": 3
+      "count": 2
     },
     "max-lines-per-function": {
       "count": 1
@@ -789,14 +784,8 @@
     "sonarjs/cognitive-complexity": {
       "count": 1
     },
-    "sonarjs/no-dead-store": {
-      "count": 1
-    },
     "sonarjs/no-nested-conditional": {
-      "count": 4
-    },
-    "sonarjs/no-unused-vars": {
-      "count": 1
+      "count": 3
     }
   },
   "src/engine/returns.ts": {
@@ -917,7 +906,7 @@
   },
   "src/modules/harmonics.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 19
+      "count": 18
     },
     "sonarjs/no-nested-conditional": {
       "count": 1
@@ -931,7 +920,7 @@
       "count": 1
     },
     "prefer-const": {
-      "count": 13
+      "count": 11
     },
     "sonarjs/cognitive-complexity": {
       "count": 1
@@ -940,7 +929,7 @@
       "count": 3
     },
     "sonarjs/no-unused-vars": {
-      "count": 83
+      "count": 55
     }
   },
   "src/modules/modules.ts": {
@@ -959,7 +948,7 @@
   },
   "src/modules/percussion.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 16
     },
     "complexity": {
       "count": 5
@@ -982,7 +971,7 @@
   },
   "src/modules/rackInstruments.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 14
+      "count": 13
     },
     "complexity": {
       "count": 3
@@ -1013,7 +1002,7 @@
   },
   "src/modules/summer.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 25
+      "count": 22
     },
     "complexity": {
       "count": 1
@@ -1049,7 +1038,7 @@
   },
   "src/modules/tone.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 18
+      "count": 15
     },
     "complexity": {
       "count": 1
@@ -1092,9 +1081,6 @@
     },
     "complexity": {
       "count": 3
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 1
     }
   },
   "src/sequencing/drumPatterns.ts": {
@@ -1191,7 +1177,7 @@
   },
   "src/sequencing/sequencing.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 31
+      "count": 30
     },
     "complexity": {
       "count": 8

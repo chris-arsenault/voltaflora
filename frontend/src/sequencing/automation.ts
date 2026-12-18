@@ -15,24 +15,62 @@ export function anchorAutomation(g: Session) {
     for (const l of rack?.lanes?.[0] || []) l.motion ??= { span };
   }
 }
-export function curve(points: any, x: number, shape: any) {
-  if (x <= 0) return points[0][1];
-  if (x >= 1) return points.at(-1)![1];
-  let lo = 0,
-    hi = points.length - 1;
+function evalCurveSegment(a: number[], b: number[], x: number, shape: string): number {
+  if (shape === "Step") return a[1];
+  const t = (x - a[0]) / (b[0] - a[0]);
+  const weight = shape === "Smooth" ? t * t * (3 - 2 * t) : t ** (b[2] ?? 1);
+  return a[1] + (b[1] - a[1]) * weight;
+}
+function binarySearchSegment(points: number[][], x: number, lo: number, hi: number): number {
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
     if (points[mid][0] <= x) lo = mid;
     else hi = mid;
   }
-  const a = points[lo],
-    b = points[hi],
-    t = (x - a[0]) / (b[0] - a[0]);
-  return (
-    a[1] +
-    (b[1] - a[1]) *
-      (shape === "Step" ? 0 : shape === "Smooth" ? t * t * (3 - 2 * t) : t ** (b[2] ?? 1))
-  );
+  return lo;
+}
+export function curve(points: any, x: number, shape: any) {
+  if (x <= 0) return points[0][1];
+  if (x >= 1) return points.at(-1)![1];
+  const lo = binarySearchSegment(points, x, 0, points.length - 1);
+  return evalCurveSegment(points[lo], points[lo + 1], x, shape);
+}
+export function createLaneReader(l: Lane): (x: number, total: number) => number {
+  let hint = 0;
+  let hintPoints: number[][] | null = null;
+  function readCurve(points: number[][], x: number, shape: string): number {
+    if (x <= 0) return points[0][1];
+    const last = points.length - 1;
+    if (x >= 1) return points[last][1];
+    let lo = 0;
+    if (points === hintPoints && hint < last && points[hint][0] <= x) {
+      if (x < points[hint + 1][0])
+        return evalCurveSegment(points[hint], points[hint + 1], x, shape);
+      if (hint + 1 < last && x < points[hint + 2][0]) {
+        hint++;
+        return evalCurveSegment(points[hint], points[hint + 1], x, shape);
+      }
+      lo = hint + 1;
+    }
+    lo = binarySearchSegment(points, x, lo, last);
+    hintPoints = points;
+    hint = lo;
+    return evalCurveSegment(points[lo], points[lo + 1], x, shape);
+  }
+  return (x: number, total: number): number => {
+    const m = l.motion;
+    const r = m?.repeat;
+    const time = x * total;
+    let v: number;
+    if (r && !r.paused && time >= r.start) {
+      const phase = (time - r.start) / r.size;
+      const i = Math.floor(phase);
+      v = readCurve(r.variants[i] || r.points, phase - i, l.shape);
+    } else {
+      v = readCurve(l.points, m ? time / m.span : x, l.shape);
+    }
+    return m?.range ? m.range[0] + v * (m.range[1] - m.range[0]) : v;
+  };
 }
 export function laneValue(l: Lane, x: number, total = l.motion?.span || 1) {
   const m = l.motion,

@@ -189,6 +189,7 @@ export function readDocument(text: string) {
         if ((m = /^Kit bus (.+)$/i.exec(line))) {
           if (g.kit.bus) throw Error("Duplicate bus");
           g.kit.bus = blankRack(literal(m[1]));
+          g.kit.bus.settings.voices = 1;
           g.kit.bus.wires = g.kit.bus.wires.filter((w: any) => w[1] !== "strips.Drums");
           readRack = rackReader(g.kit.bus);
           continue;

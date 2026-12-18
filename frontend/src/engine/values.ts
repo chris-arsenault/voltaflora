@@ -6,6 +6,16 @@ export const actual = ([a, b, , u, int, log]: Parameter, x: number) => {
   const y = log ? a * (b / a) ** x : a + x * (b - a);
   return int ? Math.round(y) : y;
 };
+export function compileActual([a, b, , u, int, log]: Parameter): (x: number) => number {
+  if (u === "sendGain") return (x) => x ** 3;
+  if (u === "fader") return (x) => b * x ** 4;
+  if (log) {
+    const ratio = b / a;
+    return int ? (x) => Math.round(a * ratio ** x) : (x) => a * ratio ** x;
+  }
+  const span = b - a;
+  return int ? (x) => Math.round(a + x * span) : (x) => a + x * span;
+}
 export const norm = ([a, b, , u, int, log]: Parameter, v: number) =>
   u === "sendGain"
     ? Math.cbrt(v)

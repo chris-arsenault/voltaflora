@@ -58,11 +58,16 @@ export const kernels: Record<string, any> = {
       o.Hat.v = +(host.dr[2] < 0.002);
     };
   },
-  osc({ r, o, p, s, sr, n, host }: KernelContext) {
+  osc({ r, o, p, s, sr }: KernelContext) {
+    let lastA = NaN,
+      step = 0;
     return () => {
-      let v, h, q, a, b, x;
-      a = r.Pitch.v + p.Tune + p.Fine / 100 + 12 * r.FM.v;
-      s.a = (s.a + Math.min(0.46, (440 * 2 ** ((a - 69) / 12)) / sr)) % 1;
+      const a = r.Pitch.v + p.Tune + p.Fine / 100 + 12 * r.FM.v;
+      if (a !== lastA) {
+        lastA = a;
+        step = Math.min(0.46, (440 * 2 ** ((a - 69) / 12)) / sr);
+      }
+      s.a = (s.a + step) % 1;
       o.Out.v =
         p.Wave === 0
           ? Math.sin(s.a * tau)
@@ -76,10 +81,11 @@ export const kernels: Record<string, any> = {
     };
   },
   env({ r, o, p, s, sr, n, host }: KernelContext) {
+    const isNoteGate = r.Gate === host.signals["note.Gate"];
     return () => {
       let v, h, q, a, b, x;
       v = r.Gate.v;
-      if (v && (!s.z || r.Gate.attack || (host.attack && r.Gate === host.signals["note.Gate"]))) {
+      if (v && (!s.z || r.Gate.attack || (host.attack && isNoteGate))) {
         s.b = 1;
         s.c = p.Gain;
         s.attackFrom = s.a;
@@ -116,25 +122,31 @@ export const kernels: Record<string, any> = {
       o.Env.v = (n.contour && n.contour !== 1 ? s.a ** n.contour : s.a) * s.c;
     };
   },
-  fold({ r, o, p, s, sr, n, host }: KernelContext) {
+  fold({ r, o, p }: KernelContext) {
+    const inSig = r.In,
+      outSig = o.Out;
     return () => {
-      let v, h, q, a, b, x;
-      x = r.In.v;
-      o.Out.v = x * (1 - p.Mix) + p.Mix * (1 - Math.abs(((((x * p.Drive + 1) % 4) + 4) % 4) - 2));
+      const x = inSig.v;
+      outSig.v = x * (1 - p.Mix) + p.Mix * (1 - Math.abs(((((x * p.Drive + 1) % 4) + 4) % 4) - 2));
     };
   },
   filter: monoFilter,
   delay: monoDelay,
-  mix({ r, o, p, s, sr, n, host }: KernelContext) {
+  mix({ r, o, p }: KernelContext) {
+    const inA = r.A,
+      inB = r.B,
+      inC = r.C,
+      outSig = o.Out;
     return () => {
-      let v, h, q, a, b, x;
-      o.Out.v = clamp(r.A.v * p.A + r.B.v * p.B + r.C.v * p.C, -8, 8);
+      outSig.v = clamp(inA.v * p.A + inB.v * p.B + inC.v * p.C, -8, 8);
     };
   },
-  vca({ r, o, p, s, sr, n, host }: KernelContext) {
+  vca({ r, o, p }: KernelContext) {
+    const inSig = r.In,
+      cvSig = r.CV,
+      outSig = o.Out;
     return () => {
-      let v, h, q, a, b, x;
-      o.Out.v = clamp(r.In.v * r.CV.v * p.Level, -8, 8);
+      outSig.v = clamp(inSig.v * cvSig.v * p.Level, -8, 8);
     };
   },
   scope({ r, o, p, s, sr, n, host }: KernelContext) {
@@ -147,10 +159,11 @@ export const kernels: Record<string, any> = {
       s.a = (s.a + 1) % 512;
     };
   },
-  map({ r, o, p, s, sr, n, host }: KernelContext) {
+  map({ r, o, p }: KernelContext) {
+    const inSig = r.In,
+      outSig = o.Out;
     return () => {
-      let v, h, q, a, b, x;
-      o.Out.v = clamp(r.In.v * p.Scale + p.Bias, -128, 128);
+      outSig.v = clamp(inSig.v * p.Scale + p.Bias, -128, 128);
     };
   },
   noise({ r, o, p, s, sr, n, host }: KernelContext) {
@@ -177,12 +190,20 @@ export const kernels: Record<string, any> = {
     };
   },
   out({ r, o, p, sink, family }: KernelContext) {
+    let lastPan = Number.NaN,
+      panL = 1,
+      panR = 1;
     return () => {
       let v, h, q, a, b, x;
+      if (p.Pan !== lastPan) {
+        lastPan = p.Pan;
+        panL = Math.sqrt(1 - lastPan);
+        panR = Math.sqrt(1 + lastPan);
+      }
       v = r.In.v * r.Gain.v * p.Level;
       o.Pair.v = v;
-      o.Pair.l = v * Math.sqrt(1 - p.Pan);
-      o.Pair.r = v * Math.sqrt(1 + p.Pan);
+      o.Pair.l = v * panL;
+      o.Pair.r = v * panR;
       if (!family?.speaker) {
         sink.l += o.Pair.l;
         sink.r += o.Pair.r;
