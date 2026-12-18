@@ -1,0 +1,83 @@
+import { installWheel } from "./installWheel";
+import { installInspector } from "./installInspector";
+import { refreshUsage } from "./scratchpad";
+import { scratchStore } from "./history";
+import { studioState } from "./state";
+import { bindHints } from "../components/hints";
+import { watchCable, cables } from "./connections";
+import { active } from "./selection";
+import { $, main } from "./dom";
+import { activeDisplay } from "./samplePanel";
+import { pitchLabel } from "../components/visualPanels";
+import { initLocks } from "../documents/validation";
+import { draw } from "./draw";
+import { animate } from "./animation";
+import { installActions } from "./installActions";
+import { installControls } from "./installControls";
+import { installPointer } from "./installPointer";
+import { installDrag } from "./installDrag";
+import { installKeys } from "./installKeys";
+
+installWheel();
+installInspector();
+installActions();
+installControls();
+installPointer();
+installDrag();
+installKeys();
+
+setInterval(refreshUsage, 500);
+
+const restored = scratchStore.read();
+
+if (restored) {
+  ({ g: studioState.g, alternate: studioState.alternate, bank: studioState.bank } = restored);
+  studioState.elapsed = studioState.g.loop?.[0] ?? 0;
+  studioState.pattern = "Custom";
+}
+
+bindHints((tip: any, el: any) => {
+  if (!el.dataset.ribbon) return watchCable(tip, +el.dataset.edge!);
+  const keys = el.dataset.ribbon.split(",").map((i: any) => active().wires[i][0]);
+  const fields = tip.querySelectorAll(".hintFields dd");
+  const refresh = () =>
+    fields.forEach((field: any, i: any) => {
+      const key = keys[i],
+        name = key.split(".")[1],
+        v = studioState.signals[key] ?? 0;
+      const reading = key.startsWith("note.")
+        ? $('[data-value="' + name + '"]')?.textContent
+        : null;
+      field.textContent = !activeDisplay()
+        ? "–"
+        : (reading ??
+          (name === "Pitch"
+            ? pitchLabel(v)
+            : name === "Velocity"
+              ? Math.round(v * 127)
+              : v
+                ? "High"
+                : "Low"));
+    });
+  refresh();
+  const timer = setInterval(refresh, 60);
+  return () => clearInterval(timer);
+});
+
+initLocks(studioState.g);
+draw();
+scratchStore.baseline();
+
+window.addEventListener("pagehide", scratchStore.flush);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) scratchStore.flush();
+});
+
+requestAnimationFrame(animate);
+
+new ResizeObserver(() => cables()).observe(main);
+
+new ResizeObserver(() =>
+  document.body.style.setProperty("--scratchHeight", $("footer").offsetHeight + "px")
+).observe($("footer"));

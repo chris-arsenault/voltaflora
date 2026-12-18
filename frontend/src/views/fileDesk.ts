@@ -1,0 +1,510 @@
+import type { Session, ModuleNode } from "../engine/model";
+import { browser } from "../components/soundBrowser";
+import { stopPreview } from "../library/listen";
+import { instruments } from "../library/instruments";
+import { confirmLoad } from "../components/loadConfirm";
+import { padPatch } from "../library/kit";
+import {
+  labels,
+  documentOf,
+  fromLegacy,
+  partOf,
+  parseJSON,
+  nameOf,
+  nameKey,
+  blankRack,
+  prepare,
+} from "../documents/documents";
+import { readDocument, describe } from "../documents/recipe";
+import { guide, sample, exampleProject } from "../documents/agentGuide";
+import { bloom, copperBells } from "../library/sketch";
+import { preset } from "../engine/ensemble";
+import { factory, pollen } from "../modules/modules";
+import { safe } from "./studio";
+
+const info: Record<string, any> = {
+  patch:
+    "Instrument, voice settings, modulation, rack automation, sends and mixer. Keeps your notes, drums and timing.",
+  sketch: "Piano roll, drums, patterns, scratchpad and timing. Keeps your instrument and mixer.",
+  notes: "Replaces the piano roll notes. Keeps the drums, rack and current meter.",
+  kit: "Pad patches, samples, balance, choke groups and kit bus. Keeps your beat patterns.",
+  drums: "Drum lanes and beat patterns. Keeps the notes, rack and current meter.",
+  project:
+    "Replaces the entire session, including both sound banks, sequence, scratchpad and master volume.",
+};
+const presets: [string, string, () => any][] = [
+  ["Daybreak", "Duplex lead", bloom],
+  ["Copper Bells", "Resonator · tape echo", copperBells],
+  ["Glasshouse", "Duplex keys", () => preset("complex")],
+  ["Prism", "Pitch to cutoff", () => preset("prism")],
+  ["Confluence", "Voice sum", () => preset("confluence")],
+  ["Root Choir", "Mycelium", () => preset("mycelium")],
+  ["Pollen Drift", "Wave terrain", pollen],
+  ["Acid Bloom", "Euclidean bass", factory],
+  ["Empty rack", "Mixer only", () => blankRack()],
+];
+import { storageKey, soundKey, projectKey, backup, reviewBackup } from "../documents/libraryBackup";
+const saved = (k: any) => parseJSON(localStorage.getItem(k) || "[]");
+export const put = (items: any, d: any) => [
+  d,
+  ...items.filter((v: any) => v.kind !== d.kind || v.name !== d.name),
+];
+const filename = (s: string) =>
+  s
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
+    .trim()
+    .slice(0, 96) || "Voltaflora";
+const available = (d: any) =>
+  d.kind === "project"
+    ? Object.keys(labels).filter((k) => k !== "kit" || d.kit)
+    : d.kind === "sketch"
+      ? ["sketch", "notes", "drums"]
+      : [d.kind];
+const button = (k: any, title: string, cls = "") =>
+  '<button data-f="' + k + '" class="' + cls + '">' + title + "</button>";
+const tab = (k: any, title: string, on: any) =>
+  '<button data-f="' + k + '" aria-pressed="' + on + '">' + title + "</button>";
+const chapters: Record<string, string> = { open: "Open", save: "Save", text: "Agent text" };
+export function loadTarget(g: Session, k: any, padIndex: any, bank = "A") {
+  const pad = k === "patch" && Number.isInteger(padIndex);
+  if (pad) {
+    const number = String(padIndex + 1).padStart(2, "0");
+    return {
+      destination: "Drum pad " + number,
+      replaces: g.kit.pads[padIndex].patch.name,
+      description:
+        "Only this pad’s patch changes. Its mix controls, beat and the main instrument stay intact.",
+      accent: "drum",
+      action: "Load into pad " + number,
+    };
+  }
+  const destination = (
+    {
+      patch: "Main instrument · Bank " + bank,
+      kit: "Drum rack",
+      sketch: "Sequence",
+      notes: "Piano roll",
+      drums: "Drum sequencer",
+      project: "Entire project",
+    } as Record<string, string>
+  )[k];
+  const action = (
+    { project: "Replace project", patch: "Load into Main" } as Record<string, string>
+  )[k];
+  return {
+    destination,
+    replaces: nameOf(g, k),
+    description: info[k],
+    action,
+    accent: k === "project" ? "project" : ["drums", "kit"].includes(k) ? "drum" : "main",
+  };
+}
+const metric = (g: Session, k: any) => {
+  const plural = (n: any, unit: string) => n + " " + unit + (n === 1 ? "" : "s");
+  if (k === "kit") return plural(g.kit.pads.length, "pad");
+  if (k === "patch")
+    return (
+      plural(
+        g.nodes.filter(
+          (n: ModuleNode) => !["kit", "strips", "summer", "sendin", "sendout"].includes(n.t)
+        ).length,
+        "module"
+      ) +
+      " · " +
+      plural(g.settings.voices, "voice")
+    );
+  return (
+    (k === "drums" ? plural(g.drums.length, "lane") : plural(g.notes[0].length, "note")) +
+    " · " +
+    plural(g.bars, "bar") +
+    " · " +
+    g.meter.join("/")
+  );
+};
+export function files(api: any, mode = "open", kind = "patch") {
+  const { g, alternate, bank, dialog, modal, download, commit, renamed, wav } = api;
+  const { padIndex = null, patchOnly } = api;
+  const pad = Number.isInteger(padIndex) ? g.kit.pads[padIndex] : null;
+  let items: any[] = [],
+    draft = "",
+    draftKind: any,
+    entries: any[] = [];
+  const $ = (q: any) => dialog.querySelector(q);
+  const source = () => (kind === "patch" && pad ? pad.patch : g);
+  const doc = () => documentOf(source(), kind, chosenName(), alternate, bank);
+  function chosenName() {
+    const n = ($("#fileName")?.value ?? nameOf(source(), kind)).trim();
+    if (!n) throw Error("Enter a name first.");
+    return n;
+  }
+  function report(message: string, error = false) {
+    const box = $(".fileStatus");
+    if (!box) return;
+    box.textContent = message;
+    box.classList.toggle("error", error);
+  }
+  const textSource = () => describe(source(), kind, nameOf(source(), kind), alternate, bank);
+  function exportText(src: any, n: any, k: any) {
+    download(src, filename(n) + "." + k + ".txt", "text/plain;charset=utf-8");
+  }
+  function shelf() {
+    entries = [];
+    function savedItem(group: any, name: string, desc: any, get: any) {
+      entries.push({
+        group,
+        name,
+        desc,
+        pick: () => review(get()),
+        preview: kind === "patch" ? () => ({ patch: partOf(get(), "patch").patch }) : null,
+      });
+    }
+    for (const d of items)
+      if (d.kind === kind)
+        savedItem("My library", d.name, "Saved " + labels[kind].toLowerCase(), () => d);
+    if (kind === "patch") {
+      for (const p of saved(soundKey))
+        savedItem("My library", p.label || p.name, "Stored instrument", () =>
+          partOf(fromLegacy(p), "patch")
+        );
+      if (pad)
+        for (const [type, name, desc] of [
+          ["sampler", "Sampler", "One shot, gated or looped"],
+          ["kick", "Kick synth", "Pitched bass drum"],
+          ["snare", "Snare synth", "Body and noise"],
+          ["metal", "Metal", "Metallic percussion"],
+          ["osc", "Pluck", "Oscillator and envelope"],
+          ["empty", "Empty", "Start with a blank pad"],
+        ]) {
+          const get = () => padPatch(type, g.drums[padIndex]?.sound ?? 0);
+          entries.push({
+            name,
+            desc,
+            group: "Pad presets",
+            preview: type === "empty" ? null : () => ({ patch: get(), style: "Hit" }),
+            pick: () => {
+              const patch = get();
+              review({ voltaflora: 1, kind: "patch", name: patch.name, patch }, name);
+            },
+          });
+        }
+      for (const p of instruments)
+        entries.push({
+          ...p,
+          preview: () => ({ patch: p.create(), style: p.style }),
+          pick: () => review(documentOf(p.create(), "patch", p.name)),
+        });
+    }
+    if (kind === "patch" || kind === "project")
+      for (const [name, desc, create] of presets) {
+        if (
+          kind === "project"
+            ? name === "Empty rack"
+            : !["Confluence", "Acid Bloom", "Empty rack"].includes(name)
+        )
+          continue;
+        entries.push({
+          name,
+          desc,
+          group: kind === "patch" ? "Originals" : "Factory projects",
+          preview:
+            kind === "patch" && name !== "Empty rack"
+              ? () => ({ patch: partOf(fromLegacy(create()), "patch").patch })
+              : null,
+          pick: () => {
+            const d = partOf(fromLegacy(create()), kind);
+            d.name = name;
+            review(d);
+          },
+        });
+      }
+    for (const d of items)
+      if (d.kind !== kind && available(d).includes(kind))
+        savedItem("From files", d.name, "From " + labels[d.kind].toLowerCase(), () => d);
+    for (const v of saved(projectKey))
+      savedItem("From files", v.name, "Earlier project", () => fromLegacy(v));
+    return `<div class="fileActions">${button("import", "Import file", "primary")}${button("paste", "Paste text")}<small>.txt or .json</small></div><div class="fileLibrary"></div>`;
+  }
+  function savePanel() {
+    return `<label class="fileLabel">${labels[kind]} name<input id="fileName" maxlength="96" value="${safe(nameOf(source(), kind))}"></label>
+   <div class="fileActions">${button("store", "Save in browser", "primary")}${button("txt", "Download text")}${button("json", "Download JSON")}</div>
+   <p class="fileWarn"></p><div class="fileBottom">${button("wav", "Render loop to WAV", "ghost")}${button("backup", "Back up library")}<div class="grow"></div></div>`;
+  }
+  function textPanel() {
+    if (draftKind !== kind) {
+      draft = textSource();
+      draftKind = kind;
+    }
+    return `<div class="fileActions">${button("guide", "Download agent guide")}${button("sample", "Example patch")}${patchOnly ? "" : button("song", "Example project")}<div class="grow"></div>${button("reset", "Current " + kind, "ghost")}</div>
+   <textarea aria-label="Voltaflora text" spellcheck="false" placeholder='Voltaflora patch 1 "My sound"'>${safe(draft)}</textarea>
+   <div class="fileActions">${button("review", "Review import", "primary")}${button("copy", "Copy text")}${button("draft", "Download draft")}<div class="grow"></div></div>`;
+  }
+  function review(doc: any, presetName?: any) {
+    const kinds = available(doc);
+    if (patchOnly && !kinds.includes("patch"))
+      throw Error(
+        "Choose a patch or a project containing a patch. Use Files to load a " + doc.kind + "."
+      );
+    function stage(target: any) {
+      const d = partOf(doc, target);
+      const pending = prepare(g, d, alternate, bank, target === "patch" ? padIndex : null);
+      const next = pending.g;
+      const where = loadTarget(g, target, pending.padIndex, bank);
+      const extra = [];
+      if (["notes", "drums"].includes(target)) {
+        if (d.meter && d.meter.join("/") !== g.meter.join("/"))
+          extra.push(
+            "The file uses " +
+              d.meter.join("/") +
+              ". This row will play in " +
+              g.meter.join("/") +
+              "."
+          );
+        if (g.bars !== next.bars) extra.push("The sequence will extend to " + next.bars + " bars.");
+      }
+      if (
+        target === "project" &&
+        !next.clip &&
+        !next.generator?.gate &&
+        !next.generator?.event &&
+        !next.generators?.some((v: any) => v?.gate || v?.event)
+      )
+        extra.push("The generator has no gate source. Switch to Clip to hear the notes.");
+      const source = doc.kind === target ? "" : "From " + doc.name + " · ";
+      return {
+        ...where,
+        kind: labels[target],
+        name: presetName && presetName !== d.name ? presetName + " / " + d.name : d.name,
+        meta:
+          source +
+          metric(pending.padIndex != null ? next.kit.pads[pending.padIndex].patch : next, target),
+        description: [where.description, ...extra].join(" "),
+        apply: () => commit(pending, target),
+      };
+    }
+    const target = kinds.includes(kind) ? kind : doc.kind;
+    confirmLoad(
+      stage(target),
+      patchOnly ? [] : kinds.map((k) => ({ label: labels[k], stage: () => stage(k) }))
+    );
+  }
+  function updateWarning() {
+    if (!$("#fileName")) return;
+    const exists = items.some((d) => d.kind === kind && d.name === $("#fileName").value.trim());
+    $(".fileWarn").textContent = exists
+      ? "This will replace the saved " + labels[kind].toLowerCase() + " with this name."
+      : "Local saves stay in this browser. Download a file to share it.";
+    $("[data-f=store]").textContent = exists ? "Replace in browser" : "Save in browser";
+  }
+  let disposeBrowser: (() => void) | undefined;
+  function render() {
+    disposeBrowser?.();
+    disposeBrowser = undefined;
+    stopPreview();
+    const tabs = Object.entries(chapters)
+      .map(([key, title]) => tab(key, title, key === mode))
+      .join("");
+    const where = loadTarget(g, kind, padIndex, bank);
+    const body = mode === "open" ? shelf() : mode === "save" ? savePanel() : textPanel();
+    $(".fileContent").innerHTML = `${
+      patchOnly
+        ? ""
+        : '<div class="fileTabs">' +
+          tabs +
+          '</div><div class="fileKinds">' +
+          Object.keys(labels)
+            .map((k) => tab("type:" + k, labels[k], kind === k))
+            .join("") +
+          "</div>"
+    }
+    ${kind === "patch" ? '<div class="patchDestination" data-accent="' + where.accent + '"><span>' + (mode === "save" ? "Source" : "Target") + "</span><strong>" + safe(where.destination) + "</strong><b>" + safe(where.replaces) + "</b></div>" : '<p class="fileInfo">' + info[kind] + "</p>"}
+    ${patchOnly && mode === "text" ? button("back", "Back to patches") : ""}${body}
+    <input type="file" hidden accept=".txt,.json,.vf,.voltaflora,text/plain,application/json" id="vfImport">
+    <div role="status" class="fileStatus"></div>`;
+    if (mode === "open")
+      disposeBrowser = browser($(".fileLibrary"), {
+        items: entries,
+        scope: "files/" + kind,
+        title: kind === "patch" ? "patches" : labels[kind].toLowerCase(),
+        initial: pad ? "Pad presets" : "All",
+        onPick: (item: any) => item.pick(),
+      });
+    updateWarning();
+  }
+  async function openFile(f: any) {
+    if (!f) return;
+    if (f.size > 64000000) throw Error("Choose a file smaller than 64 MB.");
+    const value = await f.text();
+    if (!dialog.open || $(".fileContent") !== container) return;
+    try {
+      if (value.trimStart().startsWith("{") && parseJSON(value)?.voltafloraLibrary !== undefined) {
+        if (patchOnly) throw Error("Restore the library from Files.");
+        const pending = reviewBackup(localStorage, g, value);
+        return confirmLoad({
+          kind: "Library",
+          name: f.name,
+          destination: "This browser",
+          action: "Merge library",
+          meta: pending.files + " new saves · " + pending.favorites + " new favorites",
+          description:
+            "Keeps your current project and existing saves. Working copies become named projects. Conflicting names get a numbered suffix.",
+          apply() {
+            pending.apply();
+            items = saved(storageKey);
+            mode = "open";
+            render();
+            report("Library restored.");
+          },
+        });
+      }
+      review(readDocument(value));
+    } catch (e: any) {
+      mode = "text";
+      draft = value;
+      draftKind = kind;
+      render();
+      throw e;
+    }
+  }
+  async function run(key: string) {
+    const [cmd, arg] = key.split(":");
+    if (cmd === "type") {
+      kind = arg;
+      return render();
+    }
+    if (Object.hasOwn(chapters, cmd)) {
+      mode = cmd;
+      return render();
+    }
+    switch (cmd) {
+      case "import":
+        return $("#vfImport").click();
+      case "paste":
+        mode = "text";
+        draftKind = kind;
+        draft = "";
+        render();
+        $("textarea").focus();
+        return;
+      case "guide":
+        download(guide(), "Voltaflora-Agent-Guide.txt", "text/plain;charset=utf-8");
+        return;
+      case "reset":
+        draft = textSource();
+        render();
+        return;
+      case "sample":
+      case "song":
+        kind = draftKind = cmd === "sample" ? "patch" : "project";
+        draft = cmd === "sample" ? sample : exampleProject;
+        render();
+        return;
+      case "copy":
+        try {
+          await navigator.clipboard.writeText(draft);
+          report("Copied.");
+        } catch {
+          $("textarea").select();
+          report("Text selected. Press Ctrl+C or ⌘C to copy.");
+        }
+        return;
+      case "draft": {
+        const d = readDocument(draft);
+        prepare(g, d, alternate, bank, d.kind === "patch" ? padIndex : null);
+        return exportText(draft, d.name, d.kind);
+      }
+      case "review":
+        return review(readDocument(draft));
+      case "back":
+        mode = "open";
+        return render();
+      case "store": {
+        const d = doc();
+        prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null);
+        localStorage.setItem(storageKey, JSON.stringify(put(saved(storageKey), d)));
+        if (kind === "kit") g.kit.kitName = d.name;
+        else source()[nameKey(kind)] = d.name;
+        dialog.close();
+        renamed(labels[kind] + " saved");
+        return;
+      }
+      case "txt": {
+        const n = chosenName();
+        return exportText(describe(source(), kind, n, alternate, bank), n, kind);
+      }
+      case "json":
+        return download(
+          JSON.stringify(doc(), null, 2),
+          filename(chosenName()) + "." + kind + ".json",
+          "application/json"
+        );
+      case "backup":
+        return download(
+          backup(localStorage, documentOf(g, "project", undefined, alternate, bank)),
+          "Voltaflora-library.json",
+          "application/json"
+        );
+      case "wav":
+        dialog.close();
+        return wav();
+    }
+  }
+  modal(patchOnly ? "Load patch" : "Voltaflora files", '<div class="fileContent"></div>');
+  const container = $(".fileContent");
+  dialog.classList.add("fileDesk");
+  const fail = (e: any) =>
+    report(
+      e.name === "QuotaExceededError"
+        ? "Browser storage is full. Download a file instead."
+        : e.message,
+      true
+    );
+  try {
+    items = saved(storageKey);
+    render();
+  } catch (e: any) {
+    mode = "text";
+    render();
+    fail(e);
+  }
+  dialog.onclick = (e: any) => {
+    const target = e.target.closest("[data-f]");
+    if (!target) return;
+    e.stopPropagation();
+    run(target.dataset.f).catch(fail);
+  };
+  dialog.oninput = (e: any) => {
+    if (e.target.matches("textarea")) {
+      draft = e.target.value;
+      report("");
+    }
+    if (e.target.id === "fileName") updateWarning();
+  };
+  dialog.onchange = (e: any) => {
+    if (e.target.id === "vfImport") {
+      e.stopPropagation();
+      openFile(e.target.files[0]).catch(fail);
+      e.target.value = "";
+    }
+  };
+  dialog.ondragover = (e: any) => {
+    e.preventDefault();
+    dialog.classList.add("fileDrag");
+  };
+  dialog.ondragleave = () => dialog.classList.remove("fileDrag");
+  dialog.ondrop = (e: any) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dialog.classList.remove("fileDrag");
+    openFile(e.dataTransfer.files[0]).catch(fail);
+  };
+  dialog.onclose = () => {
+    dialog.classList.remove("fileDesk", "fileDrag");
+    dialog.ondragover =
+      dialog.ondragleave =
+      dialog.ondrop =
+      dialog.oninput =
+      dialog.onchange =
+      dialog.onclick =
+        null;
+  };
+}

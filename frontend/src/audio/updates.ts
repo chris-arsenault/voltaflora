@@ -1,0 +1,166 @@
+import type { Session, ModuleNode, Mapping, Lane } from "../engine/model";
+// Only DSP data crosses the UI/worklet boundary. Node order belongs to the editor.
+function instrument(t: any) {
+  const {
+    layers,
+    patterns,
+    groups,
+    loops,
+    locks,
+    lockInit,
+    label,
+    name,
+    gen,
+    distribution,
+    comparison,
+    compareBank,
+    padBank,
+    sketchName,
+    projectName,
+    notesName,
+    drumsName,
+    ...a
+  } = t;
+  a.nodes = t.nodes
+    .map(({ bundle, bundleName, closed, names, alias, section, mini, ...n }: any) => n)
+    .sort((a: any, b: any) => a.id.localeCompare(b.id));
+  return a;
+}
+const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
+import type { RackConnection, Focus } from "./protocol";
+export class Publisher {
+  private work?: RackConnection;
+  private last?: Session;
+  send(work: RackConnection, g: Session) {
+    const audio = JSON.parse(
+      JSON.stringify({ ...instrument(g), layers: g.layers.map(instrument) })
+    );
+    const prior = this.last;
+    this.last = audio;
+    if (
+      this.work !== work ||
+      !prior ||
+      prior.track !== audio.track ||
+      !same(
+        prior.layers.map((t) => t.track),
+        audio.layers.map((t: any) => t.track)
+      )
+    ) {
+      this.work = work;
+      work.port.postMessage({ g: audio });
+      return;
+    }
+    const changes: import("./protocol").Change[] = [];
+    const old = [prior, ...prior.layers];
+    [audio, ...audio.layers].forEach((t, i) => {
+      const prev = old[i];
+      for (const k of new Set([...Object.keys(t), ...Object.keys(prev)])) {
+        if (k === "layers" || same(t[k], prev[k])) continue;
+        if (
+          k === "nodes" &&
+          same(
+            t.nodes.map((n: ModuleNode) => [n.id, n.channels]),
+            prev.nodes.map((n: ModuleNode) => [n.id, n.channels])
+          )
+        ) {
+          t.nodes.forEach((n: ModuleNode, j: any) => {
+            const before = prev.nodes[j];
+            for (const key of new Set([...Object.keys(before), ...Object.keys(n)])) {
+              if (same(n[key], before[key])) continue;
+              if (key === "p") {
+                for (const p in n.p)
+                  if (n.p[p] !== before.p[p]) changes.push([i, "control", n.id, p, n.p[p]]);
+              } else changes.push([i, "node", j, key, n[key]]);
+            }
+          });
+        } else if (k === "mods" && same(t.mods.map(noDepth), prev.mods.map(noDepth))) {
+          t.mods.forEach((m: Mapping, j: any) => {
+            if (m.depth !== prev.mods[j].depth) changes.push([i, "depth", j, m.depth]);
+          });
+        } else changes.push([i, "field", k, t[k]]);
+      }
+    });
+    if (changes.length) work.port.postMessage({ changes });
+  }
+  knob(
+    work: RackConnection | undefined,
+    id: string,
+    k: string,
+    value: number,
+    focus: Focus = null
+  ) {
+    if (!work) return;
+    const patch =
+      focus === null
+        ? this.last
+        : focus === "sum"
+          ? this.last?.kit?.bus
+          : this.last?.kit?.pads[focus]?.patch;
+    const n = patch?.nodes.find((n: ModuleNode) => n.id === id);
+    if (n) n.p[k] = value;
+    work.port.postMessage({ knob: focus === null ? [id, k, value] : [id, k, value, focus] });
+  }
+}
+function noDepth({ depth, ...rest }: any) {
+  return rest;
+}
+export function signature(t: any) {
+  return JSON.stringify([
+    t.nodes
+      .map(({ p, curve, bypass, names, bundle, bundleName, closed, ...n }: any) => n)
+      .sort((a: any, b: any) => a.id.localeCompare(b.id)),
+    t.wires,
+    t.mods.map(noDepth),
+    t.settings,
+    t.chord,
+    t.generator,
+    t.generators,
+    t.lanes.map((ls: any) => ls.filter((l: any) => l.on).map((l: Lane) => l.dest)),
+  ]);
+}
+export function apply(
+  engine: import("../engine/ensemble").Ensemble,
+  changes: import("./protocol").Change[]
+) {
+  const g = engine.g;
+  let refresh = false;
+  for (const [i, op, k, v, x] of changes) {
+    const track = i ? g.layers[i - 1] : g,
+      part = engine.parts[i];
+    if (op === "control") {
+      track.nodes.find((n) => n.id === k)!.p[v] = x;
+      for (const h of part.stacks) h.setKnob(k, v, x);
+    } else if (op === "depth") {
+      track.mods[k].depth = v;
+      part.bound.mods[k].depth = v;
+    } else if (op === "node") {
+      track.nodes[k][v] = x;
+      if (v === "curve" || v === "bypass")
+        part.bound.nodes.find((n: ModuleNode) => n.id === track.nodes[k].id)[v] = x;
+      else refresh = true;
+    } else {
+      track[k] = v;
+      if (k === "volume" || ["level", "pan", "duck", "send", "sendB"].includes(k)) continue;
+      if (k === "lanes" && part.laneKey === laneKey(track)) {
+        updateLanes(part, track);
+        continue;
+      }
+      if (k === "notes") {
+        engine.reschedule(part);
+        continue;
+      }
+      refresh = true;
+    }
+  }
+  if (refresh) engine.set(g);
+}
+export const laneKey = (t: any) =>
+  JSON.stringify(t.lanes.map((ls: any) => ls.filter((l: any) => l.on).map((l: Lane) => l.dest)));
+export function updateLanes(p: any, t: any) {
+  for (let i = 0; i < 2; i++)
+    for (const l of p.bound.lanes[i])
+      if (l.on) {
+        const next = t.lanes[i].find((a: any) => a.on && a.dest === l.dest);
+        Object.assign(l, next, { motion: next.motion });
+      }
+}

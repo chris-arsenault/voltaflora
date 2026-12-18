@@ -1,0 +1,5 @@
+project: voltaflora
+prefix: voltaflora
+stack:
+  - typescript
+  - terraform

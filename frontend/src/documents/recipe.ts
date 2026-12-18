@@ -1,0 +1,158 @@
+import type { Session, Patch } from "../engine/model";
+import { ensureKit } from "../library/kit";
+import { patchOf, parseJSON, documentOf, blankRack, decodeJSON, labels, nameOf } from "./documents";
+import { writeRack, rackReader, literal, number } from "./rackText";
+import { writeMusic, musicReader } from "./musicText";
+
+export function describe(
+  g: Session,
+  kind: string,
+  name = nameOf(g, kind),
+  alternate: Patch | null = null,
+  bank = "A"
+) {
+  if (kind === "kit" && !g.kit) {
+    g = { ...g };
+    ensureKit(g);
+  }
+  const lines = ["Voltaflora " + kind + " 1 " + JSON.stringify(name)];
+  if (kind === "project") {
+    lines.push(
+      "Master volume " + g.volume,
+      "Active bank " + bank,
+      "",
+      "Patch " + JSON.stringify(g.name),
+      ...writeRack(g, !!alternate)
+    );
+    if (alternate)
+      lines.push(
+        "",
+        "Alternate patch " + JSON.stringify(alternate.name),
+        ...writeRack(alternate, true)
+      );
+    lines.push("", "Sketch " + JSON.stringify(nameOf(g, "sketch")), ...writeMusic(g, kind));
+  } else if (kind === "patch") lines.push(...writeRack(g, !!alternate));
+  else if (kind !== "kit") lines.push(...writeMusic(g, kind));
+  if (g.kit && (kind === "kit" || kind === "project")) {
+    if (kind === "project") lines.push("", "Kit " + JSON.stringify(g.kit.kitName));
+    g.kit.pads.forEach(({ patch, level, pan, gate, choke }: any, i: number) =>
+      lines.push(
+        "",
+        "Pad " + (i + 1) + " " + JSON.stringify({ name: patch.name, level, pan, gate, choke }),
+        ...writeRack(patch, true)
+      )
+    );
+    lines.push("", "Kit bus " + JSON.stringify(g.kit.bus.name), ...writeRack(g.kit.bus, true));
+  }
+  return lines.join("\n") + "\n";
+}
+export function readDocument(text: string) {
+  if (typeof text !== "string" || text.length > 64000000)
+    throw Error("Use a text or JSON document under 64 MB");
+  const src = text.trim().replace(/^\x60\x60\x60[^\n]*\n([\s\S]*)\n\x60\x60\x60$/, "$1");
+  if (src.startsWith("{")) return decodeJSON(src);
+  let g,
+    kind,
+    name,
+    part,
+    readRack,
+    music,
+    alternate: Patch | null = null,
+    bank = "A",
+    hasSketch = false;
+  const lines = src.split(/\r?\n/);
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    try {
+      let m;
+      if (!g) {
+        m = /^Voltaflora (\w+) 1 (.+)$/i.exec(line);
+        if (!m || !Object.hasOwn(labels, m[1].toLowerCase()))
+          throw Error(
+            'Start with Voltaflora patch 1 "Name" or a sketch, notes, drums or project header'
+          );
+        kind = m[1].toLowerCase();
+        name = literal(m[2]);
+        if (typeof name !== "string" || !name.trim() || name.length > 96)
+          throw Error("Use a name with 1–96 characters");
+        g = blankRack(name);
+        if (kind === "patch") readRack = rackReader(g);
+        if (kind === "kit") g.kit = { kitName: name, pads: [] };
+        else if (kind !== "patch") music = musicReader(g, kind);
+        part = kind === "project" ? "project" : kind === "patch" ? "patch" : "music";
+        continue;
+      }
+      if (kind === "project" && hasSketch && !g.kit && (m = /^Kit (".+")$/i.exec(line))) {
+        g.kit = { kitName: literal(m[1]), pads: [] };
+        continue;
+      }
+      if (g.kit) {
+        if ((m = /^Pad (\d+) (.+)$/i.exec(line))) {
+          if (+m[1] !== g.kit.pads.length + 1 || g.kit.bus || +m[1] > 32)
+            throw Error("Number pads consecutively before the bus");
+          const { name, level = 1, pan = 0, gate = 125, choke = 0 } = parseJSON(m[2]);
+          const patch = blankRack(name);
+          g.kit.pads.push({ patch, level, pan, gate, choke });
+          readRack = rackReader(patch);
+          continue;
+        }
+        if ((m = /^Kit bus (.+)$/i.exec(line))) {
+          if (g.kit.bus) throw Error("Duplicate bus");
+          g.kit.bus = blankRack(literal(m[1]));
+          g.kit.bus.wires = g.kit.bus.wires.filter((w: any) => w[1] !== "strips.Drums");
+          readRack = rackReader(g.kit.bus);
+          continue;
+        }
+        if ((g.kit.pads.length || g.kit.bus) && readRack!(line)) continue;
+        throw Error("Expected Pad, Kit bus, or a rack command");
+      }
+      if (kind === "project") {
+        if ((m = /^Master volume (.+)$/i.exec(line))) {
+          g.volume = number(m[1]);
+          continue;
+        }
+        if ((m = /^Active bank ([AB])$/.exec(line))) {
+          bank = m[1];
+          continue;
+        }
+        if ((m = /^Patch (.+)$/i.exec(line))) {
+          if (readRack || hasSketch) throw Error("Declare the main patch once before the sketch");
+          g.name = g.label = literal(m[1]);
+          readRack = rackReader(g);
+          part = "patch";
+          continue;
+        }
+        if ((m = /^Alternate patch (.+)$/i.exec(line))) {
+          if (!readRack || hasSketch || alternate)
+            throw Error("Declare the alternate after the main patch");
+          alternate = blankRack(literal(m[1]));
+          readRack = rackReader(alternate);
+          continue;
+        }
+        if ((m = /^Sketch (.+)$/i.exec(line))) {
+          if (!readRack || hasSketch) throw Error("Declare the sketch once after the patch");
+          hasSketch = true;
+          g.sketchName = literal(m[1]);
+          part = "music";
+          continue;
+        }
+      }
+      if (part === "patch" && readRack!(line)) continue;
+      if (part === "music" && music!.read(line)) continue;
+      throw Error("Unknown " + part + " command “" + line.slice(0, 75) + "”");
+    } catch (e: any) {
+      throw Error("Line " + (index + 1) + " · " + e.message);
+    }
+  }
+  if (!g) throw Error("Paste a Voltaflora document first.");
+  if (kind === "project" && !hasSketch)
+    throw Error("A project needs both Patch and Sketch sections.");
+  music?.finish();
+  if (g.kit) {
+    if (!g.kit.bus || !g.kit.pads.length) throw Error("A kit needs pads and a Kit bus");
+    for (const pad of g.kit.pads) pad.patch = patchOf(pad.patch);
+    g.kit.bus = patchOf(g.kit.bus);
+  }
+  return documentOf(g, kind!, name, alternate, bank);
+}

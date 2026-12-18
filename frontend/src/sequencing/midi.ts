@@ -1,0 +1,222 @@
+import type { Session } from "../engine/model";
+import { groove } from "./groove";
+import { PPQ, unit, q } from "./music";
+function vlq(n: any) {
+  const a = [n & 127];
+  while ((n >>>= 7)) a.unshift(128 | (n & 127));
+  return a;
+}
+export function midi(g: Pick<Session, "bpm" | "meter" | "notes"> & { swing?: Session["swing"] }) {
+  const clock = groove(g),
+    at = (x: any) => Math.round((clock ? clock.time(x) : x) * unit);
+  const events = [],
+    tempo = Math.round(6e7 / g.bpm);
+  // Pitch bend is channel-wide. Keep ordinary chord tones on channel 1
+  // and allocate a separate melodic channel to each simultaneous slide.
+  const free = Array(16).fill(0);
+  for (const [x, p, d, v, m] of g.notes[0].slice().sort((a: any, b: any) => a[0] - b[0])) {
+    const t = at(x),
+      len = Math.max(1, at(x + d) - t),
+      end = t + len;
+    let ch = 0;
+    if (m?.slides) {
+      ch = free.findIndex((until, i) => i !== 0 && i !== 9 && until <= t);
+      if (ch < 0) throw Error("MIDI export supports 14 simultaneous sliding notes.");
+      free[ch] = end;
+      const range = Math.max(
+        1,
+        Math.ceil(Math.max(...m.slides.map((pin: any) => Math.abs(pin[1]))))
+      );
+      for (const [key, value] of [
+        [101, 0],
+        [100, 0],
+        [6, range],
+        [38, 0],
+        [101, 127],
+        [100, 127],
+      ])
+        events.push([t, 176 + ch, key, value]);
+      let x0 = 0,
+        y0 = 0;
+      for (const [fraction, offset] of m.slides) {
+        const x1 = Math.round(fraction * len),
+          y1 = Math.max(-p, Math.min(127 - p, offset));
+        const steps = y0 === y1 ? 1 : Math.max(1, Math.ceil((x1 - x0) / 10));
+        for (let j = 1; j <= steps; j++) {
+          const y = y0 + ((y1 - y0) * j) / steps;
+          const wheel = Math.max(0, Math.min(16383, 8192 + Math.round((8192 * y) / range)));
+          events.push([
+            t + Math.round(x0 + ((x1 - x0) * j) / steps),
+            224 + ch,
+            wheel & 127,
+            wheel >> 7,
+          ]);
+        }
+        x0 = x1;
+        y0 = y1;
+      }
+    }
+    events.push([t, 144 + ch, p, Math.max(1, Math.round(v * 127))], [end, 128 + ch, p, 0]);
+    if (ch) events.push([end, 224 + ch, 0, 64]);
+  }
+  let prev = 0;
+  const data = [
+    0,
+    255,
+    81,
+    3,
+    tempo >> 16,
+    (tempo >> 8) & 255,
+    tempo & 255,
+    0,
+    255,
+    88,
+    4,
+    g.meter[0],
+    Math.log2(g.meter[1]),
+    24,
+    8,
+  ];
+  // Stable ordering places the last bend before note-off, then resets
+  // the channel before a possible new note on the same tick.
+  const order = (e: any) => (e[1] >> 4 === 9 ? 1 : 0);
+  for (const [t, ...ev] of events.sort((a, b) => a[0] - b[0] || order(a) - order(b))) {
+    data.push(...vlq(t - prev), ...ev);
+    prev = t;
+  }
+  data.push(0, 255, 47, 0);
+  const l = data.length;
+  return new Uint8Array([
+    77,
+    84,
+    104,
+    100,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    1,
+    PPQ >> 8,
+    PPQ & 255,
+    77,
+    84,
+    114,
+    107,
+    l >>> 24,
+    l >>> 16,
+    l >>> 8,
+    l,
+    ...data,
+  ]);
+}
+export function readMidi(bytes: any) {
+  const view = new DataView(bytes),
+    b = new Uint8Array(bytes);
+  let i = 0;
+  function take(n: any) {
+    const k = i;
+    i += n;
+    if (i > b.length) throw Error("Truncated MIDI");
+    return k;
+  }
+  const read = (n: any) =>
+    n === 1 ? b[take(1)] : n === 2 ? view.getUint16(take(2)) : view.getUint32(take(4));
+  function variable() {
+    let n = 0;
+    for (let j = 0; j < 4; j++) {
+      const x = read(1);
+      n = n * 128 + (x & 127);
+      if (!(x & 128)) return n;
+    }
+    throw Error("Bad MIDI delta");
+  }
+  if (read(4) !== 0x4d546864 || read(4) !== 6 || read(2) > 1)
+    throw Error("Use a type 0 or 1 MIDI file");
+  const tracks = read(2),
+    ppq = read(2),
+    out = [];
+  if (!ppq || ppq > 32767) throw Error("SMPTE timing is unsupported");
+  for (let j = 0; j < tracks; j++) {
+    if (read(4) !== 0x4d54726b) throw Error("Bad MIDI track");
+    const len = read(4),
+      end = i + len,
+      open = new Map();
+    const channels = Array.from({ length: 16 }, () => ({
+      range: 2,
+      hi: 127,
+      lo: 127,
+      open: new Set<any>(),
+    }));
+    let time = 0,
+      status = 0;
+    while (i < end) {
+      time += variable();
+      if (b[i] >= 128) status = read(1);
+      if (status === 255) {
+        take(1);
+        take(variable());
+        continue;
+      }
+      if (status === 240 || status === 247) {
+        take(variable());
+        continue;
+      }
+      if (status < 128 || status >= 240) throw Error("Invalid MIDI event");
+      const kind = status >> 4,
+        p = read(1),
+        v = kind === 12 || kind === 13 ? 0 : read(1),
+        key = (status & 15) * 128 + p;
+      if (p > 127 || v > 127) throw Error("Bad MIDI data");
+      const channel = channels[status & 15];
+      if (kind === 11) {
+        if (p === 101) channel.hi = v;
+        if (p === 100) channel.lo = v;
+        if (p === 6 && !channel.hi && !channel.lo) channel.range = v;
+      } else if (kind === 14) {
+        const offset = ((((v << 7) | p) - 8192) * channel.range) / 8192;
+        for (const a of channel.open) {
+          if (time <= a.start) continue;
+          const pins = a.pins;
+          if (pins.at(-1)?.[0] === time) pins.pop();
+          // Collapse linear runs without losing corners.
+          if (pins.length >= 2) {
+            const [x0, y0] = pins.at(-2),
+              [x1, y1] = pins.at(-1);
+            if (Math.abs(y1 - y0 - ((offset - y0) * (x1 - x0)) / (time - x0)) < 0.008) pins.pop();
+          }
+          if (pins.length === 128) pins.pop();
+          pins.push([time, offset]);
+        }
+      } else if (kind === 9 && v) {
+        const a = { start: time, velocity: v, pins: [] };
+        channel.open.delete(open.get(key));
+        open.set(key, a);
+        channel.open.add(a);
+      } else if ((kind === 8 || kind === 9) && open.has(key)) {
+        const a = open.get(key),
+          { start: t, velocity, pins } = a;
+        open.delete(key);
+        channel.open.delete(a);
+        const n: any[] = [
+          q((t * 4) / ppq),
+          p,
+          Math.max(1 / unit, q(((time - t) * 4) / ppq)),
+          velocity / 127,
+        ];
+        if (pins.some((pin: any) => pin[1]))
+          n.push({
+            slides: pins.map(([x, y]: any) => [
+              (x - t) / (time - t),
+              Math.abs(y - Math.round(y)) < 0.02 ? Math.round(y) : y,
+            ]),
+          });
+        out.push(n);
+      }
+    }
+  }
+  if (!out.length || out.length > 8192) throw Error("Import 1–8192 notes");
+  return out.sort((a, b) => a[0] - b[0]);
+}

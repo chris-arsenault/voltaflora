@@ -1,0 +1,47 @@
+.PHONY: install dev lint lint-fix format format-check typecheck test build browser release ci deploy
+
+FRONTEND := pnpm --dir frontend
+SOURCES := 'src/**/*.{ts,tsx}' 'tests/**/*.ts' '*.ts' index.html .prettierrc package.json tsconfig.json eslint.config.js
+
+install:
+	$(FRONTEND) install --frozen-lockfile
+
+dev:
+	$(FRONTEND) dev
+
+lint:
+	@node -e 'const counts = Object.values(require("./frontend/eslint-suppressions.json")).flatMap(Object.values); console.log("ESLint migration baseline contains", counts.reduce((n, entry) => n + entry.count, 0), "outstanding findings")'
+	$(FRONTEND) exec eslint .
+	terraform fmt -recursive -check infrastructure
+
+lint-fix:
+	$(FRONTEND) exec eslint . --fix
+	terraform fmt -recursive infrastructure
+
+format:
+	$(FRONTEND) exec prettier --write $(SOURCES)
+	terraform fmt -recursive infrastructure
+
+format-check:
+	$(FRONTEND) exec prettier --check $(SOURCES)
+	terraform fmt -recursive -check infrastructure
+
+typecheck:
+	$(FRONTEND) exec tsc --noEmit
+
+test:
+	$(FRONTEND) exec vitest run --coverage --reporter=default --reporter=junit --outputFile=coverage/junit.xml
+
+build: typecheck
+	$(FRONTEND) exec vite build
+
+browser:
+	$(FRONTEND) run test:browser
+
+release: build
+	$(FRONTEND) run test:release
+
+ci: lint format-check test build
+
+deploy:
+	scripts/deploy.sh

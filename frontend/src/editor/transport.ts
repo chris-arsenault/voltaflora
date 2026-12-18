@@ -1,0 +1,47 @@
+import { renderWorkspace } from "../workspace";
+import { studioState } from "./state";
+import { nameOf } from "../documents/documents";
+import { patterns } from "./scratchpad";
+import { checkpoint, sync } from "./history";
+import { pad } from "./dom";
+import { count, beat } from "../sequencing/rhythm";
+
+export const tabs = ["Rack", "Composer"];
+
+function changeSwing(feel: string, amount: number) {
+  studioState.g.swing = { feel, amount };
+  sync();
+}
+export function renderControls() {
+  renderWorkspace({
+    session: studioState.g,
+    tab: studioState.tab,
+    bank: studioState.bank,
+    running: studioState.run,
+    mode: studioState.mode,
+    expanded: studioState.transportMore,
+    project: nameOf(studioState.g, "project"),
+    clock: clockText(),
+    scratch: studioState.scratch,
+    pattern: studioState.pattern,
+    patterns,
+    scratchTool: studioState.scratchTool,
+    checkpoint,
+    changeSwing,
+  });
+}
+
+export function clockText() {
+  return (
+    pad(studioState.mode ? 1 : studioState.elapsed + 1) +
+    "." +
+    pad(1 + Math.floor(studioState.phase * studioState.g.meter[0])) +
+    "." +
+    pad(1 + (Math.floor(studioState.phase * count(studioState.g)) % beat(studioState.g)))
+  );
+}
+
+export function transport() {
+  renderControls();
+  sync();
+}

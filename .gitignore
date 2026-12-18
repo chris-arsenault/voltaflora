@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.terraform/
+.terraform.lock.hcl
+*.tfstate*
+.idea/
+target/
+test-results/
+playwright-report/

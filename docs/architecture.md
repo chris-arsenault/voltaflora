@@ -2,56 +2,69 @@
 
 [Voltaflora](../README.md) · [Playing and patching](playing.md)
 
-The application uses browser ES modules and a JavaScript AudioWorklet. The editor owns the project. The worklet owns the running voices, oscillator phases, envelope state and effect tails. To trace a change, start with the kind of data it affects.
+Vite compiles the TypeScript application and a separate AudioWorklet module. [main.tsx](../frontend/src/main.tsx) mounts the React workspace before [the editor](../frontend/src/editor/app.ts) restores the session and installs its event handlers. Rack and score drawing stays outside the React render loop. The editor owns the project. The worklet owns the running voices, oscillator phases, envelope state and effect tails. To trace a change, start with the kind of data it affects.
 
 ## From an edit to a sound
 
-1. [app.js](../dist/app.js) starts the audio context and connects the stereo worklet to the browser destination. The editor resolves the selected playback range and validates edits before publishing them.
-2. [updates.js](../dist/updates.js) removes editor metadata, orders nodes by ID for comparison and sends a full graph or changes. Moving a panel on screen does not determine the order in which it sounds.
-3. [processor.js](../dist/processor.js) handles messages for graphs, parameters, sample data and transport. Scratchpad playback uses a separate `Ensemble`. Both receive rack edits, so switching back restores the main playback context with the edited sound.
-4. [ensemble.js](../dist/ensemble.js) schedules events, allocates voices, coordinates drum pads and renders into left and right buffers. [plan.js](../dist/plan.js) binds sockets and controls to executable operations. [engine.js](../dist/engine.js) also provides a single-engine render path. Start with `Ensemble` to reproduce whole-session behavior.
-5. [visual-feed.js](../dist/visual-feed.js), [cable-meter.js](../dist/cable-meter.js) and [playheads.js](../dist/playheads.js) supply display data. For a visualization that drifts from playback, check which voice is monitored and which state the worklet publishes before changing the drawing code.
+1. [playback.ts](../frontend/src/editor/playback.ts) starts the audio context and connects the stereo worklet to the browser destination. The editor resolves the selected playback range and validates edits before publishing them.
+2. [updates.ts](../frontend/src/audio/updates.ts) removes editor metadata, orders nodes by ID for comparison and sends a full graph or changes. Moving a panel on screen does not determine the order in which it sounds.
+3. [processor.ts](../frontend/src/audio/processor.ts) handles messages for graphs, parameters, sample data and transport. Scratchpad playback uses a separate `Ensemble`. Both receive rack edits, so switching back restores the main playback context with the edited sound.
+4. [ensemble.ts](../frontend/src/engine/ensemble.ts) schedules events, allocates voices, coordinates drum pads and renders into left and right buffers. [plan.ts](../frontend/src/engine/plan.ts) binds sockets and controls to executable operations. [engine.ts](../frontend/src/engine/engine.ts) also provides a single-engine render path. Start with `Ensemble` to reproduce whole-session behavior.
+5. [visualFeed.ts](../frontend/src/audio/visualFeed.ts), [cableMeter.ts](../frontend/src/audio/cableMeter.ts) and [playheads.ts](../frontend/src/audio/playheads.ts) supply display data. For a visualization that drifts from playback, check which voice is monitored and which state the worklet publishes before changing the drawing code.
 
 ## Three independent routing decisions
 
-**What does the signal mean?** [bindings.js](../dist/bindings.js) describes domains, units, rates and lifetimes. Pitch is a MIDI note number, velocity is held intensity, gate is a state and trigger is a pulse. A stereo pair, a note collection and a scalar each have different representations. A cable must satisfy its destination's input signature. A modulation mapping instead transforms a source into a parameter change.
+**What does the signal mean?** [bindings.ts](../frontend/src/engine/bindings.ts) describes domains, units, rates and lifetimes. Pitch is a MIDI note number, velocity is held intensity, gate is a state and trigger is a pulse. A stereo pair, a note collection and a scalar each have different representations. A cable must satisfy its destination's input signature. A modulation mapping instead transforms a source into a parameter change.
 
-**How many values travel along the cable?** [voices.js](../dist/voices.js) propagates voice scope through dependencies, including modulation. A module can become per-voice without a Pitch socket. In the [Touch patch](playing.md#write-a-patch-as-text), the oscillator follows Pitch, the envelope follows Gate and the VCA receives both paths. Each active note can therefore release independently.
+**How many values travel along the cable?** [voices.ts](../frontend/src/engine/voices.ts) propagates voice scope through dependencies, including modulation. A module can become per-voice without a Pitch socket. In the [Touch patch](playing.md#write-a-patch-as-text), the oscillator follows Pitch, the envelope follows Gate and the VCA receives both paths. Each active note can therefore release independently.
 
 A free-running LFO with no voice dependency can be shared across those voices. To put a single shared processor after the VCA, insert **Voice Sum** before it. To choose one held pitch, use **Voice Select** instead. A shared control receiving per-voice modulation needs a suitable reducer. The mixer handles voice summation at its inputs.
 
-**When is the value available?** [graph.js](../dist/graph.js) groups cyclic dependencies and orders nodes deterministically within each group. Back edges read a previous value. Use a Unit Delay to specify where a sample of delay belongs in a feedback path. Reordering cards in the rack is a visual operation.
+**When is the value available?** [graph.ts](../frontend/src/engine/graph.ts) groups cyclic dependencies and orders nodes deterministically within each group. Back edges read a previous value. Use a Unit Delay to specify where a sample of delay belongs in a feedback path. Reordering cards in the rack is a visual operation.
 
 ## Controls and automation
 
-A node stores knob positions in `n.p` as normalized values. In [plan.js](../dist/plan.js), an enabled automation lane supplies the baseline in place of the static position. Mapped sources contribute offsets. The result is clamped and [values.js](../dist/values.js) converts it into the parameter's units, including logarithmic ranges and fader tapers.
+A node stores knob positions in `n.p` as normalized values. In [plan.ts](../frontend/src/engine/plan.ts), an enabled automation lane supplies the baseline in place of the static position. Mapped sources contribute offsets. The result is clamped and [values.ts](../frontend/src/engine/values.ts) converts it into the parameter's units, including logarithmic ranges and fader tapers.
 
 For example, a base level of 0.25 plus velocity 0.8 at depth 0.65 gives 0.77. If automation holds that same control at 0.7, the sum reaches 1.22 and clamps to 1. This explains why some mappings flatten near the ends of a sweep.
 
 ## Project ownership and compatibility
 
-- [documents.js](../dist/documents.js) defines what each save owns. Follow `documentOf` when exporting and `prepare` when importing. Test replacement against a populated session so unintended changes to other parts are visible.
-- [recipe.js](../dist/recipe.js) reads and writes the text format with [rack-text.js](../dist/rack-text.js) and [music-text.js](../dist/music-text.js). The UI calls the music document **Sequence**. Its serialized kind is still `sketch`. Keep that distinction when editing labels.
-- [agent-guide.js](../dist/agent-guide.js) builds the downloadable guide from the registry and supplies the built-in examples. Update format instructions there when adding syntax. A second hand-maintained socket catalog would drift.
-- [file-desk.js](../dist/file-desk.js) stores named saves under `voltaflora-library-1`. [recovery.js](../dist/recovery.js) maintains a separate working project under `voltaflora-scratch-1` with a 500 ms debounce. Failed restoration pauses automatic writes to protect the previous copy. Export current work before troubleshooting storage.
+- [documents.ts](../frontend/src/documents/documents.ts) defines what each save owns. Follow `documentOf` when exporting and `prepare` when importing. Test replacement against a populated session so unintended changes to other parts are visible.
+- [recipe.ts](../frontend/src/documents/recipe.ts) reads and writes the text format with [rackText.ts](../frontend/src/documents/rackText.ts) and [musicText.ts](../frontend/src/documents/musicText.ts). The UI calls the music document **Sequence**. Its serialized kind is still `sketch`. Keep that distinction when editing labels.
+- [agentGuide.ts](../frontend/src/documents/agentGuide.ts) builds the downloadable guide from the registry and supplies the built-in examples. Update format instructions there when adding syntax. A second hand-maintained socket catalog would drift.
+- [fileDesk.ts](../frontend/src/views/fileDesk.ts) stores named saves under `voltaflora-library-1`. [recovery.ts](../frontend/src/documents/recovery.ts) maintains a separate working project under `voltaflora-scratch-1` with a 500 ms debounce. Failed restoration pauses automatic writes to protect the previous copy. Export current work before troubleshooting storage.
 
 ## Add a module
 
-1. Find a similar module in [modules.js](../dist/modules.js) or one of its imported families. Choose a stable type ID and declare the accepted input domains, output domains, parameter ranges, defaults, units and description. IDs and socket names appear in saved patches.
-2. Implement `prepare(ctx)` directly or supply the corresponding [kernel](../dist/kernels.js). It returns a tick function. Read input cells through `r`, write output cells through `o`, read converted parameters from `p`, and keep DSP state in `s`. Use `sr` for sample-rate-dependent calculations. Allocate buffers during preparation and reuse them during rendering.
-3. Add the type to [catalog.js](../dist/catalog.js). Check that the browser and generated agent guide expose it. If it needs a live display, trace [visual-spec.js](../dist/visual-spec.js) through the worklet feed to [visual-panels.js](../dist/visual-panels.js).
+1. Find a similar module in [modules.ts](../frontend/src/modules/modules.ts) or one of its imported families. Choose a stable type ID and declare the accepted input domains, output domains, parameter ranges, defaults, units and description. IDs and socket names appear in saved patches.
+2. Implement `prepare(ctx)` directly or supply the corresponding [kernel](../frontend/src/modules/kernels.ts). It returns a tick function. Read input cells through `r`, write output cells through `o`, read converted parameters from `p`, and keep DSP state in `s`. Use `sr` for sample-rate-dependent calculations. Allocate buffers during preparation and reuse them during rendering.
+3. Add the type to [catalog.ts](../frontend/src/components/catalog.ts). Check that the browser and generated agent guide expose it. If it needs a live display, trace [visualSpec.ts](../frontend/src/components/visualSpec.ts) through the worklet feed to [visualPanels.ts](../frontend/src/components/visualPanels.ts).
 4. Exercise an actual patch. Check rejected connections, overlapping notes and release tails, bypass, text export and reimport. For a shared effect, verify where voices sum. For a new factory patch, identify a connection whose removal should audibly change the result.
 
 ## Run the checks
 
-Run these from the repository root with Node.js 24 (tested with 24.24.0). The sample check also calls `ffmpeg` from PATH. No npm packages are required.
+From the repository root run `make install`, then `make ci`. The sample suite uses a platform-specific FFmpeg binary from the lockfile. To target one suite run `pnpm --dir frontend exec vitest run tests/engine.test.ts` with the desired filename.
 
-| Command | Coverage |
+| Suite | Coverage |
 | --- | --- |
-| `node test.mjs` | Graph validation, playback, control mapping, document behavior and rack sequencers |
-| `node library-check.mjs` | Factory instrument names, patch loading, preservation of music and rendered output |
-| `node rack-check.mjs` | Compares seeded renders with and without characteristic patch connections |
-| `node sample-check.mjs` | Decodes the MP3 banks and exercises recorded zones and sampler playback |
-| `node resonance.mjs` | Checks resonator excitation, tuning, numerical limits and oscillator sweeps |
+| `engine`, `events`, `voices` | Graph validation, playback, allocation and expression |
+| `arrangement`, `automation`, `patterns`, `performance` | Timing, MIDI, piano roll, automation and document imports |
+| `mixing`, `cables`, `kit`, `synthesis`, `visuals` | Routing, drums, DSP and visual feedback |
+| `library` | Factory instrument names, patch loading, preservation of music and rendered output |
+| `rack` | Compares seeded renders with and without characteristic patch connections |
+| `samples` | Decodes the MP3 banks and exercises recorded zones and sampler playback |
+| `resonance` | Checks resonator excitation, tuning, numerical limits and oscillator sweeps |
+| `compatibility` | Saved documents, module IDs and stereo render hashes from commit 85546eb |
+| `libraryBackup` | Legacy import, conflicts, quota failures and stale reviews |
 
-These scripts exercise the engine outside the browser. For an editor or worklet change, also serve the app, start playback, edit a sounding control, switch Scratchpad on and off, and reload an exported project. For a touch change, verify scrolling, dragging and selection on a phone over HTTPS.
+Install Playwright browsers with `pnpm --dir frontend exec playwright install --with-deps` on a supported system. Run `BROWSER=chromium make browser release` and repeat with `firefox` and `webkit`. These journeys use the development server and production preview. On Firefox hosts with no audio output device, the test renders the worklet in an offline audio graph.
+
+The unit suites exercise the engine outside the browser. For an editor or worklet change, also serve the app, start playback, edit a sounding control, switch Scratchpad on and off, and reload an exported project. For a touch change, verify scrolling, dragging and selection on a phone over HTTPS.
+
+
+## Migration status
+
+The TypeScript compiler runs with strict checking. React renders the workspace, transport, scratchpad controls, swing selector and sound browsers. Existing rack, sequencer, dialog and canvas interactions retain their imperative implementations.
+
+The original engine and editor have extensive dynamic data and long functions. The migration records outstanding lint violations by file and rule in [the ESLint baseline](../frontend/eslint-suppressions.json). ESLint fails if a count increases or becomes stale. Run `pnpm --dir frontend exec eslint . --prune-suppressions` after removing violations. The initial baseline leaves type coverage and the Ahara complexity limits as follow-up work. The new React components, library transfer code, browser journeys and compatibility tests have no baseline entries.
