@@ -4,6 +4,7 @@ import { paint } from "./animation";
 import { toast, modal, btn, $, dlg } from "./dom";
 import { update, snapshot, restore } from "./history";
 import { uid, subset, insert, fileDesk } from "./files";
+import { shareCurrentProject } from "./shareLink";
 import { active, node } from "./selection";
 import { draw } from "./draw";
 import type { Command } from "./installActions";
@@ -86,5 +87,8 @@ export const projectCommands = {
   undo: handleUndo,
   redo: handleUndo,
   files: handleFiles,
+  share: () => {
+    void shareCurrentProject();
+  },
   help: handleHelp,
 };

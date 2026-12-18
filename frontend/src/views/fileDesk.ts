@@ -16,6 +16,7 @@ import {
   prepare,
 } from "../documents/documents";
 import { readDocument, describe } from "../documents/recipe";
+import { encodeShareUrl } from "../documents/shareCodec";
 import { bloom, copperBells } from "../library/sketch";
 import { preset } from "../engine/ensemble";
 import { factory, pollen } from "../modules/modules";
@@ -146,6 +147,17 @@ export function files(api: any, mode = "open", kind = "patch") {
   function exportText(src: any, n: any, k: any) {
     download(src, filename(n) + "." + k + ".txt", "text/plain;charset=utf-8");
   }
+  async function copyLink() {
+    const d = doc();
+    prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null);
+    const url = await encodeShareUrl(d, window.location.href);
+    try {
+      await navigator.clipboard.writeText(url);
+      report(labels[kind] + " link copied (" + url.length + " chars).");
+    } catch {
+      report(url);
+    }
+  }
   function shelf() {
     entries = [];
     function savedItem(group: any, name: string, desc: any, get: any) {
@@ -225,7 +237,7 @@ export function files(api: any, mode = "open", kind = "patch") {
   }
   function savePanel() {
     return `<label class="fileLabel">${labels[kind]} name<input id="fileName" maxlength="96" value="${safe(nameOf(source(), kind))}"></label>
-   <div class="fileActions">${button("store", "Save in browser", "primary")}${button("txt", "Download text")}${button("json", "Download JSON")}</div>
+   <div class="fileActions">${button("store", "Save in browser", "primary")}${button("link", "Copy link")}${button("txt", "Download text")}${button("json", "Download JSON")}</div>
    <p class="fileWarn"></p><div class="fileBottom">${button("wav", "Render loop to WAV", "ghost")}${button("backup", "Back up library")}<div class="grow"></div></div>`;
   }
   function textPanel() {
@@ -434,6 +446,8 @@ export function files(api: any, mode = "open", kind = "patch") {
         renamed(labels[kind] + " saved");
         return;
       }
+      case "link":
+        return copyLink();
       case "txt": {
         const n = chosenName();
         return exportText(describe(source(), kind, n, alternate, bank), n, kind);

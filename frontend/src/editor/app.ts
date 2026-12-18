@@ -17,6 +17,7 @@ import { installControls } from "./installControls";
 import { installPointer } from "./installPointer";
 import { installDrag } from "./installDrag";
 import { installKeys } from "./installKeys";
+import { installShareHashRouter } from "./shareLink";
 
 installWheel();
 installInspector();
@@ -67,6 +68,7 @@ bindHints((tip: any, el: any) => {
 initLocks(studioState.g);
 draw();
 scratchStore.baseline();
+installShareHashRouter();
 
 window.addEventListener("pagehide", scratchStore.flush);
 

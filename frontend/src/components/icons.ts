@@ -59,6 +59,7 @@ export const paths: Record<string, string> = {
   delay: "M3 5v14m5-12v10m5-8v6m5-4v2",
   out: "M2 10v4m5-9v14m5-16v18m5-14v10m5-7v4",
   export: "M12 3v12m-5-5 5 5 5-5M3 15v6h18v-6",
+  link: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1.5 1.5M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6L12.5 17.5",
   trash: "M3 6h18M9 3h6M6 6l1 15h10l1-15",
   help: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3l-1 2m0 3h.1",
 };

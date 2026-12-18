@@ -51,6 +51,10 @@ const fileHelp = JSON.stringify({
   body: "Open, save or export a patch, kit, sequence or project.",
   gestures: [["Ctrl/⌘ + S", "Open Save"]],
 });
+const shareHelp = JSON.stringify({
+  title: "Share project",
+  body: "Copy a self-contained URL encoding the current project.",
+});
 export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
   return (
     <>
@@ -81,6 +85,13 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
       <div className="row">
         <Action cmd="variations" label="A/B" title="Variations" />
         <Action cmd="help" icon="help" label="" title="Quick guide" />
+        <Action
+          cmd="share"
+          icon="link"
+          label="Share"
+          title="Copy project share link"
+          hint={shareHelp}
+        />
         <Action cmd="files" icon="folder" label="Files" className="soft" hint={fileHelp} />
       </div>
     </>
