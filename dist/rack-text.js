@@ -1,0 +1,220 @@
+import {validateSequence} from './sequencing.js'
+import {labels} from './tone.js'
+import {canonicalSource} from './migration.js'
+// Commands bind to the same module registry, dynamic socket signatures and
+// parameter scales as the rack. Identifiers in a recipe are local to its patch.
+import {make,types,ports,actual,norm,generatorTypes} from './modules.js'
+import {signature} from './voices.js'
+import {divisions} from './stereo-fx.js'
+import {defaults} from './ensemble.js'
+import {mixer,addSend,addChannel,boundary} from './sketch.js'
+import {blankRack,parseJSON,fields} from './documents.js'
+import {roots} from './values.js'
+import {checkRoute} from './bindings.js'
+
+const json=JSON.stringify
+const builtins=['kit','strips','summer','sendin','sendout']
+const choices={...labels,wave:['Sine','Saw','Square','Tri'],root:roots,scale:['Major','Minor','Pent.','Chrom.'],division:divisions.map(v=>v.label)}
+export const literal=s=>s.startsWith('"')?parseJSON(s):s
+export function number(s){
+ if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s)||!Number.isFinite(+s))throw Error('Expected a number, got '+s)
+ return +s
+}
+export function options(text,allowed){
+ if(!text)return {}
+ const o=parseJSON(text)
+ if(!o||typeof o!=='object'||Array.isArray(o))throw Error('Expected an object after “with”')
+ for(const k of Object.keys(o))if(!allowed.includes(k))throw Error('Unknown option '+k)
+ return o
+}
+const extras=fields.patch.filter(k=>!['name','label','nodes','wires','mods','lanes','settings','generator','track','groups'].includes(k))
+const nodeOptions=['spectrum','seq','rackSlot','bypass','sample','scope','curve','contour','mode','bend','sync','phase','division','local','method','domain','index','mini','section','bundle','bundleName','closed','names','points','loop','sustain','behavior','tuning','edges','pickup','east','west','evolve','all','distribute','carrier','modWave','topology','back','tune','modTune']
+const modOptions=['curve','via','center','span','low','high','polarity','slew','transfer']
+export function knobValue(d,v){
+ const [lo,hi,,unit,integer]=d
+ let x=literal(v)
+ if(typeof x==='string'&&x.endsWith(' normalized')){
+   const p=number(x.slice(0,-11))
+   if(p<0||p>1)throw Error('Normalized values run from 0 to 1')
+   return p
+ }
+ const index=choices[unit]?.findIndex(s=>s.toLowerCase()===String(x).toLowerCase())
+ if(index>=0)x=index
+ else if(['sendGain','fader'].includes(unit)&&/dB$/i.test(x))x=10**(number(x.slice(0,-2).trim())/20)
+ else if(['%','sendGain'].includes(unit)&&x.endsWith('%'))x=number(x.slice(0,-1))/100
+ else{
+   if(unit&&!['%','fader','sendGain'].includes(unit)&&x.endsWith(unit))x=x.slice(0,-unit.length).trim()
+   x=number(x)
+ }
+ if(x<lo||x>hi||integer&&!Number.isInteger(x))throw Error('Use '+(integer?'a whole number ':'')+'from '+lo+' to '+hi+' '+(unit||''))
+ return norm(d,x)
+}
+function valueText(spec,p){
+ const x=actual(spec,p),s=Math.max(spec[0],Math.min(spec[1],+x.toPrecision(13)))
+ if(Math.abs(norm(spec,x)-p)>1e-12)return p+' normalized'
+ return choices[spec[3]]?.[x]??(Math.abs(norm(spec,s)-p)<1e-12?s:x)
+}
+function installSend(g,key,a,b){
+ addSend(g,0,'empty',key)
+ for(const [t,id] of [['sendin',a],['sendout',b]]){
+   if(!id)continue
+   const n=boundary(g,key,t)
+   if(!new RegExp('^'+t+'(?:_[a-f0-9]{8})?$').test(id)||g.nodes.some(m=>n!==m&&m.id===id))throw Error('Invalid send port ID')
+   g.wires=g.wires.map(w=>w.map(path=>path.startsWith(n.id+'.')?id+path.slice(n.id.length):path))
+   n.id=id
+ }
+}
+export function rackReader(g){
+ const names=new Map(g.nodes.map(n=>[n.id,n]))
+ const find=id=>{
+   if(!names.has(id))throw Error('Unknown module '+id+'. Add it before using it.')
+   return names.get(id)
+ }
+ const path=s=>{
+   if(s==='instrument')return 'strips.Main'
+   const [id,port,...tail]=s.split('.')
+   if(!port||tail.length)throw Error('Expected module.port, got '+s)
+   return (/^(note|pad[0-9]+|mainHeld)$/.test(id)?id:find(id).id)+'.'+port
+ }
+ const socket=(s,side)=>{
+   const k=path(side==='outputs'?canonicalSource(s):s),table=ports(side==='outputs'?{...g,drums:{length:32}}:g,side)
+   if(!Object.hasOwn(table,k))throw Error('Unknown '+side.slice(0,-1)+' '+s+'. Available on '+s.split('.')[0]+' — '+Object.keys(table).filter(x=>x.startsWith(k.split('.')[0]+'.')).map(x=>x.split('.')[1]).join(', '))
+   return k
+ }
+ return line=>{
+   let m
+   if(m=/^Label (.+)$/i.exec(line))g.label=literal(m[1])
+   else if(m=/^(Voices|Unison) (\d+)$/i.exec(line))g.settings[m[1].toLowerCase()]=+m[2]
+   else if(m=/^Voice (\w+) (.+)$/i.exec(line)){
+     if(![...Object.keys(defaults),'sleep'].includes(m[1]))throw Error('Unknown voice setting '+m[1])
+     g.settings[m[1]]=parseJSON(m[2])
+   }else if(m=/^Send ([ABC])(?: (\w+) (\w+))?$/.exec(line)){
+     installSend(g,m[1],m[2],m[3])
+     for(const [t,suffix] of [['sendin','in'],['sendout','out']]){
+       const n=boundary(g,m[1],t)
+       names.set(n.id,n);names.set(m[1]+suffix,n)
+     }
+   }else if(m=/^Channel (In[1-9]\d*)$/i.exec(line))addChannel(g,m[1])
+   else if(m=/^Add (\w+)(?: as ([a-z][\w-]*))?(?: in ([ABC]))?$/i.exec(line)){
+     const t=m[1],name=m[2]||t
+     if(!Object.hasOwn(types,t)||builtins.includes(t))throw Error('Unknown or reserved module '+t)
+     if(names.has(name)||['note','instrument'].includes(name)||/^[ABC](in|out)$/.test(name))throw Error('Duplicate or reserved module name '+name)
+     let id=new RegExp('^'+t+'_[0-9a-f]{8}$').test(name)?name:t
+     for(let j=1;g.nodes.some(n=>n.id===id);j++)id=t+'_'+j.toString(16).padStart(8,'0')
+     const n=make(t,id)
+     if(name!==id)n.alias=name
+     if(m[3])n.section=m[3]
+     if(g.nodes.length>=128)throw Error('The rack holds up to 128 modules')
+     names.set(name,n);g.nodes.push(n)
+   }else if(m=/^Set (\S+) to (.+)$/i.exec(line)){
+     const k=socket(m[1],'params'),n=find(m[1].split('.')[0])
+     n.p[k.split('.')[1]]=knobValue(ports(g,'params')[k],m[2])
+   }else if(m=/^Configure ([\w-]+)\.(\w+) (.+)$/i.exec(line)){
+     if(!nodeOptions.includes(m[2])||m[2]==='section')throw Error('Unknown module option '+m[2])
+     const n=find(m[1]),value=parseJSON(m[3])
+     if(m[2]==='seq'){
+       if(!n.seq||!value||typeof value!=='object'||Array.isArray(value))throw Error('Expected sequencer settings')
+       for(const [k,v] of Object.entries(value)){
+         if(!Object.hasOwn(n.seq,k))throw Error('Unknown sequencer setting '+k)
+         if(Array.isArray(n.seq[k])&&Array.isArray(v)&&v.length<=n.seq[k].length)n.seq[k].splice(0,v.length,...v)
+         else n.seq[k]=v
+       }
+       validateSequence(n)
+     }else n[m[2]]=value
+   }else if(/^Clear connections$/i.test(line))g.wires=[]
+   else if(m=/^Connect (\S+) to (\S+)$/i.exec(line)){
+     const a=socket(m[1],'outputs'),b=socket(m[2],'inputs')
+     if(g.wires.some(w=>w[1]===b))throw Error('Already connected to '+m[2])
+     const type=ports({...g,drums:{length:32}},'outputs')[a],accept=ports(g,'inputs')[b]
+     if(!accept.includes(type))throw Error(m[1]+' is '+type+'. '+m[2]+' accepts '+accept.join(' or ')+'.')
+     g.wires.push([a,b])
+   }else if(m=/^Map (\S+) to (\S+) by (\S+)(?: via (\S+))?(?: with (.+))?$/i.exec(line)){
+     const route={curve:1,...options(m[5],modOptions),src:socket(m[1],'outputs'),dest:socket(m[2],'params'),depth:number(m[3])}
+     if(m[4])route.via=socket(m[4],'outputs')
+     else if(route.via)route.via=socket(route.via,'outputs')
+     checkRoute(route);g.mods.push(route)
+   }else if(m=/^Automate (scratch )?(\S+) (Linear|Smooth|Step)( off)? (.+)$/.exec(line)){
+     const data=parseJSON(m[5])
+     g.lanes[m[1]?1:0].push({dest:socket(m[2],'params'),shape:m[3],on:!m[4],...(Array.isArray(data)?{points:data}:{points:data.points,motion:data.motion})})
+   }else if(m=/^Generate (\w+) from (\S+)$/i.exec(line)){
+     if(!Object.hasOwn(generatorTypes,m[1]))throw Error('Unknown generator input '+m[1])
+     g.generator[m[1]]=socket(m[2],'outputs')
+   }
+   else if(m=/^Rack (\w+) (.+)$/i.exec(line)){
+     if(!extras.includes(m[1]))throw Error('Unknown rack setting '+m[1])
+     g[m[1]]=parseJSON(m[2])
+   }else if(m=/^Group (.+)$/i.exec(line)){
+     const group=parseJSON(m[1])
+     group.nodes=group.nodes.map(n=>({...make(n.t,n.id),...n}))
+     g.groups.push(group)
+   }
+   else return false
+   return true
+ }
+}
+const same=(a,b)=>json(a)===json(b)
+export function writeRack(g,keepIds=false){
+ const out=[],ref=blankRack()
+ if(g.label!==g.name)out.push('Label '+json(g.label))
+ for(const [k,v] of Object.entries(g.settings)){
+   if(k==='voices')out.push('Voices '+v)
+   else if(k==='unison')out.push('Unison '+v)
+   else if(defaults[k]!==v)out.push('Voice '+k+' '+json(v))
+ }
+ const locks=g.nodes.flatMap(n=>Object.keys(n.p).filter(k=>['out','summer','strips'].includes(n.t)||['Tune','Fine','Octave','Root','Transpose'].includes(k)).map(k=>n.id+'.'+k))
+ const customLocks=g.lockInit&&!same([...locks].sort(),[...g.locks].sort())
+ // Free-standing patches can use short, readable names. Keep permanent
+ // identities when a second graph or saved state refers to those exact IDs.
+ keepIds=keepIds||customLocks||g.generators?.length||g.variations?.length||g.limits||g.loops?.some(l=>l.lanes.length)
+ const nick=new Map(),used=new Set([...builtins,'instrument','note','Ain','Bin','Cin','Aout','Bout','Cout'])
+ if(!keepIds)for(const n of g.nodes){
+   if(builtins.includes(n.t))continue
+   let name=n.alias||n.t
+   for(let i=2;used.has(name);i++)name=n.t+i
+   used.add(name);nick.set(n.id,name)
+ }
+ for(const k of mixer(g).channels){
+   if(['Main','Drums'].includes(k))continue
+   if(k.startsWith('In')){addChannel(ref,k);out.push('Channel '+k);continue}
+   const a=boundary(g,k,'sendin').id,b=boundary(g,k,'sendout').id
+   out.push('Send '+k+(keepIds?' '+a+' '+b:''))
+   installSend(ref,k,a,b);nick.set(a,k+'in');nick.set(b,k+'out')
+ }
+ const path=x=>{
+   const [id,k]=x.split('.')
+   return x==='strips.Main'?'instrument':(nick.get(id)||id)+'.'+k
+ }
+ // Implicit mixer and send modules are created before the user modules.
+ for(const n of [...g.nodes].sort((a,b)=>Number(builtins.includes(b.t))-Number(builtins.includes(a.t)))){
+   const base=ref.nodes.find(a=>a.id===n.id)||make(n.t)
+   const alias=nick.get(n.id)||n.id
+   if(!builtins.includes(n.t))out.push('Add '+n.t+(n.t===alias?'':' as '+alias)+(n.section?' in '+n.section:''))
+   const param=signature(n,types[n.t]).params
+   for(const [key,v] of Object.entries(n.p))if(v!==base.p[key])out.push('Set '+alias+'.'+key+' to '+valueText(param[key],v))
+   for(const key of nodeOptions)if(key!=='section'&&n[key]!==undefined&&!same(n[key],base[key]))out.push('Configure '+alias+'.'+key+' '+json(n[key]))
+ }
+ out.push('')
+ const wired=ref.wires.every(([a,b])=>g.wires.some(([x,y])=>x===a&&y===b))
+ if(!wired)out.push('Clear connections')
+ for(const [a,b] of g.wires)if(!wired||!ref.wires.some(([x,y])=>a===x&&b===y))out.push('Connect '+path(a)+' to '+path(b))
+ for(const {src,dest,depth,via,...other} of g.mods){
+   if(other.curve===1)delete other.curve
+   out.push('Map '+path(src)+' to '+path(dest)+' by '+depth+(via?' via '+path(via):'')+(Object.keys(other).length?' with '+json(other):''))
+ }
+ for(const [i,lanes] of g.lanes.entries())for(const l of lanes)out.push('Automate '+(i?'scratch ':'')+path(l.dest)+' '+l.shape+(l.on?'':' off')+' '+json(l.motion?{points:l.points,motion:l.motion}:l.points))
+ for(const [k,v] of Object.entries(g.generator||{}))if(v)out.push('Generate '+k+' from '+path(v))
+ for(const key of extras){
+   if(key==='locks'||key==='lockInit')continue
+   if(g[key]!==undefined&&!same(g[key],ref[key]))out.push('Rack '+key+' '+json(g[key]))
+ }
+ if(customLocks)out.push('Rack locks '+json(g.locks),'Rack lockInit true')
+ for(const sub of g.groups){
+   const nodes=sub.nodes.map(n=>{
+     const base=make(n.t),item={t:n.t,id:n.id}
+     for(const [k,v] of Object.entries(n))if(!same(v,base[k]))item[k]=v
+     return item
+   })
+   out.push('Group '+json({...sub,nodes}))
+ }
+ return out
+}

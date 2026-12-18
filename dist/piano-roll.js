@@ -1,0 +1,623 @@
+import {help} from './hints.js'
+import {staffLayout} from './score.js'
+import {resetSequence} from './pattern-strip.js'
+import {drawSlide,slidePitch} from './slides.js'
+import {grids,q,unit,identity,scales,combineTies} from './music.js'
+import {count,beat} from './rhythm.js'
+import {clamp,roots} from './values.js'
+
+const pitch=p=>roots[p%12]+(Math.floor(p/12)-1)
+const black=p=>[1,3,6,8,10].includes(p%12)
+const tools=['Draw','Select','Slide','Erase']
+const paths={
+ Pan:'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4',
+ Automation:'M3 18L10 7l5 7 6-10 M1 16h4v4H1z M8 5h4v4H8z M13 12h4v4h-4z',
+ Drums:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ Settings:'M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z',
+ Draw:'M4 15 16 3l5 5L9 20l-6 1zM13 6l5 5',
+ Select:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M4 12h.2M12 4h.2M20 12h.2M12 20h.2',
+ Slide:'M3 17h6l6-10h6M3 14v6M21 4v6',
+ Erase:'m3 14 11-11 8 8-10 10H9zM7 10l8 8M12 21h10',
+ Listen:'M3 10v5h4l5 4V5l-5 5zM16 9q3 3 0 6M19 6q6 6 0 12',
+ Plus:'M5 12h14M12 5v14',Minus:'M5 12h14',
+ Fit:'M4 5v14M20 5v14M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3',
+ Fold:'M5 4h14M5 20h14M9 8l3 3 3-3M9 16l3-3 3 3',
+ Piano:'M2 5h20v14H2zM7 5v8M5 5v8M6 13v6M12 5v14M17 5v8M19 5v8M18 13v6',
+ Up:'m6 15 6-6 6 6',Down:'m6 9 6 6 6-6'
+}
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
+const button=(k,label,on=false,caption='',disabled=false,details)=>'<button '+(details?help(details):'')+' type="button" data-pr="'+k+'" title="'+label+'" aria-label="'+label+'" class="'+(on?'on':'')+'" '+(disabled?'disabled':'')+'>'+icon(k)+caption+'</button>'
+const control=(k,label,v,options)=>'<label>'+label+'<select aria-label="'+(label||k)+'" data-prfield="'+k+'">'+options.map(x=>'<option '+(x===v?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
+const menu=(cmd,label=cmd,shortcut='')=>'<button data-cmd="'+cmd+'">'+label+'<kbd>'+shortcut+'</kbd></button>'
+const attrs={Velocity:null,Pressure:'pressure','End pressure':'pressureEnd',Timbre:'timbre','End timbre':'timbreEnd',Bend:'bend',Gate:'gate',Strength:'strength'}
+const gridKeys=Object.keys(grids).sort((a,b)=>grids[b]-grids[a])
+const view={tool:'Draw',preview:true,zoom:1,span:null,center:null,left:0,fold:false,root:null,scale:null,attr:'Velocity',length:'Grid'}
+let active
+export function leaveRoll(){active?.disconnect();active=null}
+export function resetRoll(resetKey=false){
+ Object.assign(view,{center:null,span:null,left:0,zoom:1})
+ view.anchor=view.staffAnchor=null
+ if(resetKey)resetSequence()
+ if(resetKey)Object.assign(view,{scale:null,root:null,fold:false,pan:false,tool:'Draw'})
+}
+export const rollBusy=()=>active?.busy()
+export function rollFrame(pos,playing,voices){active?.frame(pos,playing,voices)}
+export function rollKeys(event){return active?.key(event)}
+export function laneAmount(n,attr){
+ const m=n[4]
+ if(attr==='Velocity')return n[3]
+ if(attr==='Bend')return ((m.bend||0)+1)/2
+ const v=m[attrs[attr]]??({'End pressure':m.pressure,'End timbre':m.timbre,Gate:m.staccato?.45:Math.max(.8,1-.09/n[2]),Strength:1}[attr]??0)
+ return clamp(v)
+}
+export function applyLane(n,attr,amount){
+ const v=clamp(amount)
+ if(attr==='Velocity')n[3]=Math.max(1,Math.round(v*127))/127
+ else n[4][attrs[attr]]=attr==='Bend'?2*v-1:v
+}
+// Deltas are always relative to the original mouse-down values, including
+// when a drag reverses after hitting the MIDI ceiling or floor.
+export function dragVelocity(notes,initial,dy){
+ notes.forEach((n,i)=>applyLane(n,'Velocity',initial[i]-dy/127))
+}
+export function rollPitches(root,scale,fold,notes){
+ const used=new Set(notes.map(n=>n[1]))
+ for(const n of notes)for(const [,y] of n[4]?.slides||[])used.add(clamp(Math.round(n[1]+y),0,127))
+ return Array.from({length:128},(_,i)=>127-i).filter(p=>!fold||used.has(p)||scales[scale].includes((p-root+12)%12))
+}
+export function shiftNotes(group,dx,dy,edge,total,rows,min,start=0){
+ if(!group.length)return
+ if(edge){
+   const maxCut=Math.min(...group.map(n=>Math.max(0,n[2]-min)))
+   const shift=edge==='left'?clamp(dx,start-Math.min(...group.map(n=>n[0])),maxCut):
+     clamp(dx,-maxCut,Math.max(0,total-Math.max(...group.map(n=>n[0]+n[2]))))
+   for(const n of group){
+     if(edge==='left')n[0]=q(n[0]+shift)
+     n[2]=q(n[2]+(edge==='left'?-shift:shift))
+   }
+ }else{
+   const indexes=group.map(n=>rows.indexOf(n[1]))
+   const y=clamp(dy,-Math.min(...indexes),rows.length-1-Math.max(...indexes))
+   const x=clamp(dx,start-Math.min(...group.map(n=>n[0])),Math.max(0,total-Math.max(...group.map(n=>n[0]+n[2]))))
+   group.forEach((n,i)=>{n[0]=q(n[0]+x);n[1]=rows[indexes[i]+y]})
+ }
+}
+const scoreSelect=(k,label,value,options)=>`<label>${label}<select data-k="${k}" aria-label="${label||k}">${options.map(o=>{
+ const [id,name]=Array.isArray(o)?o:[o,o]
+ return `<option value="${id}" ${String(value)===String(id)?'selected':''}>${name}</option>`
+}).join('')}</select></label>`
+function staffControls({length,clef,acc},snap,voice,sel){
+ const note=sel[0]
+ const len=note?gridKeys.find(k=>q(grids[k])===q(note[2]))||'Custom':length
+ return `<div class="prGroup">${control('Snap','Snap',snap,gridKeys)}
+   ${scoreSelect('length','Duration',len,len==='Custom'?[['Custom','Custom'],...gridKeys]:gridKeys)}</div>
+   <div class="prGroup">${scoreSelect('clef','Staff',clef,['Grand','Treble','Bass'])}
+   ${scoreSelect('acc','Accidental',acc,[['Key','Key'],[-1,'♭'],[0,'♮'],[1,'♯']])}
+   ${scoreSelect('voice','Voice',note?note[4].voice||1:voice,[1,2,3,4])}</div>`
+}
+function articulations(sel){
+ const m=sel[0]?.[4]||{}
+ return '<div class="staffMarks">'+['Slur','Tie','Accent','Staccato'].map(k=>
+   `<button data-cmd="art:${k}" aria-pressed="${!!m[k.toLowerCase()]}" ${sel.length?'':'disabled'}>${k}</button>`
+ ).join('')+'</div>'
+}
+export function rollMarkup({g,config,snap,sel,mode,voice,visible,notation}){
+ view.root=clamp(Math.round(config.root)||0,0,11)
+ view.scale=Object.hasOwn(scales,config.scale)?config.scale:'Minor'
+ if(notation&&view.tool==='Slide')view.tool='Draw'
+ const shortcuts={
+   Draw:[['Click','Add or select a note'],['Drag','Move a note or resize its edge'],['Shift + click','Erase a note'],['Shift + drag','Extend the selection'],['Right-drag','Adjust velocity']],
+   Select:[['Drag','Select notes in a box'],['Ctrl/⌘ + click','Toggle a note'],['Shift + click','Erase a note'],['Arrow keys','Move selected notes']],
+   Slide:[['Drag from note','Slide to a new pitch'],['Click note','Remove its slide']],
+   Erase:[['Click or drag','Remove notes'],['Ctrl/⌘ + Z','Undo the last edit']]
+ }
+ const entries=tools.map((t,i)=>{
+   if(notation&&t==='Slide')return ''
+   const key=['D','S','G','E'][i]
+   return button(t,t+' ('+key+')',view.tool===t,'',false,{title:t,key,gestures:shortcuts[t]})
+ }).join('')
+ const any=sel.length>0
+ return `<div class="piano">
+ <div class="prTools">
+  <div class="prGroup">${entries}<button class="panTool ${view.pan?'on':''}" data-pr="Pan" aria-pressed="${!!view.pan}" aria-label="Pan piano roll">${icon('Pan')}Pan</button></div>
+  ${notation?staffControls(notation,snap,voice,sel):`<div class="prGroup">${control('Snap','Snap',snap,gridKeys)}${control('Length','Length',view.length,['Grid',...gridKeys])}</div>`}
+  <div class="prGroup">${control('Root','Key',roots[view.root],roots)}${control('Scale','',view.scale,Object.keys(scales))}${notation?'':button('Fold','Fold to scale and used pitches',view.fold)}</div>
+  <div class="grow"></div>
+  ${button('Listen','Preview notes while editing',view.preview)}
+  <div class="prGroup">${button('Minus','Zoom out',false,'',view.zoom<=1)}${button('Fit','Fit phrase')}${button('Plus','Zoom in',false,'',view.zoom>=128)}</div>
+  <details><summary>Edit ${icon('Down')}</summary><div class="prMenu">
+   ${menu('All','Select all','Ctrl A')}${menu('Copy','Copy','Ctrl C')}${menu('Paste','Paste','Ctrl V')}${menu('Duplicate','Duplicate','Ctrl D')}${menu('Quantize','Quantize','Q')}${menu('−1','Down a semitone','↓')}${menu('+1','Up a semitone','↑')}${menu('Delete','Delete','Del')}
+   ${notation?'':scoreSelect('voice','Voice',voice,[1,2,3,4])}
+  </div></details>
+ </div>
+ <div class="prEditor">
+   <div class="prCorner">${notation?'<span>Score</span>':button('Up','Up an octave')+button('Down','Down an octave')}</div>
+   <div class="prRuler"><div></div></div>
+   <div class="prKeys"><div></div></div>
+   <div class="prScroll"><div class="prSheet"><div class="prRows"></div><div class="prLines"></div><div class="prNotes"></div><div class="prGhost" hidden></div><div class="prBox" hidden></div></div></div>
+   <div class="prLaneLabel">${control('Expression','',view.attr,Object.keys(attrs))}<output></output></div>
+   <div class="prLane"><div><div class="prLines"></div><div class="prStems"></div></div></div>
+   <div class="prHead" hidden></div>
+ </div>
+ <div class="prStatus">${notation?articulations(sel):''}<span class="prInfo"></span><div class="grow"></div>
+ ${mode?'<span>Scratchpad active</span>':!g.clip?'<span>Generator active</span>':''}
+ ${any?'<strong>'+sel.length+' selected</strong>' +'<button data-pr="details" aria-expanded="false" title="Note details" aria-label="Note details">'+icon('Settings')+'</button>':'<span>'+visible.length+' notes</span>'}
+ </div>
+ <input id="mid" type="file" hidden accept=".mid,.midi">
+ </div>`
+}
+export function pianoNav(g,source,page='Roll'){
+ return `<div class="prNav">
+ <div class="prTabs">${['Roll','Drums','Automation'].map(k=>'<button data-cmd="page:'+k+'" class="'+(k===page?'current':'')+'">'+(k==='Roll'?icon('Piano')+'Piano roll':icon(k)+k)+'</button>').join('')}</div>
+ <div class="grow"></div>
+ <div class="prBars"><select aria-label="Bars" data-k="bars">${Array.from({length:16},(_,i)=>'<option value="'+(i+1)+'" '+(i+1===g.bars?'selected':'')+'>'+(i+1)+(i?' bars':' bar')+'</option>').join('')}</select></div>
+ ${source}${page==='Roll'?`<details><summary>MIDI ${icon('Down')}</summary><div class="prMenu">${menu('Import MIDI')}${menu('Export MIDI')}</div></details>`:''}
+ </div>`
+}
+
+// Transient edits stay local until pointer-up, giving a whole gesture one undo step.
+export function mountRoll(api,state){
+ const {g,root,redraw,preview}=api
+ const {notation,notes,sel,edit,choose,pick,voice,snap,current,setCursor,setSnap,start,end}=state
+ const controller=new AbortController(),options={signal:controller.signal}
+ const $=q=>root.querySelector(q), all=q=>root.querySelectorAll(q)
+ const panel=$('.piano'),scroll=$('.prScroll'),sheet=$('.prSheet'),keys=$('.prKeys>div'),head=$('.prHead')
+ const ruler=$('.prRuler>div'),lane=$('.prLane>div'),ghost=$('.prGhost'),box=$('.prBox'),info=$('.prInfo')
+ const details=$('.noteDetails')
+ function toggleDetails(open){
+   if(!details)return
+   details.hidden=!open
+   $('[data-pr="details"]').setAttribute('aria-expanded',String(open))
+ }
+ const rows=rollPitches(view.root,view.scale,!notation&&view.fold,g.notes[0])
+ const total=end-start,bar=count(g),unitBeat=beat(g),grid=grids[snap]
+ const duration=notation?(sel[0]?.[2]??grids[notation.length]):grids[view.length]||grid
+ const inputVoice=notation&&sel.length?sel[0][4].voice||1:voice
+ const selected=new Set(sel.map(n=>n[4].id))
+ const snapTime=x=>q(Math.round(x/grid)*grid)
+ const cell=x=>{const off=Math.floor(x/bar)*bar;return q(off+Math.floor((x-off+.000001)/grid)*grid)}
+ const nearest=x=>{const off=Math.floor(x/bar)*bar;return Math.min(off+bar,off+snapTime(x-off))}
+ const colors=['#8eebbb','#ffbc8b','#90cafa','#c5a9ff']
+ let H,step,staff,inset=0,gesture,lastAudition,lastPlay,playNotes=[],hotKey,hover,observer
+ const busy=()=>gesture||!!$('details[open]')||details&&!details.hidden
+ const position=t=>[1+Math.floor(t/bar),1+Math.floor(t%bar/unitBeat),1+Math.round(t%unitBeat/grid)].join('.')
+ const label=p=>staff?.noteName(p)??pitch(p)
+ const timeX=t=>inset+(t-start)*step
+ const clearHint=()=>{info.textContent=sel.length?'':view.tool}
+ const attrText=n=>view.attr==='Velocity'?Math.round(n[3]*127):view.attr==='Bend'?(laneAmount(n,view.attr)*2-1).toFixed(2):Math.round(laneAmount(n,view.attr)*100)+'%'
+ const display=n=>{info.textContent=label(n[1])+'   ·   '+position(n[0])+'   ·   '+Math.round(n[2]*unit)+' ticks   ·   '+view.attr+' '+attrText(n)}
+ const audition=(p,v=.78,force=false)=>{
+   if(lastAudition===p||!force&&!view.preview)return
+   lastAudition=p;preview(p,v,force)
+ }
+ const showKey=p=>{
+   if(notation)return
+   hotKey?.classList.remove('prHot');hover?.classList.remove('prHot')
+   hotKey=keys.querySelector('[data-pitch="'+p+'"]')
+   hover=$('.prRows [data-row="'+p+'"]')
+   hotKey?.classList.add('prHot');hover?.classList.add('prHot')
+ }
+ function geometry(el,x,y,w,h){
+   Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'})
+ }
+ function syncScroll(){
+   const x=scroll.scrollLeft,y=scroll.scrollTop
+   keys.style.transform='translateY('+-y+'px)'
+   ruler.style.transform=lane.style.transform='translateX('+-x+'px)'
+   view.left=x/step
+   if(staff)view.staffAnchor={offset:y-staff.top,clef:notation.clef,height:scroll.clientHeight}
+   else{
+     view.anchor={top:y,H,rows:rows.join()}
+     view.center=rows[clamp(Math.floor((y+scroll.clientHeight/2)/H),0,rows.length-1)]
+   }
+   if(!gesture){ghost.hidden=true;showKey(null)}
+   if(lastPlay!=null)playhead(lastPlay)
+ }
+ function playhead(pos){
+   const x=inset+pos*total*step-scroll.scrollLeft
+   head.hidden=pos<0||pos>=1||x<0||x>scroll.clientWidth
+   head.style.transform='translateX('+x+'px)'
+ }
+ function frame(pos,playing,voices=[]){
+   const transport=pos*g.bars
+   pos=(transport*bar-start)/total
+   if(playing&&lastPlay!=null&&view.left>0&&pos<lastPlay-.5&&!gesture)scroll.scrollLeft=0
+   if(playing&&lastPlay!==pos&&!gesture&&lastPlay!==null&&inset+lastPlay*total*step-scroll.scrollLeft<=scroll.clientWidth&&inset+pos*total*step-scroll.scrollLeft>scroll.clientWidth)
+     scroll.scrollLeft=pos*total*step
+   lastPlay=pos;playhead(pos);head.classList.toggle('running',playing)
+   const activeKeys=new Set(),held=new Set()
+   for(const v of voices)if(playing&&v.gate){activeKeys.add(Math.round(v.pitch));held.add(v.id)}
+   for(const {el,n,voiceId} of playNotes){
+     const time=pos*total+start,hit=playing&&n[0]<=time&&n[0]+n[2]>time
+     el.classList.toggle('underPlayhead',hit)
+     el.classList.toggle('sounding',hit&&held.has(voiceId))
+   }
+   if(!staff)for(const key of keys.children)key.classList.toggle('sounding',activeKeys.has(+key.dataset.pitch))
+ }
+ function contour(n,w){
+   const pins=n[4].slides,d=n[2]*step,r=rows.indexOf(n[1]),mid=H/2-1
+   const point=(x,y)=>{
+     const target=clamp(Math.round(n[1]+y),0,127)
+     const row=rows.indexOf(target)
+     const dest=row<0?rows.filter(p=>p>target).length:row
+     return [x*d,mid+(dest-r)*H]
+   }
+   const points=[[0,mid],...pins.map(([x,y])=>point(x,y))]
+   if(pins.at(-1)[0]<1)points.push(point(1,pins.at(-1)[1]))
+   const stroke=Math.max(4,H-5)
+   const path='M'+points.map(a=>a.join(',')).join(' L')
+   const [ex,ey]=points.at(-1)
+   return '<svg class="prCurve" width="'+w+'" height="'+(H-2)+'" aria-hidden="true"><path d="'+path+'" style="stroke-width:'+stroke+'"/><path class="prCurveHit" d="'+path+'" style="stroke-width:'+H+'"/><circle cx="'+Math.max(0,ex-2)+'" cy="'+ey+'" r="'+Math.min(5,stroke/2)+'"/></svg>'
+ }
+ function drawNotes(list,ids){
+   let blocks='',stems=''
+   const stacks=new Map()
+   for(const n of list)stacks.set(n[0],(stacks.get(n[0])||0)+1)
+   const at=new Map()
+   for(let i=0;i<list.length;i++){
+     const n=list[i],[t,p,d,v,m]=n,x=timeX(t)
+     const sel=ids.has(m.id),col=sel?'#ffd186':colors[(m.voice||1)-1]||colors[0]
+     if(!staff){
+       const top=rows.indexOf(p)*H,w=Math.max(4,Math.min(end-t,d)*step-2)
+       const tag=(m.accent?'› ':'')+pitch(p)+(m.staccato?' •':'')+(m.slur?' ⌒':m.tie?' ~':'')
+       const title=pitch(p)+' · '+position(t)+' · velocity '+Math.round(v*127)+(m.slides?' · slide to '+pitch(Math.round(slidePitch(p,m.slides,1))):'')
+       blocks+='<div data-midi="'+i+'" role="button" aria-label="'+title+'" aria-pressed="'+sel+'" class="prNote'+(m.slides?' bent':'')+(sel?' picked':'')+'" style="top:'+(top+1)+'px;left:'+(x+1)+'px;width:'+w+'px;--tone:'+col+';--level:'+v+'">'+(m.slides?contour(n,w):w>27?tag:'')+'</div>'
+     }
+     const offset=at.get(t)||0
+     at.set(t,offset+1)
+     const xx=Math.min(total*step+inset-5,x+(staff?0:6)+offset*Math.max(3,Math.min(11,(grid*step-6)/stacks.get(t))))
+     const y=laneAmount(n,view.attr)*100
+     const zero=view.attr==='Bend'?50:0
+     stems+='<div class="prStem" data-stem="'+i+'" aria-label="'+label(p)+' '+view.attr+' '+attrText(n)+'" style="left:'+xx+'px;--tone:'+col+';--amount:'+y+'%;--base:'+Math.min(zero,y)+'%;--distance:'+Math.abs(y-zero)+'%"><i></i></div>'
+   }
+   $('.prNotes').innerHTML=staff?staff.render(list,ids,colors,'#ffd186'):blocks;$('.prStems').innerHTML=stems
+   const origins=new Map()
+   combineTies(g.notes[0],origins)
+   playNotes=Array.from(all('[data-midi]'),el=>{
+     const n=list[+el.dataset.midi],id=n[4].id
+     return {el,n,voiceId:origins.get(id)??id}
+   })
+ }
+ function layout(){
+   // A fractional scrollbar width can otherwise trigger a spurious second
+   // layout and shift all staff hit targets on the first interaction.
+   scroll.style.overflowX=view.zoom===1?'hidden':'auto'
+   const span=scroll.clientWidth,height=scroll.clientHeight
+   if(!span||!height)return
+   const left=view.left,anchor=view.anchor
+   let min=notes.length?127:48,max=notes.length?0:72
+   for(const n of notes){
+     min=Math.min(min,n[1]);max=Math.max(max,n[1])
+     for(const [,y] of n[4]?.slides||[]){
+       const p=clamp(Math.round(n[1]+y),0,127)
+       min=Math.min(min,p);max=Math.max(max,p)
+     }
+   }
+   const center=view.center??Math.round((min+max)/2)
+   // Keep the keyboard steady when a new note extends the pitch range.
+   view.span??=Math.max(view.fold?14:20,rows.indexOf(min)-rows.indexOf(max)+4)
+   H=clamp(Math.floor(height/view.span),globalThis.matchMedia?.('(pointer:coarse), (max-width:740px)').matches?23:13,27)
+   // Fit always shows the whole loop, including long phrases on fine grids.
+   const limit=Math.min(128,Math.max(8,2**Math.ceil(Math.log2(total*24/(grid*span)))))
+   view.zoom=Math.min(view.zoom,limit)
+   $('[data-pr="Plus"]').disabled=view.zoom>=limit
+   inset=notation?23:0
+   const w=Math.round(span*view.zoom)
+   step=(w-2*inset)/total
+   sheet.style.width=ruler.style.width=lane.style.width=w+'px'
+   if(notation){
+     staff=staffLayout({g,notes,start,end,height,width:w,step,inset,root:view.root,scale:view.scale,...notation})
+     panel.style.setProperty('--staffW',staff.leftWidth+'px')
+     sheet.style.height=keys.style.height=staff.height+'px'
+     keys.innerHTML=staff.signature
+     $('.prRows').innerHTML=staff.art
+   }else{
+     sheet.style.height=keys.style.height=rows.length*H+'px'
+     panel.style.setProperty('--prH',H+'px')
+     const keyLayout=[view.root,view.scale,...rows].join()
+     if(keys.dataset.layout!==keyLayout){
+       keys.dataset.layout=keyLayout
+       keys.innerHTML=rows.map(p=>{
+         const sharp=black(p),tonic=p%12===view.root
+         return '<button tabindex="-1" title="Play '+pitch(p)+'" aria-label="Play '+pitch(p)+'" data-pitch="'+p+'" class="'+(sharp?'sharp':'natural')+(tonic?' tonic':'')+'">'+pitch(p)+'</button>'
+       }).join('')
+       $('.prRows').innerHTML=rows.map(p=>'<div data-row="'+p+'" class="'+(black(p)?'sharp ':'')+(scales[view.scale].includes((p-view.root+12)%12)?'inKey ':'')+(p%12===view.root?'root ':'')+(p%12===0?'octave':'')+'"></div>').join('')
+     }
+   }
+   let times='',lines=''
+   for(let origin=start;origin<end;origin+=bar){
+     if(grid*step>=5)for(let i=0;i*grid<bar-1e-6;i++)lines+='<i style="left:'+timeX(origin+i*grid)+'px"></i>'
+     for(let i=0;i<g.meter[0];i++){
+       const x=timeX(origin+i*unitBeat)
+       const style='left:'+x+'px;width:'+unitBeat*step+'px'
+       lines+='<i class="'+(i?'beat':'down')+(i%2?' alt':'')+'" style="'+style+'"></i>'
+       const compact=unitBeat*step<40
+       if(compact&&i)continue
+       const label=i?1+i:1+Math.round(origin/bar)+(compact?'':'.1')
+       const width=compact?bar*step:unitBeat*step
+       times+='<span class="'+(i?'':'down')+'" style="left:'+x+'px;width:'+width+'px">'+label+'</span>'
+     }
+   }
+   ruler.innerHTML=times+'<i class="prCaret" style="left:' +timeX(current)+'px"></i>'
+   for(const el of all('.prLines'))el.innerHTML=lines
+   lane.classList.toggle('bipolar',view.attr==='Bend')
+   drawNotes(notes,selected)
+   if(staff){
+     const a=view.staffAnchor
+     scroll.scrollTop=a&&a.clef===notation.clef&&a.height===height?a.offset+staff.top:Math.max(0,(staff.height-height)/2)
+   }else{
+     const near=rows.reduce((a,p)=>Math.abs(p-center)<Math.abs(a-center)?p:a)
+     const same=anchor&&anchor.H===H&&anchor.rows===rows.join()
+     if(!same)scroll.scrollTop=(rows.indexOf(near)+.5)*H-height/2
+     else if(scroll.scrollTop!==anchor.top)scroll.scrollTop=anchor.top
+   }
+   scroll.scrollLeft=left*step
+   syncScroll()
+ }
+ function point(e){
+   const r=sheet.getBoundingClientRect()
+   const x=clamp(e.clientX-r.left-inset,0,total*step-.01),y=clamp(e.clientY-r.top,0,sheet.offsetHeight-.01)
+   if(staff){
+     const t=nearest(start+x/step)
+     return {x,y,p:staff.pitchAt(y),t:t>=end?cell(end-.00001):t}
+   }
+   const row=Math.floor(y/H)
+   return {x,y,row,p:rows[row],t:cell(start+x/step)}
+ }
+ function edge(el,e){
+   if(staff)return e.target.dataset.resize||''
+   const r=el.getBoundingClientRect(),limit=e.pointerType==='touch'?Math.min(13,r.width*.3):Math.min(8,r.width*.23)
+   return r.right-e.clientX<limit?'right':e.clientX-r.left<limit?'left':''
+ }
+ function move(e){
+   const pos=point(e),el=e.target.closest('[data-midi]')
+   if(!gesture){
+     if(e.pointerType==='touch'||view.pan&&$('.panTool').offsetWidth){ghost.hidden=true;return}
+     const sheetHover=sheet.contains(e.target)
+     const target=el||e.target.closest('[data-stem]')
+     ghost.hidden=!sheetHover||!!el||view.tool!=='Draw'||e.shiftKey
+     if(!ghost.hidden&&staff)ghost.innerHTML=staff.ghost(pos.p,pos.t)
+     else if(!ghost.hidden){
+       geometry(ghost,(pos.t-start)*step+1,pos.row*H+1,Math.max(3,Math.min(duration,end-pos.t)*step-2),H-2)
+       ghost.textContent=pitch(pos.p)
+     }
+     if(el)el.style.cursor=view.tool==='Erase'?'not-allowed':view.tool==='Slide'?'crosshair':edge(el,e)?'ew-resize':'grab'
+     if(target){
+       const n=notes[+(target.dataset.midi??target.dataset.stem)]
+       showKey(n[1]);display(n)
+     }else if(sheetHover){showKey(pos.p);info.textContent=label(pos.p)+'   ·   '+position(pos.t)}
+     else showKey(null)
+     return
+   }
+   const d=gesture
+   if(d.pointer!==e.pointerId)return
+   const dx=e.clientX-d.x,dy=e.clientY-d.y
+   if(d.kind!=='velocity'&&Math.abs(dx)+Math.abs(dy)>4)d.dragged=true
+   if(d.kind==='key'){showKey(pos.p);audition(pos.p,.8,true);return}
+   if(d.kind==='box'){
+     const a=Math.min(pos.x,d.start.x),b=Math.max(pos.x,d.start.x)
+     const lo=staff?Math.min(pos.y,d.start.y):Math.min(pos.row,d.start.row)*H
+     const hi=staff?Math.max(pos.y,d.start.y):(Math.max(pos.row,d.start.row)+1)*H
+     geometry(box,a+inset,lo,b-a,hi-lo);box.hidden=false
+     d.ids=new Set(d.additive?selected:[])
+     for(const n of notes){
+       const y=staff?staff.yFor(n[1]):(rows.indexOf(n[1])+.5)*H
+       const x=(n[0]-start)*step
+       if(x<b&&(staff?x:x+n[2]*step)>a&&y>=lo&&y<=hi)d.ids.add(n[4].id)
+     }
+     drawNotes(notes,d.ids);info.textContent=d.ids.size+' selected';return
+   }
+   if(d.kind==='erase'){
+     for(const n of notes){
+       const x=(n[0]-start)*step
+       const hit=staff?Math.abs(x-pos.x)<10&&Math.abs(pos.y-staff.yFor(n[1]))<7:
+         n[1]===pos.p&&x<=pos.x&&x+n[2]*step>pos.x
+       if(hit)d.ids.add(n[4].id)
+     }
+     drawNotes(notes.filter(n=>!d.ids.has(n[4].id)),new Set());return
+   }
+   if(d.kind==='velocity'){
+     if(!d.dragged&&dy===0)return
+     d.dragged=true
+     dragVelocity(d.group,d.vel,dy)
+     const v=Math.round(d.note[3]*127)
+     info.textContent=label(d.note[1])+' · Velocity '+v
+     $('.prLaneLabel output').textContent='Vel '+v
+     drawNotes(d.list,d.ids);return
+   }
+   if(d.kind==='slide'||(!staff&&d.edge==='right'&&d.kind==='existing'&&view.tool==='Draw'&&Math.abs(dy)>=H*.6)){
+     if(!d.dragged)return
+     d.kind='slide'
+     const src=notes[d.index],len=src[2],tick=1/unit
+     const at=clamp(d.from,0,len-tick)
+     const to=clamp(q(nearest(start+pos.x/step)-src[0]),Math.min(len,at+grid),end-src[0])
+     drawSlide(d.note,src,at,to,pos.p)
+     d.ids=new Set([d.note[4].id])
+     showKey(pos.p);audition(pos.p,d.note[3])
+     info.textContent=pitch(src[1])+' → '+pitch(pos.p)+' · '+(pos.p-src[1])+' semitones'
+     drawNotes(d.list,d.ids);return
+   }
+   if(d.kind==='lane'){
+     const rect=$('.prStems').getBoundingClientRect()
+     const v=clamp((rect.bottom-e.clientY)/rect.height)
+     d.group.forEach(n=>applyLane(n,view.attr,v))
+     $('.prLaneLabel output').textContent=attrText(d.note)
+   }else if(d.kind==='add'){
+     if(d.dragged){
+       const a=Math.min(pos.t,d.start.t),b=Math.max(pos.t,d.start.t)+grid
+       d.note[0]=a;d.note[2]=q(Math.min(b,end)-a)
+     }
+   }else if(d.dragged){
+     d.group.forEach((n,i)=>{n[0]=d.before[i][0];n[1]=d.before[i][1];n[2]=d.before[i][2]})
+     shiftNotes(d.group,snapTime(dx/step),staff?0:Math.round(dy/H),d.edge,end,rows,grid,start)
+     if(staff&&!d.edge){
+       const delta=staff.degreeAt(pos.y)-staff.degreeAt(d.start.y)
+       for(const n of d.group)n[1]=staff.movePitch(n[1],delta)
+     }
+     if(!d.edge)audition(d.note[1],d.note[3])
+   }
+   display(d.note);showKey(d.note[1]);drawNotes(d.list,d.ids)
+ }
+ panel.classList.toggle('panning',!!view.pan)
+ function down(e){
+   if(view.pan&&$('.panTool').offsetWidth&&sheet.contains(e.target))return
+   const key=e.target.closest('[data-pitch]'),el=e.target.closest('[data-midi]'),stem=e.target.closest('[data-stem]')
+   if(ruler.contains(e.target)&&!e.button){
+     e.preventDefault()
+     const t=clamp(nearest(start+(e.clientX-ruler.getBoundingClientRect().left-inset)/step),start,end-1/unit)
+     setCursor(t);ruler.querySelector('.prCaret').style.left=timeX(t)+'px';api.seek(t/(bar*g.bars));return
+   }
+   if(gesture||![0,2].includes(e.button)||(!key&&!sheet.contains(e.target)&&!stem))return
+   e.preventDefault();ghost.hidden=true;lastAudition=null
+   const pos=point(e),index=+(el?.dataset.midi??stem?.dataset.stem),n=notes[index],id=n?.[4].id
+   if((e.button===2&&!el)||(!key&&!stem&&!el&&view.tool==='Slide'&&!e.shiftKey))return
+   if(el&&e.shiftKey&&!e.button){
+     edit(()=>{
+       g.notes[0]=g.notes[0].filter(a=>a!==n)
+       choose(sel.filter(a=>a!==n))
+     })
+     return
+   }
+   if(el&&(e.ctrlKey||e.metaKey)&&!e.button){
+     const ids=new Set(selected)
+     if(ids.has(id))ids.delete(id);else ids.add(id)
+     pick(notes.filter(n=>ids.has(n[4].id)));return
+   }
+   panel.setPointerCapture(e.pointerId)
+   const d=gesture={pointer:e.pointerId,x:e.clientX,y:e.clientY,start:pos,ids:new Set(),additive:e.shiftKey}
+   if(key){d.kind='key';showKey(+key.dataset.pitch);audition(+key.dataset.pitch,.8,true);return}
+   if(!stem&&!e.button&&view.tool==='Erase'){
+     d.kind='erase';if(id)d.ids.add(id);move(e);return
+   }
+   if(!n&&(e.shiftKey||view.tool==='Select')){d.kind='box';if(e.shiftKey)d.ids=new Set(selected);return}
+   d.list=structuredClone(notes)
+   if(!n){
+     d.kind='add'
+     d.note=identity([[pos.t,pos.p,q(Math.min(duration,end-pos.t)),.8,{voice:inputVoice}]])[0]
+     d.list.push(d.note);d.ids.add(d.note[4].id);audition(pos.p)
+   }else{
+     d.kind=stem?'lane':e.button===2?'velocity':view.tool==='Slide'?'slide':'existing'
+     d.index=index;d.note=d.list[index]
+     d.ids=selected.has(id)?new Set(selected):new Set([id])
+     d.group=d.list.filter(a=>d.ids.has(a[4].id))
+     d.before=d.group.map(a=>a.slice(0,3))
+     d.edge=el?edge(el,e):''
+     d.vel=d.group.map(a=>a[3])
+     d.from=d.kind==='slide'?q(pos.t-n[0]):q(Math.max(0,n[2]-grid))
+     if(d.kind==='existing'&&!api.isPlaying())audition(n[1],n[3])
+   }
+   move(e)
+ }
+ function finish(e){
+   const d=gesture
+   if(!d||e.pointerId!==d.pointer)return
+   if(e.type==='pointerup'&&(e.clientX!==d.x||e.clientY!==d.y))move(e)
+   gesture=null;box.hidden=true;showKey(null);clearHint()
+   if(e.type!=='pointerup'){drawNotes(notes,selected);$('.prLaneLabel output').textContent='';return}
+   if(d.kind==='key')return
+   if(d.kind==='velocity'){
+     $('.prLaneLabel output').textContent=''
+     if(!d.dragged)return
+   }
+   if(d.kind==='slide'&&!d.dragged){
+     if(!d.note[4].slides)return
+     delete d.note[4].slides
+   }
+   if(d.kind==='box'){pick(notes.filter(n=>d.ids.has(n[4].id)));return}
+   if(d.kind==='erase'){
+     const dead=d.ids
+     if(dead.size)edit(()=>{g.notes[0]=g.notes[0].filter(n=>!dead.has(n[4].id));choose([])})
+     return
+   }
+   if(d.kind==='existing'&&!d.dragged){setCursor(d.note[0]);pick([d.note]);return}
+   edit(()=>{
+     const changes=new Map(d.list.map(a=>[a[4].id,a]))
+     g.notes[0]=g.notes[0].map(n=>changes.get(n[4].id)||n)
+     if(d.kind==='add')g.notes[0].push(d.note)
+     if(d.kind!=='velocity')setCursor(q(d.note[0]+d.note[2]))
+     choose(d.list.filter(n=>d.ids.has(n[4].id)))
+   })
+ }
+ const zoom=ratio=>{
+   const center=scroll.clientWidth/2-inset
+   const mid=(scroll.scrollLeft+center)/step
+   view.zoom=clamp(view.zoom*ratio,1,128)
+   const nextStep=(scroll.clientWidth*view.zoom-2*inset)/total
+   view.left=Math.max(0,mid-center/nextStep)
+   redraw()
+ }
+ function key(e){
+   if(gesture)return false
+   const k=e.key.toLowerCase(),ctrl=e.metaKey||e.ctrlKey
+   const cmd=ctrl?({a:'All',c:'Copy',v:'Paste',d:'Duplicate'})[k]:({delete:'Delete',backspace:'Delete',q:'Quantize'})[k]
+   if(cmd){
+     const el=panel.querySelector('[data-cmd="'+cmd+'"]')
+     if(el)el.click()
+     return true
+   }
+   if(ctrl)return false
+   if(['s','e','d','g'].includes(k)&&(!notation||k!=='g')){view.pan=false;view.tool={s:'Select',e:'Erase',d:'Draw',g:'Slide'}[k];redraw();return true}
+   if(k==='escape'){if(details&&!details.hidden)toggleDetails(false);else pick([]);return true}
+   if(k.startsWith('arrow')&&sel.length){
+     const dx=({arrowleft:-grid,arrowright:grid})[k]||0
+     const dy=({arrowup:-1,arrowdown:1})[k]||0
+     edit(()=>shiftNotes(sel,dx,dy*(e.shiftKey?12:1),dx&&e.shiftKey?'right':'',end,e.shiftKey&&dy?rollPitches(0,'Chromatic',false,[]):rows,grid,start))
+     if(dy&&view.preview)preview(sel[0][1],sel[0][3])
+     return true
+   }
+   return false
+ }
+ function closeMenus(e){
+   for(const el of all('details[open]'))if(!el.contains(e.target))el.open=false
+   if(details&&!details.hidden&&!e.target.closest('.noteDetails,[data-pr="details"]'))toggleDetails(false)
+ }
+ root.querySelector('.desk').addEventListener('click',e=>{
+   if(e.target.closest('.prMenu button'))e.target.closest('details').open=false
+   const k=e.target.closest('[data-pr]')?.dataset.pr
+   if(!k)return
+   if(k==='longer'||k==='shorter')return
+   if(k==='Up'||k==='Down'){
+     const target=clamp(view.center+(k==='Up'?12:-12),0,127)
+     scroll.scrollTop=(rows.filter(p=>p>target).length+.5)*H-scroll.clientHeight/2
+     return
+   }
+   if(k==='details')return toggleDetails(details.hidden)
+   if(k==='Plus'||k==='Minus')return zoom(k==='Plus'?2:.5)
+   if(k==='Fit')resetRoll()
+   if(k==='Fold'){view.fold=!view.fold;view.span=null}
+   if(k==='Listen')view.preview=!view.preview
+   if(k==='Pan')view.pan=!view.pan
+   if(tools.includes(k)){view.pan=false;view.tool=k}
+   redraw()
+ },options)
+ panel.addEventListener('change',e=>{
+   const k=e.target.dataset.prfield,v=e.target.value
+   if(!k)return
+   if(k==='Snap')setSnap(v)
+   if(k==='Length')view.length=v
+   if(view.fold&&(k==='Root'||k==='Scale'))view.span=null
+   if(k==='Root'||k==='Scale'){
+     const field=k.toLowerCase()
+     return api.update(()=>g.gen={...g.gen,[field]:k==='Root'?roots.indexOf(v):v})
+   }
+   if(k==='Expression')view.attr=v
+   redraw()
+ },options)
+ $('[data-prfield="Expression"]').value=view.attr
+ $('.prLaneLabel output').textContent=''
+ ghost.hidden=true;box.hidden=true
+ panel.oncontextmenu=e=>e.preventDefault()
+ panel.onpointerdown=down;panel.onpointermove=move;panel.onpointerup=panel.onpointercancel=panel.onlostpointercapture=finish
+ panel.onpointerleave=()=>{if(!gesture){showKey(null);clearHint();ghost.hidden=true}}
+ scroll.onscroll=syncScroll
+ keys.onwheel=e=>{e.preventDefault();scroll.scrollTop+=e.deltaY}
+ let dims=''
+ const resize=()=>{
+   const size=scroll.clientWidth+'x'+scroll.clientHeight
+   if(scroll.isConnected&&!gesture&&dims!==size){dims=size;layout()}
+ }
+ observer=new ResizeObserver(resize)
+ observer.observe(scroll);clearHint();resize()
+ document.addEventListener('pointerdown',closeMenus)
+ active={frame,key,busy,disconnect(){showKey(null);controller.abort();observer.disconnect();document.removeEventListener('pointerdown',closeMenus)}}
+}

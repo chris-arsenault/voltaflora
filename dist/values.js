@@ -1,0 +1,12 @@
+export const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v))
+export const actual=([a,b,,u,int,log],x)=>{if(u==='sendGain')return x**3;if(u==='fader')return b*x**4;let y=log?a*(b/a)**x:a+x*(b-a);return int?Math.round(y):y}
+export const norm=([a,b,,u,int,log],v)=>u==='sendGain'?Math.cbrt(v):u==='fader'?(v/b)**.25:log?Math.log(v/a)/Math.log(b/a):(v-a)/(b-a)
+export const roots='C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' '), scales=[[0,2,4,5,7,9,11],[0,2,3,5,7,8,10],[0,3,5,7,10],[0,1,2,3,4,5,6,7,8,9,10,11]]
+// A fourth-power taper gives finer resolution near unity and a true off stop.
+export const faderSpec=[0,10**(6/20),1,'fader']
+export const faderPosition=gain=>clamp(norm(faderSpec,gain))
+export function faderLabel(x){
+ if(x<=0)return '−∞ dB'
+ const db=+(20*Math.log10(actual(faderSpec,x))).toFixed(1)
+ return (db>0?'+':'')+db.toFixed(1)+' dB'
+}

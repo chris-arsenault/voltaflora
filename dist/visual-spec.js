@@ -1,0 +1,36 @@
+// A display is a consumer of typed output cells. State-only displays use
+// the processor's own phase or a settings diagram. No synthetic clock.
+const groups=[
+ ['envelope','env'],['segments','mseg'],['orbit','lfo'],['function','slope'],
+ ['oscillator','osc','Out'],['duplex','complex','Out Mod'],['fold','fold'],
+ ['filter','filter stereofilter'],['delay','delay'],['sweep','chorus phaser'],
+ ['diagram','reverb syncdelay'],['scan','terrain'],['network','mycelium'],
+ ['sample','sampler'],['modes','resonator'],['macros','macro'],
+ ['register','turing','Step'],['coin','bernoulli','A B'],['rhythm','eu'],
+ ['xy','chaos','X Y'],['scope','scope'],['clock','busclock','Pulse Ramp'],
+ ['wave','noise unitdelay mix vca','Out'],['wave','out stereo busin','Pair'],
+ ['wave','echo','Wet'],['wave','split','L R'],['wave','sidechain','Out Env'],
+ ['percussion','kick snare metal','Out'],['level','stochastic hold slew map p2cv','Out'],['spread','spread','Out'],
+ ['level','band','Level'],['pitch','quant hzpitch','Pitch'],['pitch','freq','Hz'],
+ ['pitch','chordread','Pitch Count'],['pitch','clip','Pitch Gate Velocity'],
+ ['edge','edge','Rise Fall'],['edge','cmp','Gate'],
+ ['event','event eventmap','Event'],['event','unpack','On Pitch Vel'],
+ ['frame','buffer','Frame'],['bins','spectrum','Bins'],
+ ['selector','pitchselect gateselect cvselect','Out'],
+ ['reducer','voicecount collect excite stereosum voicesum voiceselect voicereduce gatereduce triggermerge','Out'],
+ ['sequencing','stepseq cvseq cartesian arp seqswitch allocator divider'],
+ ['body','string membrane cavity'],['wave','distortion exciter formant vector additive','Out'],
+ ['fixed','kit summer strips sendin sendout'],['terminal','stereoout']
+]
+const catalog=new Map()
+for(const [kind,list,outputs=''] of groups)for(const id of list.split(' ')){
+ if(catalog.has(id))throw Error('Duplicate display '+id)
+ catalog.set(id,Object.freeze({kind,ports:Object.freeze(outputs?outputs.split(' '):[])}))
+}
+export function bindDisplays(types){
+ for(const [id,d] of Object.entries(types)){
+   const display=d.display??catalog.get(id)
+   if(!display||!display.ports.every(k=>Object.hasOwn(d.outputs,k)))throw Error('Invalid display binding '+id)
+   d.display=display
+ }
+}

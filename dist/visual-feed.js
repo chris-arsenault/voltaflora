@@ -1,0 +1,234 @@
+import {types} from './modules.js'
+import {polyPort} from './voices.js'
+
+// Tap only the visible rack and selected scope. All rings and dispatch
+// closures are allocated on subscription, never inside the sample loop.
+function ring(size){
+ const data=new Float32Array(size)
+ let position=0,count=0
+ return {
+   push(value){data[position]=value;position=(position+1)%size;if(count<size)count++},
+   read(){
+     const result=new Float32Array(count)
+     const start=(position+size-count)%size
+     for(let i=0;i<count;i++)result[i]=data[(start+i)%size]
+     return result
+   }
+ }
+}
+function stream(cell,sr,jobs,percussion=false){
+ const type=cell.contract.domain,stereo=type==='stereo',audio=type==='audio'||stereo
+ const event=type==='event',binary=type==='trigger'||type==='gate'||event
+ const packet=['notes','buffer','spectrum','excitation'].includes(type)
+ const size=audio&&!percussion?512:144
+ const step=audio&&!percussion?1:Math.max(1,Math.round(sr/(percussion?240:120)))
+ const left=ring(size),right=stereo?ring(size):null
+ let peak=0,peakR=0,start=0,count=0,prev=false,latched=0,frame=0,last=-Infinity
+ let pitch,velocity
+ const lanes=type==='excitation'?new Float32Array(32):null
+ if(lanes)jobs.push(()=>{
+   for(let j=0;j<cell.v;j++)lanes[j]=Math.max(lanes[j],Math.abs(cell.data[j]))
+ })
+ if(!packet)jobs.push(()=>{
+   ++frame
+   const v=stereo?cell.l||0:cell.v
+   if(audio){
+     peak=Math.max(peak,Math.abs(v))
+     if(stereo)peakR=Math.max(peakR,Math.abs(cell.r||0))
+     if(percussion)latched=Math.max(latched,Math.abs(v))
+   }
+   if(binary){
+     const high=v>0
+     if(high&&(!prev||event&&cell.changed)){
+       count++;last=frame;latched=1
+       if(event){pitch=cell.pitch;velocity=cell.vel}
+     }
+     prev=high
+   }
+   if(++start>=step){
+     left.push(percussion?latched:binary?+(prev||latched):v)
+     if(stereo)right.push(cell.r||0)
+     start=latched=0
+   }
+ })
+ return (selected=true)=>{
+   if(!selected){peak=peakR=0;lanes?.fill(0);return}
+   const out={type,value:cell.v,selected:cell.selected}
+   if(packet){
+     if(lanes){out.data=lanes.slice(0,cell.v);lanes.fill(0)}
+     else if(cell.data)out.data=cell.data.slice(0,type==='notes'?cell.v:cell.data.length)
+     if(type==='spectrum')out.binHz=cell.contract.binHz
+     return out
+   }
+   out.history=left.read()
+   if(stereo)out.right=right.read()
+   if(audio){out.peak=peak;out.peakR=peakR;peak=peakR=0}
+   if(binary){
+     out.count=count;out.flash=frame-last<sr*.09
+     out.pitch=pitch;out.velocity=velocity
+   }
+   return out
+ }
+}
+export function monitorVoice(part){
+ let active,tail,last
+ for(const v of part.stacks){
+   if(v.copy)continue
+   if(v.performance.bus.Gate.v&&(!active||v.started>(active.started??-1)))active=v
+   if(part.events.pool[v.slot].state==='release'&&(!tail||v.started>(tail.started??-1)))tail=v
+   if(!last||v.started>(last.started??-1))last=v
+ }
+ return active||tail||last||part.stacks[0]
+}
+function contourState(h,n,s){
+ const level=h.signals[n.id+'.'+(n.t==='slope'?'Out':'Env')].v
+ const common={lane:h.slot,copy:h.copy,level,began:s.began,attacks:s.attacks||0}
+ if(n.t==='env'){
+   if(!s.stage||s.stage==='Idle')return
+   return {...common,stage:s.stage,progress:s.progress,gain:s.c,release:s.releaseFrom,from:s.attackFrom}
+ }
+ if(n.t==='mseg'){
+   if(!s.b)return
+   const stage=n.behavior==='One shot'?'One shot':!s.z?'Release':s.a===n.points[n.sustain][0]?'Hold':n.behavior==='Loop'?'Loop':'Play'
+   return {...common,stage,progress:s.a}
+ }
+ if(!s.stage&&Math.abs(level)<1e-5)return
+ return {...common,stage:['Slew','Rise','Fall'][s.stage],progress:s.progress||0}
+}
+function moduleState(n,part,hosts,monitor){
+ const h=hosts.length===1?hosts[0]:monitor,s=h.states[n.id]
+ const info={lane:part.family.poly.has(n.id)?h.slot:null}
+ switch(n.t){
+ case 'string':
+   info.strand=Array.from({length:64},(_,i)=>s.line[((s.pos||0)+s.line.length-Math.round((s.period||0)*i/64))%s.line.length]);info.energy=s.energy;break
+ case 'cavity':case 'membrane':
+   info.partials=Array.from(s.mX,(x,i)=>Math.hypot(x,s.mY[i]));info.energy=s.energy;break
+ case 'vector':info.x=s.vx;info.y=s.vy;break
+ case 'allocator':info.slots=hosts[0].states[n.id].pool.map(v=>v.gate?v.pitch:-1);break
+ case 'divider':info.lights=s.lights;break
+ case 'env':case 'mseg':case 'slope':{
+   const voices=[]
+   for(const v of hosts){
+     if(info.lane!==null&&v.idle)continue
+     const current=contourState(v,n,v.states[n.id])
+     if(current)voices.push(current)
+   }
+   voices.sort((a,b)=>(b.began??0)-(a.began??0)||a.copy-b.copy)
+   info.voices=voices
+   if(voices.length){
+     const lead=voices[0]
+     info.lane=info.lane===null?null:lead.lane
+     info.controls=hosts.find(v=>v.slot===lead.lane&&v.copy===lead.copy).effective
+   }
+   info.attacks=hosts.reduce((count,v)=>count+(v.states[n.id].attacks||0),0)
+   break
+ }
+ case 'lfo':info.phase=s.a;info.level=h.signals[n.id+'.Out'].v;break
+ case 'chorus':info.phase=s.b;break
+ case 'phaser':info.phase=s.a;break
+ case 'filter':info.cut=s.cut;break
+ case 'stereofilter':info.cut=s.leftFilter?.cut;break
+ case 'delay':info.ms=s.lag*1000/h.sr;break
+ case 'terrain':info.cx=s.cx;info.cy=s.cy;break
+ case 'resonator':
+   info.energy=Array.from({length:4},(_,i)=>Math.max(...hosts.map(v=>{
+     const bank=v.states[n.id]
+     return Math.hypot(bank.re?.[i]||0,bank.im?.[i]||0)
+   })))
+   break
+ case 'turing':info.bits=s.bits;break
+ case 'bernoulli':info.probability=s.z?s.probability:s.chance;info.choice=s.probability==null?null:s.choice;break
+ case 'sampler':
+   info.keys=[];info.bounds=[]
+   for(const v of hosts){
+     const state=v.states[n.id]
+     if(state?.playing)info.keys.push([state.note,state.zone])
+   }
+   for(const v of hosts)for(const state of [v.states[n.id],...v.states[n.id].copies||[]]){
+     if(state?.playing)info.bounds.push([state.lo/state.buffer.left.length,state.hi/state.buffer.left.length])
+   }
+   break
+ case 'spread':info.values=hosts.map(v=>v.signals[n.id+'.Out'].v);break
+ }
+ if(info.controls)info.controls=Object.fromEntries(Object.keys(n.p).map(k=>[k,info.controls[n.id+'.'+k]]))
+ return info
+}
+export function visualFeed(part,{ids,probe}={}){
+ const jobs=[],nodes=[],first=part.stacks[0],sr=first.sr
+ const watch=(hosts,key,drum=false)=>{
+   const readers=hosts.map(v=>stream(v.signals[key],sr,jobs,drum))
+   return monitor=>{
+     const lane=hosts.length===1?0:hosts.indexOf(monitor)
+     for(let i=0;i<readers.length;i++)if(i!==lane)readers[i](false)
+     const data=readers[lane]()
+     if(data.type==='buffer'&&data.data){
+       const cursor=hosts[lane].states[key.split('.')[0]]?.a||0
+       const frame=data.data
+       data.data=Float32Array.from(frame,(_,i)=>frame[(cursor+i)%frame.length])
+     }
+     return data
+   }
+ }
+ let scope
+ if(probe&&first.signals[probe]){
+   const perVoice=polyPort(part.family.poly,probe)
+   const hosts=perVoice?part.stacks:[first]
+   if(perVoice&&first.signals[probe].contract.domain==='trigger'){
+     // Superimpose pulse windows but count simultaneous edges separately.
+     // Unison repeats one note input across multiple oscillator copies.
+     const cells=hosts.filter(h=>probe!=='note.Trigger'||!h.copy).map(h=>h.signals[probe])
+     const combined={v:0,contract:cells[0].contract},high=new Uint8Array(cells.length)
+     let count=0,age=Infinity
+     jobs.push(()=>{
+       age++;combined.v=0
+       for(let i=0;i<cells.length;i++){
+         const on=+(cells[i].v>0)
+         if(on&&!high[i]){count++;age=0}
+         high[i]=on;combined.v|=on
+       }
+     })
+     const read=stream(combined,sr,jobs)
+     scope=()=>({...read(),count,all:true,flash:age<sr*.09})
+   }else{
+     const read=watch(hosts,probe)
+     scope=monitor=>({...read(monitor),voice:perVoice?monitor.slot:null})
+   }
+ }
+ for(const n of part.track.nodes){
+   if(ids&&!ids.includes(n.id))continue
+   const spec=types[n.t].display
+   if(spec.kind==='fixed')continue
+   const hosts=part.family.poly.has(n.id)?part.stacks:[first]
+   const ports=spec.ports.map(key=>[key,watch(hosts,n.id+'.'+key,spec.kind==='percussion')])
+   const input=part.family.inputs.get(n.id+'.In')
+   const terminal=spec.kind==='terminal'&&input?watch(polyPort(part.family.poly,input)?part.stacks:[first],input):null
+   nodes.push((monitor,output)=>{
+     const info=moduleState(n,part,hosts,monitor)
+     info.ports={}
+     for(const [key,read] of ports)info.ports[key]=read(monitor)
+     if(terminal)info.ports.In=terminal(monitor)
+     if(spec.kind==='reducer'){
+       info.lanes=input?polyPort(part.family.poly,input)?part.family.size:1:0
+       info.held=part.stacks.map(h=>!!h.performance.bus.Gate.v)
+     }
+     output[n.id]=info
+   })
+ }
+ return {
+   sample(){for(let i=0;i<jobs.length;i++)jobs[i]()},
+   read(monitor=monitorVoice(part)){
+     const panels={}
+     for(const read of nodes)read(monitor,panels)
+     const pool=part.events.pool,now=part.events.frame
+     const voices=pool.map((v,i)=>({id:v.id,gate:v.state==='held',pitch:part.stacks[i*part.track.settings.unison].signals['note.Pitch'].v}))
+     const latest=Math.max(...part.stacks.map(h=>h.started??-Infinity))
+     return {panels,voices,voice:monitor.slot,scope:scope?.(monitor),probe,
+       triggers:pool.reduce((count,v)=>count+v.serial,0),trigger:now-latest<sr*.09,
+       baselines:{...first.baselines,...monitor.baselines}}
+   }
+ }
+}
+export function padActivity(engine){
+ const now=engine.parts[0].events.frame
+ return engine.kit.map(d=>({count:d.strikes||0,flash:!d.silent&&!d.choked&&now-(d.lastStrike??-Infinity)<engine.sr*.09}))
+}
