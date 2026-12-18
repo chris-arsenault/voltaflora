@@ -1,38 +1,78 @@
 import type { Session, Patch } from "../engine/model";
+import { defaults as voiceDefaults } from "../engine/ensemble";
+import { make } from "../modules/modules";
 import { ensureKit } from "../library/kit";
+import { addInstrument, instrumentAt, instrumentCount } from "../library/multiInstrument";
 import { patchOf, parseJSON, documentOf, blankRack, decodeJSON, labels, nameOf } from "./documents";
 import { writeRack, rackReader, literal, number } from "./rackText";
 import { writeMusic, musicReader } from "./musicText";
 
+function emptyPureInstrument(name: string): Patch {
+  return {
+    name,
+    label: name,
+    nodes: [make("instout", "instout")],
+    wires: [],
+    mods: [],
+    lanes: [[], []],
+    groups: [],
+    settings: { ...voiceDefaults },
+    generator: {},
+  };
+}
+
+function writeExtraProjectInstruments(lines: string[], g: Session): void {
+  if (!Array.isArray(g.layers) || !g.layers.length) return;
+  g.layers.forEach((layer, idx) => {
+    const num = idx + 2;
+    if (layer.compareBank === "B") lines.push("", "Instrument " + num + " bank B");
+    lines.push(
+      "",
+      "Instrument " + num + " " + JSON.stringify(layer.name),
+      ...writeRack(layer, Boolean(layer.comparison))
+    );
+    if (layer.comparison) {
+      lines.push(
+        "",
+        "Alternate instrument " + num + " " + JSON.stringify(layer.comparison.name),
+        ...writeRack(layer.comparison, true)
+      );
+    }
+  });
+}
+
 export function describe(
   g: Session,
   kind: string,
-  name = nameOf(g, kind),
+  name?: string,
   alternate: Patch | null = null,
-  bank = "A"
+  bank = "A",
+  instrumentIndex = 0
 ) {
   if (kind === "kit" && !g.kit) {
     g = { ...g };
     ensureKit(g);
   }
-  const lines = ["Voltaflora " + kind + " 1 " + JSON.stringify(name)];
+  const targetSource =
+    (kind === "notes" || kind === "patch") && instrumentIndex > 0
+      ? ({ ...instrumentAt(g, instrumentIndex), bars: g.bars, meter: g.meter } as Session)
+      : g;
+  const resolvedName = name ?? nameOf(targetSource, kind);
+  const lines = ["Voltaflora " + kind + " 1 " + JSON.stringify(resolvedName)];
   if (kind === "project") {
-    lines.push(
-      "Master volume " + g.volume,
-      "Active bank " + bank,
-      "",
-      "Patch " + JSON.stringify(g.name),
-      ...writeRack(g, !!alternate)
-    );
+    lines.push("Master volume " + g.volume, "Active bank " + bank);
+    if (instrumentCount(g) > 1) lines.push("Instruments " + instrumentCount(g));
+    lines.push("", "Patch " + JSON.stringify(g.name), ...writeRack(g, !!alternate));
     if (alternate)
       lines.push(
         "",
         "Alternate patch " + JSON.stringify(alternate.name),
         ...writeRack(alternate, true)
       );
+    writeExtraProjectInstruments(lines, g);
     lines.push("", "Sketch " + JSON.stringify(nameOf(g, "sketch")), ...writeMusic(g, kind));
-  } else if (kind === "patch") lines.push(...writeRack(g, !!alternate));
-  else if (kind !== "kit") lines.push(...writeMusic(g, kind));
+  } else if (kind === "patch") lines.push(...writeRack(targetSource, !!alternate));
+  else if (kind !== "kit") lines.push(...writeMusic(targetSource, kind));
   if (g.kit && (kind === "kit" || kind === "project")) {
     if (kind === "project") lines.push("", "Kit " + JSON.stringify(g.kit.kitName));
     g.kit.pads.forEach(({ patch, level, pan, gate, choke }: any, i: number) =>
@@ -53,6 +93,48 @@ export function fencedDocument(markdown: string) {
     end = markdown.indexOf("\n```", start);
   return open < 0 || end < 0 ? markdown : markdown.slice(start, end);
 }
+
+function bindExtraRackSection(g: Session, line: string): ((cmd: string) => boolean) | null {
+  let m = /^Instrument ([2-4]) (.+)$/i.exec(line);
+  if (m && !/^notes$/i.test(m[2])) {
+    const num = +m[1];
+    while (instrumentCount(g) < num) addInstrument(g);
+    const layer = g.layers[num - 2];
+    Object.assign(layer, emptyPureInstrument(literal(m[2])));
+    return rackReader(layer);
+  }
+  m = /^Alternate instrument ([2-4]) (.+)$/i.exec(line);
+  if (m) {
+    const num = +m[1];
+    const layer = g.layers?.[num - 2];
+    if (!layer) throw Error("Declare Instrument " + num + " before its alternate");
+    const alt = emptyPureInstrument(literal(m[2]));
+    layer.comparison = alt;
+    return rackReader(alt);
+  }
+  return null;
+}
+
+function bindExtraProjectSection(
+  g: Session,
+  line: string
+): ((cmd: string) => boolean) | "handled" | null {
+  let m = /^Instruments ([2-4])$/i.exec(line);
+  if (m) {
+    const total = +m[1];
+    while (instrumentCount(g) < total) addInstrument(g);
+    return "handled";
+  }
+  m = /^Instrument ([2-4]) bank ([AB])$/i.exec(line);
+  if (m) {
+    const num = +m[1];
+    while (instrumentCount(g) < num) addInstrument(g);
+    g.layers[num - 2].compareBank = m[2].toUpperCase();
+    return "handled";
+  }
+  return bindExtraRackSection(g, line);
+}
+
 export function readDocument(text: string) {
   if (typeof text !== "string" || text.length > 64000000)
     throw Error("Use a text or JSON document under 64 MB");
@@ -115,6 +197,15 @@ export function readDocument(text: string) {
         throw Error("Expected Pad, Kit bus, or a rack command");
       }
       if (kind === "project") {
+        if (!hasSketch) {
+          const extra = bindExtraProjectSection(g, line);
+          if (extra === "handled") continue;
+          if (extra) {
+            readRack = extra;
+            part = "patch";
+            continue;
+          }
+        }
         if ((m = /^Master volume (.+)$/i.exec(line))) {
           g.volume = number(m[1]);
           continue;

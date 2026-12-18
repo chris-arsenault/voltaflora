@@ -101,6 +101,7 @@ export const MODULE_TYPES = [
   "voicereduce",
   "voiceselect",
   "voicesum",
+  "instout",
 ] as const;
 
 // Append-only v1 bundled sample bank table.
@@ -255,6 +256,10 @@ export function assertNoEmbeddedPcm(doc: Record<string, unknown>): void {
   const racks: Array<Patch | undefined> = [];
   if (doc.patch) racks.push(doc.patch as Patch);
   if (doc.alternate) racks.push(doc.alternate as Patch);
+  const extraInsts = doc.instruments as Array<{ patch?: Patch; alternate?: Patch }> | undefined;
+  for (const entry of extraInsts ?? []) {
+    racks.push(entry.patch, entry.alternate);
+  }
   const kit = doc.kit as { pads?: Array<{ patch: Patch }>; bus?: Patch } | undefined;
   if (kit) {
     for (const pad of kit.pads ?? []) racks.push(pad.patch);

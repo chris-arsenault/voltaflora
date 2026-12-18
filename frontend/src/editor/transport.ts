@@ -6,6 +6,8 @@ import { checkpoint, sync } from "./history";
 import { pad } from "./dom";
 import { count, beat } from "../sequencing/rhythm";
 import { ensureAudio } from "./playback";
+import { clampActiveInstrument } from "./selection";
+import { getVariationSlot } from "../library/multiInstrument";
 
 const visualizer = {
   connect: () => ensureAudio(),
@@ -20,10 +22,14 @@ function changeSwing(feel: string, amount: number) {
   sync();
 }
 export function renderControls() {
+  const activeSlot = getVariationSlot(studioState.g, clampActiveInstrument(), {
+    bank: studioState.bank,
+    alternate: studioState.alternate,
+  });
   renderWorkspace({
     session: studioState.g,
     tab: studioState.tab,
-    bank: studioState.bank,
+    bank: activeSlot.bank,
     running: studioState.run,
     visualizer,
     mode: studioState.mode,

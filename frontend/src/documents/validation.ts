@@ -392,11 +392,12 @@ export function checkProject(v: any) {
     check(q.glide, 0, 500);
     check(tr.level, 0, 1);
     check(tr.send, 0, 1);
+    tr.bars = v.bars;
     for (const graph of [tr, ...tr.groups]) for (const n of graph.nodes) n.scope ??= "voice";
     migrateRoutes(tr);
     checkPatch({
       ...tr,
-      name: v.name,
+      name: tr.name ?? v.name,
       volume: v.volume,
       bpm: v.bpm,
       meter: v.meter,

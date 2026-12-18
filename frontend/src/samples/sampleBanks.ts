@@ -55,7 +55,12 @@ async function load(key: string, work?: RackConnection) {
 }
 export function loadBanks(g: Session, work?: RackConnection) {
   const needed = new Set<string>();
-  for (const rack of [g, ...(g.kit?.pads || []).map((p: any) => p.patch), g.kit?.bus]) {
+  for (const rack of [
+    g,
+    ...(g.layers || []),
+    ...(g.kit?.pads || []).map((p: any) => p.patch),
+    g.kit?.bus,
+  ]) {
     for (const n of rack?.nodes || [])
       if (n.sample?.bank) {
         needed.add(n.sample.bank);

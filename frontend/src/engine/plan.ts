@@ -163,7 +163,8 @@ export function compile(host: any, g: Patch, family?: any) {
       n,
       host,
       family,
-      sink: n.t === "summer" && family ? family.output : shared ? family : host,
+      sink:
+        (n.t === "summer" || n.t === "instout") && family ? family.output : shared ? family : host,
     };
     const tick = withBypass(n.local ? oscillatorBank(d, ctx) : d.prepare(ctx), ctx);
     if (!bindings.length) return tick;

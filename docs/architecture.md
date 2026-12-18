@@ -9,7 +9,7 @@ Vite compiles the TypeScript application and a separate AudioWorklet module. [ma
 1. [playback.ts](../frontend/src/editor/playback.ts) starts the audio context and connects the stereo worklet to the browser destination. The editor resolves the selected playback range and validates edits before publishing them.
 2. [updates.ts](../frontend/src/audio/updates.ts) removes editor metadata, orders nodes by ID for comparison and sends a full graph or changes. Moving a panel on screen does not determine the order in which it sounds.
 3. [processor.ts](../frontend/src/audio/processor.ts) handles messages for graphs, parameters, sample data and transport. Scratchpad playback uses a separate `Ensemble`. Both receive rack edits, so switching back restores the main playback context with the edited sound.
-4. [ensemble.ts](../frontend/src/engine/ensemble.ts) schedules events, allocates voices, coordinates drum pads and renders into left and right buffers. [plan.ts](../frontend/src/engine/plan.ts) binds sockets and controls to executable operations. [engine.ts](../frontend/src/engine/engine.ts) also provides a single-engine render path. Start with `Ensemble` to reproduce whole-session behavior.
+4. [ensemble.ts](../frontend/src/engine/ensemble.ts) schedules events, allocates voices across 1–4 melodic instrument parts (`parts[0..3]`, where extra instruments terminate in `instout` and fold into `parts[0]`'s compositional `strips`, sends and `summer`), coordinates drum pads and renders into left and right buffers. [plan.ts](../frontend/src/engine/plan.ts) binds sockets and controls to executable operations. [engine.ts](../frontend/src/engine/engine.ts) also provides a single-engine render path. Start with `Ensemble` to reproduce whole-session behavior.
 5. [visualFeed.ts](../frontend/src/audio/visualFeed.ts), [cableMeter.ts](../frontend/src/audio/cableMeter.ts) and [playheads.ts](../frontend/src/audio/playheads.ts) supply display data. For a visualization that drifts from playback, check which voice is monitored and which state the worklet publishes before changing the drawing code.
 
 ## Three independent routing decisions
@@ -57,6 +57,7 @@ From the repository root run `make install`, then `make ci`. The sample suite us
 | `samples` | Decodes the MP3 banks and exercises recorded zones and sampler playback |
 | `resonance` | Checks resonator excitation, tuning, numerical limits and oscillator sweeps |
 | `compatibility` | Saved documents, module IDs and stereo render hashes from commit 85546eb |
+| `multiInstrument` | 1–4 instrument racks, compositional sends/mixer isolation, Mute/Solo, `inst2Held..4Held`, multi-row patterns and round-trips |
 | `libraryBackup` | Legacy import, conflicts, quota failures and stale reviews |
 | `reference` | Compares `agent-reference.md` with the output generated from the module registry |
 

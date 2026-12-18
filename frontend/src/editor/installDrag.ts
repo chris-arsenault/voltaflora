@@ -1,6 +1,6 @@
 import { studioState } from "./state";
 import { wavePoint, waveMove } from "./samplePanel";
-import { node, active, wireColor, param } from "./selection";
+import { node, graphForId, modOffsetFor, wireColor, param } from "./selection";
 import { changeDepth, finishDepth, editRoute } from "./modulation";
 import { dragModule, drawTransfer, dropModule } from "./drag";
 import { moveCable, setKnob, cell, finishMove, connect, cancelPatchDrag } from "./patchActions";
@@ -19,6 +19,15 @@ import { mods } from "./routes";
 import { paint } from "./animation";
 import { windowOf } from "../samples/waveform";
 import { inspectCable } from "./inspector";
+
+function findContextEdge(cord: HTMLElement | null, input: HTMLElement | null): number {
+  if (cord) return +cord.dataset.edge!;
+  const port = input?.dataset.port;
+  if (!port) return -1;
+  const g = graphForId(port);
+  const idx = g.wires.findIndex(([, t]) => t === port);
+  return idx >= 0 ? idx + modOffsetFor(g) : -1;
+}
 
 export function installDrag() {
   document.onpointermove = (e) => {
@@ -78,13 +87,16 @@ export function installDrag() {
     }
     if (d.type === "knob" && /^(sampler|membrane|cavity).*\.(Mode|Geometry|Shape)$/.test(d.k))
       draw();
-    if (d.type === "knob" || d.type === "fader")
+    if (d.type === "knob" || d.type === "fader") {
+      const g = graphForId(d.k);
       routeOverlay(
         $("#rack"),
-        active().mods,
+        g.mods,
         document.elementFromPoint(e.clientX, e.clientY),
-        wireColor
+        wireColor,
+        modOffsetFor(g)
       );
+    }
     if (d.type === "transfer") {
       sync();
       mods();
@@ -134,12 +146,10 @@ export function installDrag() {
     const cord = (e.target as HTMLElement).closest<HTMLElement>("[data-edge]"),
       input = (e.target as HTMLElement).closest<HTMLElement>(".jack:not(.out)");
     if (cord || input) {
-      const i = cord
-        ? +cord.dataset.edge!
-        : active().wires.findIndex(([, t]: any) => t === input!.dataset.port);
-      if (i >= 0) {
+      const raw = findContextEdge(cord, input);
+      if (raw >= 0) {
         e.preventDefault();
-        inspectCable(i, e);
+        inspectCable(raw, e);
         return;
       }
     }

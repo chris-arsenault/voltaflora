@@ -5,7 +5,7 @@ import { toast, modal, btn, $, dlg } from "./dom";
 import { update, snapshot, restore } from "./history";
 import { uid, subset, insert, fileDesk } from "./files";
 import { shareCurrentProject } from "./shareLink";
-import { active, node } from "./selection";
+import { active, consoleRack, graphForId, node } from "./selection";
 import { draw } from "./draw";
 import type { Command } from "./installActions";
 function handleGroup() {
@@ -31,7 +31,9 @@ function handleSaveGroup() {
   dlg.close();
   update(() => {
     const bundle = uid("group");
-    active().groups.push({ name, ...structuredClone(subset(studioState.sel)) });
+    const target = studioState.sel.length ? graphForId(studioState.sel[0]) : active();
+    target.groups ??= [];
+    target.groups.push({ name, ...structuredClone(subset(studioState.sel, target)) });
     for (const id of studioState.sel) {
       const n = node(id);
       n.bundle = bundle;
@@ -52,8 +54,9 @@ function handleCancel() {
 }
 
 function handleInsert({ index }: Command) {
+  const target = studioState.addTo === "main" ? active() : consoleRack();
   update(() =>
-    insert(active().groups[index], studioState.addTo === "main" ? "" : studioState.addTo)
+    insert(active().groups[index], studioState.addTo === "main" ? "" : studioState.addTo, target)
   );
 }
 

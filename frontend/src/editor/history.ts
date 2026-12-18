@@ -5,7 +5,7 @@ import { paint } from "./animation";
 import { toast, $ } from "./dom";
 import { ensureKit } from "../library/kit";
 import { validate } from "../modules/modules";
-import { active } from "./selection";
+import { active, activeWorkletFocus, clampActiveInstrument } from "./selection";
 import { identity } from "../sequencing/music";
 import { publisher } from "./playback";
 import { playbackSequence } from "../views/patternStrip";
@@ -26,6 +26,7 @@ export function restore(value: any) {
     alternate: studioState.alternate,
     bank: studioState.bank,
   } = JSON.parse(value));
+  clampActiveInstrument();
 }
 
 export function checkpoint() {
@@ -38,6 +39,7 @@ export function checkpoint() {
 export function warmBanks() {
   const sig = [
     studioState.g,
+    ...(studioState.g.layers || []),
     ...(studioState.g.kit?.pads || []).map((p: any) => p.patch),
     studioState.g.kit?.bus,
   ]
@@ -63,18 +65,25 @@ export function warmBanks() {
     });
 }
 
-export function sync() {
-  scratchStore.schedule();
-  warmBanks();
+function validateAllRacks(): void {
   ensureKit(studioState.g);
   validate(studioState.g);
-  if (active() !== studioState.g) validate(active());
+  for (const layer of studioState.g.layers || []) validate(layer);
+  if (studioState.focusPad !== null && active() !== studioState.g) validate(active());
+}
+
+export function sync() {
+  scratchStore.schedule();
+  clampActiveInstrument();
+  warmBanks();
+  validateAllRacks();
   if (studioState.work) {
-    for (const t of [studioState.g, ...studioState.g.layers])
+    for (const t of [studioState.g, ...(studioState.g.layers || [])])
       for (const ns of t.notes) identity(ns);
     publisher.send(studioState.work, playbackSequence(studioState.g));
     studioState.work.port.postMessage({
-      focusPad: active() === studioState.g ? null : studioState.focusPad,
+      focusPad: activeWorkletFocus(),
+      scratchInstrument: clampActiveInstrument(),
     });
   }
   for (const [k, h] of [
@@ -88,9 +97,8 @@ export function update(fn: any, refresh = draw) {
   const before = snapshot();
   try {
     fn();
-    ensureKit(studioState.g);
-    validate(studioState.g);
-    if (active() !== studioState.g) validate(active());
+    clampActiveInstrument();
+    validateAllRacks();
   } catch (e: any) {
     restore(before);
     toast(e.message);

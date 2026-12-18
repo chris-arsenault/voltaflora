@@ -70,12 +70,15 @@ export function resizeSong(g: Session, bars: any) {
   if (g.drumPatterns)
     while (g.drumPatterns.order.length < bars)
       g.drumPatterns.order.push(g.drumPatterns.order.at(-1) ?? 1);
-  if (g.patterns) while (g.patterns.order.length < bars) g.patterns.order.push(0);
-  g.bars = bars;
+  for (const tr of [g, ...(g.layers || [])]) {
+    if (tr.patterns) while (tr.patterns.order.length < bars) tr.patterns.order.push(0);
+    tr.bars = bars;
+    tr.meter = g.meter;
+    expand(tr);
+  }
   if (g.loop && g.loop[1] > bars) delete g.loop;
-  expand(g);
 }
-export function assignPattern(g: Session, i: number, number: any) {
+export function assignPattern(g: Session, i: number, number: any, root: Session = g) {
   const p = startBank(g);
   if (number === "unique") {
     const slot = unused(p);
@@ -86,11 +89,11 @@ export function assignPattern(g: Session, i: number, number: any) {
   while (p.order.length <= i) p.order.push(0);
   p.order[i] = number;
   g.clip = true;
-  resizeSong(g, Math.max(g.bars, i + 1));
+  resizeSong(root, Math.max(root.bars, i + 1));
 }
 // Apply only edited event identities. An untouched repeat must never
 // overwrite changes made from another occurrence, including in Score.
-export function editNotes(g: Session, fn: any, selection?: any) {
+export function editNotes(g: Session, fn: any, selection?: any, root: Session = g) {
   if (!g.patterns) {
     fn();
     return;
@@ -128,7 +131,7 @@ export function editNotes(g: Session, fn: any, selection?: any) {
         selection.delete(id);
         selection.add(key);
       }
-  resizeSong(g, g.bars);
+  resizeSong(root, Math.max(root.bars, g.bars));
 }
 export function checkPatterns(g: Session, checkNotes: any) {
   if (

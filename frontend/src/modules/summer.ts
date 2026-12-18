@@ -54,6 +54,42 @@ function panCoefficients(c: any, x: number) {
   }
 }
 export const sources = ["Main", "Drums"];
+export interface StereoPair {
+  l: number;
+  r: number;
+  stereo: boolean;
+}
+const silentPair: StereoPair = { l: 0, r: 0, stereo: false };
+export function isSourceChannel(key: string): boolean {
+  return key === "Main" || key === "Drums" || /^Inst[2-4]$/.test(key);
+}
+export function isExtraChannel(key: string): boolean {
+  return /^In[1-9]\d*$/.test(key);
+}
+export function activeSources(node: { sources?: unknown; [setting: string]: unknown }): string[] {
+  return Array.isArray(node.sources) && node.sources.length ? (node.sources as string[]) : sources;
+}
+export function sourceInstrumentIndex(key: string): number {
+  if (key === "Main") return 0;
+  if (/^Inst[2-4]$/.test(key)) return Number(key.slice(4)) - 1;
+  return -1;
+}
+function sourceReader(ctx: KernelContext, key: string): () => StereoPair {
+  const instIdx = ctx.n.t === "strips" ? sourceInstrumentIndex(key) : -1;
+  const hasWire = Boolean(ctx.family?.inputs?.has(ctx.n.id + "." + key));
+  const baseRead: () => StereoPair =
+    instIdx >= 1 && !hasWire
+      ? () => (ctx.host?.inst?.[instIdx] as StereoPair | undefined) ?? silentPair
+      : inlet(ctx, key);
+  if (instIdx < 0) return baseRead;
+  const gated: StereoPair = { l: 0, r: 0, stereo: false };
+  return () => {
+    const pair = baseRead();
+    if (!ctx.host?.instSilent?.[instIdx]) return pair;
+    gated.stereo = pair.stereo;
+    return gated;
+  };
+}
 const sendGain = [0, 1, 0, "sendGain"];
 function peakPair(host: any, key: string) {
   const meters = (host.meters ??= {}),
@@ -66,7 +102,7 @@ function peakPair(host: any, key: string) {
 }
 function channel(ctx: any, key: string) {
   const meter = peakPair(ctx.host, "in" + key);
-  const read = inlet(ctx, key),
+  const read = sourceReader(ctx, key),
     c: Record<string, any> = { l: 0, r: 0 },
     p = ctx.p;
   const meters = (ctx.host.meters ??= {});
@@ -77,7 +113,7 @@ function channel(ctx: any, key: string) {
       x = p[panKey],
       v = p[level];
     meter(pair.l, pair.r);
-    if (x !== c.panValue) {
+    if (x !== c.panValue || c.stereo !== pair.stereo) {
       c.stereo = pair.stereo;
       panCoefficients(c, x);
     }
@@ -98,9 +134,12 @@ export const busTypes = {
     params: {},
     description: "Independent post-fader stereo sends from Instrument and Drums.",
     signature(n: any, d: any) {
-      const outputs: Record<string, any> = {},
+      const list = activeSources(n);
+      const inputs: Record<string, string[]> = {},
+        outputs: Record<string, any> = {},
         params: Record<string, any> = {};
-      for (const k of sources) {
+      for (const k of list) {
+        inputs[k] = audio;
         outputs[k + "Dry"] = "stereo";
         params[k + "Vol"] = faderSpec;
         params[k + "Pan"] = pan;
@@ -109,11 +148,11 @@ export const busTypes = {
           params[k + "Send" + bus] = sendGain;
         }
       }
-      return { ...d, outputs, params };
+      return { ...d, inputs, outputs, params };
     },
     prepare(ctx: any) {
       const { o, p, n } = ctx;
-      const strips = sources.map((k) => ({
+      const strips = activeSources(n).map((k) => ({
         read: channel(ctx, k),
         dry: o[k + "Dry"],
         taps: (n.channels || []).map((bus: any) => ({ out: o[k + bus], key: k + "Send" + bus })),
@@ -144,7 +183,7 @@ export const busTypes = {
       const inputs: Record<string, any> = {},
         params: Record<string, any> = {};
       for (const k of n.channels || []) {
-        if (sources.includes(k)) {
+        if (isSourceChannel(k)) {
           inputs[k] = ["stereo"];
           continue;
         }
@@ -156,7 +195,7 @@ export const busTypes = {
     },
     prepare(ctx: any) {
       const strips = (ctx.n.channels || []).map((k: any) =>
-        sources.includes(k) ? inlet(ctx, k) : channel(ctx, k)
+        isSourceChannel(k) ? inlet(ctx, k) : channel(ctx, k)
       );
       return () => {
         let l = 0,
@@ -177,18 +216,46 @@ export const busTypes = {
     inputs: { Main: audio, Drums: audio },
     outputs: { Stereo: "stereo", Mono: "audio" },
     params: {},
-    description: "Sum the two feeds for a shared effect rack.",
+    description: "Sum the feeds for a shared effect rack.",
+    signature(n: KernelContext["n"], d: Record<string, unknown>) {
+      const inputs = Object.fromEntries(activeSources(n).map((k) => [k, audio]));
+      return { ...d, inputs };
+    },
     prepare(ctx: any) {
-      const main = inlet(ctx, "Main"),
-        drums = inlet(ctx, "Drums"),
+      const readers = activeSources(ctx.n).map((k) => inlet(ctx, k)),
         o = ctx.o,
         meter = peakPair(ctx.host, ctx.n.id);
       return () => {
-        const a = main(),
-          b = drums();
-        put(o.Stereo, a.l + b.l, a.r + b.r);
+        let l = 0,
+          r = 0;
+        for (let i = 0; i < readers.length; i++) {
+          const pair = readers[i]();
+          l += pair.l;
+          r += pair.r;
+        }
+        put(o.Stereo, l, r);
         o.Mono.v = o.Stereo.v;
-        meter(o.Stereo.l, o.Stereo.r);
+        meter(l, r);
+      };
+    },
+  },
+  instout: {
+    name: "Instrument output",
+    color: "#92edc0",
+    inputs: { In: audio },
+    outputs: {},
+    params: {},
+    terminal: true,
+    description: "Route an instrument rack to its mixer channel.",
+    prepare(ctx: KernelContext) {
+      const read = inlet(ctx, "In"),
+        meter = peakPair(ctx.host, "inMain");
+      return () => {
+        const pair = read();
+        meter(pair.l, pair.r);
+        if (ctx.family) ctx.family.pair = pair;
+        ctx.sink.l = pair.l;
+        ctx.sink.r = pair.r;
       };
     },
   },

@@ -112,7 +112,10 @@ export function resolve(g: Patch) {
     edges = dependencies(g);
 
   for (const n of g.nodes) {
-    if (["summer", "strips", "sendin", "sendout", "kit"].includes(n.t) && n.scope === "voice")
+    if (
+      ["summer", "strips", "sendin", "sendout", "kit", "instout"].includes(n.t) &&
+      n.scope === "voice"
+    )
       throw Error("This module runs once after summation.");
     const def = extensions[n.t];
     for (const k of def?.sharedOutputs || []) poly.single.add(n.id + "." + k);
@@ -153,7 +156,7 @@ export function resolve(g: Patch) {
       const id = owner(dest),
         n = nodes.get(id);
       if (!n || !polyPort(poly, src) || isBoundary(n)) continue;
-      if (["summer", "strips", "sendin", "sendout", "kit"].includes(n.t)) {
+      if (["summer", "strips", "sendin", "sendout", "kit", "instout"].includes(n.t)) {
         if (g.wires.some(([a, b]) => a === src && b === dest)) continue;
         throw Error("Reduce per-voice modulation before mapping a shared control.");
       }

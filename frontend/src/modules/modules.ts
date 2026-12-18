@@ -292,7 +292,8 @@ export function factory(): any {
 }
 import { lanePorts, allLanes } from "../engine/laneSignals";
 function external(g: Patch) {
-  const ports = lanePorts(g.drums?.length ?? 0);
+  const instCount = 1 + (Array.isArray(g.layers) ? g.layers.length : (g.layers?.length ?? 0));
+  const ports = lanePorts(g.drums?.length ?? 0, instCount);
   for (const k of [
     ...g.wires.map((w) => w[0]),
     ...g.mods.flatMap((m: Mapping) => [m.src, m.via]),

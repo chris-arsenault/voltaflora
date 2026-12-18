@@ -1,6 +1,6 @@
 import { studioState } from "./state";
 import { draw } from "./draw";
-import { active, selectRack, folded, node } from "./selection";
+import { consoleRack, selectRack, folded, node } from "./selection";
 import { $, toast } from "./dom";
 import { rack } from "./rack";
 import { paint } from "./animation";
@@ -15,8 +15,8 @@ function handleCables() {
 }
 
 function handleVariations() {
-  if (active() !== studioState.g) selectRack(null);
-  $("#tracks").classList.toggle("revealed");
+  if (studioState.focusPad !== null) selectRack(null);
+  $("#tracks")?.classList.toggle("revealed");
 }
 
 function handleFold({ key }: Command) {
@@ -35,7 +35,7 @@ function handleMini({ key }: Command) {
 }
 
 function handleRelink({ key }: Command) {
-  update(() => reconnect(active(), key));
+  update(() => reconnect(consoleRack(), key));
 }
 
 function handleSend() {
@@ -48,7 +48,7 @@ function handleMakeSend({ key }: Command) {
     update(() => {
       folded.delete("sends");
       folded.delete("mix");
-      bus = addSend(active(), 0, key);
+      bus = addSend(consoleRack(), 0, key);
       folded.delete(bus);
     })
   ) {
@@ -61,12 +61,12 @@ function handleRmsend({ key }: Command) {
   studioState.chosen = "";
   studioState.group = false;
   studioState.sel = [];
-  update(() => removeChannel(active(), key));
+  update(() => removeChannel(consoleRack(), key));
 }
 
 function handleChannel() {
   folded.delete("mix");
-  update(() => addChannel(active()));
+  update(() => addChannel(consoleRack()));
 }
 
 function handleAdd({ key }: Command) {

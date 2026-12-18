@@ -3,7 +3,9 @@ import { duration } from "../sequencing/music";
 import { update, sync, checkpoint } from "./history";
 import { composer, foot } from "./scratchpad";
 import { hasLocalMix } from "../library/sketch";
-import { active, val, selectRack, nice } from "./selection";
+import { active, clampActiveInstrument, val, selectRack, nice } from "./selection";
+import { focusInstrumentIndex, instrumentFocus } from "../audio/protocol";
+import { instrumentAt } from "../library/multiInstrument";
 import { draw } from "./draw";
 import { icon, main, toast, btn } from "./dom";
 import { previewPitch, seekClip, ensureAudio } from "./playback";
@@ -26,26 +28,55 @@ export function clipPos() {
 }
 
 export function writeNotes(fn: any) {
-  const clip = studioState.g.clip;
+  const cur = instrumentAt(studioState.g, clampActiveInstrument());
+  const clip = cur.clip;
   return update(fn, () => {
     sync();
     composer();
-    if (studioState.g.clip !== clip) foot();
+    if (cur.clip !== clip) foot();
   });
+}
+
+function resolveAutoRack(curInst: number) {
+  if (studioState.mode || studioState.focusPad === null) {
+    return instrumentAt(studioState.g, curInst);
+  }
+  if (studioState.focusPad === "sum") return studioState.g.kit.bus;
+  return typeof studioState.focusPad === "number"
+    ? studioState.g.kit.pads[studioState.focusPad].patch
+    : studioState.g;
 }
 
 export function deskApi() {
   return {
-    g: studioState.g,
-    autoRack:
-      studioState.mode || studioState.focusPad === null
-        ? studioState.g
-        : studioState.focusPad === "sum"
-          ? studioState.g.kit.bus
-          : studioState.g.kit.pads[studioState.focusPad!].patch,
-    focus: studioState.mode ? null : studioState.focusPad,
+    get g() {
+      return studioState.g;
+    },
+    get activeInstrument() {
+      return clampActiveInstrument();
+    },
+    setActiveInstrument: (idx: number) => {
+      studioState.activeInstrument = idx;
+      studioState.focusPad = null;
+      studioState.localMix = false;
+    },
+    get autoRack() {
+      return resolveAutoRack(clampActiveInstrument());
+    },
+    get focus() {
+      const curInst = clampActiveInstrument();
+      return studioState.mode
+        ? instrumentFocus(curInst)
+        : (studioState.focusPad ?? instrumentFocus(curInst));
+    },
     switchRack: (k: any) => {
-      studioState.focusPad = k === "main" ? null : k === "sum" ? "sum" : +k;
+      const instIdx = k === "main" ? 0 : focusInstrumentIndex(k);
+      if (instIdx !== null) {
+        studioState.activeInstrument = instIdx;
+        studioState.focusPad = null;
+      } else {
+        studioState.focusPad = k === "sum" ? "sum" : +k;
+      }
       studioState.localMix = studioState.focusPad !== null && hasLocalMix(active());
       draw();
     },
@@ -54,7 +85,9 @@ export function deskApi() {
     checkpoint,
     openPad: selectRack,
     root: main,
-    mode: studioState.mode,
+    get mode() {
+      return studioState.mode;
+    },
     isPlaying: () => studioState.run,
     playPosition: clipPos,
     syncLoop: sync,
@@ -66,15 +99,17 @@ export function deskApi() {
     notify: toast,
     nice,
     download,
-    source: studioState.g.clip
-      ? ""
-      : btn(
-          "source",
-          "Use piano roll",
-          "",
-          "active",
-          "Switch this legacy patch to piano roll notes"
-        ),
+    get source() {
+      return instrumentAt(studioState.g, clampActiveInstrument()).clip
+        ? ""
+        : btn(
+            "source",
+            "Use piano roll",
+            "",
+            "active",
+            "Switch this legacy patch to piano roll notes"
+          );
+    },
     renderPad,
   };
 }

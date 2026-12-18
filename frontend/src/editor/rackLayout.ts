@@ -1,7 +1,7 @@
 import type { ModuleNode } from "../engine/model";
 // Place boundaries in the visual order without moving the DSP nodes.
 // Unpinned boundaries follow their local connection, even after insertion.
-const terminal = (n: ModuleNode) => ["sendin", "sendout", "strips", "kit"].includes(n.t);
+const terminal = (n: ModuleNode) => ["sendin", "sendout", "strips", "kit", "instout"].includes(n.t);
 export function rackOrder(nodes: any, wires: any, input: any, output: any) {
   const list = nodes.slice();
   const ends = [input, output].filter(Boolean);

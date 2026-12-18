@@ -10,6 +10,8 @@ import { renderControls } from "./transport";
 import { desk } from "../views/desk";
 import { deskApi } from "./deskController";
 import { plot } from "./animation";
+import { clampActiveInstrument } from "./selection";
+import { instrumentAt } from "../library/multiInstrument";
 
 export const patterns = [
   "Arpeggio",
@@ -53,9 +55,10 @@ export function scratchLoad(name: string, notes: any, lanes?: any, next: any = "
         studioState.g.notes[1] = notes;
         studioState.scratchSelection = null;
         if (lanes) {
-          const targets = ports(studioState.g, "params");
-          studioState.g.lanes[1] = lanes.filter((l: Lane) => Object.hasOwn(targets, l.dest));
-          if (studioState.g.lanes[1].length !== lanes.length)
+          const inst = instrumentAt(studioState.g, clampActiveInstrument());
+          const targets = ports(inst, "params");
+          inst.lanes[1] = lanes.filter((l: Lane) => Object.hasOwn(targets, l.dest));
+          if (inst.lanes[1].length !== lanes.length)
             toast("Unmatched automation remains in the stored loop.");
         }
       }),

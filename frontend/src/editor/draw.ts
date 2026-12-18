@@ -2,7 +2,7 @@ import { studioState } from "./state";
 import { ensureKit } from "../library/kit";
 import { leaveDesk } from "../views/desk";
 import { resolve } from "../engine/voices";
-import { view } from "./selection";
+import { clampActiveInstrument, view } from "./selection";
 import { laneCount } from "../engine/ensemble";
 import { $ } from "./dom";
 import { transport } from "./transport";
@@ -14,6 +14,7 @@ import { paint } from "./animation";
 export function draw() {
   studioState.cableMenu?.hidePopover();
   ensureKit(studioState.g);
+  clampActiveInstrument();
   if (
     typeof studioState.focusPad === "number" &&
     studioState.focusPad >= studioState.g.kit.pads.length

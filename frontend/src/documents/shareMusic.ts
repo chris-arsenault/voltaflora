@@ -273,17 +273,36 @@ function writeStoredLoops(w: ByteWriter, loops: Array<{ notes: Note[]; lanes: La
   }
 }
 
+function readStoredLoops(r: ByteReader): Array<{ notes: Note[]; lanes: Lane[] }> {
+  const count = r.varint();
+  if (count > 64) throw Error("Too many stored scratchpad loops");
+  const loops: Array<{ notes: Note[]; lanes: Lane[] }> = [];
+  for (let i = 0; i < count; i++) {
+    loops.push({ notes: readNoteList(r), lanes: readStandaloneLanes(r) });
+  }
+  return loops;
+}
+
+function readExtraNoteTracks(r: ByteReader): Array<Record<string, unknown>> {
+  const count = r.u8();
+  if (count < 1 || count > 3) throw Error("Invalid instrument track count");
+  return Array.from({ length: count }, () => readNotesPiece(r));
+}
+
 export function writeSketchPiece(w: ByteWriter, sketch: Record<string, unknown>): void {
   writeTimeHeader(w, sketch.bars as number, sketch.meter as number[]);
   w.varint(Math.round((sketch.bpm as number) * 100));
   const swing = sketch.swing as { feel: string; amount: number } | undefined;
   const loop = sketch.loop as [number, number] | undefined;
   const loops = sketch.loops as Array<{ notes: Note[]; lanes: Lane[] }> | undefined;
+  const tracks = sketch.tracks as Array<Record<string, unknown>> | undefined;
+  const hasTracks = Boolean(tracks?.length);
   const flags =
     Number(sketch.sketchName !== undefined) |
     (Number(swing !== undefined) * 2) |
     (Number(loop !== undefined) * 4) |
-    (Number(loops !== undefined) * 8);
+    (Number(loops !== undefined) * 8) |
+    (Number(hasTracks) * 16);
   w.u8(flags);
   if (sketch.sketchName !== undefined) w.str(sketch.sketchName as string);
   if (swing) {
@@ -298,6 +317,10 @@ export function writeSketchPiece(w: ByteWriter, sketch: Record<string, unknown>)
   writeDrumsPiece(w, sketch.drums as Record<string, unknown>);
   writeNoteList(w, (sketch.scratch as Note[] | undefined) ?? []);
   if (loops) writeStoredLoops(w, loops);
+  if (hasTracks) {
+    w.u8(tracks!.length);
+    for (const tr of tracks!) writeNotesPiece(w, tr);
+  }
 }
 
 export function readSketchPiece(r: ByteReader): Record<string, unknown> {
@@ -315,14 +338,7 @@ export function readSketchPiece(r: ByteReader): Record<string, unknown> {
   out.notes = readNotesPiece(r);
   out.drums = readDrumsPiece(r);
   out.scratch = readNoteList(r);
-  if (flags & 8) {
-    const count = r.varint();
-    if (count > 64) throw Error("Too many stored scratchpad loops");
-    const loops: Array<{ notes: Note[]; lanes: Lane[] }> = [];
-    for (let i = 0; i < count; i++) {
-      loops.push({ notes: readNoteList(r), lanes: readStandaloneLanes(r) });
-    }
-    out.loops = loops;
-  }
+  if (flags & 8) out.loops = readStoredLoops(r);
+  if (flags & 16) out.tracks = readExtraNoteTracks(r);
   return out;
 }

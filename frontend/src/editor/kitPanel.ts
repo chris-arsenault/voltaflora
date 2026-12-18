@@ -1,14 +1,31 @@
 import { icon, pad, esc, arr, btn } from "./dom";
 import { studioState } from "./state";
 import { expressionBar } from "../views/views";
-import { view, active } from "./selection";
+import { view, active, clampActiveInstrument, instrumentAccent } from "./selection";
 import { help } from "../components/hints";
 import { strips } from "../library/sketch";
+import { heldPrefix } from "../engine/laneSignals";
+import { instrumentAt, instrumentCount, MAX_INSTRUMENTS } from "../library/multiInstrument";
 
 export function targets() {
-  const tab = (id: string, title: string, ic: any, selected: any) =>
-    `<button data-do="${id}" aria-pressed="${selected}">${icon(ic)}${title}</button>`;
-  return `<div class="rackTabs" role="group" aria-label="Instrument">${tab("mainRack", "Main", "keys", studioState.focusPad === null)}${tab("kitRack", "Drums", "pads", studioState.focusPad !== null)}</div>`;
+  const count = instrumentCount(studioState.g);
+  const current = clampActiveInstrument();
+  const instButtons: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const cmd = i === 0 ? "mainRack" : "instRack:" + i;
+    const label = count === 1 ? "Main" : "Inst " + (i + 1);
+    const selected = studioState.focusPad === null && current === i;
+    const patchName = instrumentAt(studioState.g, i).name || label;
+    instButtons.push(
+      `<button data-do="${cmd}" aria-pressed="${selected}" style="--ink:${instrumentAccent(i)}" title="${esc(patchName)}">${icon("keys")}${label}</button>`
+    );
+  }
+  const addBtn =
+    count < MAX_INSTRUMENTS
+      ? `<button data-do="addInst" class="addInst" title="Add instrument (${count}/${MAX_INSTRUMENTS})" aria-label="Add instrument">${icon("add")}</button>`
+      : "";
+  const drumsBtn = `<button data-do="kitRack" aria-pressed="${studioState.focusPad !== null}">${icon("pads")}Drums</button>`;
+  return `<div class="rackTabs" role="group" aria-label="Instrument">${instButtons.join("")}${addBtn}${drumsBtn}</div>`;
 }
 
 export function signalRow() {
@@ -16,7 +33,14 @@ export function signalRow() {
     "pad" + (i + 1),
     pad(i + 1) + " · " + studioState.g.kit.pads[i].patch.name,
   ]);
-  options.push(["mainHeld", "Main · newest held"]);
+  const count = instrumentCount(studioState.g);
+  for (let i = 0; i < count; i++) {
+    const title =
+      count === 1
+        ? "Main · newest held"
+        : "Inst " + (i + 1) + " · " + instrumentAt(studioState.g, i).name + " · held";
+    options.push([heldPrefix(i), title]);
+  }
   if (!options.some(([k]) => k === studioState.laneSource)) studioState.laneSource = "pad1";
   const selector = `<select aria-label="Shared lane source" id="laneSource">${options.map(([id, name]) => '<option value="' + id + '" ' + (studioState.laneSource === id ? "selected" : "") + ">" + esc(name) + "</option>").join("")}</select>`;
   return expressionBar(

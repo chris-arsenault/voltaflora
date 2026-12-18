@@ -191,6 +191,7 @@ test("catalog coverage, compact note sockets, waveform handle targets, trim boun
     "strips",
     "sendin",
     "sendout",
+    "instout",
     "busin",
     "sidechain",
     "stereoout",

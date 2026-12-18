@@ -21,16 +21,24 @@ import { bloom, copperBells } from "../library/sketch";
 import { preset } from "../engine/ensemble";
 import { factory, pollen } from "../modules/modules";
 import { safe } from "./studio";
+import {
+  extractInstrument,
+  getVariationSlot,
+  instrumentAt,
+  instrumentCount,
+} from "../library/multiInstrument";
 
 const info: Record<string, any> = {
   patch:
-    "Instrument, voice settings, modulation, rack automation, sends and mixer. Keeps your notes, drums and timing.",
-  sketch: "Piano roll, drums, patterns, scratchpad and timing. Keeps your instrument and mixer.",
-  notes: "Replaces the piano roll notes. Keeps the drums, rack and current meter.",
+    "Instrument synthesis rack, voice settings, modulation and rack automation. Keeps compositional sends, mixer, notes and drums.",
+  sketch:
+    "Piano roll rows, drums, patterns, scratchpad and timing. Keeps your instruments and mixer.",
+  notes:
+    "Replaces the selected instrument's piano roll notes. Keeps drums, racks and current meter.",
   kit: "Pad patches, samples, balance, choke groups and kit bus. Keeps your beat patterns.",
-  drums: "Drum lanes and beat patterns. Keeps the notes, rack and current meter.",
+  drums: "Drum lanes and beat patterns. Keeps the notes, racks and current meter.",
   project:
-    "Replaces the entire session, including both sound banks, sequence, scratchpad and master volume.",
+    "Replaces the entire session, including all instruments, variations, sequence, scratchpad and master volume.",
 };
 const presets: [string, string, () => any][] = [
   ["Daybreak", "Duplex lead", bloom],
@@ -65,7 +73,60 @@ const button = (k: any, title: string, cls = "") =>
 const tab = (k: any, title: string, on: any) =>
   '<button data-f="' + k + '" aria-pressed="' + on + '">' + title + "</button>";
 const chapters: Record<string, string> = { open: "Open", save: "Save", text: "Agent text" };
-export function loadTarget(g: Session, k: any, padIndex: any, bank = "A") {
+function buildSlotSelectHtml(g: Session, currentSlot: number): string {
+  const options: string[] = [];
+  const total = instrumentCount(g);
+  for (let idx = 0; idx < total; idx++) {
+    const selected = idx === currentSlot ? "selected" : "";
+    const title = "Inst " + (idx + 1) + " · " + safe(instrumentAt(g, idx).name);
+    options.push('<option value="' + idx + '" ' + selected + ">" + title + "</option>");
+  }
+  return (
+    '<select id="fileInstSlot" aria-label="Target instrument">' + options.join("") + "</select>"
+  );
+}
+
+function stageMetricTarget(next: Session, padIdx: number | null | undefined, slot: number | null) {
+  if (padIdx != null) return next.kit.pads[padIdx].patch;
+  if (slot != null) return instrumentAt(next, slot);
+  return next;
+}
+
+function renderDestinationBar(
+  g: Session,
+  kind: string,
+  mode: string,
+  where: ReturnType<typeof loadTarget>,
+  pad: unknown,
+  targetInst: number
+): string {
+  const showSlotSelect = !pad && instrumentCount(g) > 1 && (kind === "patch" || kind === "notes");
+  if (kind !== "patch" && !showSlotSelect) return '<p class="fileInfo">' + info[kind] + "</p>";
+  const slotHtml = showSlotSelect
+    ? buildSlotSelectHtml(g, targetInst)
+    : "<b>" + safe(where.replaces) + "</b>";
+  const dirLabel = mode === "save" ? "Source" : "Target";
+  return (
+    '<div class="patchDestination" data-accent="' +
+    where.accent +
+    '"><span>' +
+    dirLabel +
+    "</span><strong>" +
+    safe(where.destination) +
+    "</strong>" +
+    slotHtml +
+    "</div>"
+  );
+}
+
+function instrumentSlotLabel(g: Session, slot: number, bank: string, isNotes = false): string {
+  const multi = instrumentCount(g) > 1;
+  if (isNotes) return multi ? "Piano roll · Inst " + (slot + 1) : "Piano roll";
+  const prefix = multi ? "Instrument " + (slot + 1) : "Main instrument";
+  return prefix + " · Bank " + bank;
+}
+
+export function loadTarget(g: Session, k: any, padIndex: any, bank = "A", instrumentIndex = 0) {
   const pad = k === "patch" && Number.isInteger(padIndex);
   if (pad) {
     const number = String(padIndex + 1).padStart(2, "0");
@@ -73,27 +134,30 @@ export function loadTarget(g: Session, k: any, padIndex: any, bank = "A") {
       destination: "Drum pad " + number,
       replaces: g.kit.pads[padIndex].patch.name,
       description:
-        "Only this pad’s patch changes. Its mix controls, beat and the main instrument stay intact.",
+        "Only this pad’s patch changes. Its mix controls, beat and the instruments stay intact.",
       accent: "drum",
       action: "Load into pad " + number,
     };
   }
+  const slot = Math.max(0, Math.min(instrumentIndex, instrumentCount(g) - 1));
+  const slotBank = getVariationSlot(g, slot, { bank, alternate: null }).bank;
+  const targetTrack = k === "patch" || k === "notes" ? instrumentAt(g, slot) : g;
+  const multi = instrumentCount(g) > 1;
   const destination = (
     {
-      patch: "Main instrument · Bank " + bank,
+      patch: instrumentSlotLabel(g, slot, slotBank, false),
       kit: "Drum rack",
       sketch: "Sequence",
-      notes: "Piano roll",
+      notes: instrumentSlotLabel(g, slot, slotBank, true),
       drums: "Drum sequencer",
       project: "Entire project",
     } as Record<string, string>
   )[k];
-  const action = (
-    { project: "Replace project", patch: "Load into Main" } as Record<string, string>
-  )[k];
+  const patchAction = multi ? "Load into Inst " + (slot + 1) : "Load into Main";
+  const action = ({ project: "Replace project", patch: patchAction } as Record<string, string>)[k];
   return {
     destination,
-    replaces: nameOf(g, k),
+    replaces: nameOf(targetTrack, k),
     description: info[k],
     action,
     accent: k === "project" ? "project" : ["drums", "kit"].includes(k) ? "drum" : "main",
@@ -106,7 +170,8 @@ const metric = (g: Session, k: any) => {
     return (
       plural(
         g.nodes.filter(
-          (n: ModuleNode) => !["kit", "strips", "summer", "sendin", "sendout"].includes(n.t)
+          (n: ModuleNode) =>
+            !["kit", "strips", "summer", "sendin", "sendout", "instout"].includes(n.t)
         ).length,
         "module"
       ) +
@@ -124,16 +189,25 @@ const metric = (g: Session, k: any) => {
 export function files(api: any, mode = "open", kind = "patch") {
   const { g, alternate, bank, dialog, modal, download, example, commit, renamed, wav } = api;
   const { padIndex = null, patchOnly } = api;
+  let targetInst = Math.max(0, Math.min(api.instrumentIndex ?? 0, instrumentCount(g) - 1));
   const pad = Number.isInteger(padIndex) ? g.kit.pads[padIndex] : null;
   let items: any[] = [],
     draft = "",
     draftKind: any,
     entries: any[] = [];
   const $ = (q: any) => dialog.querySelector(q);
-  const source = () => (kind === "patch" && pad ? pad.patch : g);
-  const doc = () => documentOf(source(), kind, chosenName(), alternate, bank);
+  const slotForKind = (k: string) => (!pad && (k === "patch" || k === "notes") ? targetInst : null);
+  const source = () => {
+    if (kind === "patch") return pad ? pad.patch : extractInstrument(g, targetInst);
+    if (kind === "notes") return instrumentAt(g, targetInst);
+    return g;
+  };
+  const doc = () =>
+    kind === "patch" && !pad
+      ? documentOf(source() as Session, kind, chosenName())
+      : documentOf(g, kind, chosenName(), alternate, bank, targetInst);
   function chosenName() {
-    const n = ($("#fileName")?.value ?? nameOf(source(), kind)).trim();
+    const n = ($("#fileName")?.value ?? nameOf(source() as Session, kind)).trim();
     if (!n) throw Error("Enter a name first.");
     return n;
   }
@@ -143,13 +217,16 @@ export function files(api: any, mode = "open", kind = "patch") {
     box.textContent = message;
     box.classList.toggle("error", error);
   }
-  const textSource = () => describe(source(), kind, nameOf(source(), kind), alternate, bank);
+  const textSource = () =>
+    kind === "patch" && !pad
+      ? describe(source() as Session, "patch", nameOf(source() as Session, "patch"))
+      : describe(g, kind, nameOf(source() as Session, kind), alternate, bank, targetInst);
   function exportText(src: any, n: any, k: any) {
     download(src, filename(n) + "." + k + ".txt", "text/plain;charset=utf-8");
   }
   async function copyLink() {
     const d = doc();
-    prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null);
+    prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null, slotForKind(kind));
     const url = await encodeShareUrl(d, window.location.href);
     try {
       await navigator.clipboard.writeText(url);
@@ -270,10 +347,11 @@ export function files(api: any, mode = "open", kind = "patch") {
         "Choose a patch or a project containing a patch. Use Files to load a " + doc.kind + "."
       );
     function stage(target: any) {
-      const d = partOf(doc, target);
-      const pending = prepare(g, d, alternate, bank, target === "patch" ? padIndex : null);
+      const slot = slotForKind(target);
+      const d = partOf(doc, target, slot ?? 0);
+      const pending = prepare(g, d, alternate, bank, target === "patch" ? padIndex : null, slot);
       const next = pending.g;
-      const where = loadTarget(g, target, pending.padIndex, bank);
+      const where = loadTarget(g, target, pending.padIndex, bank, slot ?? 0);
       const extra = [];
       if (["notes", "drums"].includes(target)) {
         if (d.meter && d.meter.join("/") !== g.meter.join("/"))
@@ -299,9 +377,7 @@ export function files(api: any, mode = "open", kind = "patch") {
         ...where,
         kind: labels[target],
         name: presetName && presetName !== d.name ? presetName + " / " + d.name : d.name,
-        meta:
-          source +
-          metric(pending.padIndex != null ? next.kit.pads[pending.padIndex].patch : next, target),
+        meta: source + metric(stageMetricTarget(next, pending.padIndex, slot), target),
         description: [where.description, ...extra].join(" "),
         apply: () => commit(pending, target),
       };
@@ -328,7 +404,7 @@ export function files(api: any, mode = "open", kind = "patch") {
     const tabs = Object.entries(chapters)
       .map(([key, title]) => tab(key, title, key === mode))
       .join("");
-    const where = loadTarget(g, kind, padIndex, bank);
+    const where = loadTarget(g, kind, padIndex, bank, targetInst);
     const body = mode === "open" ? shelf() : mode === "save" ? savePanel() : textPanel();
     $(".fileContent").innerHTML = `${
       patchOnly
@@ -341,7 +417,7 @@ export function files(api: any, mode = "open", kind = "patch") {
             .join("") +
           "</div>"
     }
-    ${kind === "patch" ? '<div class="patchDestination" data-accent="' + where.accent + '"><span>' + (mode === "save" ? "Source" : "Target") + "</span><strong>" + safe(where.destination) + "</strong><b>" + safe(where.replaces) + "</b></div>" : '<p class="fileInfo">' + info[kind] + "</p>"}
+    ${renderDestinationBar(g, kind, mode, where, pad, targetInst)}
     ${patchOnly && mode === "text" ? button("back", "Back to patches") : ""}${body}
     <input type="file" hidden accept=".txt,.json,.vf,.voltaflora,text/plain,application/json" id="vfImport">
     <div role="status" class="fileStatus"></div>`;
@@ -390,6 +466,19 @@ export function files(api: any, mode = "open", kind = "patch") {
       throw e;
     }
   }
+  function saveToBrowserStorage() {
+    const d = doc();
+    prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null, slotForKind(kind));
+    localStorage.setItem(storageKey, JSON.stringify(put(saved(storageKey), d)));
+    if (kind === "kit") g.kit.kitName = d.name;
+    else if (kind === "patch" && !pad) {
+      const inst = instrumentAt(g, targetInst);
+      inst.name = inst.label = d.name;
+    } else if (kind === "notes") instrumentAt(g, targetInst).notesName = d.name;
+    else source()[nameKey(kind)] = d.name;
+    dialog.close();
+    renamed(labels[kind] + " saved");
+  }
   async function run(key: string) {
     const [cmd, arg] = key.split(":");
     if (cmd === "type") {
@@ -428,7 +517,7 @@ export function files(api: any, mode = "open", kind = "patch") {
         return;
       case "draft": {
         const d = readDocument(draft);
-        prepare(g, d, alternate, bank, d.kind === "patch" ? padIndex : null);
+        prepare(g, d, alternate, bank, d.kind === "patch" ? padIndex : null, slotForKind(d.kind));
         return exportText(draft, d.name, d.kind);
       }
       case "review":
@@ -436,21 +525,17 @@ export function files(api: any, mode = "open", kind = "patch") {
       case "back":
         mode = "open";
         return render();
-      case "store": {
-        const d = doc();
-        prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null);
-        localStorage.setItem(storageKey, JSON.stringify(put(saved(storageKey), d)));
-        if (kind === "kit") g.kit.kitName = d.name;
-        else source()[nameKey(kind)] = d.name;
-        dialog.close();
-        renamed(labels[kind] + " saved");
-        return;
-      }
+      case "store":
+        return saveToBrowserStorage();
       case "link":
         return copyLink();
       case "txt": {
         const n = chosenName();
-        return exportText(describe(source(), kind, n, alternate, bank), n, kind);
+        const txt =
+          kind === "patch" && !pad
+            ? describe(source() as Session, "patch", n)
+            : describe(g, kind, n, alternate, bank, targetInst);
+        return exportText(txt, n, kind);
       }
       case "json":
         return download(
@@ -501,6 +586,12 @@ export function files(api: any, mode = "open", kind = "patch") {
     if (e.target.id === "fileName") updateWarning();
   };
   dialog.onchange = (e: any) => {
+    if (e.target.id === "fileInstSlot") {
+      targetInst = +e.target.value;
+      draftKind = null;
+      render();
+      return;
+    }
     if (e.target.id === "vfImport") {
       e.stopPropagation();
       openFile(e.target.files[0]).catch(fail);

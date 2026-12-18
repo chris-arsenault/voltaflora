@@ -18,7 +18,7 @@ export const expressionColor = (k: any) =>
       Staccato: "#ffb67c",
     }) as Record<string, string>
   )[k];
-import { laneTypes, leadTypes } from "../engine/laneSignals";
+import { heldInstrumentIndex, isHeldPrefix, laneTypes, leadTypes } from "../engine/laneSignals";
 export const signalType: Record<string, any> = {
   audio: "Mono audio",
   stereo: "Stereo audio",
@@ -53,13 +53,16 @@ const signalInfo: Record<string, any> = {
   Nudge: "The timing offset of this hit. Negative values play early.",
   Event: "Sends the pitch, velocity and timing of a hit together.",
 };
+function heldSourceTag(prefix: string): string {
+  if (prefix === "mainHeld") return "Newest held note";
+  return "Inst " + (heldInstrumentIndex(prefix) + 1) + " newest held";
+}
+
 function sourceHelp(key: string, type: string, prefix: any) {
   const pad = prefix.startsWith("pad");
-  const source = pad
-    ? "Pad " + prefix.slice(3)
-    : prefix === "mainHeld"
-      ? "Newest held note"
-      : "Per voice";
+  let source = "Per voice";
+  if (pad) source = "Pad " + prefix.slice(3);
+  else if (isHeldPrefix(prefix)) source = heldSourceTag(prefix);
   const body =
     pad && key === "Trigger"
       ? "Sends a 2 ms pulse for each hit. Connect it to a sample or percussion trigger."
@@ -110,8 +113,9 @@ export function expressionBar(g: Patch, detailed: any, focus: any, source: any, 
   ])
     used.set(id, (used.get(id) || 0) + 1);
   function bank(prefix: any, title: string, keys: any, extra = false) {
-    const types: Record<string, string> =
-      prefix === "note" ? sources : prefix === "mainHeld" ? leadTypes : laneTypes;
+    let types: Record<string, string> = laneTypes;
+    if (prefix === "note") types = sources;
+    else if (isHeldPrefix(prefix)) types = leadTypes;
     const sockets = keys
       .filter((k: any) => !extra || detailed || used.has(prefix + "." + k))
       .map((k: any) => {
@@ -127,14 +131,18 @@ export function expressionBar(g: Patch, detailed: any, focus: any, source: any, 
       : "";
   }
   const lanes = new Set(
-    [...used.keys()].map((k) => k.split(".")[0]).filter((k) => /^(pad\d+|mainHeld)$/.test(k))
+    [...used.keys()]
+      .map((k) => k.split(".")[0])
+      .filter((k) => /^(pad\d+|mainHeld|inst[2-4]Held)$/.test(k))
   );
   if (detailed || focus === "sum") lanes.add(source);
   let html = "";
   for (const id of lanes) {
-    const label = id === "mainHeld" ? "Main held" : "Pad " + id.slice(3);
+    let label = "Pad " + id.slice(3);
+    if (id === "mainHeld") label = "Main held";
+    else if (isHeldPrefix(id)) label = "Inst " + (heldInstrumentIndex(id) + 1) + " held";
     const full = (detailed || focus === "sum") && id === source;
-    const keys = Object.keys(id === "mainHeld" ? leadTypes : laneTypes).filter(
+    const keys = Object.keys(isHeldPrefix(id) ? leadTypes : laneTypes).filter(
       (k) => full || used.has(id + "." + k)
     );
     html += bank(id, full ? selector : label, keys);

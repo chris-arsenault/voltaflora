@@ -1,9 +1,9 @@
 import { studioState } from "./state";
 import { resolve } from "../engine/voices";
-import { view, active, node } from "./selection";
+import { view, active, consoleRack, node } from "./selection";
 import { laneCount } from "../engine/ensemble";
 import { sends, mixer } from "../library/sketch";
-import type { ModuleNode } from "../engine/model";
+import type { ModuleNode, Session } from "../engine/model";
 import { fixed, mainPanel, sendPanel, fold, mixView } from "./mixerPanel";
 import { btn, main, bevel, pad, $ } from "./dom";
 import { writing } from "../views/automationUi";
@@ -21,9 +21,12 @@ export function rack() {
   studioState.openRibbon = null;
   studioState.poly = resolve(view());
   studioState.copies = laneCount(view(), studioState.mode);
-  const keys = sends(active());
+  const cur = active();
+  const con = consoleRack();
+  const keys = sends(con);
   const row = (key: string) => {
-    const cards = active().nodes.filter(
+    const sourceGraph = key === "main" ? cur : con;
+    const cards = sourceGraph.nodes.filter(
       (n: ModuleNode) => !fixed.includes(n.t) && (n.section || "main") === key
     );
     return key === "main" ? mainPanel(cards) : sendPanel(key, cards);
@@ -36,8 +39,10 @@ export function rack() {
       "soft",
       "Add module to " + (key === "main" ? "instrument" : "send " + key)
     );
-  const cfg = active().settings;
-  const armedCount = active().lanes[studioState.mode].filter(writing).length;
+  const cfg = cur.settings;
+  const armedCount =
+    cur.lanes[studioState.mode].filter(writing).length +
+    (con !== cur ? con.lanes[studioState.mode].filter(writing).length : 0);
   const tools = studioState.group
     ? btn("group", "Save group (" + studioState.sel.length + ")", "", "soft") +
       btn("cancel", "Cancel")
@@ -103,7 +108,7 @@ export function rack() {
       studioState.focusPad === null
         ? studioState.mode
           ? "Scratchpad"
-          : studioState.g.clip
+          : (cur as Session).clip
             ? "Loop"
             : "Generator"
         : studioState.focusPad === "sum"
@@ -140,7 +145,7 @@ export function rack() {
           "mix",
           studioState.focusPad === null ? "Mixer" : "Internal mixer",
           studioState.focusPad === null
-            ? mixer(active()).channels.length + " inputs · shared"
+            ? mixer(con).channels.length + " inputs · shared"
             : "Shared",
           btn("channel", "Input", "add", "soft", "Add mixer input"),
           mixView

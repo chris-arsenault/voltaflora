@@ -3,6 +3,13 @@ import { count, beat } from "../sequencing/rhythm";
 import { q, unit, grids } from "../sequencing/music";
 import { clamp, ports, types } from "../modules/modules";
 import { safe } from "./studio";
+import { instrumentTracks } from "../library/multiInstrument";
+
+function instRackOptionLabel(name: string, index: number, multi: boolean, mode: number): string {
+  if (!multi) return "Instrument";
+  const prefix = index === 0 && !mode ? "Inst 1 & Mixer · " : "Inst " + (index + 1) + " · ";
+  return prefix + name;
+}
 import { help } from "../components/hints";
 import {
   laneValue,
@@ -130,10 +137,16 @@ export function mountAutomation(api: any, container: any) {
       )
       .replace(/ Vol$/, " Volume");
   const name = (k: any) => safe(label(k));
+  const tracks = instrumentTracks(g);
+  const multi = tracks.length > 1;
+  const instEntries = tracks.map((tr, i) => [
+    i === 0 ? "main" : "inst:" + i,
+    instRackOptionLabel(tr.name, i, multi, mode),
+  ]);
   const rackList = mode
-    ? [["main", "Instrument"]]
+    ? instEntries
     : [
-        ["main", "Instrument"],
+        ...instEntries,
         ["sum", "Kit bus"],
         ...g.kit.pads.map((p: any, i: number) => [
           String(i),

@@ -1,5 +1,20 @@
 import type { Session } from "../engine/model";
-export type Focus = number | "sum" | null;
+export type InstrumentFocus = `inst:${0 | 1 | 2 | 3}`;
+export type Focus = number | "sum" | InstrumentFocus | null;
+
+export function instrumentFocus(index: number): Focus {
+  if (index <= 0) return null;
+  return ("inst:" + Math.min(3, Math.trunc(index))) as InstrumentFocus;
+}
+
+export function focusInstrumentIndex(focus: Focus): number | null {
+  if (focus === null) return 0;
+  if (typeof focus === "string" && /^inst:[0-3]$/.test(focus)) {
+    return Number(focus.slice(5));
+  }
+  return null;
+}
+
 export type Knob = [id: string, key: string, value: number, focus?: Focus];
 export type Change =
   | [track: number, action: "control", id: string, key: string, value: number]
@@ -14,6 +29,7 @@ export interface Recording {
 export interface Preview {
   pitch: number;
   velocity: number;
+  instrument?: number;
 }
 export interface RackCommand {
   g?: Session;
@@ -29,6 +45,7 @@ export interface RackCommand {
   preview?: Preview;
   tap?: { key: string; id: number; focus: Focus } | null;
   focusPad?: Focus;
+  scratchInstrument?: number;
   display?: Record<string, unknown>;
   disturb?: [string, number, Focus?];
 }

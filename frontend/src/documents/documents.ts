@@ -4,9 +4,20 @@ import { ensureKit } from "../library/kit";
 // Persist only owned fields. The audio engine still receives one compiled
 // session, but no patch file can replace a note, pad or transport field.
 import { sketch } from "../library/sketch";
+import { instrumentAt, syncConsoleChannels } from "../library/multiInstrument";
+import {
+  applyProjectInstruments,
+  applyPureSlotDocument,
+  applyRowDocument,
+  isPureInstoutPatch,
+  serializeExtraInstruments,
+  shouldReplacePureSlot,
+  syncExtraSketchTracks,
+  validatePureAlternate,
+} from "./multiDocuments";
 import { defaults, Ensemble } from "../engine/ensemble";
 import { checkProject } from "./validation";
-import { resizeSong } from "../sequencing/patterns";
+import { anchorAutomation } from "../sequencing/automation";
 
 export const labels: Record<string, string> = {
   patch: "Patch",
@@ -108,26 +119,39 @@ function piece(g: any, kind: string): Record<string, any> {
   if (kind === "notes")
     return { ...pick(g, fields.notes), ...(g.patterns ? {} : { notes: g.notes[0] }) };
   if (kind === "drums") return pick(g, fields.drums);
-  return {
+  const out: Record<string, unknown> = {
     ...pick(g, [...fields.sketch, ...fields.time, "loop"]),
     notes: piece(g, "notes"),
     drums: piece(g, "drums"),
     scratch: g.notes[1],
   };
+  if (Array.isArray(g.layers) && g.layers.length > 0) {
+    out.tracks = g.layers.map((tr: Session) => piece(tr, "notes"));
+  }
+  return out;
+}
+function targetForKind(g: Session, kind: string, instrumentIndex: number): Session {
+  if ((kind === "notes" || kind === "patch") && instrumentIndex > 0) {
+    return instrumentAt(g, instrumentIndex);
+  }
+  return g;
 }
 export function documentOf(
   g: Session,
   kind: string,
-  name = nameOf(g, kind),
+  name?: string,
   alternate: Patch | null = null,
-  bank = "A"
+  bank = "A",
+  instrumentIndex = 0
 ) {
   if (kind === "kit" && !g.kit) {
     g = { ...g };
     ensureKit(g);
   }
   if (!Object.hasOwn(labels, kind)) throw Error("Unknown document type");
-  const d: Record<string, any> = { voltaflora: 1, kind, name };
+  const targetSource = targetForKind(g, kind, instrumentIndex);
+  const resolvedName = name ?? nameOf(targetSource, kind);
+  const d: Record<string, any> = { voltaflora: 1, kind, name: resolvedName };
   if (kind === "project") {
     if (g.kit) d.kit = piece(g, "kit");
     d.volume = g.volume;
@@ -135,27 +159,35 @@ export function documentOf(
     d.sketch = piece(g, "sketch");
     d.bank = bank;
     if (alternate) d.alternate = piece(alternate, "patch");
+    if (Array.isArray(g.layers) && g.layers.length > 0) {
+      d.instruments = serializeExtraInstruments(g.layers, piece);
+    }
   } else {
-    d[kind] = piece(g, kind);
+    d[kind] = piece(targetSource, kind);
     if (kind === "notes" || kind === "drums") Object.assign(d, pick(g, fields.time));
-    d[kind][nameKey(kind)] = name;
+    d[kind][nameKey(kind)] = resolvedName;
   }
   return structuredClone(d);
 }
-export function partOf(d: any, kind: string) {
+export function partOf(d: any, kind: string, instrumentIndex = 0) {
   if (kind === d.kind) return d;
   if (kind === "kit" && d.kit) return { voltaflora: 1, kind, name: d.kit.kitName, kit: d.kit };
-  if (kind === "patch" && d.kind === "project")
-    return { voltaflora: 1, kind, name: d.patch.name, patch: d.patch };
+  if (kind === "patch" && d.kind === "project") {
+    const chosen =
+      (instrumentIndex > 0 ? d.instruments?.[instrumentIndex - 1]?.patch : null) || d.patch;
+    return { voltaflora: 1, kind, name: chosen.name, patch: chosen };
+  }
   if (kind === "sketch" && d.kind === "project")
     return { voltaflora: 1, kind, name: d.sketch.sketchName || d.name, sketch: d.sketch };
   if ((kind === "notes" || kind === "drums") && d.sketch) {
     const s = d.sketch;
+    const payload =
+      (kind === "notes" && instrumentIndex > 0 ? s.tracks?.[instrumentIndex - 1] : null) || s[kind];
     return {
       voltaflora: 1,
       kind,
-      name: s[kind][nameKey(kind)] || s.sketchName || d.name,
-      [kind]: s[kind],
+      name: payload[nameKey(kind)] || s.sketchName || d.name,
+      [kind]: payload,
       bars: s.bars,
       meter: s.meter,
     };
@@ -180,7 +212,8 @@ function preflight(g: Session) {
   if (typeof g.clip !== "boolean" || g.track !== "main") throw Error("Invalid playback source");
   for (const k of ["projectName", "sketchName", "notesName", "drumsName"])
     if (g[k] != null && typeof g[k] !== "string") throw Error("Invalid " + k);
-  if (g.drums.some((d) => d?.target && d.target !== g.track))
+  const validTargets = new Set([g.track, ...(g.layers ?? []).map((l) => l.track)]);
+  if (g.drums.some((d) => d?.target && !validTargets.has(d.target)))
     throw Error("Unknown drum routing target");
   if (g.loops && !Array.isArray(g.loops)) throw Error("Invalid scratchpad loops");
   if (g.kit) {
@@ -267,6 +300,9 @@ function applySketch(g: Session, s: any) {
   applyNotes(g, s.notes);
   replace(g, "drums", s.drums);
   g.notes[1] = s.scratch ?? [];
+  if (Array.isArray(s.tracks) || (g.layers?.length ?? 0) > 0) {
+    syncExtraSketchTracks(g, s.tracks, applyNotes);
+  }
 }
 function bindRack(g: Session, p: any) {
   replace(g, "patch", p);
@@ -278,13 +314,13 @@ function bindRack(g: Session, p: any) {
 }
 // Validate the complete proposed session off to the side. No live objects are
 // mutated while previewing an import or diagnosing a bad socket.
-import { anchorAutomation } from "../sequencing/automation";
 export function prepare(
   current: any,
   input: any,
   alternate: Patch | null = null,
   bank = "A",
-  padIndex: number | null = null
+  padIndex: number | null = null,
+  instrumentIndex: number | null = null
 ) {
   const d = structuredClone(input),
     k = d.kind;
@@ -306,42 +342,39 @@ export function prepare(
     preflight(g);
     return { g, bank, alternate, padIndex };
   }
+  if (k === "patch" && shouldReplacePureSlot(g, d.patch, instrumentIndex)) {
+    return applyPureSlotDocument(g, d, bank, alternate, instrumentIndex, preflight);
+  }
   if (k === "project" || k === "patch") bindRack(g, d.patch);
+  if (k === "project") applyProjectInstruments(g, d.instruments);
   if (k === "sketch") anchorAutomation(g);
   if (k === "project" || k === "sketch") applySketch(g, d.sketch);
   if (k === "notes" || k === "drums") {
-    if (!Number.isInteger(d.bars) || d.bars < 1 || d.bars > 16) throw Error("Invalid bar count");
-    const bars = Math.max(d.bars, g.bars);
-    if (k === "notes") applyNotes(g, d.notes);
-    else replace(g, "drums", d.drums);
-    // Row files keep the destination meter and never shorten the other row.
-    if (
-      g.patterns &&
-      (!Array.isArray(g.patterns.order) ||
-        g.patterns.order.length < (k === "notes" ? d.bars : g.bars))
-    )
-      throw Error("Invalid instrument order");
-    if (
-      g.drumPatterns &&
-      (!Array.isArray(g.drumPatterns.order) ||
-        g.drumPatterns.order.length < (k === "drums" ? d.bars : g.bars))
-    )
-      throw Error("Invalid drum order");
-    resizeSong(g, bars);
+    applyRowDocument(g, d, instrumentIndex ?? 0, applyNotes, (sess, dr) =>
+      replace(sess, "drums", dr)
+    );
   }
   if (k === "kit" || (k === "project" && d.kit)) g.kit = d.kit;
   if (k === "kit") g.kit.kitName = d.name;
-  else g[nameKey(k)] = d.name;
+  else if (k !== "notes" && k !== "drums") g[nameKey(k)] = d.name;
   if (k === "project") {
     bank = d.bank === "B" ? "B" : "A";
     alternate = null;
     if (d.alternate) {
-      const other = structuredClone(g);
-      bindRack(other, d.alternate);
-      preflight(other);
-      alternate = patchOf(other);
+      if (isPureInstoutPatch(d.alternate)) {
+        alternate = validatePureAlternate(d.alternate);
+      } else {
+        const other = structuredClone(g);
+        bindRack(other, d.alternate);
+        other.layers = structuredClone(g.layers ?? []);
+        syncConsoleChannels(other);
+        preflight(other);
+        alternate = patchOf(other);
+      }
     }
   }
   preflight(g);
-  return { g, bank, alternate };
+  return k === "notes" && instrumentIndex !== null
+    ? { g, bank, alternate, instrumentIndex }
+    : { g, bank, alternate };
 }

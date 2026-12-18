@@ -6,8 +6,8 @@
 
 | Goal | Control | What changes |
 | --- | --- | --- |
-| Hear one combination of melody and drums | Select a bar and enable **Loop bar** | Playback follows that bar on both rows. Disable it to restore the previous loop range. |
-| Audition a sound with different notes | Enable **Scratchpad** in the footer | A separate one-bar phrase plays with its own automation. Rack edits still affect the instrument. |
+| Hear one combination of instruments and drums | Select a bar and enable **Loop bar** | Playback follows that bar across all instrument rows and drums. Disable it to restore the previous loop range. |
+| Audition the focused instrument with different notes | Enable **Scratchpad** in the footer | Solo-auditions the focused instrument (`1..4`) on a one-bar phrase with its own automation while silencing drums and other instruments. |
 | Make the rhythm or pitch generator part of the sound | Add a sequencer in **Rack** | Its clock, outputs and modulation are part of the patch. Try a Cartesian sequencer with separate clocks for the two axes. |
 
 ### Make a variation
@@ -58,9 +58,11 @@ Try replacing the last line with `Map note.Velocity to env.Release by 0.25`. Har
 - Solid cables carry voices. Dashed cables carry a shared signal. Click a striped bundle to inspect its individual note signals. Escape regroups them.
 - Minimize a module to keep its plugs visible. Collapse a section to hide its wiring. Both keep the audio running.
 
-### Put reverb on both instruments
+### Share compositional sends across 1–4 instruments
 
-Add a send, put Reverb between its input and **OUT**, and set Mix to 100%. Turn up the corresponding send on Instrument and Drums independently. New sends start at zero. Both feeds follow their source's level and pan. The return fader controls the combined wet signal.
+A session starts with one instrument and can add or duplicate up to **4 instruments** (`+` in the Rack tabs or Sequence pattern strip). Each instrument has its own full synthesis rack, A/B variation bank, mixer strip (**Vol**, **Pan**, **M**, **S**, and post-fader **Send A/B/C**), newest-held Note input signals (`mainHeld` and `inst2Held..inst4Held`), and 16-slot pattern row.
+
+**Effect sends** (`Send A/B/C`) and the **Mixer** belong to the composition rather than to an individual instrument patch. Add a send, put Reverb between its input and **OUT**, and set Mix to 100%, then turn up the send on any instrument or Drums. If an instrument needs its own dedicated delay or distortion, insert that processor inline inside the instrument rack before **OUT**.
 
 Each drum pad can run a sampler or a different patch. Pads sum into the kit bus, which feeds the Drums strip directly when the bus is empty. If one pad is silent, audition that pad, check its trigger connection and output, then check the kit bus and Drums fader.
 
@@ -74,11 +76,11 @@ Automation supplies the starting knob position over time. Modulation then moves 
 
 | Load | What it replaces |
 | --- | --- |
-| Project | Entire session, including sound banks, kit, sequence, scratchpad and master volume |
-| Patch into the main instrument | Instrument graph, voice settings, modulation, rack automation, sends and mixer |
+| Project | Entire session, including 1–4 instruments, A/B banks, compositional sends/mixer, kit, sequence, scratchpad and master volume |
+| Patch into an instrument | That instrument's synthesis graph, voice settings, modulation and rack automation, preserving compositional sends and mixer strips |
 | Patch into a pad | That pad's sound, preserving its beat and mix controls |
 | Kit | Pad sounds, balance, choke groups and kit bus |
-| Sequence | Piano roll, drums, patterns, scratchpad and timing |
-| Notes or Drums | One musical row, keeping the other row and current meter |
+| Sequence | All instrument pattern rows, drums, scratchpad and timing (auto-creating missing instrument slots up to 4) |
+| Notes or Drums | One musical row on the selected instrument or drums, keeping other rows and current meter |
 
 A project file can also supply individual parts. Check the import preview for the destination and what will be replaced. For a portable backup, download the full project before experimenting with imports.

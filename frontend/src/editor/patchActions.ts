@@ -1,7 +1,19 @@
 import { modal, dlg, esc, btn, toast, $, all } from "./dom";
 import { stereoFx } from "../modules/stereoFx";
 import { browser } from "../components/soundBrowser";
-import { active, nice, folded, cname, wireColor, view, node } from "./selection";
+import {
+  active,
+  consoleRack,
+  focusForGraph,
+  graphForId,
+  resolveEdge,
+  viewFor,
+  nice,
+  folded,
+  cname,
+  wireColor,
+  node,
+} from "./selection";
 import { studioState } from "./state";
 import { picker } from "../components/catalog";
 import { types, clamp, ports, validate } from "../modules/modules";
@@ -14,7 +26,8 @@ import { inspectCable } from "./inspector";
 import { endModuleDrag } from "./drag";
 import { finishDepth, refreshDepths } from "./modulation";
 import { trim } from "../samples/waveform";
-import type { Lane } from "../engine/model";
+import { isExpression } from "../engine/expression";
+import type { Lane, Patch } from "../engine/model";
 import { writing } from "../views/automationUi";
 import { count } from "../sequencing/rhythm";
 import { recordPoint } from "../sequencing/automation";
@@ -47,8 +60,9 @@ export function newSend() {
   browser(dlg.querySelector(".sendBrowser"), { items, title: "send effects", scope: "sends" });
 }
 
-export function insertOnCable(index: number, options: any) {
-  const [s, t] = active().wires[index];
+export function insertOnCable(rawIndex: number, options: any) {
+  const { graph, index } = resolveEdge(rawIndex);
+  const [s, t] = graph.wires[index];
   studioState.insertionChoices = options;
   modal(
     "Insert module",
@@ -64,12 +78,12 @@ export function insertOnCable(index: number, options: any) {
 export function applyInsertion(plan: any) {
   if (!plan) return toast("No free, compatible path through this module. Cable unchanged.");
   const { nodes, wires, n, fresh } = plan;
+  const targetGraph: Patch = plan.graph ?? (n.section ? consoleRack() : active());
   if (
     update(() => {
-      const graph = active();
-      graph.nodes = nodes;
-      graph.wires = wires;
-      if (fresh) lockDefaults(graph, n);
+      targetGraph.nodes = nodes;
+      targetGraph.wires = wires;
+      if (fresh) lockDefaults(targetGraph, n);
       if (n.section) {
         folded.delete("sends");
         folded.delete(n.section);
@@ -82,11 +96,14 @@ export function applyInsertion(plan: any) {
   }
 }
 
-export function beginMove(index: number, side: number, e: any) {
-  const edge = active().wires[index];
+export function beginMove(rawIndex: number, side: number, e: any) {
+  const { graph, index } = resolveEdge(rawIndex);
+  const edge = graph.wires[index];
   studioState.drag = {
     type: "moveCable",
     edge,
+    graph,
+    rawIndex,
     index,
     side,
     x: e.clientX,
@@ -107,12 +124,13 @@ export function moveCable(e: any, d: any) {
     traceSource(null);
     rack.classList.add("movingEnd");
     rack.style.setProperty("--trace", wireColor(d.edge[0]));
-    rack.querySelector('.wire[data-edge="' + d.index + '"]')?.classList.add("lifting");
+    rack.querySelector('.wire[data-edge="' + d.rawIndex + '"]')?.classList.add("lifting");
+    const targetView = viewFor(d.graph);
     for (const jack of rack.querySelectorAll(".jack")) {
       let valid = false;
       if (jack.classList.contains("out") === (d.side === 0)) {
         try {
-          valid = !!moveEnd(view(), d.index, d.side, jack.dataset.port);
+          valid = !!moveEnd(targetView, d.index, d.side, jack.dataset.port);
         } catch {}
       }
       jack.classList.add(valid ? "compatible" : "bad");
@@ -141,14 +159,9 @@ export function moveCable(e: any, d: any) {
 
 export function finishMove(e: any, d: any) {
   if (!d.moved) {
-    // Let the pointer's native popover dismissal finish before showing a new menu.
     setTimeout(() => {
-      if (
-        studioState.tab === "Rack" &&
-        !studioState.cableMenu &&
-        active().wires[d.index] === d.edge
-      )
-        inspectCable(d.index, e);
+      if (studioState.tab === "Rack" && !studioState.cableMenu && d.graph.wires[d.index] === d.edge)
+        inspectCable(d.rawIndex, e);
     }, 0);
     return;
   }
@@ -156,9 +169,9 @@ export function finishMove(e: any, d: any) {
   const jack = nearestJack($("#rack"), e)?.closest<HTMLElement>(".jack.compatible");
   const key = jack?.dataset.port;
   choose("");
-  if (!key || active().wires[d.index] !== d.edge) return;
-  const wires = moveEnd(view(), d.index, d.side, key);
-  if (wires) update(() => (active().wires = wires));
+  if (!key || d.graph.wires[d.index] !== d.edge) return;
+  const wires = moveEnd(viewFor(d.graph), d.index, d.side, key);
+  if (wires) update(() => (d.graph.wires = wires));
 }
 
 export function cancelPatchDrag() {
@@ -173,9 +186,10 @@ export function cancelPatchDrag() {
 export function setKnob(key: string, v: any) {
   scratchStore.schedule();
   const [id, k] = key.split("."),
+    graph = graphForId(key),
     n = node(id);
   n.p[k] = n.t === "sampler" && ["Start", "End"].includes(k) ? trim(n, k, v) : clamp(v);
-  const l = active().lanes[studioState.mode].find((l: Lane) => l.dest === key && l.on);
+  const l = graph.lanes[studioState.mode].find((l: Lane) => l.dest === key && l.on);
   if (writing(l) && studioState.run && (!studioState.mode || studioState.focusPad === null)) {
     const total = count(studioState.g) * (studioState.mode ? 1 : studioState.g.bars);
     recordPoint(l, total, q(clipPos() * total), n.p[k]);
@@ -183,14 +197,7 @@ export function setKnob(key: string, v: any) {
   } else if (l) {
     toast("Base changed · automation still reading");
     sync();
-  } else
-    publisher.knob(
-      studioState.work,
-      id,
-      k,
-      n.p[k],
-      active() === studioState.g ? null : studioState.focusPad
-    );
+  } else publisher.knob(studioState.work, id, k, n.p[k], focusForGraph(graph));
   const control = $('[data-knob="' + key + '"]');
   if (control?.classList.contains("fader")) {
     const x = n.p[k],
@@ -207,6 +214,10 @@ export function setKnob(key: string, v: any) {
   paint();
 }
 
+function chosenSourceGraph(port: string): Patch {
+  return !port || isExpression(port) ? active() : graphForId(port);
+}
+
 export function choose(k: any) {
   routeOverlay($("#rack"), active().mods, null, wireColor);
   $("#rack")?.classList.remove("movingEnd");
@@ -214,19 +225,22 @@ export function choose(k: any) {
   studioState.chosen = k;
   if (k && globalThis.matchMedia?.("(pointer:coarse)").matches)
     toast("Tap an input or dial to connect. Tap the output again to cancel.");
-  const type = ports(view(), "outputs")[k];
+  const srcGraph = chosenSourceGraph(k);
+  const srcView = viewFor(srcGraph);
+  const type = ports(srcView, "outputs")[k];
   for (const j of all(".jack")) {
     j.classList.remove("bad", "compatible", "snapped");
     if (k && !j.classList.contains("out")) {
       const dest = j.dataset.port;
-      let ok = ports(view(), "inputs")[dest].includes(type);
+      const destGraph = graphForId(dest);
+      const targetGraph = isExpression(k) ? destGraph : srcGraph;
+      const targetView = viewFor(targetGraph);
+      let ok = Boolean(ports(targetView, "inputs")[dest]?.includes(type));
       if (ok)
         try {
           resolve({
-            ...view(),
-            wires: active()
-              .wires.filter((e: any) => e[1] !== dest)
-              .concat([[k, dest]]),
+            ...targetView,
+            wires: targetGraph.wires.filter((e: any) => e[1] !== dest).concat([[k, dest]]),
           });
         } catch {
           ok = false;
@@ -237,6 +251,18 @@ export function choose(k: any) {
   cables();
 }
 
+function connectToKnob(s: string, k: string): void {
+  const destGraph = graphForId(k);
+  const srcGraph = isExpression(s) ? destGraph : graphForId(s);
+  if (srcGraph !== destGraph) {
+    toast("Use Note input held signals to modulate across instruments.");
+    return;
+  }
+  if (update(() => destGraph.mods.push({ src: s, dest: k, depth: 0.2, curve: 1 }))) {
+    toast("Mapped to " + nice(k));
+  }
+}
+
 export function connect(el: any) {
   const j = el.closest("[data-port]"),
     k = el.closest("[data-knob]")?.dataset.knob,
@@ -244,20 +270,23 @@ export function connect(el: any) {
   if (!s) return;
   choose("");
   if (k) {
-    if (update(() => active().mods.push({ src: s, dest: k, depth: 0.2, curve: 1 })))
-      toast("Mapped to " + nice(k));
+    connectToKnob(s, k);
     return;
   }
   if (!j || j.classList.contains("out")) return;
   const dest = j.dataset.port,
-    edges = active()
-      .wires.filter((e: any) => e[1] !== dest)
-      .concat([[s, dest]]);
+    destGraph = graphForId(dest),
+    srcGraph = isExpression(s) ? destGraph : graphForId(s);
+  if (srcGraph !== destGraph) {
+    toast("Connect signals within the same rack.");
+    return;
+  }
+  const edges = destGraph.wires.filter((e: any) => e[1] !== dest).concat([[s, dest]]);
   try {
-    validate({ ...view(), wires: edges });
+    validate({ ...viewFor(destGraph), wires: edges });
     studioState.wire = true;
     update(() => {
-      active().wires = edges;
+      destGraph.wires = edges;
     });
   } catch (e: any) {
     toast(e.message);

@@ -27,14 +27,25 @@ function instrument(t: any) {
   return a;
 }
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
-import type { RackConnection, Focus } from "./protocol";
+import { focusInstrumentIndex, type RackConnection, type Focus } from "./protocol";
+function targetPatch(root: Session | undefined, focus: Focus) {
+  if (!root) return undefined;
+  const instIdx = focusInstrumentIndex(focus);
+  if (instIdx !== null) return instIdx === 0 ? root : root.layers?.[instIdx - 1];
+  if (focus === "sum") return root.kit?.bus;
+  return typeof focus === "number" ? root.kit?.pads[focus]?.patch : undefined;
+}
 export class Publisher {
   private work?: RackConnection;
   private last?: Session;
   send(work: RackConnection, g: Session) {
-    const audio = JSON.parse(
+    const audio: Session = JSON.parse(
       JSON.stringify({ ...instrument(g), layers: g.layers.map(instrument) })
     );
+    for (const layer of audio.layers) {
+      layer.bars = audio.bars;
+      layer.notes = [layer.notes?.[0] ?? [], audio.notes?.[1] ?? []];
+    }
     const prior = this.last;
     this.last = audio;
     if (
@@ -90,12 +101,7 @@ export class Publisher {
     focus: Focus = null
   ) {
     if (!work) return;
-    const patch =
-      focus === null
-        ? this.last
-        : focus === "sum"
-          ? this.last?.kit?.bus
-          : this.last?.kit?.pads[focus]?.patch;
+    const patch = targetPatch(this.last, focus);
     const n = patch?.nodes.find((n: ModuleNode) => n.id === id);
     if (n) n.p[k] = value;
     work.port.postMessage({ knob: focus === null ? [id, k, value] : [id, k, value, focus] });
@@ -140,13 +146,20 @@ export function apply(
       else refresh = true;
     } else {
       track[k] = v;
-      if (k === "volume" || ["level", "pan", "duck", "send", "sendB"].includes(k)) continue;
+      if (k === "volume" || ["level", "pan", "duck", "send", "sendB", "muted", "solo"].includes(k))
+        continue;
       if (k === "lanes" && part.laneKey === laneKey(track)) {
         updateLanes(part, track);
         continue;
       }
       if (k === "notes") {
         engine.reschedule(part);
+        if (i === 0) {
+          g.layers.forEach((layer, idx) => {
+            layer.notes = [layer.notes?.[0] ?? [], g.notes[1] ?? []];
+            engine.reschedule(engine.parts[idx + 1]);
+          });
+        }
         continue;
       }
       refresh = true;

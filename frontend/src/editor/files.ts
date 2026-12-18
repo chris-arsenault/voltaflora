@@ -1,7 +1,8 @@
 import { modal, dlg, btn, esc, toast, pad } from "./dom";
 import { picker } from "../components/catalog";
 import { types } from "../modules/modules";
-import { active, selectRack, folded } from "./selection";
+import { active, clampActiveInstrument, selectInstrument, selectRack, folded } from "./selection";
+import { instrumentAt } from "../library/multiInstrument";
 import { studioState } from "./state";
 import { loadBanks } from "../samples/sampleBanks";
 import { Ensemble } from "../engine/ensemble";
@@ -10,7 +11,7 @@ import { duration } from "../sequencing/music";
 import { nameOf, labels } from "../documents/documents";
 import { fencedDocument } from "../documents/recipe";
 import { isExpression } from "../engine/expression";
-import type { ModuleNode, Mapping } from "../engine/model";
+import type { ModuleNode, Mapping, Patch, Session } from "../engine/model";
 import { checkpoint } from "./history";
 import { resetView } from "./studioController";
 import { openPiano } from "../views/desk";
@@ -104,18 +105,18 @@ export async function renderWav() {
 
 export const uid = (t: any) => t + "_" + crypto.randomUUID().slice(0, 8);
 
-export function subset(ids: any) {
+export function subset(ids: any, graph = active()) {
   const has = (k: string) => isExpression(k) || ids.includes(k.split(".")[0]);
   return {
-    nodes: active().nodes.filter((n: ModuleNode) => ids.includes(n.id)),
-    wires: active().wires.filter(([a, b]: any) => has(a) && has(b)),
-    mods: active()
-      .mods.filter((m: Mapping) => has(m.src) && has(m.dest))
+    nodes: graph.nodes.filter((n: ModuleNode) => ids.includes(n.id)),
+    wires: graph.wires.filter(([a, b]: any) => has(a) && has(b)),
+    mods: graph.mods
+      .filter((m: Mapping) => has(m.src) && has(m.dest))
       .map((m: any) => (m.via && !has(m.via) ? { ...m, via: "" } : m)),
   };
 }
 
-export function insert(v: any, section?: string) {
+export function insert(v: any, section?: string, graph = active()) {
   const obj = structuredClone(v),
     names: Record<string, any> = {},
     bundle = uid("group");
@@ -136,9 +137,9 @@ export function insert(v: any, section?: string) {
   }
   const remap = (k: string) =>
     isExpression(k) ? k : names[k.split(".")[0]] + "." + k.split(".")[1];
-  active().nodes.push(...obj.nodes);
-  active().wires.push(...obj.wires.map((e: any) => e.map(remap)));
-  active().mods.push(
+  graph.nodes.push(...obj.nodes);
+  graph.wires.push(...obj.wires.map((e: any) => e.map(remap)));
+  graph.mods.push(
     ...obj.mods.map((m: Mapping) => ({
       ...m,
       src: remap(m.src),
@@ -148,48 +149,99 @@ export function insert(v: any, section?: string) {
   );
 }
 
-export function loadDocument(next: any, kind: string) {
-  const { padIndex } = next;
-  checkpoint();
-  if (kind === "patch" && Number.isInteger(padIndex)) {
+interface LoadedDocumentResult {
+  g: Session;
+  alternate: Patch | null;
+  bank: string;
+  padIndex?: number | null;
+  instrumentIndex?: number | null;
+}
+
+function commitEarlyRackLoad(next: LoadedDocumentResult, kind: string): boolean {
+  const { padIndex, instrumentIndex } = next;
+  if (kind === "patch" && typeof padIndex === "number" && Number.isInteger(padIndex)) {
     const patch = next.g.kit.pads[padIndex].patch;
     studioState.g.kit.pads[padIndex].patch = patch;
     dlg.close();
     selectRack(padIndex);
     toast("Pad " + pad(padIndex + 1) + " loaded · " + patch.name);
-    return;
+    return true;
   }
-  if (kind === "project" || kind === "patch") studioState.focusPad = null;
+  if (
+    kind === "patch" &&
+    typeof instrumentIndex === "number" &&
+    Number.isInteger(instrumentIndex)
+  ) {
+    studioState.g = next.g;
+    studioState.activeInstrument = instrumentIndex;
+    dlg.close();
+    selectInstrument(instrumentIndex, true);
+    toast(labels[kind] + " loaded · " + instrumentAt(studioState.g, instrumentIndex).name);
+    return true;
+  }
   if (kind === "kit") {
     studioState.g = next.g;
     dlg.close();
     selectRack(0);
-    return;
+    return true;
   }
-  ({ g: studioState.g, alternate: studioState.alternate, bank: studioState.bank } = next);
-  dlg.close();
-  resetView();
-  if (kind === "project" || kind === "patch") folded.clear();
+  return false;
+}
+
+function resetTransportForLoadedProject(): void {
+  studioState.mode = 0;
+  studioState.run = studioState.prevRun = false;
+  studioState.scratch = false;
+  studioState.elapsed = studioState.g.loop?.[0] ?? 0;
+  studioState.phase = 0;
+}
+
+function syncFocusBeforeCommit(kind: string, instrumentIndex?: number | null): void {
+  if (kind === "project") studioState.activeInstrument = 0;
+  if (
+    kind === "notes" &&
+    typeof instrumentIndex === "number" &&
+    Number.isInteger(instrumentIndex)
+  ) {
+    studioState.activeInstrument = instrumentIndex;
+  }
+  if (kind === "project" || kind === "patch") {
+    studioState.focusPad = null;
+    folded.clear();
+  }
+}
+
+function syncTabsAndWorkletAfterCommit(kind: string): void {
   if (kind !== "patch") {
     openPiano(true, kind === "drums" ? "Drums" : "Roll");
     if (kind !== "project") studioState.tab = "Composer";
-    if (kind === "sketch" || kind === "project") {
-      studioState.mode = 0;
-      studioState.run = studioState.prevRun = false;
-      studioState.scratch = false;
-      studioState.elapsed = studioState.g.loop?.[0] ?? 0;
-      studioState.phase = 0;
-    }
+    if (kind === "sketch" || kind === "project") resetTransportForLoadedProject();
   }
   if (kind === "project") studioState.tab = "Rack";
   draw();
-  if (studioState.work && (kind === "project" || kind === "sketch"))
+  if (studioState.work && (kind === "project" || kind === "sketch")) {
     studioState.work.port.postMessage({
       mode: studioState.mode,
       run: studioState.run,
       reset: true,
     });
-  toast(labels[kind] + " loaded · " + nameOf(studioState.g, kind));
+  }
+}
+
+export function loadDocument(next: LoadedDocumentResult, kind: string) {
+  const { instrumentIndex } = next;
+  checkpoint();
+  if (commitEarlyRackLoad(next, kind)) return;
+  syncFocusBeforeCommit(kind, instrumentIndex);
+  ({ g: studioState.g, alternate: studioState.alternate, bank: studioState.bank } = next);
+  dlg.close();
+  resetView();
+  syncTabsAndWorkletAfterCommit(kind);
+  const loadedTarget =
+    kind === "notes" && typeof instrumentIndex === "number" && Number.isInteger(instrumentIndex)
+      ? instrumentAt(studioState.g, instrumentIndex)
+      : studioState.g;
+  toast(labels[kind] + " loaded · " + nameOf(loadedTarget, kind));
 }
 
 export function fileDesk(
@@ -199,7 +251,7 @@ export function fileDesk(
     : studioState.focusPad === "sum"
       ? "kit"
       : "patch",
-  padIndex = active() !== studioState.g && Number.isInteger(studioState.focusPad)
+  padIndex = studioState.focusPad !== null && Number.isInteger(studioState.focusPad)
     ? studioState.focusPad
     : null,
   patchOnly = false
@@ -208,6 +260,7 @@ export function fileDesk(
     {
       g: studioState.g,
       padIndex,
+      instrumentIndex: clampActiveInstrument(),
       patchOnly,
       alternate: studioState.alternate,
       bank: studioState.bank,

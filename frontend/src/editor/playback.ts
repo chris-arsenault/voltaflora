@@ -9,6 +9,7 @@ import { transport } from "./transport";
 import { toast } from "./dom";
 import { sequence } from "../views/patternStrip";
 import { composer } from "./scratchpad";
+import { clampActiveInstrument } from "./selection";
 
 export const publisher = new Publisher();
 
@@ -75,7 +76,9 @@ export async function previewPitch(pitch: number, velocity: number, force: any) 
   try {
     await ensureAudio();
     if (serial === studioState.previewSerial)
-      studioState.work!.port.postMessage({ preview: { pitch, velocity } });
+      studioState.work!.port.postMessage({
+        preview: { pitch, velocity, instrument: clampActiveInstrument() },
+      });
   } catch (e: any) {
     toast(e.message);
   }

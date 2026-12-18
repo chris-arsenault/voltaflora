@@ -1,7 +1,8 @@
 import type { ModuleNode, Mapping, Lane } from "../engine/model";
-import { signature, polyPort, isBoundary } from "../engine/voices";
+import { signature, polyPort, isBoundary, resolve } from "../engine/voices";
+import { laneCount } from "../engine/ensemble";
 import { types, actual, ports, colors } from "../modules/modules";
-import { active, nice, view, wireColor, val, node, cname } from "./selection";
+import { graphForId, modOffsetFor, nice, viewFor, wireColor, val, node, cname } from "./selection";
 import { studioState } from "./state";
 import { fader, controlHelp, root, arc, toneChoice, timeChoice } from "./faders";
 import { esc, arr, icon, btn, dlg } from "./dom";
@@ -22,11 +23,12 @@ import { sampleTools } from "./samplePanel";
 import { sequencePanel } from "../views/sequencingUi";
 
 export function knob(n: ModuleNode, k: any) {
-  const x = n.p[k],
+  const graph = graphForId(n.id),
+    x = n.p[k],
     id = n.id + "." + k,
     d = signature(n, types[n.t]).params[k],
-    m = active().mods.find((m: Mapping) => m.dest === id),
-    l = active().lanes[studioState.mode].find((l: Lane) => l.dest === id && l.on);
+    m = graph.mods.find((m: Mapping) => m.dest === id),
+    l = graph.lanes[studioState.mode].find((l: Lane) => l.dest === id && l.on);
   if (d[3] === "fader") return fader(id, x, m || l);
   return (
     '<div tabindex="0" role="slider" aria-label="' +
@@ -53,7 +55,7 @@ export function knob(n: ModuleNode, k: any) {
         : n.t === "macro"
           ? esc(n.names["ABCD".indexOf(k)].slice(0, 7))
           : k) +
-    (m ? " <em>" + active().mods.filter((m: Mapping) => m.dest === id).length + "</em>" : "") +
+    (m ? " <em>" + graph.mods.filter((m: Mapping) => m.dest === id).length + "</em>" : "") +
     '</span><svg viewBox="0 0 56 54">' +
     arr(
       13,
@@ -70,7 +72,17 @@ export function knob(n: ModuleNode, k: any) {
     "L" +
     root(x, 16) +
     '" stroke="#f5f5ec" stroke-linecap="round" stroke-width="2.6"/>' +
-    (m ? ringMarkup(active().mods, id, ports(view(), "outputs"), wireColor, nice, esc) : "") +
+    (m
+      ? ringMarkup(
+          graph.mods,
+          id,
+          ports(viewFor(graph), "outputs"),
+          wireColor,
+          nice,
+          esc,
+          modOffsetFor(graph)
+        )
+      : "") +
     (l ? automationArc(l, root) : "") +
     (m || l ? '<circle class="meterDot" cx="28" cy="7" r="1.9" data-meter="' + id + '"/>' : "") +
     "</svg>" +
@@ -94,9 +106,10 @@ export function jack(
   v: any,
   label = k === "Pair" ? "Stereo" : k
 ) {
-  const id = n.id + "." + k,
+  const graph = graphForId(n.id),
+    id = n.id + "." + k,
     out = side === "outputs",
-    src = active().wires.find((e: any) => e[out ? 0 : 1] === id)?.[0],
+    src = graph.wires.find((e: any) => e[out ? 0 : 1] === id)?.[0],
     c = src ? wireColor(src) : "";
   const scope = out
     ? cardinality(id)
@@ -129,7 +142,8 @@ export function jack(
 }
 
 export function panel(n: any) {
-  const members = active().nodes.filter((x: any) => x.bundle === n.bundle);
+  const graph = graphForId(n.id);
+  const members = graph.nodes.filter((x: any) => x.bundle === n.bundle);
   if (members[0] !== n) return "";
   const has = (k: string) => members.some((a: any) => k.startsWith(a.id + "."));
   const knobs = members
@@ -147,7 +161,7 @@ export function panel(n: any) {
             .filter(
               ([k]) =>
                 side === "outputs" ||
-                !active().wires.some(([s, t]: any) => t === a.id + "." + k && has(s))
+                !graph.wires.some(([s, t]: any) => t === a.id + "." + k && has(s))
             )
             .map(([k, v]) => jack(a, side, k, v))
             .join("")
@@ -188,8 +202,9 @@ export function dress(n?: ModuleNode) {
 
 export function openScope(id: string) {
   studioState.scopeId = id;
-  const n = node(id);
-  studio(cname(id), scopePanel(n, view(), studioState.poly, studioState.copies, btn));
+  const n = node(id),
+    v = viewFor(graphForId(id));
+  studio(cname(id), scopePanel(n, v, resolve(v), laneCount(v, studioState.mode), btn));
   dress(n);
 }
 
@@ -245,10 +260,11 @@ export function displayHelp(n: ModuleNode, d: any) {
 }
 
 export function controlShown(n: ModuleNode, k: any) {
-  const id = n.id + "." + k;
+  const graph = graphForId(n.id),
+    id = n.id + "." + k;
   if (
-    active().mods.some((m: Mapping) => m.dest === id) ||
-    active().lanes.some((l: any) => l.some((a: any) => a.dest === id))
+    graph.mods.some((m: Mapping) => m.dest === id) ||
+    graph.lanes.some((l: any) => l.some((a: any) => a.dest === id))
   )
     return true;
   if (n.t === "sampler") {
@@ -263,15 +279,16 @@ export function controlShown(n: ModuleNode, k: any) {
 }
 
 export function moduleCard(n: ModuleNode) {
-  if (n.bundle && active().nodes.find((x: any) => x.bundle === n.bundle).closed) return panel(n);
-  const i = active().nodes.indexOf(n);
-  const expanded = n.t === "mycelium" && active().nodes.length >= 5,
+  const graph = graphForId(n.id),
+    v = viewFor(graph);
+  if (n.bundle && graph.nodes.find((x: any) => x.bundle === n.bundle)?.closed) return panel(n);
+  const expanded = n.t === "mycelium" && graph.nodes.length >= 5,
     d = signature(n, types[n.t]),
     j = (side: string) =>
       Object.entries<any>(d[side])
-        .map(([k, v]) => jack(n, side, k, v))
+        .map(([k, pv]) => jack(n, side, k, pv))
         .join("");
-  const scope = summary(n, view(), studioState.poly, studioState.copies);
+  const scope = summary(n, v, studioState.poly, studioState.copies);
   const badge = types[n.t].global
     ? "Global"
     : isBoundary(n)
@@ -361,7 +378,7 @@ export function moduleCard(n: ModuleNode) {
     "</div>" +
     (n.t === "sampler" ? sampleTools(n) : "") +
     (n.seq
-      ? sequencePanel(n, active())
+      ? sequencePanel(n, graph)
       : '<div class="display ' +
         (special.includes(n.t) ? "click" : "") +
         '"><canvas data-display="' +

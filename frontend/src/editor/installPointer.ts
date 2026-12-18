@@ -7,7 +7,8 @@ import { detailDown, openEditor } from "./studioController";
 import { cell, connect, beginMove, choose, xy, setKnob } from "./patchActions";
 import { count } from "../sequencing/rhythm";
 import { rollPlot } from "./scratchpad";
-import { node, active } from "./selection";
+import { node, active, graphForId, modOffsetFor, resolveEdge } from "./selection";
+import { isExpression } from "../engine/expression";
 import { ribbons } from "./cables";
 import { highlightCable, cables } from "./connections";
 import { wavePoint, waveMove } from "./samplePanel";
@@ -110,9 +111,10 @@ export function installPointer() {
     const edgeEl = el.closest<HTMLElement>("[data-edge]");
     if (edgeEl && !studioState.chosen) {
       e.preventDefault();
-      const i = +edgeEl.dataset.edge!;
+      const raw = +edgeEl.dataset.edge!;
+      const { graph, index } = resolveEdge(raw);
       if (edgeEl.dataset.ribbon) {
-        studioState.openRibbon = ribbons(active().wires).get(i).key;
+        studioState.openRibbon = ribbons(graph.wires).get(index).key;
         highlightCable(null);
         cables();
         return;
@@ -121,16 +123,18 @@ export function installPointer() {
         const r = $('[data-port="' + key + '"] i').getBoundingClientRect();
         return Math.hypot(r.x + r.width / 2 - e.clientX, r.y + r.height / 2 - e.clientY);
       };
-      const [a, b] = active().wires[i];
-      return beginMove(i, dist(a) < dist(b) ? 0 : 1, e);
+      const [a, b] = graph.wires[index];
+      return beginMove(raw, dist(a) < dist(b) ? 0 : 1, e);
     }
     if (j) {
       e.preventDefault();
-      const s = j.dataset.port;
+      const s = j.dataset.port!;
+      const jGraph = isExpression(s) ? active() : graphForId(s);
+      const jOff = modOffsetFor(jGraph);
       if (j.classList.contains("out") && e.shiftKey) {
-        const cables = active().wires.filter(([src]: any) => src === s);
-        if (cables.length === 1) return beginMove(active().wires.indexOf(cables[0]), 0, e);
-        if (cables.length > 1)
+        const matching = jGraph.wires.filter(([src]: any) => src === s);
+        if (matching.length === 1) return beginMove(jOff + jGraph.wires.indexOf(matching[0]), 0, e);
+        if (matching.length > 1)
           return toast("Drag the individual cable near this output to move its source.");
       }
       if (j.classList.contains("out")) {
@@ -141,8 +145,8 @@ export function installPointer() {
         choose(s);
         studioState.drag = { type: "wire", x: e.clientX, y: e.clientY };
       } else {
-        const a = active().wires.find((e: any) => e[1] === s);
-        if (a) beginMove(active().wires.indexOf(a), 1, e);
+        const a = jGraph.wires.find((edge: any) => edge[1] === s);
+        if (a) beginMove(jOff + jGraph.wires.indexOf(a), 1, e);
         else toast("Start from a colored output socket.");
       }
       return;

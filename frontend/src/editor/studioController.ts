@@ -1,4 +1,16 @@
-import { node, active, cname, nice, view } from "./selection";
+import {
+  node,
+  active,
+  activeWorkletFocus,
+  clampActiveInstrument,
+  focusForGraph,
+  graphForId,
+  targetGraph,
+  viewFor,
+  cname,
+  nice,
+  view,
+} from "./selection";
 import { esc, modal, dlg, btn, $, toast } from "./dom";
 import { studioState } from "./state";
 import { editor, settings, mutation, randomize, coord } from "../views/studio";
@@ -11,7 +23,14 @@ import { update, sync, checkpoint } from "./history";
 import { draw } from "./draw";
 import { mods } from "./routes";
 import { uid } from "./files";
-import { patchOf, prepare } from "../documents/documents";
+import {
+  extractInstrument,
+  getVariationSlot,
+  instrumentAt,
+  isConsoleNode,
+  replaceInstrument,
+  setVariationSlot,
+} from "../library/multiInstrument";
 import { initial } from "../modules/synthesis";
 import { publisher, play } from "./playback";
 import { refreshDepths } from "./modulation";
@@ -53,10 +72,11 @@ export function showDetail() {
   const n = node(studioState.detail);
   let content = editor(n, btn, studioState.netMode, studioState.point);
   if (n.t === "macro") {
+    const graph = graphForId(n.id);
     content +=
       "<h3>Macro banks</h3>" +
-      active()
-        .nodes.filter((a: any) => a.t === "macro")
+      graph.nodes
+        .filter((a: any) => a.t === "macro")
         .map((a: any) => btn("bankedit:" + a.id, esc(cname(a.id)), "", a === n ? "active" : ""))
         .join("") +
       btn("newbank", "+ Bank");
@@ -66,8 +86,8 @@ export function showDetail() {
         '<div class="row wrap"><strong>' +
         esc(name) +
         "</strong>" +
-        active()
-          .mods.filter((m: Mapping) => m.src === src || m.via === src)
+        graph.mods
+          .filter((m: Mapping) => m.src === src || m.via === src)
           .map((m: Mapping) =>
             btn(
               "bankmap:" + m.dest,
@@ -97,10 +117,24 @@ export function studioAction(a: string, k: string) {
       studio("Instrument voices", settings(view(), btn));
       dress();
       break;
-    case "compare":
-      compare(studioState.g, studioState.alternate, dlg, studio, update, sync, checkpoint);
+    case "compare": {
+      const idx = clampActiveInstrument();
+      const slot = getVariationSlot(studioState.g, idx, {
+        bank: studioState.bank,
+        alternate: studioState.alternate,
+      });
+      compare(
+        instrumentAt(studioState.g, idx),
+        slot.alternate,
+        dlg,
+        studio,
+        update,
+        sync,
+        checkpoint
+      );
       dlg.onclose = () => draw();
       break;
+    }
     case "bankmap":
       mods(k);
       break;
@@ -109,7 +143,8 @@ export function studioAction(a: string, k: string) {
       break;
     case "newbank": {
       const id = uid("macro");
-      if (update(() => active().nodes.push(make("macro", id)))) openEditor(id);
+      const graph = n ? graphForId(n.id) : active();
+      if (update(() => graph.nodes.push(make("macro", id)))) openEditor(id);
       break;
     }
     case "topology":
@@ -143,63 +178,95 @@ export function studioAction(a: string, k: string) {
       break;
     case "linear":
       update(() => {
-        delete active().mods[+k].transfer;
-        active().mods[+k].curve = 1;
+        const modList = targetGraph().mods;
+        delete modList[+k].transfer;
+        modList[+k].curve = 1;
       });
       mods();
       break;
-    case "bank":
-      if (k !== studioState.bank) {
-        const old = patchOf(studioState.g);
-        const next = prepare(
-          studioState.g,
-          {
-            voltaflora: 1,
-            kind: "patch",
-            name: (studioState.alternate || old).name,
-            patch: studioState.alternate || old,
-          },
-          old,
-          k
-        );
+    case "bank": {
+      const idx = clampActiveInstrument();
+      const rootSlot = { bank: studioState.bank, alternate: studioState.alternate };
+      const slot = getVariationSlot(studioState.g, idx, rootSlot);
+      if (k !== slot.bank) {
+        const old = extractInstrument(studioState.g, idx);
+        const incoming = slot.alternate || old;
         checkpoint();
-        studioState.g = next.g;
-        studioState.alternate = old;
-        studioState.bank = k;
+        replaceInstrument(studioState.g, idx, incoming);
+        setVariationSlot(studioState.g, idx, { bank: k, alternate: old }, rootSlot);
+        studioState.bank = rootSlot.bank;
+        studioState.alternate = rootSlot.alternate;
         resetView();
         draw();
       }
       break;
-    case "cloneBank":
+    }
+    case "cloneBank": {
+      const idx = clampActiveInstrument();
+      const rootSlot = { bank: studioState.bank, alternate: studioState.alternate };
+      const slot = getVariationSlot(studioState.g, idx, rootSlot);
       checkpoint();
-      studioState.alternate = patchOf(studioState.g);
-      sync();
-      toast("Copied " + studioState.bank + " to " + (studioState.bank === "A" ? "B" : "A"));
-      break;
-    case "mutate":
-      studio("Constrained mutation", mutation(studioState.g, studioState.variation, btn));
-      break;
-    case "lockall":
-    case "unlock":
-      update(
-        () =>
-          (studioState.g.locks = a === "unlock" ? [] : Object.keys(ports(studioState.g, "params")))
+      setVariationSlot(
+        studioState.g,
+        idx,
+        { bank: slot.bank, alternate: extractInstrument(studioState.g, idx) },
+        rootSlot
       );
-      studio("Constrained mutation", mutation(studioState.g, studioState.variation, btn));
+      studioState.alternate = rootSlot.alternate;
+      sync();
+      toast("Copied " + slot.bank + " to " + (slot.bank === "A" ? "B" : "A"));
       break;
-    case "vary":
-      dlg.close();
+    }
+    case "mutate": {
+      const inst = instrumentAt(studioState.g, clampActiveInstrument());
+      studio("Constrained mutation", mutation(inst, studioState.variation, btn));
+      break;
+    }
+    case "lockall":
+    case "unlock": {
+      const inst = instrumentAt(studioState.g, clampActiveInstrument());
       update(() => {
-        studioState.alternate ??= patchOf(studioState.g);
-        studioState.g.variations ??= [];
-        studioState.g.variations.unshift(
-          Object.fromEntries(studioState.g.nodes.map((n: ModuleNode) => [n.id, { ...n.p }]))
-        );
-        studioState.g.variations.length = Math.min(12, studioState.g.variations.length);
-        randomize(studioState.g, studioState.variation);
+        inst.locks =
+          a === "unlock"
+            ? []
+            : Object.keys(ports(inst, "params")).filter((p) => {
+                const ownerNode = inst.nodes.find((x: ModuleNode) => x.id === p.split(".")[0]);
+                return Boolean(ownerNode && !isConsoleNode(ownerNode));
+              });
       });
-      toast("Variation applied to " + studioState.g.label);
+      studio("Constrained mutation", mutation(inst, studioState.variation, btn));
       break;
+    }
+    case "vary": {
+      dlg.close();
+      const idx = clampActiveInstrument();
+      const inst = instrumentAt(studioState.g, idx);
+      const rootSlot = { bank: studioState.bank, alternate: studioState.alternate };
+      update(() => {
+        const slot = getVariationSlot(studioState.g, idx, rootSlot);
+        if (!slot.alternate) {
+          setVariationSlot(
+            studioState.g,
+            idx,
+            { bank: slot.bank, alternate: extractInstrument(studioState.g, idx) },
+            rootSlot
+          );
+          studioState.alternate = rootSlot.alternate;
+        }
+        inst.variations ??= [];
+        inst.variations.unshift(
+          Object.fromEntries(
+            inst.nodes
+              .filter((x: ModuleNode) => !isConsoleNode(x) && Object.keys(x.p).length > 0)
+              .map((x: ModuleNode) => [x.id, { ...x.p }])
+          )
+        );
+        inst.variations.length = Math.min(12, inst.variations.length);
+        randomize(inst, studioState.variation);
+      });
+      toast("Variation applied to " + inst.label);
+      break;
+    }
     case "detail":
       openEditor(k);
       break;
@@ -248,13 +315,7 @@ export function setStudio(el: any) {
   }
   if (id === "param") {
     n.p[key] = value;
-    publisher.knob(
-      studioState.work,
-      n.id,
-      key,
-      value,
-      active() === studioState.g ? null : studioState.focusPad
-    );
+    publisher.knob(studioState.work, n.id, key, value, focusForGraph(graphForId(n.id)));
     const el = $('[data-knob="' + n.id + "." + key + '"]');
     if (el) el.outerHTML = knob(n, key);
     refreshDepths();
@@ -285,7 +346,8 @@ export function setStudio(el: any) {
 
 export function studioChange(t: any) {
   if (t.dataset.setting === "distribution") {
-    update(() => (studioState.g.distribution = t.value));
+    const inst = instrumentAt(studioState.g, clampActiveInstrument());
+    update(() => (inst.distribution = t.value));
     return true;
   }
   if (t.dataset.limit) {
@@ -306,12 +368,16 @@ export function studioChange(t: any) {
           ? clamp(Math.round(+t.value), 0, 100)
           : Number(t.value);
     const n = node(studioState.scopeId),
+      scopeGraph = graphForId(studioState.scopeId),
       next = { ...n };
     if (["count", "cents"].includes(key))
       next.local = { count: 1, cents: 10, ...n.local, [key]: value };
     else next[key] = value;
     try {
-      validate({ ...view(), nodes: active().nodes.map((x: any) => (x === n ? next : x)) });
+      validate({
+        ...viewFor(scopeGraph),
+        nodes: scopeGraph.nodes.map((x: any) => (x === n ? next : x)),
+      });
     } catch (e: any) {
       openScope(studioState.scopeId);
       $("#scopeError").textContent = e.message;
@@ -325,7 +391,7 @@ export function studioChange(t: any) {
   if (t.id === "trackName") {
     checkpoint();
     active().label = t.value.trim() || "Instrument";
-    if (active() !== studioState.g) active().name = active().label;
+    active().name = active().label;
     renderControls();
     return true;
   }
@@ -375,12 +441,12 @@ export function detailDown(e: any, el: any) {
         studioState.run = true;
         play().then(() =>
           studioState.work?.port.postMessage({
-            disturb: [studioState.detail, idx, studioState.focusPad],
+            disturb: [studioState.detail, idx, activeWorkletFocus()],
           })
         );
       } else
         studioState.work?.port.postMessage({
-          disturb: [studioState.detail, idx, studioState.focusPad],
+          disturb: [studioState.detail, idx, activeWorkletFocus()],
         });
     } else if (studioState.netMode === "Pickup") {
       update(() => (n.pickup = idx));

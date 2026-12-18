@@ -6,12 +6,42 @@ import { playheads } from "./playheads";
 import { apply } from "./updates";
 import { seconds } from "../sequencing/rhythm";
 import { Ensemble } from "../engine/ensemble";
-import type { Focus, RackCommand, Preview } from "./protocol";
+import { focusInstrumentIndex, type Focus, type RackCommand, type Preview } from "./protocol";
+
+function mergeConsoleModActivity(
+  consoleMod: Record<string, number> | undefined,
+  firstMod: Record<string, number> | undefined,
+  monitorMod: Record<string, number> | undefined
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (consoleMod) {
+    for (const k in consoleMod) out[String(+k + 10000)] = consoleMod[k];
+  }
+  return Object.assign(out, firstMod, monitorMod);
+}
+
+function partRecentlyTriggered(
+  part: { events: { frame: number }; stacks: Array<{ started?: number | null }> } | undefined
+): boolean {
+  return Boolean(
+    part?.stacks.some((h) => h.started != null && part.events.frame - h.started < sampleRate * 0.09)
+  );
+}
+
+function selectFocusedPart(target: Ensemble, focus: Focus, scratchMode: boolean) {
+  const instIdx = focusInstrumentIndex(focus);
+  if (instIdx !== null) return target.parts[Math.min(instIdx, target.parts.length - 1)] ?? null;
+  if (scratchMode) return null;
+  if (focus === "sum") return target.bus;
+  return typeof focus === "number" ? (target.kit?.[focus]?.part ?? null) : null;
+}
+
 class Rack extends AudioWorkletProcessor {
   engine: Ensemble;
   scratch: Ensemble | null = null;
   audition: Ensemble | null = null;
   mode = 0;
+  scratchInstrument = 0;
   count = 0;
   remaining = 0;
   outputPeak = 0;
@@ -29,6 +59,20 @@ class Rack extends AudioWorkletProcessor {
     this.engine = new Ensemble(sampleRate);
     this.port.onmessage = ({ data }: MessageEvent<RackCommand>) => this.receive(data);
   }
+  private updateFocus(data: RackCommand): void {
+    if ("focusPad" in data) {
+      this.focusPad = data.focusPad ?? null;
+      const instIdx = focusInstrumentIndex(this.focusPad);
+      if (instIdx !== null) {
+        this.scratchInstrument = instIdx;
+        if (this.scratch) this.scratch.scratchInstrument = instIdx;
+      }
+    }
+    if (data.scratchInstrument !== undefined) {
+      this.scratchInstrument = data.scratchInstrument;
+      if (this.scratch) this.scratch.scratchInstrument = data.scratchInstrument;
+    }
+  }
   receive(data: RackCommand) {
     if (data.retainBanks) {
       releaseUnused(data.retainBanks);
@@ -43,7 +87,7 @@ class Rack extends AudioWorkletProcessor {
       this.watched = null;
       if ("tap" in data) this.tap = data.tap;
     }
-    if ("focusPad" in data) this.focusPad = data.focusPad ?? null;
+    this.updateFocus(data);
     if (data.display) this.display = data.display;
     if (data.changes) {
       apply(this.engine, data.changes);
@@ -78,6 +122,7 @@ class Rack extends AudioWorkletProcessor {
       if (this.mode && !this.scratch) {
         this.scratch = new Ensemble(sampleRate);
         this.scratch.mode = 1;
+        this.scratch.scratchInstrument = this.scratchInstrument;
         this.scratch.set(this.engine.g);
       }
       const e = this.mode ? this.scratch! : this.engine;
@@ -97,10 +142,14 @@ class Rack extends AudioWorkletProcessor {
   }
   // Preview has its own allocation, envelopes, effects and playhead. It never
   // edits the score, starts the main transport or reuses the scratchpad.
-  previewNote({ pitch, velocity }: Preview) {
+  previewNote({ pitch, velocity, instrument }: Preview) {
     const g = this.engine.g;
     if (!g) return;
     const e = (this.audition ??= new Ensemble(sampleRate));
+    const targetIdx = Math.max(
+      0,
+      Math.min(g.layers.length, instrument ?? focusInstrumentIndex(this.focusPad) ?? 0)
+    );
     const note: import("../engine/model").Note = [
       0,
       pitch,
@@ -109,14 +158,30 @@ class Rack extends AudioWorkletProcessor {
       { id: "preview" },
     ];
     const bars = Math.min(16, Math.ceil(0.36 / seconds(g)));
+    const layers =
+      targetIdx === 0
+        ? []
+        : g.layers.map((layer, idx) => ({
+            ...layer,
+            clip: true,
+            muted: idx !== targetIdx - 1,
+            solo: idx === targetIdx - 1,
+            notes: [idx === targetIdx - 1 ? [note] : [], []],
+            bars,
+            offset: 0,
+            repeats: 1,
+          }));
     e.set({
       ...g,
+      layers,
       kit: undefined,
       loop: undefined,
       drumPatterns: undefined,
       swing: undefined,
       clip: true,
-      notes: [[note], []],
+      muted: targetIdx !== 0,
+      solo: targetIdx === 0,
+      notes: [targetIdx === 0 ? [note] : [], []],
       drums: [0, 1, 2].map((sound) => ({ sound, hits: [], division: "1/16" })),
       bars,
       offset: 0,
@@ -127,7 +192,7 @@ class Rack extends AudioWorkletProcessor {
     e.pos[0] = 0;
     e.bar = 0;
     e.running = true;
-    e.parts[0].events.restart = true;
+    for (const part of e.parts) part.events.restart = true;
     this.remaining = Math.floor(sampleRate * 0.36);
   }
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
@@ -135,15 +200,7 @@ class Rack extends AudioWorkletProcessor {
     const [l, r] = outputs[0],
       e = this.mode ? this.scratch! : this.engine;
     if (this.tap && e.running && e.g) {
-      const focus = this.tap.focus;
-      const part =
-        focus === null
-          ? e.parts[0]
-          : this.mode
-            ? null
-            : focus === "sum"
-              ? e.bus
-              : e.kit[focus]?.part;
+      const part = selectFocusedPart(e, this.tap.focus, Boolean(this.mode));
       if (part !== this.watched) {
         if (this.watched) this.watched.tap = null;
         this.watched = part;
@@ -153,16 +210,10 @@ class Rack extends AudioWorkletProcessor {
     // A scratch loop bypasses every drum path. Preview note state is separate
     // from the transport and never advances the score.
     const focus = this.focusPad ?? null;
-    const preview = !e.running && this.audition && focus === null;
+    const focusInst = focusInstrumentIndex(focus);
+    const preview = !e.running && Boolean(this.audition) && focusInst !== null;
     const target = preview ? this.audition! : e;
-    const p =
-      focus === null
-        ? target.parts[0]
-        : this.mode
-          ? null
-          : focus === "sum"
-            ? e.bus
-            : e.kit?.[focus]?.part;
+    const p = selectFocusedPart(target, focus, Boolean(this.mode));
     const live = !!p && (e.running || !!preview);
     if (this.observed !== (live ? p : null) || this.request !== this.display) {
       if (this.observed) this.observed.visuals = null;
@@ -201,6 +252,7 @@ class Rack extends AudioWorkletProcessor {
     if (++this.count % 8 === 0 && e.g) {
       const monitor = live ? monitorVoice(p) : null;
       const first = p?.stacks[0];
+      const consoleFirst = focusInst !== null && focusInst > 0 ? target.parts[0]?.stacks[0] : null;
       const report: any[] = [
         0,
         {},
@@ -208,23 +260,29 @@ class Rack extends AudioWorkletProcessor {
         {},
         {},
         0,
-        [e.running ? e.parts[0].peak : 0],
+        e.parts.map((part) => (e.running ? part.peak : 0)),
         live ? p.stacks.map((h: any) => h.effective) : [],
       ];
       report[0] = e.groove ? e.groove.position(e.pos[e.mode] * e.length) / e.length : e.pos[e.mode];
       report[5] = e.bar;
       if (live) {
         for (const k in monitor.signals) report[1][k] = monitor.signals[k].v;
-        Object.assign(report[2], first.scopes, monitor.scopes);
-        Object.assign(report[3], first.effective, monitor.effective);
+        Object.assign(report[2], consoleFirst?.scopes, first.scopes, monitor.scopes);
+        Object.assign(report[3], consoleFirst?.effective, first.effective, monitor.effective);
         for (const k in first.networks)
           report[4][k] = (monitor.networks[k] || first.networks[k]).phases;
-        report[12] = { ...first.modActivity, ...monitor.modActivity };
+        report[12] = mergeConsoleModActivity(
+          consoleFirst?.modActivity,
+          first.modActivity,
+          monitor.modActivity
+        );
       }
-      report[8] = live ? first.meters || {} : {};
+      report[8] = live ? { ...(consoleFirst?.meters || {}), ...(first.meters || {}) } : {};
       report[9] = live ? playheads(p) : {};
-      if (!preview && this.audition && p === e.parts[0])
-        playheads(this.audition.parts[0], report[9]);
+      if (!preview && this.audition && focusInst !== null && p === e.parts[focusInst]) {
+        const audPart = this.audition.parts[Math.min(focusInst, this.audition.parts.length - 1)];
+        if (audPart) playheads(audPart, report[9]);
+      }
       report[10] = focus;
       report[11] = e.running ? (this.watched?.tap?.read() ?? null) : null;
       const display = (report[13] = live ? p.visuals.read(monitor) : {});
@@ -233,11 +291,9 @@ class Rack extends AudioWorkletProcessor {
       display.mode = e.mode;
       display.preview = !!preview;
       display.pads = !this.mode && e.running ? padActivity(e) : [];
-      display.leadTrigger =
-        e.running &&
-        e.parts[0].stacks.some(
-          (h: any) => h.started != null && e.parts[0].events.frame - h.started < sampleRate * 0.09
-        );
+      const activePart = focusInst !== null ? e.parts[focusInst] : e.parts[0];
+      display.leadTrigger = e.running && partRecentlyTriggered(activePart);
+      display.heldTriggers = e.parts.map((part) => e.running && partRecentlyTriggered(part));
       display.rackPeak = live ? p.peak : 0;
       display.peak = e.running || preview || pad?.length ? this.outputPeak : 0;
       this.outputPeak = 0;

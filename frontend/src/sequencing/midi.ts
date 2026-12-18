@@ -55,15 +55,23 @@ function emitBendEvents(
     y0 = y1;
   }
 }
-export function midi(g: Pick<Session, "bpm" | "meter" | "notes"> & { swing?: Session["swing"] }) {
-  const clock = groove(g),
-    at = (x: any) => Math.round((clock ? clock.time(x) : x) * unit);
-  const events = [],
-    tempo = Math.round(6e7 / g.bpm);
-  // Pitch bend is channel-wide. Keep ordinary chord tones on channel 1
-  // and allocate a separate melodic channel to each simultaneous slide.
+type MidiInput = Pick<Session, "bpm" | "meter" | "notes"> & {
+  swing?: Session["swing"];
+  layers?: Session[];
+  name?: string;
+  muted?: boolean;
+  solo?: boolean;
+};
+
+function encodeMidiTrackChunk(
+  noteList: Session["notes"][number],
+  at: (x: number) => number,
+  headerBytes: number[],
+  trackName?: string
+): number[] {
+  const events: number[][] = [];
   const free = Array(16).fill(0);
-  for (const [x, p, d, v, m] of g.notes[0].slice().sort((a: any, b: any) => a[0] - b[0])) {
+  for (const [x, p, d, v, m] of noteList.slice().sort((a: any, b: any) => a[0] - b[0])) {
     const t = at(x),
       len = Math.max(1, at(x + d) - t),
       end = t + len,
@@ -79,8 +87,35 @@ export function midi(g: Pick<Session, "bpm" | "meter" | "notes"> & { swing?: Ses
     events.push([t, 144 + ch, base, Math.max(1, Math.round(v * 127))], [end, 128 + ch, base, 0]);
     if (ch) events.push([end, 224 + ch, 0, 64]);
   }
+  const data = [...headerBytes];
+  if (trackName) {
+    const nameBytes = Array.from(new TextEncoder().encode(trackName.slice(0, 64)));
+    data.push(0, 255, 3, ...vlq(nameBytes.length), ...nameBytes);
+  }
   let prev = 0;
-  const data = [
+  const order = (e: number[]) => (e[1] >> 4 === 9 ? 1 : 0);
+  for (const [t, ...ev] of events.sort((a, b) => a[0] - b[0] || order(a) - order(b))) {
+    data.push(...vlq(t - prev), ...ev);
+    prev = t;
+  }
+  data.push(0, 255, 47, 0);
+  const l = data.length;
+  return [77, 84, 114, 107, l >>> 24, (l >>> 16) & 255, (l >>> 8) & 255, l & 255, ...data];
+}
+
+function activeMidiTracks(g: MidiInput): Array<{ notes: Session["notes"][number]; name?: string }> {
+  const all = [g, ...(g.layers ?? [])];
+  const anySolo = all.some((t) => Boolean(t.solo));
+  const audible = all.filter((t) => (anySolo ? Boolean(t.solo) : !t.muted));
+  const list = audible.length ? audible : [g];
+  return list.map((t, idx) => ({ notes: t.notes[0], name: t.name || "Inst " + (idx + 1) }));
+}
+
+export function midi(g: MidiInput) {
+  const clock = groove(g),
+    at = (x: number) => Math.round((clock ? clock.time(x) : x) * unit);
+  const tempo = Math.round(6e7 / g.bpm);
+  const metaHeader = [
     0,
     255,
     81,
@@ -97,15 +132,30 @@ export function midi(g: Pick<Session, "bpm" | "meter" | "notes"> & { swing?: Ses
     24,
     8,
   ];
-  // Stable ordering places the last bend before note-off, then resets
-  // the channel before a possible new note on the same tick.
-  const order = (e: any) => (e[1] >> 4 === 9 ? 1 : 0);
-  for (const [t, ...ev] of events.sort((a, b) => a[0] - b[0] || order(a) - order(b))) {
-    data.push(...vlq(t - prev), ...ev);
-    prev = t;
+  if (!g.layers?.length) {
+    const chunk = encodeMidiTrackChunk(g.notes[0], at, metaHeader);
+    return new Uint8Array([
+      77,
+      84,
+      104,
+      100,
+      0,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0,
+      1,
+      PPQ >> 8,
+      PPQ & 255,
+      ...chunk,
+    ]);
   }
-  data.push(0, 255, 47, 0);
-  const l = data.length;
+  const tracks = activeMidiTracks(g);
+  const chunks = tracks.flatMap((tr, idx) =>
+    encodeMidiTrackChunk(tr.notes, at, idx === 0 ? metaHeader : [], tr.name)
+  );
   return new Uint8Array([
     77,
     84,
@@ -116,20 +166,12 @@ export function midi(g: Pick<Session, "bpm" | "meter" | "notes"> & { swing?: Ses
     0,
     6,
     0,
-    0,
-    0,
     1,
+    (tracks.length >> 8) & 255,
+    tracks.length & 255,
     PPQ >> 8,
     PPQ & 255,
-    77,
-    84,
-    114,
-    107,
-    l >>> 24,
-    l >>> 16,
-    l >>> 8,
-    l,
-    ...data,
+    ...chunks,
   ]);
 }
 export function readMidi(bytes: any) {

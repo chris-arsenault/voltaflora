@@ -4,9 +4,15 @@ import { clamp } from "../engine/values";
 
 // Existing point pairs stay normalized to their authored span in sixteenths.
 // Playback uses the current clock, so resizing never scales authored time.
+function automationRacks(g: Session) {
+  const pads = (g.kit?.pads || []).map((p: { patch: Session["kit"]["bus"] }) => p.patch);
+  return [g, ...(g.layers || []), g.kit?.bus, ...pads];
+}
+
 export function anchorAutomation(g: Session) {
-  for (const rack of [g, g.kit?.bus, ...(g.kit?.pads || []).map((p: any) => p.patch)]) {
-    for (const l of rack?.lanes?.[0] || []) l.motion ??= { span: count(g) * g.bars };
+  const span = count(g) * g.bars;
+  for (const rack of automationRacks(g)) {
+    for (const l of rack?.lanes?.[0] || []) l.motion ??= { span };
   }
 }
 export function curve(points: any, x: number, shape: any) {

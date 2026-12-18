@@ -1,5 +1,5 @@
 import { faderPosition, faderLabel } from "../engine/values";
-import { active, nice } from "./selection";
+import { graphForId, nice } from "./selection";
 import type { Mapping } from "../engine/model";
 import { labels as toneLabels } from "../modules/tone";
 import { actual } from "../modules/modules";
@@ -28,7 +28,7 @@ export const ticksDB = [6, 0, -6, -12, -18, -24, -36, -60, -Infinity]
 export function fader(id: string, x: number, linked: any) {
   const name = id.split(".")[1].slice(0, -3),
     label = faderLabel(x);
-  const routes = active().mods.filter((m: Mapping) => m.dest === id).length;
+  const routes = graphForId(id).mods.filter((m: Mapping) => m.dest === id).length;
   return (
     '<div class="control fader ' +
     (linked ? "linked" : "") +

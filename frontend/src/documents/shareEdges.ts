@@ -10,13 +10,17 @@ const MOD_CURVES = [1, 2, 0.5, 3] as const;
 const MOD_POLARITIES = ["", "native", "positive", "bipolar"] as const;
 const LANE_SHAPES = ["Smooth", "Linear", "Step"] as const;
 
+const EXTRA_HELD_BASE = 200;
+
 function portTableForOwner(
   ownerIdx: number,
   nodes: ModuleNode[],
   side: SocketSide
 ): readonly string[] {
   if (ownerIdx === 0) return EXPRESSION_PORTS;
-  if (ownerIdx === 1) return MAIN_HELD_PORTS;
+  if (ownerIdx === 1 || (ownerIdx >= EXTRA_HELD_BASE && ownerIdx <= EXTRA_HELD_BASE + 2)) {
+    return MAIN_HELD_PORTS;
+  }
   if (ownerIdx >= 2 && ownerIdx <= 33) return PAD_PORTS;
   const node = nodes[ownerIdx - 34];
   if (!node) throw Error("Socket references missing module");
@@ -26,6 +30,9 @@ function portTableForOwner(
 function resolveOwnerIndex(ownerId: string, nodes: ModuleNode[]): number {
   if (ownerId === "note") return 0;
   if (ownerId === "mainHeld") return 1;
+  if (/^inst[2-4]Held$/.test(ownerId)) {
+    return EXTRA_HELD_BASE + Number(ownerId.slice(4, 5)) - 2;
+  }
   const padMatch = /^pad([1-9]|[12]\d|3[0-2])$/.exec(ownerId);
   if (padMatch) return 1 + Number(padMatch[1]);
   const idx = nodes.findIndex((n) => n.id === ownerId);
@@ -35,6 +42,9 @@ function resolveOwnerIndex(ownerId: string, nodes: ModuleNode[]): number {
 function ownerIdFromIndex(ownerIdx: number, nodes: ModuleNode[]): string {
   if (ownerIdx === 0) return "note";
   if (ownerIdx === 1) return "mainHeld";
+  if (ownerIdx >= EXTRA_HELD_BASE && ownerIdx <= EXTRA_HELD_BASE + 2) {
+    return "inst" + (ownerIdx - EXTRA_HELD_BASE + 2) + "Held";
+  }
   if (ownerIdx >= 2 && ownerIdx <= 33) return "pad" + (ownerIdx - 1);
   const node = nodes[ownerIdx - 34];
   if (!node) throw Error("Socket owner index out of range");

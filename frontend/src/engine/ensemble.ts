@@ -1,5 +1,6 @@
 import type { Session, ModuleNode, Mapping, DrumRow } from "./model";
-import { attachLane, signalBank, publishHit, publishLead } from "./laneSignals";
+import { attachLane, signalBank, publishHit, publishLead, heldPrefix } from "./laneSignals";
+import type { StereoPair } from "../modules/summer";
 import { groove } from "../sequencing/groove";
 import { rowSpan, drumNumber } from "../sequencing/drumPatterns";
 import { signature, laneKey, updateLanes } from "../audio/updates";
@@ -263,7 +264,7 @@ function buildTrack(track: any, g: Session, previous: any, sr: number, clock: an
     clock: previous?.family.clock ?? 0,
   };
   family.output = { l: 0, r: 0 };
-  family.speaker = track.nodes.some((n: ModuleNode) => n.t === "summer");
+  family.speaker = track.nodes.some((n: ModuleNode) => n.t === "summer" || n.t === "instout");
   family.global = { ...clock.bank };
   family.transport = clock;
   const sleep = (family.sleep =
@@ -404,9 +405,13 @@ function runVoice(
 }
 
 // One graph executes the instrument, parallel sends and terminal mixer.
-import type { Focus } from "../audio/protocol";
+import { focusInstrumentIndex, type Focus } from "../audio/protocol";
+const fallbackPair: StereoPair = { l: 0, r: 0, stereo: false };
 export class Ensemble extends Engine {
   parts: any[];
+  scratchInstrument = 0;
+  instPairs: StereoPair[] = [];
+  instSilent: boolean[] = [];
   declare kit: any[];
   declare clock: {
     bank: ReturnType<typeof signalBank>;
@@ -423,6 +428,13 @@ export class Ensemble extends Engine {
     super(sr);
     this.parts = [];
   }
+  private syncLayerInputs(g: Session): void {
+    if (g.layers.length > 3) throw Error("A project supports up to four instruments.");
+    for (const layer of g.layers) {
+      layer.bars = g.bars;
+      layer.notes = [layer.notes?.[0] ?? [], g.notes[1] ?? []];
+    }
+  }
   set(g: Session) {
     project(g);
     this.g = g;
@@ -430,7 +442,7 @@ export class Ensemble extends Engine {
     this.length = count(g);
     this.delta = 1 / (this.sr * seconds(g));
     this.clock ??= { bank: signalBank(), turn: 0, loop: 0, epoch: 0 };
-    if (g.layers.length) throw Error("A sketch has one instrument.");
+    this.syncLayerInputs(g);
     const build = (track: Session, prev: any) => {
       const key = signature(track);
       if (prev && key === prev.signature) {
@@ -453,7 +465,7 @@ export class Ensemble extends Engine {
         score: JSON.stringify([track.notes, g.bpm, g.meter, track.bars, g.swing]),
       });
     };
-    this.parts = [build(g, this.parts[0])];
+    this.parts = [g, ...g.layers].map((track, idx) => build(track, this.parts[idx]));
     const local = (patch: any, prev: any, pads: any) => {
       const p = build(
         {
@@ -482,7 +494,7 @@ export class Ensemble extends Engine {
       this.bar = g.loop[0];
       if (!sameBar) {
         this.pos[0] = 0;
-        this.parts[0].events.restart = true;
+        for (const part of this.parts) part.events.restart = true;
         for (const pad of this.kit || []) {
           pad.prev = Infinity;
           pad.age = 9;
@@ -559,17 +571,21 @@ export class Ensemble extends Engine {
         );
     }
   }
+  partForFocus(focus: Focus = null) {
+    const instIdx = focusInstrumentIndex(focus);
+    if (instIdx !== null) return this.parts[instIdx];
+    if (focus === "sum") return this.bus;
+    return typeof focus === "number" ? this.kit?.[focus]?.part : undefined;
+  }
   setKnob(id: string, k: string, v: number, focus: Focus = null) {
-    const part =
-      focus === null ? this.parts[0] : focus === "sum" ? this.bus : this.kit[focus]?.part;
+    const part = this.partForFocus(focus);
     const n = part?.track.nodes.find((n: ModuleNode) => n.id === id);
     if (!n) return;
     n.p[k] = v;
     for (const voice of part.stacks) voice.setKnob(id, k, v);
   }
   disturb(id: string, i: number, focus: Focus = null) {
-    const part =
-      focus === null ? this.parts[0] : focus === "sum" ? this.bus : this.kit[focus]?.part;
+    const part = this.partForFocus(focus);
     for (const voice of part?.stacks || []) {
       const ph = voice.networks[id]?.phases;
       if (ph) ph[i] = (ph[i] + 0.43) % 1;
@@ -617,11 +633,80 @@ export class Ensemble extends Engine {
     part.b = family.speaker ? family.output.r : family.r + b * amp;
     part.peak = Math.max(Math.abs(part.a), Math.abs(part.b), part.peak * 0.9999);
   }
+  private computeSequenceSilence(count: number): void {
+    const anySolo = this.parts.some((p) => Boolean(p.track.solo));
+    for (let idx = 0; idx < count; idx++) {
+      const tr = this.parts[idx].track;
+      this.instSilent[idx] = Boolean(tr.muted) || (anySolo && !tr.solo);
+    }
+  }
+  private prepareBlockSilence(): number {
+    const count = this.parts.length;
+    this.instSilent.length = count;
+    const target = Math.max(0, Math.min(this.scratchInstrument, count - 1));
+    if (this.mode) {
+      for (let idx = 0; idx < count; idx++) this.instSilent[idx] = idx !== target;
+    } else {
+      this.computeSequenceSilence(count);
+    }
+    const consoleHost = this.parts[0]?.stacks?.[0];
+    if (consoleHost) {
+      consoleHost.inst = this.instPairs;
+      consoleHost.instSilent = this.instSilent;
+    }
+    return target;
+  }
+  private renderMelodicSample(
+    phase: number,
+    bar: number,
+    wall: number,
+    kitL: number,
+    kitR: number,
+    scratchTarget: number
+  ) {
+    const m = this.mode;
+    if (m) {
+      if (scratchTarget > 0) {
+        const focused = this.parts[scratchTarget];
+        this.processTrack(focused, phase, phase, 0, 0, wall);
+        this.instPairs[scratchTarget] = focused.family.pair ?? fallbackPair;
+      }
+      const root = this.parts[0];
+      this.processTrack(root, phase, phase, 0, 0, wall);
+      publishLead(this.clock.bank, this.parts[scratchTarget], heldPrefix(scratchTarget), false);
+      return root;
+    }
+    for (let idx = 1; idx < this.parts.length; idx++) {
+      const extra = this.parts[idx];
+      this.processTrack(extra, phase, bar + phase, 0, 0, bar + wall);
+      this.instPairs[idx] = extra.family.pair ?? fallbackPair;
+      publishLead(this.clock.bank, extra, heldPrefix(idx), this.instSilent[idx]);
+    }
+    for (let idx = this.parts.length; idx < 4; idx++) {
+      const prefix = heldPrefix(idx);
+      this.clock.bank[prefix + ".Gate"].v = 0;
+      this.clock.bank[prefix + ".Trigger"].v = 0;
+    }
+    const part = this.parts[0];
+    this.processTrack(part, phase, bar + phase, kitL, kitR, bar + wall);
+    if (!part.family.speaker) {
+      if (this.instSilent[0]) {
+        part.a = kitL;
+        part.b = kitR;
+      } else {
+        part.a += kitL;
+        part.b += kitR;
+      }
+    }
+    publishLead(this.clock.bank, part, "mainHeld", this.instSilent[0]);
+    return part;
+  }
   render(L: Float32Array, R: Float32Array) {
     if (!this.g) return;
     const g = this.g,
       m = this.mode,
-      sr = this.sr;
+      sr = this.sr,
+      scratchTarget = this.prepareBlockSilence();
     for (let i = 0; i < L.length; i++) {
       this.level += 0.005 * ((this.running ? g.volume : 0) - this.level);
       if (!this.running && this.level < 0.0001) {
@@ -720,13 +805,7 @@ export class Ensemble extends Engine {
         l = this.bus.a;
         r = this.bus.b;
       }
-      const part = this.parts[0];
-      this.processTrack(part, phase, m ? phase : bar + phase, l, r, m ? wall : bar + wall);
-      if (!part.family.speaker) {
-        part.a += l;
-        part.b += r;
-      }
-      publishLead(this.clock.bank, part);
+      const part = this.renderMelodicSample(phase, bar, wall, l, r, scratchTarget);
       L[i] = Math.tanh(part.a) * this.level;
       R[i] = Math.tanh(part.b) * this.level;
       if (this.running) {

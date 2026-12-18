@@ -1,9 +1,15 @@
 import type { Session, Patch, ModuleNode, Mapping } from "../engine/model";
 import { stereoFx } from "../modules/stereoFx";
-import { sources } from "../modules/summer";
+import { activeSources, isSourceChannel } from "../modules/summer";
 import { faderPosition } from "../engine/values";
 import { make, validate, types } from "../modules/modules";
 import { project, preset } from "../engine/ensemble";
+import {
+  expectedSources,
+  instrumentCount,
+  verifyConsoleStructure,
+  verifyExtraLayers,
+} from "./multiInstrument";
 export const mixer = (g: Patch) => g.nodes.find((n: ModuleNode) => n.t === "summer")!;
 export const sends = (g: any) => mixer(g).channels.filter((k: any) => ["A", "B", "C"].includes(k));
 export const strips = (g: Patch) => g.nodes.find((n: ModuleNode) => n.t === "strips")!;
@@ -19,7 +25,7 @@ export function addChannel(g: Patch, k?: any, source?: any, level: any = 1) {
   }
   if (m.channels.includes(k)) throw Error("Input already present");
   m.channels.push(k);
-  const src = sources.includes(k) ? strips(g) : m;
+  const src = isSourceChannel(k) ? strips(g) : m;
   src.p[k + "Vol"] = faderPosition(level);
   src.p[k + "Pan"] = 0.5;
   if (source) g.wires.push([source, src.id + "." + k]);
@@ -30,7 +36,7 @@ export function sendLinks(g: any, k: any) {
   const input = boundary(g, k, "sendin"),
     output = boundary(g, k, "sendout");
   return [
-    ...sources.map((src) => ["strips." + src + k, input.id + "." + src]),
+    ...activeSources(strips(g)).map((src) => ["strips." + src + k, input.id + "." + src]),
     [output.id + ".Out", "summer." + k],
   ];
 }
@@ -82,11 +88,14 @@ export function bridgeEffect(g: Patch, n: ModuleNode) {
     return;
   }
 }
+function mainOutputDest(g: Patch): string {
+  return g.nodes.some((x) => x.t === "instout") ? "instout.In" : "strips.Main";
+}
 export function insertEffect(g: Patch, n: ModuleNode) {
   if (!processors.has(n.t)) return;
   const k = n.section;
-  const input = k && boundary(g, k, "sendin"),
-    dest = k ? boundary(g, k, "sendout").id + ".In" : "strips.Main";
+  const input = k && boundary(g, k, "sendin");
+  const dest = k ? boundary(g, k, "sendout").id + ".In" : mainOutputDest(g);
   const edge = g.wires.find(([, t]) => t === dest);
   if (edge) {
     const upstream = g.nodes.find((x) => x.id === edge[0].split(".")[0]);
@@ -141,14 +150,15 @@ export function addSend(
     g.nodes.push(fx);
   }
   const channels = strips(g);
+  const currentSources = activeSources(channels);
   channels.channels.push(key);
-  channels.p["MainSend" + key] = Math.cbrt(initial);
-  channels.p["DrumsSend" + key] = 0;
+  for (const src of currentSources) {
+    channels.p[src + "Send" + key] = src === "Main" ? Math.cbrt(initial) : 0;
+  }
   addChannel(g, key);
   if (g.lockInit)
     g.locks.push(
-      "strips.MainSend" + key,
-      "strips.DrumsSend" + key,
+      ...currentSources.map((src) => "strips." + src + "Send" + key),
       "summer." + key + "Vol",
       "summer." + key + "Pan"
     );
@@ -157,13 +167,13 @@ export function addSend(
 }
 export function removeChannel(g: Patch, k: any) {
   const m = mixer(g);
-  if (!m.channels.includes(k) || ["Main", "Drums"].includes(k)) return;
+  if (!m.channels.includes(k) || isSourceChannel(k)) return;
   const dead = new Set(g.nodes.filter((n) => n.section === k).map((n: ModuleNode) => n.id));
   const taps = new Set();
   if (sends(g).includes(k)) {
     const n = strips(g);
     n.channels = n.channels.filter((v: any) => v !== k);
-    for (const src of sources) {
+    for (const src of activeSources(n)) {
       delete n.p[src + "Send" + k];
       taps.add("strips." + src + "Send" + k);
       taps.add("strips." + src + k);
@@ -191,7 +201,7 @@ export function removeChannel(g: Patch, k: any) {
 }
 export function sketch(g: any, echo = false): Session {
   project(g);
-  if (g.layers.length) throw Error("Open a single instrument sketch.");
+  if (g.layers.length > 3) throw Error("A project supports up to four instruments.");
   if (mixer(g)) {
     verify(g);
     return g;
@@ -208,42 +218,34 @@ export function sketch(g: any, echo = false): Session {
 }
 export function verify(g: Patch) {
   const m = mixer(g);
+  const count = Array.isArray(g.layers) ? instrumentCount(g as Session) : 1;
+  const expected = expectedSources(count);
   if (
     g.format !== 12 ||
     !m ||
     m.id !== "summer" ||
     g.nodes.filter((n: ModuleNode) => n.t === "summer").length !== 1 ||
     g.nodes.filter((n: ModuleNode) => n.t === "kit").length !== 1 ||
-    !g.nodes.some((n: ModuleNode) => n.id === "kit" && n.t === "kit")
+    !g.nodes.some((n: ModuleNode) => n.id === "kit" && n.t === "kit") ||
+    g.nodes.some((n: ModuleNode) => n.t === "instout")
   )
     throw Error("Invalid sketch");
-  if (
-    !Array.isArray(m.channels) ||
-    !m.channels.includes("Main") ||
-    !m.channels.includes("Drums") ||
-    new Set(m.channels).size !== m.channels.length ||
-    !m.channels.every((k) => typeof k === "string" && /^(Main|Drums|[ABC]|In[1-9][0-9]*)$/.test(k))
-  )
-    throw Error("Invalid mixer channels");
-  const buses = sends(g),
-    ch = strips(g);
-  if (
-    ch?.id !== "strips" ||
-    g.nodes.filter((n: ModuleNode) => n.t === "strips").length !== 1 ||
-    JSON.stringify(ch.channels) !== JSON.stringify(buses)
-  )
-    throw Error("Invalid source channels");
-  for (const src of sources)
-    if (!g.wires.some(([a, b]) => a === "strips." + src + "Dry" && b === "summer." + src))
-      throw Error("Missing dry path");
+  const buses = sends(g);
+  verifyConsoleStructure(g, m, buses, expected);
   for (const t of ["sendin", "sendout"]) {
     const nodes = g.nodes.filter((n: ModuleNode) => n.t === t)!;
     if (nodes.length !== buses.length || buses.some((k: any) => !boundary(g, k, t)))
+      throw Error("Invalid send ports");
+    if (
+      t === "sendin" &&
+      nodes.some((n) => JSON.stringify(activeSources(n)) !== JSON.stringify(expected))
+    )
       throw Error("Invalid send ports");
   }
   for (const n of g.nodes)
     if (n.section && !sends(g).includes(n.section)) throw Error("Invalid send");
   validate(g);
+  if (Array.isArray(g.layers) && g.layers.length > 0) verifyExtraLayers(g as Session);
 }
 export function bloom() {
   const g = preset("complex");

@@ -55,7 +55,7 @@ export function insertion(g: Patch, index: number, n: ModuleNode) {
   const nodes = fresh ? g.nodes.slice() : g.nodes;
   if (fresh)
     nodes.splice(
-      target && !["strips", "summer", "sendout"].includes(target.t)
+      target && !["strips", "summer", "sendout", "instout"].includes(target.t)
         ? nodes.indexOf(target)
         : nodes.length,
       0,

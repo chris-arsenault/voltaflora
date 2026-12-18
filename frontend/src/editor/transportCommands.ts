@@ -1,6 +1,7 @@
 import { modal, esc, $, all } from "./dom";
 import { layout } from "../engine/graph";
-import { view, nice } from "./selection";
+import { view, nice, clampActiveInstrument } from "./selection";
+import { instrumentAt } from "../library/multiInstrument";
 import { studioState } from "./state";
 import { play } from "./playback";
 import { playbackSequence } from "../views/patternStrip";
@@ -67,18 +68,20 @@ async function handleScratch() {
 }
 
 function handleStash() {
+  const inst = instrumentAt(studioState.g, clampActiveInstrument());
   update(() => {
     studioState.g.loops ??= [];
     studioState.g.loops.push(
-      structuredClone({ notes: studioState.g.notes[1], lanes: studioState.g.lanes[1] })
+      structuredClone({ notes: studioState.g.notes[1], lanes: inst.lanes[1] })
     );
   });
 }
 
 function handleCopy() {
+  const inst = instrumentAt(studioState.g, clampActiveInstrument());
   scratchLoad(
     "First bar of the sequence",
-    structuredClone(studioState.g.notes[0].filter((n) => n[0] < count(studioState.g)))
+    structuredClone(inst.notes[0].filter((n) => n[0] < count(studioState.g)))
   );
 }
 export const transportCommands = {

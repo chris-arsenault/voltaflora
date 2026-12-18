@@ -4,6 +4,7 @@ import { divisions } from "../sequencing/rhythm";
 import { literal, number, options } from "./rackText";
 import { parseJSON } from "./documents";
 import { checkSwing } from "../sequencing/groove";
+import { addInstrument } from "../library/multiInstrument";
 
 export const sounds = ["kick", "snare", "hat", "openhat", "tom", "clap", "rim", "trigger"];
 const notes = "C C# D D# E F F# G G# A A# B".split(" ");
@@ -95,12 +96,21 @@ export function musicReader(g: Session, kind: string) {
   const full = kind === "project" || kind === "sketch",
     melody = full || kind === "notes",
     rhythm = full || kind === "drums";
-  let target: Session["notes"][number] | null = g.notes[0],
+  let currentTrack: Session = g,
+    target: Session["notes"][number] | null = g.notes[0],
     beat = 0,
     explicit = false;
   const bank = () => (g.drumPatterns ??= { order: [], bank: {} });
   const fail = () => {
     throw Error("Use Pattern or Beat after declaring the corresponding order");
+  };
+  const selectTrack = (slotIdx: number) => {
+    g.layers ??= [];
+    while (g.layers.length < slotIdx) addInstrument(g);
+    currentTrack = g.layers[slotIdx - 1];
+    delete currentTrack.patterns;
+    currentTrack.notes[0] = [];
+    target = currentTrack.notes[0];
   };
   const read = (line: string) => {
     let m;
@@ -119,19 +129,22 @@ export function musicReader(g: Session, kind: string) {
       const item = { notes: [], lanes: m[1] ? parseJSON(m[1]) : [] };
       (g.loops ??= []).push(item);
       target = item.notes;
-    } else if (melody && (m = /^Notes (.+)$/i.exec(line))) g.notesName = literal(m[1]);
+    } else if (full && (m = /^Instrument ([2-4])(?: notes)?$/i.exec(line))) {
+      selectTrack(+m[1] - 1);
+    } else if (melody && (m = /^Notes (.+)$/i.exec(line))) currentTrack.notesName = literal(m[1]);
     else if (melody && (m = /^Playback (clip|generator)$/i.exec(line)))
-      g.clip = m[1].toLowerCase() === "clip";
-    else if (melody && (m = /^Phrase (.+)$/i.exec(line))) g.gen = parseJSON(m[1]);
-    else if (melody && (m = /^(Offset|Repeats) (\d+)$/i.exec(line))) g[m[1].toLowerCase()] = +m[2];
+      currentTrack.clip = m[1].toLowerCase() === "clip";
+    else if (melody && (m = /^Phrase (.+)$/i.exec(line))) currentTrack.gen = parseJSON(m[1]);
+    else if (melody && (m = /^(Offset|Repeats) (\d+)$/i.exec(line)))
+      currentTrack[m[1].toLowerCase()] = +m[2];
     else if (melody && (m = /^Instrument order (.+)$/i.exec(line))) {
-      if (g.notes[0].length || g.patterns)
+      if (currentTrack.notes[0].length || currentTrack.patterns)
         throw Error("Set the instrument order once before the patterns");
-      g.patterns = { order: parseOrder(m[1]), bank: {} };
+      currentTrack.patterns = { order: parseOrder(m[1]), bank: {} };
       target = null;
     } else if (melody && (m = /^Pattern (\d+)$/i.exec(line))) {
-      if (!g.patterns) throw Error("Declare Instrument order first");
-      target = g.patterns.bank[index(m[1])] ??= [];
+      if (!currentTrack.patterns) throw Error("Declare Instrument order first");
+      target = currentTrack.patterns.bank[index(m[1])] ??= [];
     } else if (melody && (m = /^Play (\S+) at (\S+) for (\S+)(?: (.+))?$/i.exec(line))) {
       if (!target) fail();
       const { velocity = 0.8, ...meta } = modifiers(m[4]),
@@ -195,17 +208,29 @@ export function musicReader(g: Session, kind: string) {
     return true;
   };
   function finish() {
-    for (const p of [g.patterns, g.drumPatterns])
-      if (p && !explicit) g.bars = Math.max(g.bars, p.order.length);
-    for (const p of [g.patterns, g.drumPatterns])
+    const tracks = [g, ...(g.layers ?? [])];
+    const allBanks = [...tracks.map((tr) => tr.patterns), g.drumPatterns];
+    for (const p of allBanks) if (p && !explicit) g.bars = Math.max(g.bars, p.order.length);
+    for (const layer of g.layers ?? []) {
+      layer.bars = g.bars;
+      layer.meter = structuredClone(g.meter);
+      layer.bpm = g.bpm;
+      layer.notes[1] = structuredClone(g.notes[1]);
+      if (!layer.patterns && !layer.notes[0].length) {
+        layer.patterns = { order: Array.from({ length: g.bars }, () => 0), bank: {} };
+      }
+    }
+    for (const p of [...tracks.map((tr) => tr.patterns), g.drumPatterns])
       if (p) {
         if (p.order.length < g.bars)
           throw Error("Provide an order number for every bar. Use 0 for rests.");
         for (const n of p.order)
           if (n && !p.bank[n])
-            throw Error("Missing " + (p === g.patterns ? "Pattern " : "Beat ") + n);
+            throw Error("Missing " + (p === g.drumPatterns ? "Beat " : "Pattern ") + n);
       }
-    for (const ns of Object.values<any>(g.patterns?.bank || {})) identity(ns);
+    for (const tr of tracks) {
+      for (const ns of Object.values<any>(tr.patterns?.bank || {})) identity(ns);
+    }
   }
   return { read, finish };
 }
@@ -248,6 +273,25 @@ function hitLines(rows: any) {
   });
   return out;
 }
+function writeTrackNotes(out: string[], tr: Session, heading?: string): void {
+  out.push("");
+  if (heading) out.push(heading);
+  if (tr.notesName) out.push("Notes " + json(tr.notesName));
+  out.push("Playback " + (tr.clip ? "clip" : "generator"));
+  if (tr.gen) out.push("Phrase " + json(tr.gen));
+  if (tr.offset != null) out.push("Offset " + tr.offset);
+  if (tr.repeats != null) out.push("Repeats " + tr.repeats);
+  if (!tr.patterns) out.push(...noteLines(tr.notes[0]));
+  else {
+    out.push("Instrument order " + tr.patterns.order.join(" "));
+    const linked = Object.values<any>(tr.patterns.bank)
+      .flat()
+      .some((n) => n[4]?.to);
+    for (const [k, ns] of Object.entries<any>(tr.patterns.bank))
+      out.push("Pattern " + k, ...noteLines(ns, linked));
+  }
+}
+
 export function writeMusic(g: Session, kind: string) {
   const full = ["sketch", "project"].includes(kind);
   const out = ["Bars " + g.bars, "Meter " + g.meter.join("/")];
@@ -257,20 +301,11 @@ export function writeMusic(g: Session, kind: string) {
     if (g.loop) out.push("Loop bars " + (g.loop[0] + 1) + " to " + g.loop[1]);
   }
   if (kind !== "drums") {
-    out.push("");
-    if (g.notesName) out.push("Notes " + json(g.notesName));
-    out.push("Playback " + (g.clip ? "clip" : "generator"));
-    if (g.gen) out.push("Phrase " + json(g.gen));
-    if (g.offset != null) out.push("Offset " + g.offset);
-    if (g.repeats != null) out.push("Repeats " + g.repeats);
-    if (!g.patterns) out.push(...noteLines(g.notes[0]));
-    else {
-      out.push("Instrument order " + g.patterns.order.join(" "));
-      const linked = Object.values<any>(g.patterns.bank)
-        .flat()
-        .some((n) => n[4]?.to);
-      for (const [k, ns] of Object.entries<any>(g.patterns.bank))
-        out.push("Pattern " + k, ...noteLines(ns, linked));
+    writeTrackNotes(out, g);
+    if (full && Array.isArray(g.layers)) {
+      g.layers.forEach((layer, idx) =>
+        writeTrackNotes(out, layer, "Instrument " + (idx + 2) + " notes")
+      );
     }
   }
   if (kind !== "notes") {

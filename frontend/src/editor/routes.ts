@@ -1,5 +1,5 @@
 import { ports } from "../modules/modules";
-import { view, nice, active, node, val, param, wireColor } from "./selection";
+import { viewFor, nice, targetGraph, node, val, param, wireColor } from "./selection";
 import { domains, routeRange } from "../engine/bindings";
 import { macroAlias } from "./studioController";
 import { cardinality } from "./moduleCard";
@@ -11,7 +11,7 @@ import { dressPanel } from "../components/panelControls";
 import { checkpoint } from "./history";
 
 export function options(which: any, current: any) {
-  const table = ports(view(), which);
+  const table = ports(viewFor(targetGraph()), which);
   return Object.keys(table)
     .filter((k) => which !== "outputs" || !domains[table[k]].structured)
     .map(
@@ -37,8 +37,9 @@ export function mods(
     : -1
 ) {
   studioState.target = key;
-  const out = ports(view(), "outputs"),
-    routes = active().mods;
+  const graph = targetGraph(),
+    out = ports(viewFor(graph), "outputs"),
+    routes = graph.mods;
   const indices = routes
     .map((m: any, i: any) => i)
     .filter((i: any) => !key || routes[i].dest === key);

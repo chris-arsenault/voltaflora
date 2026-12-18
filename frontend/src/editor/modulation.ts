@@ -1,5 +1,5 @@
 import { $, dlg } from "./dom";
-import { active, node, wireColor } from "./selection";
+import { active, resolveEdge, node, wireColor } from "./selection";
 import { drawRange, routeOverlay, percent } from "../components/modRings";
 import { mods } from "./routes";
 import { studioState } from "./state";
@@ -10,7 +10,8 @@ import { knob } from "./moduleCard";
 export function refreshDepths(parent = $("#rack")) {
   if (!parent) return;
   for (const arc of parent.querySelectorAll(".depthArc")) {
-    const m = active().mods[+arc.dataset.depth!];
+    const { graph, index } = resolveEdge(+arc.dataset.depth!);
+    const m = graph.mods[index];
     if (!m) continue;
     const [id, k] = m.dest.split(".");
     drawRange(arc, node(id).p[k], m.depth, arc.dataset.type, m.polarity);
@@ -18,16 +19,17 @@ export function refreshDepths(parent = $("#rack")) {
 }
 
 export function editRoute(arc: any) {
-  const i = +arc.dataset.depth;
-  mods(active().mods[i].dest, i);
-  const row = dlg.querySelector('[data-mod="' + i + '"]');
+  const { graph, index } = resolveEdge(+arc.dataset.depth);
+  mods(graph.mods[index].dest, index);
+  const row = dlg.querySelector('[data-mod="' + index + '"]');
   row?.classList.add("currentMap");
   row?.scrollIntoView({ block: "nearest" });
   row?.querySelector("[data-field=depth]")?.focus({ preventScroll: true });
 }
 
 export function startDepth(arc: any, e: any) {
-  const m = active().mods[+arc.dataset.depth!];
+  const { graph, index, offset } = resolveEdge(+arc.dataset.depth!);
+  const m = graph.mods[index];
   const d: Record<string, any> = (studioState.drag = {
     type: "depth",
     arc,
@@ -38,7 +40,7 @@ export function startDepth(arc: any, e: any) {
   });
   e.preventDefault();
   arc.setPointerCapture(e.pointerId);
-  routeOverlay($("#rack"), active().mods, arc, wireColor);
+  routeOverlay($("#rack"), graph.mods, arc, wireColor, offset);
   const read = document.createElement("output");
   read.className = "depthValue";
   read.style.color = wireColor(m.src);

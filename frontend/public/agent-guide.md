@@ -69,12 +69,12 @@ The `1` is the format version. The name has 1 to 96 characters.
 
 | Kind | Holds | Loading it replaces |
 | --- | --- | --- |
-| `patch` | rack commands (section 4) | the instrument: modules, voice settings, modulation, rack automation, sends and mixer |
-| `notes` | `Bars`, `Meter` and melody commands (section 8) | the melody row |
+| `patch` | rack commands (section 4) | the selected instrument: modules, voice settings, modulation and rack automation |
+| `notes` | `Bars`, `Meter` and melody commands (section 8) | the selected instrument's melody row |
 | `drums` | `Bars`, `Meter` and drum commands (section 8) | the drum row |
-| `sketch` | timing, melody, drums and scratchpad (section 8) | all music and timing; the app calls this a Sequence |
+| `sketch` | timing, 1..4 melody rows, drums and scratchpad (section 8) | all music and timing; the app calls this a Sequence |
 | `kit` | pad racks and a kit bus (section 9) | pad sounds, balance, choke groups and the kit bus |
-| `project` | one patch, one sketch, an optional second patch and an optional kit | the entire session |
+| `project` | 1..4 instruments with A/B banks, session sends/mixer, one sketch and an optional kit | the entire session |
 
 A notes or drums document leaves the tempo, the swing and the other row as they are.
 
@@ -84,10 +84,16 @@ A project puts its parts in this order:
 Voltaflora project 1 "<Name>"
 Master volume <0..1>
 Active bank <A|B>
+Instruments <2..4>
 Patch "<Name>"
-<rack commands>
+<rack commands and compositional sends/mixer>
 Alternate patch "<Name>"
 <rack commands>
+Instrument <2..4> bank <A|B>
+Instrument <2..4> "<Name>"
+<pure instrument rack commands>
+Alternate instrument <2..4> "<Name>"
+<pure instrument rack commands>
 Sketch "<Name>"
 <music commands>
 Kit "<Name>"
@@ -95,10 +101,13 @@ Kit "<Name>"
 ```
 
 - `Patch` and `Sketch` are required, once each, in that order.
-- `Master volume` (default 0.64), `Active bank` (default A), `Alternate patch` and `Kit` are
-  optional.
+- `Master volume` (default 0.64), `Active bank` (default A), `Instruments` (default 1, up to 4),
+  `Alternate patch`, `Instrument 2..4` sections and `Kit` are optional.
 - `Active bank` names the bank that holds `Patch`. `Alternate patch` is the sound in the other
-  bank.
+  bank. Each extra instrument `2..4` has its own optional `Instrument <n> bank <A|B>` and
+  `Alternate instrument <n> "<Name>"`.
+- Effect sends (`Send A|B|C`) and the session mixer are compositional and live on `Patch`. Place
+  instrument-specific delays or effects inline inside that instrument's rack before `instrument`.
 - `Kit` comes after all music commands.
 
 ## 3. The basic voice
@@ -153,8 +162,8 @@ Add <code> as <name> in <A|B|C>
   own name with `as`.
 - A name starts with a letter and continues with letters, digits, `_` or `-`. Each name is
   unique in its rack.
-- Reserved names: `note`, `instrument`, `kit`, `strips`, `summer`, `mainHeld`, `pad1` to
-  `pad32`, and `Ain`, `Aout`, `Bin`, `Bout`, `Cin`, `Cout`.
+- Reserved names: `note`, `instrument`, `instout`, `kit`, `strips`, `summer`, `mainHeld`,
+  `inst2Held` to `inst4Held`, `pad1` to `pad32`, and `Ain`, `Aout`, `Bin`, `Bout`, `Cin`, `Cout`.
 - `in A` places the module in send return A. Write `Send A` first.
 - A rack holds up to 128 modules. The built-in mixer uses three and each send uses two.
 
@@ -215,8 +224,10 @@ Every rack can also read the drum pads and the melody:
 - `pad1` to `pad32`, one per drum pad, written as in `pad1.Trigger`: `Trigger` (trigger), `Gate`
   (gate), `Pitch` (pitch), `Velocity` (velocity), `Chance` (cv, 0..1), `Ratchets` (integer),
   `Index` (integer, zero-based), `Nudge` (cv, -1..1) and `Event` (event).
-- `mainHeld`, the newest held melody voice, one sample late: `Pitch` (pitch), `Velocity`
+- `mainHeld`, the newest held voice on Instrument 1, one sample late: `Pitch` (pitch), `Velocity`
   (velocity), `Gate` (gate) and `Trigger` (trigger).
+- `inst2Held`, `inst3Held` and `inst4Held`, the newest held voice on Instruments 2 to 4, with
+  the same four outputs as `mainHeld`.
 
 ### Map
 
@@ -327,13 +338,14 @@ A beat-anchored lane takes an object in place of the array. The second line is t
 
 ### Sends and the mixer
 
-Every rack has a mixer with a Main strip, fed by `instrument`, and a Drums strip. These controls
-always exist:
+The session mixer has a `Main` strip (Instrument 1), optional `Inst2` to `Inst4` strips when
+`Instruments <2..4>` is declared, and a `Drums` strip. Compositional sends and mixer channels are
+configured in `Patch`, never inside `Instrument 2..4`. These controls exist on `strips`:
 
 | Control | Value | Default |
 | --- | --- | --- |
-| `strips.MainVol`, `strips.DrumsVol` | channel gain: amplitude from 0 to 1.99, or decibels up to +6 dB written as `<number> dB` | 1 |
-| `strips.MainPan`, `strips.DrumsPan` | -1 left to 1 right | 0 |
+| `strips.MainVol`, `strips.Inst2Vol`..`strips.Inst4Vol`, `strips.DrumsVol` | channel gain: amplitude from 0 to 1.99, or decibels up to +6 dB written as `<number> dB` | 0.86 (1 for Drums) |
+| `strips.MainPan`, `strips.Inst2Pan`..`strips.Inst4Pan`, `strips.DrumsPan` | -1 left to 1 right | 0 |
 
 ```
 Send <A|B|C>
@@ -346,7 +358,7 @@ Send <A|B|C>
 | `<S>in.Stereo` | output, stereo | the send signal |
 | `<S>in.Mono` | output, audio | the send signal in mono |
 | `<S>out.In` | input, audio or stereo | returns the wet signal to the mixer |
-| `strips.MainSend<S>`, `strips.DrumsSend<S>` | control, `0..1 or 0%..100%`, default 0 | send amounts |
+| `strips.MainSend<S>`, `strips.Inst2Send<S>`..`strips.Inst4Send<S>`, `strips.DrumsSend<S>` | control, `0..1 or 0%..100%`, default 0 | send amounts |
 | `summer.<S>Vol`, `summer.<S>Pan` | control | return gain and pan |
 
 A send effect is built in this order:
@@ -603,6 +615,17 @@ Pattern <n>
   a rest. Write it once, before the first `Play` line.
 - `Pattern <n>` starts that pattern. `Play` times inside it count from the start of the bar.
 - Define every pattern the order names. Give the order an entry for every bar.
+
+In a multi-instrument `sketch` or `project`, follow Instrument 1's melody block with one section
+for each extra instrument (`2..4`) before `Drums`:
+
+```
+Instrument <2..4> notes
+Playback <clip|generator>
+Instrument order <n> <n> ...
+Pattern <n>
+Play <pitch> at <time> for <length>
+```
 
 ### Drums
 

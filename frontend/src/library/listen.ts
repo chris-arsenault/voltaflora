@@ -1,8 +1,10 @@
+import type { ModuleNode, Patch } from "../engine/model";
 import { Ensemble } from "../engine/ensemble";
 import { blankRack } from "../documents/documents";
+import { replaceInstrument } from "./instrumentRack";
 import { previewBanks } from "../samples/sampleBanks";
-let context,
-  source: any,
+let context: AudioContext | undefined,
+  source: AudioBufferSourceNode | null = null,
   serial = 0;
 export function stopPreview() {
   serial++;
@@ -15,8 +17,17 @@ export function stopPreview() {
 }
 // A separate, disposable instrument. Neither its events nor its transport
 // are published to the live worklet or included in project history.
+function createAuditionBase(patch: Patch) {
+  const isPure =
+    Array.isArray(patch?.nodes) && patch.nodes.some((n: ModuleNode) => n.t === "instout");
+  if (!isPure) return Object.assign(blankRack(), structuredClone(patch));
+  const g = blankRack(patch.name || "Audition");
+  replaceInstrument(g, 0, patch);
+  return g;
+}
+
 export function auditionGraph(patch: any, style = "Keys") {
-  const g = Object.assign(blankRack(), structuredClone(patch));
+  const g = createAuditionBase(patch);
   g.bars = 2;
   g.bpm = style === "Sequence" ? 132 : 112;
   g.clip = true;

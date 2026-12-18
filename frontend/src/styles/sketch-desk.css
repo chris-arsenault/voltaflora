@@ -22,9 +22,16 @@
 
 /* The two pattern rows always share bar edges and loop handles. */
 body:has(.sketchDesk) footer{margin-top:4px}
-.prPatterns{position:sticky;bottom:var(--scratchHeight,54px);z-index:4;display:grid;flex-shrink:0;grid-template-columns:112px minmax(0,1fr) 222px;background:#1c2022;gap:10px;align-items:center;border:1px solid var(--prLine);border-radius:8px;margin-top:4px;padding:3px 7px;user-select:none;--ink:#99ebbe;--tile:#273a33;--edge:#3d554a}
-.seqLabel,.sequence{position:relative;display:grid;gap:2px;grid-template-rows:14px 26px 26px 15px}
+.prPatterns{position:sticky;bottom:var(--scratchHeight,54px);z-index:4;display:grid;flex-shrink:0;grid-template-columns:138px minmax(0,1fr) 222px;background:#1c2022;gap:10px;align-items:center;border:1px solid var(--prLine);border-radius:8px;margin-top:4px;padding:3px 7px;user-select:none;--ink:#99ebbe;--tile:#273a33;--edge:#3d554a}
+.seqLabel,.sequence{position:relative;display:grid;gap:2px;grid-template-rows:14px repeat(var(--seq-rows,2),26px) 15px}
 .seqLabel{align-items:center}
+.seqHeader{display:flex;align-items:center;justify-content:space-between;gap:4px;padding-right:2px}
+.seqLabel .seqAddInst{min-height:15px;height:15px;min-width:17px;padding:0 4px;font:12px/1 monospace;border:1px solid #3a4245;background:#23292b;border-radius:3px;color:#b7c7c5}
+.seqRowHead{display:flex;align-items:center;gap:2px;min-width:0}
+.seqRowHead>[data-seq]{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seqLabel .seqFlag{min-height:20px;min-width:18px;padding:0 3px;font:10px/1 monospace;justify-content:center;gap:0;border-color:#353c3f;background:#202527;color:#8e9d9f}
+.seqLabel .seqFlag:before{content:none}
+.seqLabel .seqFlag.active{background:var(--ink);border-color:var(--ink);color:#141a19;font-weight:700}
 .seqNumbers,.patternCells{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
 .seqNumbers,.seqLabel span,.seqLabel small{font:11px/15px monospace;text-align:center;color:#98a6a8}
 .seqLabel span,.seqLabel small{text-align:left;padding-left:7px;font-size:10px;letter-spacing:1.2px;text-transform:uppercase}

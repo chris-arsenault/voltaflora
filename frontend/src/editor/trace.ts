@@ -1,7 +1,12 @@
 import { $ } from "./dom";
-import { wireColor, nice, node, active } from "./selection";
+import { wireColor, nice, node, active, graphForId, modOffsetFor } from "./selection";
+import { isExpression } from "../engine/expression";
 import { signature } from "../engine/voices";
 import { types } from "../modules/modules";
+
+function graphForPort(key: string) {
+  return isExpression(key) ? active() : graphForId(key);
+}
 
 export function traceSource(port: any) {
   const rack = $("#rack");
@@ -11,6 +16,8 @@ export function traceSource(port: any) {
   rack.classList.toggle("tracing", !!port);
   if (!port) return;
   const key = port.dataset.port;
+  const graph = graphForPort(key);
+  const offset = modOffsetFor(graph);
   rack.style.setProperty("--trace", wireColor(key));
   const labels: any[] = [],
     queue = [key],
@@ -41,14 +48,14 @@ export function traceSource(port: any) {
     if (seen.has(src)) continue;
     seen.add(src);
     const depth = src !== key;
-    active().wires.forEach(([s, t]: any, i: any) => {
+    graph.wires.forEach(([s, t]: any, i: any) => {
       if (s !== src) return;
       rack
-        .querySelector('.wire[data-edge="' + i + '"]')
+        .querySelector('.wire[data-edge="' + (i + offset) + '"]')
         ?.classList.add(depth ? "downstream" : "traced");
       mark(t, depth);
     });
-    for (const m of active().mods)
+    for (const m of graph.mods)
       if (m.src === src || m.via === src) mark(m.dest, depth, m.via === src);
   }
   port.dataset.targets =

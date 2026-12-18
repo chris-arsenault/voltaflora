@@ -69,29 +69,34 @@ function readNodeId(r: ByteReader, type: string): string {
   throw Error("Invalid module ID encoding");
 }
 
+function encodeChannelCode(ch: string): number {
+  const fixed = ["Main", "Drums", "A", "B", "C"].indexOf(ch);
+  if (fixed >= 0) return fixed;
+  if (/^Inst[2-4]$/.test(ch)) return 59 + Number(ch.slice(4));
+  if (/^In[1-9]\d*$/.test(ch)) {
+    const num = Number(ch.slice(2));
+    if (num <= 56) return 4 + num;
+  }
+  throw Error("Invalid mixer channel " + ch);
+}
+
+function decodeChannelCode(code: number): string {
+  const fixed = ["Main", "Drums", "A", "B", "C"];
+  if (code < 5) return fixed[code];
+  if (code >= 61 && code <= 63) return "Inst" + (code - 59);
+  return "In" + (code - 4);
+}
+
 function writeChannels(w: ByteWriter, channels: string[]): void {
   w.varint(channels.length);
-  for (const ch of channels) {
-    const fixed = ["Main", "Drums", "A", "B", "C"].indexOf(ch);
-    if (fixed >= 0) {
-      w.varint(fixed);
-    } else if (/^In[1-9]\d*$/.test(ch)) {
-      w.varint(4 + Number(ch.slice(2)));
-    } else {
-      throw Error("Invalid mixer channel " + ch);
-    }
-  }
+  for (const ch of channels) w.varint(encodeChannelCode(ch));
 }
 
 function readChannels(r: ByteReader): string[] {
   const count = r.varint();
   if (count > 64) throw Error("Too many mixer channels");
   const out: string[] = [];
-  const fixed = ["Main", "Drums", "A", "B", "C"];
-  for (let i = 0; i < count; i++) {
-    const code = r.varint();
-    out.push(code < 5 ? fixed[code] : "In" + (code - 4));
-  }
+  for (let i = 0; i < count; i++) out.push(decodeChannelCode(r.varint()));
   return out;
 }
 

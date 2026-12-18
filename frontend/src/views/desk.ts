@@ -1,5 +1,4 @@
 import type { Session } from "../engine/model";
-import { confirmLoad } from "../components/loadConfirm";
 import { editNotes, resizeSong } from "../sequencing/patterns";
 import {
   leaveRoll,
@@ -12,13 +11,15 @@ import {
   resetRoll,
 } from "./pianoRoll";
 import { rollRange, sequence, patternStrip, bindSequence } from "./patternStrip";
+import { importMidiToRoll } from "./patternActions";
 import { drumMarkup, mountDrums, resetDrums } from "./drumEditor";
 import { identity, duplicate, defaults, grids, q, qp, unit } from "../sequencing/music";
-import { midi, readMidi } from "../sequencing/midi";
+import { midi } from "../sequencing/midi";
 import { count } from "../sequencing/rhythm";
 import { safe } from "./studio";
 import { clamp } from "../modules/modules";
 import { mountAutomation } from "./automationUi";
+import { instrumentAt } from "../library/multiInstrument";
 
 const opt = (k: any, title: string, v: any, list: any) =>
   `<label>${title}<select data-k="${k}">${list
@@ -56,12 +57,13 @@ let autoView: any,
   drumView: any,
   doc: any,
   notePage = "Roll";
+let docInst: Session | null = null;
 export function leaveDesk() {
   leaveRoll();
   autoView?.disconnect();
   autoView = null;
   drumView?.disconnect();
-  dock = drumView = doc = null;
+  dock = drumView = doc = docInst = null;
 }
 export function rewindDesk() {
   dock?.rewind();
@@ -71,7 +73,7 @@ export function deskFrame(pos: any, playing: boolean, absolute: any, pads: any, 
   autoView?.frame();
   const time = pos * doc.bars;
   if (dock.frame(time, playing) || autoView) return;
-  rollFrame(pos, playing && doc.clip, voices);
+  rollFrame(pos, playing && Boolean((docInst ?? doc).clip), voices);
   drumView?.frame(time, playing, absolute, pads);
 }
 export function deskKeys(e: any) {
@@ -92,7 +94,7 @@ export function desk(api: any) {
     leaveDesk();
     doc = g;
     sequence.bar = Math.min(sequence.bar, g.bars - 1);
-    root.innerHTML = `<div class="desk sketchDesk automationDesk">${pianoNav(g, "", page)}<div class="auBody"></div>${api.mode ? "" : patternStrip(g, page)}</div>`;
+    root.innerHTML = `<div class="desk sketchDesk automationDesk">${pianoNav(g, "", page)}<div class="auBody"></div>${api.mode ? "" : patternStrip(g, page, page, api.activeInstrument ?? 0)}</div>`;
     const nav = root.querySelector(".prNav");
     if (api.mode)
       nav
@@ -127,20 +129,23 @@ export function desk(api: any) {
         );
     return;
   }
-  if (trackId !== g.track) {
+  const inst = instrumentAt(g, api.activeInstrument ?? 0);
+  inst.bars = g.bars;
+  inst.meter = g.meter;
+  if (trackId !== inst.track) {
     selection.clear();
     current = 0;
-    trackId = g.track;
+    trackId = inst.track;
   }
   const bar = count(g),
     total = bar * (g.bars || 1),
     grid = grids[snap],
-    notes = sorted(identity(g.notes[0]));
+    notes = sorted(identity(inst.notes[0]));
   const [start, end] = rollRange(g);
   const visible = notes.filter((n: any) => n[0] >= start && n[0] < end);
   const sel = visible.filter((n: any) => selection.has(n[4].id)),
     first = sel[0];
-  const config = { ...defaults, ...g.gen };
+  const config = { ...defaults, ...inst.gen };
   current = clamp(current, start, end);
   const pitched = page === "Roll";
   const toolbar = pianoNav(g, api.source, page);
@@ -150,7 +155,7 @@ export function desk(api: any) {
   };
   const notation = null;
   const editor = () =>
-    rollMarkup({ g, config, snap, sel, mode: api.mode, voice, visible, notation }) +
+    rollMarkup({ g: inst, config, snap, sel, mode: api.mode, voice, visible, notation }) +
     (first
       ? '<div class="noteDetails" hidden>' +
         fields() +
@@ -164,7 +169,7 @@ export function desk(api: any) {
   leaveDesk();
   const html = `<div class="desk sketchDesk ${pitched ? "pianoDesk" : "drumDesk"}">${toolbar}
    ${pitched ? editor() : drumMarkup(g, sequence.bar)}
-   ${patternStrip(g, page, notePage)}</div>`;
+   ${patternStrip(g, page, notePage, api.activeInstrument ?? 0)}</div>`;
   // Never detach the scroll viewport on a note commit. Replacing it makes the
   // browser remeasure the scrollbars, re-anchor the page and round the pitch.
   const previous = pitched && root.querySelector(".pianoDesk");
@@ -182,8 +187,8 @@ export function desk(api: any) {
   const write = pitched ? api.writeNotes : update;
   const edit = (fn: any) =>
     write(() => {
-      g.clip = true;
-      editNotes(g, fn, selection);
+      inst.clip = true;
+      editNotes(inst, fn, selection, g);
     });
   const pick = (ns: any) => {
     choose(ns);
@@ -232,24 +237,28 @@ export function desk(api: any) {
       });
   }
   if (pitched)
-    mountRoll(api, {
-      notation,
-      notes: visible,
-      sel,
-      edit,
-      choose,
-      pick,
-      voice,
-      snap,
-      current,
-      start,
-      end,
-      refresh: () => desk(api),
-      setCursor: (t: any) => (current = t),
-      setSnap: (v: any) => (snap = v),
-    });
+    mountRoll(
+      { ...api, g: inst },
+      {
+        notation,
+        notes: visible,
+        sel,
+        edit,
+        choose,
+        pick,
+        voice,
+        snap,
+        current,
+        start,
+        end,
+        refresh: () => desk(api),
+        setCursor: (t: any) => (current = t),
+        setSnap: (v: any) => (snap = v),
+      }
+    );
   {
     doc = g;
+    docInst = inst;
     if (page === "Drums") drumView = mountDrums(api, sequence.bar, () => desk(api));
     dock = bindSequence(
       api,
@@ -306,17 +315,18 @@ export function desk(api: any) {
           g.bars,
           Math.min(16, Math.ceil(Math.max(...copies.map((n: any) => n[0] + n[2])) / bar))
         );
-        if (g.patterns)
-          g.bars = bars; // editNotes expands the bank after applying the edits.
-        else resizeSong(g, bars);
-        g.notes[0].push(...copies);
+        if (inst.patterns) {
+          g.bars = bars;
+          inst.bars = bars; // editNotes expands the bank after applying the edits.
+        } else resizeSong(g, bars);
+        inst.notes[0].push(...copies);
         choose(copies);
       });
     }
     if (!sel.length) return;
     if (k === "Delete")
       return edit(() => {
-        g.notes[0] = notes.filter((n: any) => !sel.includes(n));
+        inst.notes[0] = notes.filter((n: any) => !sel.includes(n));
         choose([]);
       });
     if (k === "Quantize")
@@ -331,33 +341,21 @@ export function desk(api: any) {
     if (el.id === "mid" && el.files[0]) {
       const file = el.files[0];
       el.value = "";
-      try {
-        const ns = readMidi(await file.arrayBuffer()),
-          bars = Math.ceil(Math.max(...ns.map((n) => n[0] + n[2])) / bar);
-        if (bars > 16) throw Error("Choose a MIDI clip up to 16 bars.");
-        if (!panel.isConnected || document.querySelector("dialog:modal")) return;
-        confirmLoad({
-          kind: "MIDI",
-          name: file.name,
-          destination: "Piano roll",
-          meta: ns.length + " notes",
-          description:
-            "Replaces the instrument notes and patterns, clears the loop and sets the sequence length to " +
-            bars +
-            (bars === 1 ? " bar." : " bars."),
-          apply: () =>
-            edit(() => {
-              delete g.patterns;
-              delete g.loop;
-              resizeSong(g, bars);
-              g.notes[0] = ns;
-              fit();
-              choose([]);
-            }),
-        });
-      } catch (error: any) {
-        notify(error.message);
-      }
+      await importMidiToRoll(
+        file,
+        panel,
+        bar,
+        (ns, bars) =>
+          edit(() => {
+            delete inst.patterns;
+            delete g.loop;
+            resizeSong(g, bars);
+            inst.notes[0] = ns;
+            fit();
+            choose([]);
+          }),
+        notify
+      );
       return;
     }
     if (!el.dataset.k) return;

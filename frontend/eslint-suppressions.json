@@ -23,7 +23,7 @@
   },
   "src/audio/processor.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 4
     },
     "complexity": {
       "count": 2
@@ -33,9 +33,6 @@
     },
     "sonarjs/cognitive-complexity": {
       "count": 2
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 4
     }
   },
   "src/audio/updates.ts": {
@@ -46,9 +43,6 @@
       "count": 2
     },
     "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
       "count": 1
     }
   },
@@ -352,12 +346,9 @@
   },
   "src/editor/connections.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 6
     },
     "complexity": {
-      "count": 2
-    },
-    "sonarjs/cognitive-complexity": {
       "count": 1
     }
   },
@@ -366,7 +357,7 @@
       "count": 5
     },
     "sonarjs/no-nested-conditional": {
-      "count": 3
+      "count": 1
     }
   },
   "src/editor/dom.ts": {
@@ -406,10 +397,7 @@
   },
   "src/editor/files.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 11
-    },
-    "complexity": {
-      "count": 1
+      "count": 10
     },
     "sonarjs/no-nested-conditional": {
       "count": 3
@@ -449,9 +437,6 @@
     }
   },
   "src/editor/installDrag.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "complexity": {
       "count": 2
     },
@@ -506,7 +491,7 @@
   },
   "src/editor/kitPanel.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 10
+      "count": 8
     },
     "sonarjs/no-dead-store": {
       "count": 1
@@ -520,19 +505,10 @@
   },
   "src/editor/mixerPanel.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 25
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 2
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
+      "count": 21
     },
     "sonarjs/no-nested-conditional": {
-      "count": 15
+      "count": 2
     }
   },
   "src/editor/modulation.ts": {
@@ -553,14 +529,8 @@
     "sonarjs/cognitive-complexity": {
       "count": 1
     },
-    "sonarjs/no-dead-store": {
-      "count": 1
-    },
     "sonarjs/no-nested-conditional": {
       "count": 12
-    },
-    "sonarjs/no-unused-vars": {
-      "count": 1
     }
   },
   "src/editor/patchActions.ts": {
@@ -643,7 +613,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 6
+      "count": 5
     }
   },
   "src/editor/scratchpad.ts": {
@@ -665,13 +635,13 @@
       "count": 1
     },
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/no-empty-collection": {
       "count": 3
     },
     "sonarjs/no-nested-conditional": {
-      "count": 15
+      "count": 6
     }
   },
   "src/editor/state.ts": {
@@ -754,7 +724,7 @@
       "count": 4
     },
     "sonarjs/no-nested-conditional": {
-      "count": 4
+      "count": 2
     },
     "sonarjs/unused-import": {
       "count": 1
@@ -877,7 +847,7 @@
   },
   "src/library/listen.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 7
     },
     "complexity": {
       "count": 2
@@ -906,9 +876,6 @@
     },
     "sonarjs/cognitive-complexity": {
       "count": 2
-    },
-    "sonarjs/concise-regex": {
-      "count": 1
     },
     "sonarjs/no-nested-conditional": {
       "count": 1
@@ -1121,7 +1088,7 @@
   },
   "src/sequencing/automation.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 26
+      "count": 25
     },
     "complexity": {
       "count": 3
@@ -1151,7 +1118,7 @@
   },
   "src/sequencing/midi.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 10
     },
     "complexity": {
       "count": 1
@@ -1281,7 +1248,7 @@
   },
   "src/views/desk.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 50
+      "count": 49
     },
     "complexity": {
       "count": 3
@@ -1293,7 +1260,7 @@
       "count": 1
     },
     "sonarjs/cognitive-complexity": {
-      "count": 3
+      "count": 2
     },
     "sonarjs/no-nested-conditional": {
       "count": 2
@@ -1333,19 +1300,19 @@
       "count": 39
     },
     "complexity": {
-      "count": 4
+      "count": 3
     },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 3
+      "count": 2
     },
     "sonarjs/cognitive-complexity": {
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 4
+      "count": 3
     }
   },
   "src/views/mappingUi.ts": {
@@ -1379,24 +1346,24 @@
       "count": 1
     },
     "sonarjs/unused-import": {
-      "count": 5
+      "count": 1
     }
   },
   "src/views/patternStrip.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 26
+      "count": 18
     },
     "complexity": {
-      "count": 6
+      "count": 4
     },
     "max-lines-per-function": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/cognitive-complexity": {
-      "count": 3
+      "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 5
+      "count": 3
     }
   },
   "src/views/pianoRoll.ts": {
@@ -1476,13 +1443,13 @@
       "count": 2
     },
     "sonarjs/cognitive-complexity": {
-      "count": 3
+      "count": 2
     },
     "sonarjs/no-dead-store": {
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 5
+      "count": 3
     },
     "sonarjs/no-unused-vars": {
       "count": 1
@@ -1502,7 +1469,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 5
+      "count": 3
     }
   },
   "tests/arrangement.test.ts": {

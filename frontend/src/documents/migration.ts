@@ -4,7 +4,7 @@ import { make, types } from "../modules/modules";
 // Only reserved output paths changed names. Keep module labels and free text intact.
 export const canonicalSource = (path: string) =>
   typeof path === "string"
-    ? path.replace(/^(note|pad[0-9]+|mainHeld)\.Onset$/, "$1.Trigger")
+    ? path.replace(/^(note|pad[0-9]+|mainHeld|inst[2-4]Held)\.Onset$/, "$1.Trigger")
     : path;
 
 export function migrateSources(track: any) {

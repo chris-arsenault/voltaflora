@@ -3,12 +3,12 @@ import { studioState } from "./state";
 import { rack } from "./rack";
 import { paint } from "./animation";
 import { checkpoint, sync, update } from "./history";
-import { active, param, val, node } from "./selection";
+import { active, targetGraph, param, val, node } from "./selection";
 import { $, pad, toast } from "./dom";
 import { clamp, norm } from "../modules/modules";
 import { setKnob } from "./patchActions";
 import { anchorAutomation } from "../sequencing/automation";
-import { expand } from "../sequencing/patterns";
+import { resizeSong } from "../sequencing/patterns";
 import { count, ticks } from "../sequencing/rhythm";
 import type { DrumRow } from "../engine/model";
 import { scratchLoad, patterns, notesFor } from "./scratchpad";
@@ -28,6 +28,20 @@ export function installControls() {
     if (t.id === "laneSource") {
       studioState.laneSource = t.value;
       studioState.chosen = "";
+      rack();
+      paint();
+      return;
+    }
+    if (t.id === "instTitle") {
+      const value = t.value.trim();
+      if (!value || value === t.defaultValue) {
+        t.value = t.defaultValue;
+        return;
+      }
+      checkpoint();
+      active().name = active().label = value;
+      t.value = t.defaultValue = value;
+      sync();
       rack();
       paint();
       return;
@@ -109,8 +123,11 @@ export function installControls() {
     if (["beats", "unit"].includes(t.id)) {
       update(() => {
         anchorAutomation(studioState.g);
-        studioState.g.meter[t.id === "beats" ? 0 : 1] = +t.value;
-        expand(studioState.g);
+        const bit = t.id === "beats" ? 0 : 1;
+        const valNum = +t.value;
+        studioState.g.meter[bit] = valNum;
+        for (const layer of studioState.g.layers || []) layer.meter[bit] = valNum;
+        resizeSong(studioState.g, studioState.g.bars);
       });
       if (
         studioState.g.notes[1].some((n) => n[0] >= count(studioState.g)) ||
@@ -145,7 +162,7 @@ export function installControls() {
     }
     if (t.dataset.field && t.type !== "range") {
       const k = t.dataset.field,
-        m = active().mods[+t.closest<HTMLElement>(".lane")!.dataset.mod!];
+        m = targetGraph().mods[+t.closest<HTMLElement>(".lane")!.dataset.mod!];
       let value: string | number = t.value;
       if (k === "curve" && value === "drawn") return;
       if (t.type === "number") {
@@ -195,11 +212,12 @@ export function installControls() {
       sync();
     }
     if (t.dataset.field === "depth") {
-      active().mods[+t.closest<HTMLElement>(".lane")!.dataset.mod!].depth = +t.value / 100;
+      const modList = targetGraph().mods;
+      modList[+t.closest<HTMLElement>(".lane")!.dataset.mod!].depth = +t.value / 100;
       t.nextElementSibling!.textContent = t.value + "%";
       $("#routeDepth").textContent = t.value + "%";
       sync();
-      const key = active().mods[+t.closest<HTMLElement>(".lane")!.dataset.mod!].dest,
+      const key = modList[+t.closest<HTMLElement>(".lane")!.dataset.mod!].dest,
         el = $('[data-knob="' + key + '"]');
       if (el) el.outerHTML = knob(node(key.split(".")[0]), key.split(".")[1]);
       refreshDepths();

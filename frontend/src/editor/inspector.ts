@@ -1,4 +1,4 @@
-import { active, view, wireColor, nice, cname } from "./selection";
+import { resolveEdge, viewFor, wireColor, nice, cname } from "./selection";
 import { studioState } from "./state";
 import { ports, clamp } from "../modules/modules";
 import { choose, insertOnCable } from "./patchActions";
@@ -13,16 +13,17 @@ import { update } from "./history";
 import { lockDefaults } from "../documents/validation";
 import { insertMenu } from "./patchEdit";
 
-export function inspectCable(index: number, e: any) {
-  const graph = active(),
+export function inspectCable(rawIndex: number, e: any) {
+  const { graph, index, offset } = resolveEdge(rawIndex),
+    graphView = viewFor(graph),
     edge = graph.wires[index];
   if (!edge || studioState.drag) return;
   const [s, t] = edge,
-    type = ports(view(), "outputs")[s];
+    type = ports(graphView, "outputs")[s];
   studioState.cableMenu?.hidePopover();
   if (studioState.chosen) choose("");
   const anchor =
-    $('.wire[data-edge="' + index + '"]') ||
+    $('.wire[data-edge="' + rawIndex + '"]') ||
     (e.target as HTMLElement).closest<HTMLElement>(".jack") ||
     $('[data-port="' + t + '"]');
   const menu = document.createElement("div");
@@ -32,10 +33,10 @@ export function inspectCable(index: number, e: any) {
   menu.setAttribute("aria-label", "Cable modulation and routing");
   menu.style.setProperty("--tint", wireColor(s));
   drawHint(menu, cableInfo(s, t, type));
-  const release = watchCable(menu, index);
+  const release = watchCable(menu, rawIndex);
   const mapping = document.createElement("div");
   mapping.className = "cableMap";
-  const options = branches(view(), s, t, uid);
+  const options = branches(graphView, s, t, uid);
   menu.append(mapping);
   const close = () => menu.hidePopover();
   const button = (parent: any, label: string, fn: any, cls = "") => {
@@ -44,7 +45,7 @@ export function inspectCable(index: number, e: any) {
     b.className = cls;
     b.onclick = () => {
       close();
-      if (active() === graph && graph.wires.includes(edge)) fn();
+      if (graph.wires.includes(edge)) fn();
     };
     parent.append(b);
     return b;
@@ -53,13 +54,14 @@ export function inspectCable(index: number, e: any) {
     const picker = document.createElement("div");
     picker.className = "strandPick";
     menu.insertBefore(picker, menu.firstChild);
-    for (const j of anchor.dataset.ribbon.split(",").map(Number)) {
-      const key = graph.wires[j][0];
+    for (const rawJ of anchor.dataset.ribbon.split(",").map(Number)) {
+      const localJ = rawJ - offset;
+      const key = graph.wires[localJ][0];
       const option = button(
         picker,
         key.split(".")[1],
-        () => inspectCable(j, e),
-        index === j ? "active" : "ghost"
+        () => inspectCable(rawJ, e),
+        rawIndex === rawJ ? "active" : "ghost"
       );
       option.style.color = wireColor(key);
     }
@@ -119,7 +121,7 @@ export function inspectCable(index: number, e: any) {
     }
     const dest = document.createElement("select");
     dest.ariaLabel = "Modulation destination";
-    for (const group of modulationTargets(withBranch(view(), s, branch), source, t)) {
+    for (const group of modulationTargets(withBranch(graphView, s, branch), source, t)) {
       if (group.id === branch.node?.id) continue;
       const el = document.createElement("optgroup");
       el.label = cname(group.id);
@@ -161,11 +163,12 @@ export function inspectCable(index: number, e: any) {
     );
   }
   controls();
-  const available = insertMenu(view(), index, uid);
+  const available = insertMenu(graphView, index, uid);
+  for (const choice of Object.values<Record<string, unknown>>(available)) choice.graph = graph;
   const insertButton = button(
     menu,
     "Insert module…",
-    () => insertOnCable(index, available),
+    () => insertOnCable(rawIndex, available),
     "insertCable"
   );
   if (!Object.keys(available).length) {
@@ -208,7 +211,7 @@ export function inspectCable(index: number, e: any) {
       (event) => event.stopPropagation();
   document.body.append(menu);
   studioState.cableMenu = menu;
-  highlightCable(index);
+  highlightCable(rawIndex);
   menu.showPopover();
   const r = anchor.getBoundingClientRect();
   const x = e.clientX || r.left + r.width / 2,

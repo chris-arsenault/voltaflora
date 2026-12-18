@@ -43,7 +43,8 @@ export function ringMarkup(
   outputs: any,
   color: (key: string) => string,
   nice: any,
-  esc: any
+  esc: any,
+  offset = 0
 ) {
   const indices: any[] = [];
   routes.forEach((m: Mapping, i: any) => {
@@ -67,7 +68,7 @@ export function ringMarkup(
           ["Right-click", "Edit mapping"],
         ],
       });
-      return `<g class="depthArc" role="slider" tabindex="0" aria-label="${esc(label)}" aria-valuemin="-100" aria-valuemax="100" data-depth="${index}" data-radius="${r}" data-type="${outputs[m.src]}" style="--route:${color(m.src)}" ${info}>
+      return `<g class="depthArc" role="slider" tabindex="0" aria-label="${esc(label)}" aria-valuemin="-100" aria-valuemax="100" data-depth="${index + offset}" data-radius="${r}" data-type="${outputs[m.src]}" style="--route:${color(m.src)}" ${info}>
    <path class="depthRange"/><path class="depthHit" stroke-width="${indices.length === 1 ? 8 : spacing}"/>
    <g class="depthEnd"><circle r="2.3"/><circle class="endHit" r="${indices.length === 1 ? 4.5 : 2.2}"/></g>
    <path class="depthLive"/><circle class="depthDot" r="1.8"/></g>`;
@@ -96,7 +97,13 @@ export function motion(group: any, base: any, delta: any) {
 
 // A transient, non-interactive layer. All geometry is relative to the
 // rack so the overlay follows scrolling without altering the layout.
-export function routeOverlay(rack: any, routes: any, focus: any, color: (key: string) => string) {
+export function routeOverlay(
+  rack: any,
+  routes: any,
+  focus: any,
+  color: (key: string) => string,
+  offset = 0
+) {
   if (!rack) return;
   rack.querySelector(".modLinks")?.remove();
   for (const el of rack.querySelectorAll(".modTarget,.modSource,.modFocus"))
@@ -110,7 +117,8 @@ export function routeOverlay(rack: any, routes: any, focus: any, color: (key: st
   const box = rack.getBoundingClientRect(),
     paths = [];
   for (const [i, m] of routes.entries()) {
-    if (arc != null && i !== +arc) continue;
+    const depthIdx = i + offset;
+    if (arc != null && depthIdx !== +arc) continue;
     if (dest ? m.dest !== dest : m.src !== src && m.via !== src) continue;
     const control = rack.querySelector('[data-knob="' + m.dest + '"]');
     const target = control || rack.querySelector('[data-id="' + m.dest.split(".")[0] + '"]');
@@ -119,7 +127,7 @@ export function routeOverlay(rack: any, routes: any, focus: any, color: (key: st
     const u = b.left - box.x + b.width / 2,
       v = b.bottom - box.y - 2;
     target.classList.add("modTarget");
-    control?.querySelector('[data-depth="' + i + '"]')?.classList.add("modFocus");
+    control?.querySelector('[data-depth="' + depthIdx + '"]')?.classList.add("modFocus");
     for (const key of [m.src, m.via]) {
       if (!key || (src && src !== key)) continue;
       const source = rack.querySelector('[data-port="' + key + '"]');

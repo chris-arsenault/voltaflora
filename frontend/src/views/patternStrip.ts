@@ -2,52 +2,25 @@ import type { Session } from "../engine/model";
 import { help } from "../components/hints";
 import { count } from "../sequencing/rhythm";
 import { clamp } from "../engine/values";
-import { assignPattern, numberAt, slots, resizeSong } from "../sequencing/patterns";
-import { drumNumber, assignDrum } from "../sequencing/drumPatterns";
+import { numberAt, slots } from "../sequencing/patterns";
+import { drumNumber } from "../sequencing/drumPatterns";
+import {
+  instrumentAt,
+  instrumentCount,
+  instrumentTracks,
+  MAX_INSTRUMENTS,
+} from "../library/multiInstrument";
+import { safe } from "./studio";
+import { placePattern, removeBar } from "./patternActions";
 
-// Clearing a slot only removes its reference. Pattern banks are reusable.
-function shorten(g: any, bars: any, removed?: any) {
-  if (g.loop) {
-    const [a, b] = g.loop.map((x: any) =>
-      Math.min(bars, x - (removed != null && x > removed ? 1 : 0))
-    );
-    if (a >= b || (!a && b === bars)) delete g.loop;
-    else g.loop = [a, b];
-  }
-  resizeSong(g, bars);
-}
-export function placePattern(g: Session, i: any, n: any, beat: any) {
-  if (!n && i >= g.bars) return;
-  const clip = g.clip;
-  if (i >= g.bars) {
-    // A new column has a rest on the other row. Repeat is the explicit
-    // operation that copies both rows.
-    const start = g.bars;
-    for (let j = start; j <= i; j++) {
-      assignDrum(g, j, 0);
-      assignPattern(g, j, 0);
-    }
-  }
-  if (beat) assignDrum(g, i, n);
-  else assignPattern(g, i, n);
-  if (beat || !n) g.clip = clip;
-  if (!n && i === g.bars - 1) {
-    let end = g.bars;
-    while (end > 1 && !numberAt(g, end - 1) && !drumNumber(g, end - 1)) end--;
-    shorten(g, end);
-  }
-}
-export function removeBar(g: Session, i: number) {
-  if (g.bars <= 1 || i < 0 || i >= g.bars) return;
-  // Materialize implicit sequences before shifting either row.
-  const clip = g.clip;
-  assignPattern(g, i, numberAt(g, i));
-  assignDrum(g, i, drumNumber(g, i));
-  g.clip = clip;
-  g.patterns.order.splice(i, 1);
-  g.drumPatterns.order.splice(i, 1);
-  shorten(g, g.bars - 1, i);
-}
+export { placePattern, removeBar };
+
+const ROW_PALETTES = [
+  "--ink:#99ebbe;--tile:#273a33;--edge:#3d554a",
+  "--ink:#86ccff;--tile:#233341;--edge:#395268",
+  "--ink:#d6a7ff;--tile:#312840;--edge:#4c3c63",
+  "--ink:#ffd089;--tile:#3d3324;--edge:#5c4b34",
+];
 
 const defaultSequence = () => ({
   bar: 0,
@@ -84,79 +57,116 @@ const glyphs: Record<string, any> = {
 };
 const glyph = (key: string) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${glyphs[key]}"/></svg>`;
-export function patternStrip(g: Session, page: any, notePage = page) {
+
+function patternCellState(inRange: boolean, n: number, linked: boolean): string {
+  if (!inRange) return "unused";
+  if (!n) return "rest";
+  return linked ? "linked" : "";
+}
+
+function renderPatternCell(
+  g: Session,
+  rowTrack: Session | null,
+  name: string,
+  rowIdx: number,
+  isRowActive: boolean,
+  selectedPattern: number,
+  i: number
+): string {
+  const isDrum = rowTrack === null,
+    inRange = i < g.bars;
+  const n = !inRange ? 0 : isDrum ? drumNumber(g, i) : numberAt(rowTrack, i);
+  const suffix = !inRange ? " · extend" : n ? " · pattern " + n : " · rest";
+  const title = safe(name) + " · bar " + (i + 1) + suffix;
+  const current = sequence.bar === i && isRowActive;
+  const state = patternCellState(inRange, n, selectedPattern === n && isRowActive);
+  const arrows = current
+    ? '<i title="Next pattern" data-dir="1">▴</i><i title="Previous pattern" data-dir="-1">▾</i>'
+    : "";
+  return `<button class="patternCell ${state}" data-bar="${i}" data-drums="${Number(isDrum)}" data-inst="${rowIdx}" title="${title} · Shift-click to clear" aria-label="${title}" aria-pressed="${current}"><b>${inRange ? n : "·"}</b>${arrows}</button>`;
+}
+
+function renderPatternRow(
+  g: Session,
+  rowTrack: Session | null,
+  name: string,
+  rowIdx: number,
+  isRowActive: boolean,
+  selectedPattern: number
+): string {
+  const isDrum = rowTrack === null;
+  const palette = isDrum ? "" : ` style="${ROW_PALETTES[rowIdx] ?? ROW_PALETTES[0]}"`;
+  const cellsHtml = indices
+    .map((i) => renderPatternCell(g, rowTrack, name, rowIdx, isRowActive, selectedPattern, i))
+    .join("");
+  return `<div class="patternCells ${isDrum ? "drums" : ""}"${palette}>${cellsHtml}</div>`;
+}
+
+function renderRowLabel(tr: Session, idx: number, multi: boolean, selected: boolean): string {
+  const label = multi ? "Inst " + (idx + 1) : "Instrument";
+  const palette = ROW_PALETTES[idx] ?? ROW_PALETTES[0];
+  const muteBtns =
+    `<button type="button" class="seqFlag ${tr.muted ? "active" : ""}" data-do="muteInst:${idx}" title="Mute ${safe(tr.name)}" aria-label="Mute ${safe(tr.name)}" aria-pressed="${Boolean(tr.muted)}">M</button>` +
+    `<button type="button" class="seqFlag ${tr.solo ? "active" : ""}" data-do="soloInst:${idx}" title="Solo ${safe(tr.name)}" aria-label="Solo ${safe(tr.name)}" aria-pressed="${Boolean(tr.solo)}">S</button>`;
+  return `<div class="seqRowHead" style="${palette}"><button data-seq="notes" data-inst="${idx}" title="${safe(tr.name)}" aria-label="Open ${safe(label)} pattern" aria-pressed="${selected}">${label}</button>${muteBtns}</div>`;
+}
+
+export function patternStrip(g: Session, page: any, _notePage = page, activeInst = 0) {
+  const tracks = instrumentTracks(g);
+  const count = tracks.length;
+  const multi = count > 1;
+  const clampedInst = Math.max(0, Math.min(activeInst, count - 1));
+  const curTrack = tracks[clampedInst];
   const { bar, follow } = sequence,
     focus = sequence.focus && page !== "Automation",
     drums = page === "Drums";
-  const p = drums ? drumNumber(g, bar) : numberAt(g, bar);
+  const p = drums ? drumNumber(g, bar) : numberAt(curTrack, bar);
   const full = !drums && !focus,
     editor = "roll";
-  const track = drums ? "drum" : "instrument",
+  const trackKind = drums ? "drum" : "instrument",
     where = "Bar " + (bar + 1);
   const copy = p ? "Duplicate" : "New pattern";
   const view = full ? "Single bar" : "Full " + editor;
-  const row = (name: string, isDrum: any) =>
-    '<div class="patternCells ' +
-    (isDrum ? "drums" : "") +
-    '">' +
-    indices
-      .map((i) => {
-        const n = i >= g.bars ? 0 : isDrum ? drumNumber(g, i) : numberAt(g, i);
-        const title =
-          name +
-          " · bar " +
-          (i + 1) +
-          (i >= g.bars ? " · extend" : n ? " · pattern " + n : " · rest");
-        const active = drums === isDrum && (drums || focus);
-        const current = bar === i && active;
-        return (
-          '<button class="patternCell ' +
-          (i >= g.bars ? "unused" : !n ? "rest" : p === n && active ? "linked" : "") +
-          '" data-bar="' +
-          i +
-          '" data-drums="' +
-          Number(isDrum) +
-          '" title="' +
-          title +
-          ' · Shift-click to clear" aria-label="' +
-          title +
-          '" aria-pressed="' +
-          current +
-          '"><b>' +
-          (i < g.bars ? n : "·") +
-          "</b>" +
-          (current
-            ? '<i title="Next pattern" data-dir="1">▴</i><i title="Previous pattern" data-dir="-1">▾</i>'
-            : "") +
-          "</button>"
-        );
-      })
-      .join("") +
-    "</div>";
+  const addBtn =
+    count < MAX_INSTRUMENTS
+      ? `<button type="button" class="seqAddInst" data-do="addInst" title="Add instrument (${count}/${MAX_INSTRUMENTS})" aria-label="Add instrument">+</button>`
+      : "";
+  const instLabels = tracks
+    .map((tr, idx) =>
+      renderRowLabel(tr, idx, multi, !drums && page !== "Automation" && idx === clampedInst)
+    )
+    .join("");
+  const instRows = tracks
+    .map((tr, idx) =>
+      renderPatternRow(
+        g,
+        tr,
+        multi ? "Inst " + (idx + 1) : "Instrument",
+        idx,
+        !drums && focus && idx === clampedInst,
+        p
+      )
+    )
+    .join("");
+  const drumRow = renderPatternRow(g, null, "Drums", -1, drums, p);
   const choices = [0, ...indices.map((i) => i + 1)]
     .map(
       (n) =>
-        '<option value="' +
-        n +
-        '" ' +
-        (n === p ? "selected" : "") +
-        ">" +
-        (n ? "Pattern " + n : "0 · Rest") +
-        "</option>"
+        `<option value="${n}" ${n === p ? "selected" : ""}>${n ? "Pattern " + n : "0 · Rest"}</option>`
     )
     .join("");
-  return `<div class="prPatterns">
-   <div class="seqLabel"><span>Patterns</span><button data-seq="notes" aria-label="Open instrument pattern" aria-pressed="${!drums && page !== "Automation"}">Instrument</button><button data-seq="drums" aria-label="Open drum pattern" aria-pressed="${drums}">Drums</button><small>Loop</small></div>
+  return `<div class="prPatterns ${multi ? "multiRows" : ""}" style="--seq-rows:${count + 1}">
+   <div class="seqLabel"><span class="seqHeader">Patterns${addBtn}</span>${instLabels}<button data-seq="drums" aria-label="Open drum pattern" aria-pressed="${drums}">Drums</button><small>Loop</small></div>
    <div class="patternWindow"><div class="sequence">
-     <div class="seqNumbers">${indices.map((i) => (i < g.bars && g.bars > 1 ? `<button data-remove="${i}" title="Remove bar ${i + 1} from both rows" aria-label="Remove bar ${i + 1} from both rows">${i + 1}</button>` : "<span>" + (i + 1) + "</span>")).join("")}</div>
-     ${row("Instrument", false)}${row("Drums", true)}
+     <div class="seqNumbers">${indices.map((i) => (i < g.bars && g.bars > 1 ? `<button data-remove="${i}" title="Remove bar ${i + 1} from all rows" aria-label="Remove bar ${i + 1} from all rows">${i + 1}</button>` : "<span>" + (i + 1) + "</span>")).join("")}</div>
+     ${instRows}${drumRow}
      <div class="patternLoop" title="Drag ends to set the loop. Double-click to reset."><div style="${loopStyle(playbackSequence(g).loop || [0, g.bars])}"><i data-handle="left"></i><i data-handle="right"></i></div></div>
      <div class="patternNeedle" hidden></div>
    </div>
    </div><div class="seqTools">
-    <div class="seqPick"><small>${where}</small><select aria-label="Pattern for bar ${bar + 1}" title="Assign ${track} pattern to bar ${bar + 1}">${choices}</select><button data-seq="clear" ${help({ title: "Clear pattern", body: "Leave a rest in this cell. The pattern stays available for reuse.", gestures: [["Shift-click", "Clear any cell"]] })} aria-label="Clear selected pattern" ${p ? "" : "disabled"}>${glyph("clear")}</button></div>
-    <button aria-label="${copy}" data-seq="unique" ${help({ title: copy + " · " + where, body: p ? "Give this " + track + " pattern a new number in this bar. Edits to the copy leave other bars unchanged." : "Start a blank " + track + " pattern here." })}>${glyph("copy")}${copy}</button>
-    <button data-seq="loop" aria-pressed="${sequence.isolate}" ${help({ title: sequence.isolate ? "Restore sequence loop" : "Loop one bar", body: sequence.isolate ? "Bar " + (bar + 1) + " repeats both rows. Select another bar to move the loop, or turn this off to restore your previous range." : "Repeat the selected bar of instrument and drums together. In full view, loop the bar at the playhead." })}>${glyph("loop")}Loop bar</button>
+    <div class="seqPick"><small>${where}</small><select aria-label="Pattern for bar ${bar + 1}" title="Assign ${trackKind} pattern to bar ${bar + 1}">${choices}</select><button data-seq="clear" ${help({ title: "Clear pattern", body: "Leave a rest in this cell. The pattern stays available for reuse.", gestures: [["Shift-click", "Clear any cell"]] })} aria-label="Clear selected pattern" ${p ? "" : "disabled"}>${glyph("clear")}</button></div>
+    <button aria-label="${copy}" data-seq="unique" ${help({ title: copy + " · " + where, body: p ? "Give this " + trackKind + " pattern a new number in this bar. Edits to the copy leave other bars unchanged." : "Start a blank " + trackKind + " pattern here." })}>${glyph("copy")}${copy}</button>
+    <button data-seq="loop" aria-pressed="${sequence.isolate}" ${help({ title: sequence.isolate ? "Restore sequence loop" : "Loop one bar", body: sequence.isolate ? "Bar " + (bar + 1) + " repeats all rows. Select another bar to move the loop, or turn this off to restore your previous range." : "Repeat the selected bar of instruments and drums together. In full view, loop the bar at the playhead." })}>${glyph("loop")}Loop bar</button>
     <button aria-label="${view}" data-seq="all" ${help({ title: view, body: full ? "Focus the " + editor + " on bar " + (bar + 1) + "." : "Show every instrument bar together in the piano roll. The playback loop stays the same." })}>${glyph(full ? "bar" : "full")}${view}</button>
     <button data-seq="follow" aria-pressed="${follow}" ${help({ title: "Follow playback", body: "In single-bar view, open each bar as it plays. Turn off to keep editing the same bar." })}>${glyph("follow")}Follow</button>
    </div>
@@ -166,10 +176,15 @@ export function patternStrip(g: Session, page: any, notePage = page) {
 export function bindSequence(api: any, state: any, busy: any) {
   const { g, root, writeNotes, seek, mode } = api,
     { refresh, setCursor, choose } = state;
+  const activeInst = () => Math.max(0, Math.min(api.activeInstrument ?? 0, instrumentCount(g) - 1));
+  const currentRowTarget = (): boolean | number => (state.page === "Drums" ? true : activeInst());
+  const rowNumberAt = (target: boolean | number, barIdx: number): number =>
+    target === true ? drumNumber(g, barIdx) : numberAt(instrumentAt(g, Number(target)), barIdx);
   const drums = state.page === "Drums",
     focused = () => drums || (state.page !== "Automation" && sequence.focus);
   const strip = root.querySelector(".prPatterns"),
     cells = strip.querySelectorAll("[data-bar]");
+  const totalRows = instrumentCount(g) + 1;
   const track = strip.querySelector(".patternLoop"),
     region = track.firstElementChild;
   const needle = strip.querySelector(".patternNeedle");
@@ -188,17 +203,22 @@ export function bindSequence(api: any, state: any, busy: any) {
     if (jump && sequence.isolate) api.syncLoop();
     else if (jump && !mode && (!api.isPlaying() || sequence.follow)) seek(i / g.bars);
   };
-  function select(i: any, beat = drums) {
-    if (i >= g.bars) return assign(i, (beat ? drumNumber : numberAt)(g, sequence.bar) || 1, beat);
-    state.openTrack(beat);
+  function switchRow(target: boolean | number) {
+    const isDrum = target === true;
+    if (!isDrum && api.setActiveInstrument) api.setActiveInstrument(Number(target));
+    state.openTrack(isDrum);
+  }
+  function select(i: any, target: boolean | number = currentRowTarget()) {
+    if (i >= g.bars) return assign(i, rowNumberAt(target, sequence.bar) || 1, target);
+    switchRow(target);
     focus(i);
     refresh();
   }
-  function assign(i: any, n: any, beat = drums) {
+  function assign(i: any, n: any, target: boolean | number = currentRowTarget()) {
     writeNotes(() => {
-      placePattern(g, i, n, beat);
+      placePattern(g, i, n, target);
       i = Math.min(i, g.bars - 1);
-      state.openTrack(beat);
+      switchRow(target);
       focus(i);
     });
   }
@@ -211,10 +231,11 @@ export function bindSequence(api: any, state: any, busy: any) {
     refresh();
   }
   function change(dir: any) {
-    const n = (drums ? drumNumber : numberAt)(g, sequence.bar);
+    const n = rowNumberAt(currentRowTarget(), sequence.bar);
     assign(sequence.bar, (n + dir + slots + 1) % (slots + 1));
   }
   strip.onclick = (e: any) => {
+    if (e.target.closest("[data-do]")) return;
     const remove = e.target.closest("[data-remove]");
     if (remove)
       return writeNotes(() => {
@@ -224,23 +245,25 @@ export function bindSequence(api: any, state: any, busy: any) {
       });
     const cell = e.target.closest("[data-bar]");
     if (cell) {
-      if (e.shiftKey) return assign(+cell.dataset.bar, 0, !!+cell.dataset.drums);
+      const target: boolean | number = +cell.dataset.drums ? true : +cell.dataset.inst;
+      if (e.shiftKey) return assign(+cell.dataset.bar, 0, target);
       const dir = +e.target.dataset.dir;
       if (dir) return change(dir);
-      return select(+cell.dataset.bar, !!+cell.dataset.drums);
+      return select(+cell.dataset.bar, target);
     }
-    switch (e.target.closest("[data-seq]")?.dataset.seq) {
+    const seqBtn = e.target.closest("[data-seq]");
+    switch (seqBtn?.dataset.seq) {
       case "clear":
         assign(sequence.bar, 0);
         break;
       case "notes":
-        select(sequence.bar, false);
+        select(sequence.bar, +(seqBtn.dataset.inst ?? activeInst()));
         break;
       case "drums":
         select(sequence.bar, true);
         break;
       case "all":
-        if (!drums && !sequence.focus) return select(sequence.bar, false);
+        if (!drums && !sequence.focus) return select(sequence.bar, activeInst());
         state.openTrack(false);
         sequence.focus = false;
         refresh();
@@ -258,6 +281,10 @@ export function bindSequence(api: any, state: any, busy: any) {
     }
   };
   strip.onchange = (e: any) => assign(sequence.bar, +e.target.value);
+  function markPlayingColumn(col: number, add: boolean) {
+    if (col < 0) return;
+    for (let r = 0; r < totalRows; r++) cells[r * slots + col]?.classList.toggle("playing", add);
+  }
   function setLoop([a, b]: any) {
     sequence.isolate = false;
     writeNotes(() => {
@@ -326,11 +353,9 @@ export function bindSequence(api: any, state: any, busy: any) {
       needle.hidden = !playing;
       needle.style.left = (100 * t) / slots + "%";
       if (previous !== (playing ? i : -1)) {
-        for (const n of [0, slots])
-          if (previous >= 0) cells[n + previous]?.classList.remove("playing");
+        markPlayingColumn(previous, false);
         previous = playing ? i : -1;
-        for (const n of [0, slots])
-          if (previous >= 0) cells[n + previous]?.classList.add("playing");
+        markPlayingColumn(previous, true);
       }
       if (
         playing &&

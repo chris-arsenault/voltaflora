@@ -1,6 +1,7 @@
 import type { Patch, ModuleNode } from "../engine/model";
 import { shape, lfoValue, cycles, syncNames } from "../modules/synthesis";
 import { clamp, types, actual } from "../modules/modules";
+import { isConsoleNode } from "../library/instrumentRack";
 export const safe = (x: any) =>
   String(x)
     .replaceAll("&", "&amp;")
@@ -96,6 +97,7 @@ export function mutation(g: Patch, amount: number, btn: any) {
     slide("Variation %", "variation", amount, 1, 100) +
     '<p>Checked controls stay fixed. Output gain and tuning start locked. Automation and cables stay intact.</p><div class="locklist">' +
     g.nodes
+      .filter((n: ModuleNode) => !isConsoleNode(n) && Object.keys(n.p).length > 0)
       .map(
         (n: ModuleNode) =>
           '<div class="row wrap"><strong>' +
@@ -141,21 +143,23 @@ export function mutation(g: Patch, amount: number, btn: any) {
     "</div>"
   );
 }
+function randomDelta(dist: string | undefined, random: () => number): number {
+  if (dist === "Bell") return ((random() + random() + random()) * 2) / 3 - 1;
+  if (dist === "Down") return -random();
+  if (dist === "Up") return random();
+  return random() * 2 - 1;
+}
+
 export function randomize(g: Patch, amount: number, random = Math.random) {
-  for (const n of g.nodes)
+  for (const n of g.nodes) {
+    if (isConsoleNode(n)) continue;
     for (const k in n.p) {
       if (g.locks.includes(n.id + "." + k)) continue;
       const [lo, hi] = g.limits?.[n.id + "." + k] ?? [0, 100];
-      const delta =
-        g.distribution === "Bell"
-          ? ((random() + random() + random()) * 2) / 3 - 1
-          : g.distribution === "Down"
-            ? -random()
-            : g.distribution === "Up"
-              ? random()
-              : random() * 2 - 1;
+      const delta = randomDelta(g.distribution, random);
       n.p[k] = clamp(n.p[k] + (delta * amount) / 100, lo / 100, hi / 100);
     }
+  }
 }
 export function coord(i: number) {
   const a = 2.399963 * i,

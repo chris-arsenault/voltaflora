@@ -3,7 +3,7 @@ import { rack } from "./rack";
 import { paint } from "./animation";
 import { studioState } from "./state";
 import { toast } from "./dom";
-import { active, view } from "./selection";
+import { active, targetGraph, viewFor } from "./selection";
 import { update } from "./history";
 import { count } from "../sequencing/rhythm";
 import { showAutomation } from "../views/desk";
@@ -11,7 +11,7 @@ import { draw } from "./draw";
 import { mods } from "./routes";
 import { ports, clamp } from "../modules/modules";
 import { domains } from "../engine/bindings";
-import type { Mapping } from "../engine/model";
+import type { Mapping, Session } from "../engine/model";
 import { resolve } from "../engine/voices";
 import { composer } from "./scratchpad";
 import type { Command } from "./installActions";
@@ -24,15 +24,26 @@ function handleDisarm() {
 function handleAutomate() {
   if (studioState.mode && studioState.focusPad !== null)
     return toast("Turn off Scratchpad to automate the drum rack.");
-  const rack = active();
+  const rack = targetGraph();
   update(
-    () =>
+    () => {
+      if (rack === studioState.g) {
+        studioState.focusPad = null;
+        studioState.activeInstrument = 0;
+      } else {
+        const layerIdx = studioState.g.layers.indexOf(rack as Session);
+        if (layerIdx >= 0) {
+          studioState.focusPad = null;
+          studioState.activeInstrument = layerIdx + 1;
+        }
+      }
       ensureLane(
         rack,
         studioState.mode,
         studioState.target,
         count(studioState.g) * (studioState.mode ? 1 : studioState.g.bars)
-      ),
+      );
+    },
     () => {
       showAutomation();
       studioState.tab = "Composer";
@@ -50,16 +61,18 @@ function handlePickRoute({ index }: Command) {
 }
 
 function handleAddmod() {
-  const dest = studioState.target || Object.keys(ports(view(), "params"))[0];
+  const graph = targetGraph(),
+    v = viewFor(graph);
+  const dest = studioState.target || Object.keys(ports(v, "params"))[0];
   if (!dest) {
     toast("Add a module first");
     return;
   }
-  const src = Object.keys(ports(view(), "outputs")).find((k) => {
-    if (domains[ports(view(), "outputs")[k]].structured) return false;
-    if (active().mods.some((m: Mapping) => m.dest === dest && m.src === k)) return false;
+  const src = Object.keys(ports(v, "outputs")).find((k) => {
+    if (domains[ports(v, "outputs")[k]].structured) return false;
+    if (graph.mods.some((m: Mapping) => m.dest === dest && m.src === k)) return false;
     try {
-      resolve({ ...view(), mods: active().mods.concat({ src: k, dest }) });
+      resolve({ ...v, mods: graph.mods.concat({ src: k, dest, depth: 0.2, curve: 1 }) });
       return true;
     } catch {
       return false;
@@ -69,12 +82,12 @@ function handleAddmod() {
     toast("No unused compatible source. Add a shared source or change scope.");
     return;
   }
-  update(() => active().mods.push({ src, dest, depth: 0.2, curve: 1 }));
-  mods(studioState.target, active().mods.length - 1);
+  update(() => graph.mods.push({ src, dest, depth: 0.2, curve: 1 }));
+  mods(studioState.target, graph.mods.length - 1);
 }
 
 function handleRmMod({ index }: Command) {
-  update(() => active().mods.splice(index, 1));
+  update(() => targetGraph().mods.splice(index, 1));
   mods();
 }
 
@@ -84,7 +97,7 @@ function handleOctDown({ action }: Command) {
 }
 
 function handleSource() {
-  update(() => (studioState.g.clip = true));
+  update(() => ((active() as Session).clip = true));
 }
 export const routingCommands = {
   disarm: handleDisarm,

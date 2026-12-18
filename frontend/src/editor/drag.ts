@@ -1,5 +1,14 @@
 import { studioState } from "./state";
-import { active, view, node, wireColor, cname } from "./selection";
+import {
+  active,
+  graphForId,
+  resolveEdge,
+  targetGraph,
+  viewFor,
+  node,
+  wireColor,
+  cname,
+} from "./selection";
 import { clamp, ports } from "../modules/modules";
 import { domains, response } from "../engine/bindings";
 import { all, $ } from "./dom";
@@ -9,15 +18,25 @@ import { routeOverlay } from "../components/modRings";
 import { fixed } from "./mixerPanel";
 import { insertion } from "./patchEdit";
 import { update } from "./history";
+import type { ModuleNode } from "../engine/model";
 import { reorder } from "./rackLayout";
+
+function planCableInsertion(rawIndex: number, n: ModuleNode) {
+  const modGraph = graphForId(n.id);
+  const { graph: cordGraph, index: cordIdx } = resolveEdge(rawIndex);
+  if (cordGraph !== modGraph) return undefined;
+  const plan = insertion(viewFor(modGraph), cordIdx, n);
+  return plan ? Object.assign(plan, { graph: modGraph }) : undefined;
+}
 
 export function drawTransfer(e: any) {
   const { el, i } = studioState.drag,
-    m = active().mods[i],
+    graph = targetGraph(),
+    m = graph.mods[i],
     r = el.getBoundingClientRect();
   let x = clamp((((e.clientX - r.left) * 132) / r.width - 6) / 120),
     y = clamp((34 - ((e.clientY - r.top) * 68) / r.height) / 26, -1, 1);
-  const type = ports(view(), "outputs")[m.src];
+  const type = ports(viewFor(graph), "outputs")[m.src];
   const [lo, hi] = domains[type].range;
   x = clamp(Math.abs(response(lo + x * (hi - lo), type, { ...m, curve: 1, transfer: null })));
   const index = Math.round(x * 32),
@@ -68,7 +87,7 @@ export function dragModule(d: any, e: any) {
   d.card = card;
   d.badge.textContent = cname(d.n.id);
   if (i !== null) {
-    const ok = insertion(view(), i, d.n);
+    const ok = planCableInsertion(i, d.n);
     $('.wire[data-edge="' + i + '"]')?.classList.add(ok ? "dropYes" : "dropNo");
     d.badge.textContent = ok ? "Insert " + cname(d.n.id) : "Incompatible cable";
   } else if (
@@ -92,9 +111,9 @@ export function dropModule(d: any, e: any) {
     id = card?.dataset.id;
   endModuleDrag(d);
   if (!d.badge || node(n.id) !== n) return;
-  if (index != null) return applyInsertion(insertion(view(), index, n));
+  if (index != null) return applyInsertion(planCableInsertion(index, n));
   if (id && n.id !== id && node(id)?.section === n.section)
     update(() => {
-      reorder(active().nodes, visibleCards(card), n, node(id), d.after);
+      reorder(graphForId(n.id).nodes, visibleCards(card), n, node(id), d.after);
     });
 }

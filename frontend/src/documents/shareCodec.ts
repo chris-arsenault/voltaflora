@@ -41,14 +41,48 @@ function assertValidHeader(doc: Record<string, unknown>): ShareDocumentKind {
   return doc.kind as ShareDocumentKind;
 }
 
+interface ExtraInstrumentRecord {
+  patch: Patch;
+  bank?: string;
+  alternate?: Patch;
+}
+
+function writeExtraInstruments(w: ByteWriter, list: ExtraInstrumentRecord[]): void {
+  w.u8(list.length);
+  for (const item of list) {
+    const bankB = item.bank === "B";
+    const hasAlt = Boolean(item.alternate);
+    w.u8((bankB ? 1 : 0) | (hasAlt ? 2 : 0));
+    writePatch(w, item.patch);
+    if (hasAlt) writePatch(w, item.alternate!);
+  }
+}
+
+function readExtraInstruments(r: ByteReader): ExtraInstrumentRecord[] {
+  const count = r.u8();
+  if (count < 1 || count > 3) throw Error("Invalid extra instrument count");
+  const out: ExtraInstrumentRecord[] = [];
+  for (let i = 0; i < count; i++) {
+    const flags = r.u8();
+    const entry: ExtraInstrumentRecord = { patch: readPatch(r) };
+    if (flags & 1) entry.bank = "B";
+    if (flags & 2) entry.alternate = readPatch(r);
+    out.push(entry);
+  }
+  return out;
+}
+
 function writeProjectBody(w: ByteWriter, doc: Record<string, unknown>): void {
   const hasKit = Boolean(doc.kit);
   const hasAlt = Boolean(doc.alternate);
   const bankB = doc.bank === "B";
-  w.u8((bankB ? 1 : 0) | (hasKit ? 2 : 0) | (hasAlt ? 4 : 0));
+  const extraInsts = doc.instruments as ExtraInstrumentRecord[] | undefined;
+  const hasInsts = Boolean(extraInsts?.length);
+  w.u8((bankB ? 1 : 0) | (hasKit ? 2 : 0) | (hasAlt ? 4 : 0) | (hasInsts ? 8 : 0));
   w.norm16((doc.volume as number) ?? 0.64);
   writePatch(w, doc.patch as Patch);
   if (hasAlt) writePatch(w, doc.alternate as Patch);
+  if (hasInsts) writeExtraInstruments(w, extraInsts!);
   writeSketchPiece(w, doc.sketch as Record<string, unknown>);
   if (hasKit) writeKit(w, doc.kit as Record<string, unknown>);
 }
@@ -59,6 +93,7 @@ function readProjectBody(r: ByteReader, doc: Record<string, unknown>): void {
   doc.volume = r.norm16();
   doc.patch = readPatch(r);
   if (flags & 4) doc.alternate = readPatch(r);
+  if (flags & 8) doc.instruments = readExtraInstruments(r);
   doc.sketch = readSketchPiece(r);
   if (flags & 2) doc.kit = readKit(r);
 }

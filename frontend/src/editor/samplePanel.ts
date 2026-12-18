@@ -5,7 +5,8 @@ import { modal, dlg, btn, esc, pad, toast, all } from "./dom";
 import { browser } from "../components/soundBrowser";
 import type { ModuleNode } from "../engine/model";
 import { keyboard, makeMap } from "../views/mappingUi";
-import { active, cname, node } from "./selection";
+import { active, activeWorkletFocus, clampActiveInstrument, cname, node } from "./selection";
+import { instrumentCount } from "../library/multiInstrument";
 import { studioState } from "./state";
 import { confirmLoad } from "../components/loadConfirm";
 import { update, checkpoint } from "./history";
@@ -91,15 +92,18 @@ export function sampleTools(n: ModuleNode) {
   return `<div class="sampleTools">${btn("browseSample:" + n.id, "<span>" + esc(name) + "</span>", "layers", "sampleBrowse soft", "Browse samples")}${btn("wavFile:" + n.id, "", "folder", "soft", "Load audio files or drop onto sampler")}${btn("mapSample:" + n.id, "", "keys", "ghost", "Sample map and credits")}</div>${keyboard(n)}<div class="waveTools"><span></span>${btn("zoomOut:" + n.id, "−", "", "ghost", "Zoom out")}<output>1×</output>${btn("zoomIn:" + n.id, "+", "", "ghost", "Zoom in")}${btn("fit:" + n.id, "Fit", "", "ghost", "Show full sample")}</div>`;
 }
 
+function sampleDestinationLabel(index: unknown): string {
+  if (index === "sum") return "Kit bus";
+  if (Number.isInteger(index)) return "Drum pad " + pad(Number(index) + 1);
+  return instrumentCount(studioState.g) > 1
+    ? "Instrument " + (clampActiveInstrument() + 1)
+    : "Main instrument";
+}
+
 export function replaceSample(n: ModuleNode, sample: any, name: string) {
   const target = active(),
     index = studioState.focusPad;
-  const where =
-    index === "sum"
-      ? "Kit bus"
-      : Number.isInteger(index)
-        ? "Drum pad " + pad(Number(index) + 1)
-        : "Main instrument";
+  const where = sampleDestinationLabel(index);
   const current = typeof n.sample === "object" ? n.sample.name : sounds[n.sample ?? 0];
   confirmLoad({
     kind: "sample",
@@ -179,13 +183,13 @@ export function activeDisplay() {
   return (
     studioState.display.live &&
     studioState.display.mode === studioState.mode &&
-    studioState.liveFocus === (active() === studioState.g ? null : studioState.focusPad) &&
+    studioState.liveFocus === activeWorkletFocus() &&
     (studioState.run || studioState.display.preview)
   );
 }
 
 export function cursors(id: string) {
-  const focus = active() === studioState.g ? null : studioState.focusPad;
+  const focus = activeWorkletFocus();
   const heads = studioState.liveFocus === focus ? [...(studioState.liveHeads[id] || [])] : [];
   for (const a of studioState.auditions)
     if (a.i === focus) {

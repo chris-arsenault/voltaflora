@@ -1,4 +1,4 @@
-import { node, active, nice, param, wireColor } from "./selection";
+import { node, active, graphForId, resolveEdge, nice, param, wireColor } from "./selection";
 import { loadFiles } from "./samplePanel";
 import { update, checkpoint, sync } from "./history";
 import { visibleCards } from "./drag";
@@ -49,7 +49,7 @@ export function installKeys() {
         list = visibleCards(card);
       const right = e.key === "ArrowRight",
         next = list[list.indexOf(n) + (right ? 1 : -1)];
-      if (next) update(() => reorder(active().nodes, list, n, next, right));
+      if (next) update(() => reorder(graphForId(n.id).nodes, list, n, next, right));
       $('[data-id="' + n.id + '"] [data-move-module]')?.focus({ preventScroll: true });
       return;
     }
@@ -77,7 +77,8 @@ export function installKeys() {
     }
     if ((e.target as HTMLInputElement).matches(".depthArc")) {
       const arc = e.target as HTMLInputElement,
-        m = active().mods[+arc.dataset.depth!];
+        resolved = resolveEdge(+arc.dataset.depth!),
+        m = resolved.graph.mods[resolved.index];
       if (["Enter", "ContextMenu"].includes(e.key)) {
         e.preventDefault();
         return editRoute(arc);

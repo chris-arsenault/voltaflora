@@ -4,7 +4,8 @@ import { activeDisplay, cursors } from "./samplePanel";
 import { studioState } from "./state";
 import { windowOf, waveform } from "../samples/waveform";
 import { ready } from "../samples/sampleBanks";
-import { active, node, view, val, param } from "./selection";
+import { active, resolveEdge, targetGraph, viewFor, node, val, param } from "./selection";
+import { heldInstrumentIndex, isHeldPrefix } from "../engine/laneSignals";
 import { drawPanel, pitchLabel } from "../components/visualPanels";
 import { all, main, $, dlg } from "./dom";
 import { paintSequences } from "../views/sequencingUi";
@@ -168,11 +169,14 @@ export function animate(now: any) {
   for (const el of all('.signalGroup .jack:not([data-port^="note."])')) {
     const [src, k] = el.dataset.port.split(".");
     const pad = src.startsWith("pad") ? pads[+src.slice(3) - 1] : null;
+    const heldTrigger = isHeldPrefix(src)
+      ? studioState.display.heldTriggers?.[heldInstrumentIndex(src)]
+      : studioState.display.leadTrigger;
     const on =
       k === "Trigger"
         ? pad
           ? pad.flash
-          : studioState.display.leadTrigger
+          : heldTrigger
         : studioState.signals[src + ".Gate"] && studioState.signals[el.dataset.port];
     el.classList.toggle("firing", !!(running && on));
   }
@@ -203,7 +207,8 @@ export function animate(now: any) {
     else delete el.parentNode.dataset.monitor;
   }
   if (dlg.open && dlg.classList.contains("routing")) {
-    const os = ports(view(), "outputs");
+    const rGraph = targetGraph();
+    const os = ports(viewFor(rGraph), "outputs");
     all("[data-polyread]").forEach((el) => {
       const k = el.dataset.polyread;
       el.textContent = !running
@@ -213,7 +218,7 @@ export function animate(now: any) {
             .join(" · ");
     });
     all("[data-response]").forEach((el) => {
-      const m = active().mods[+el.dataset.response];
+      const m = rGraph.mods[+el.dataset.response];
       curveView(el, m, os[m.src], running ? (studioState.signals[m.src] ?? 0) : null);
     });
   }
@@ -226,8 +231,9 @@ export function animate(now: any) {
     );
   }
   for (const arc of all(".depthArc")) {
-    const i = +arc.dataset.depth,
-      m = active().mods[i];
+    const raw = +arc.dataset.depth,
+      resolved = resolveEdge(raw),
+      m = resolved.graph.mods[resolved.index];
     const live = running && !!m;
     arc.classList.toggle("live", live);
     if (!live) continue;
@@ -235,7 +241,7 @@ export function animate(now: any) {
     studioState.restoreArcs = true;
     const origin = studioState.display.baselines?.[m.dest] ?? node(id).p[key];
     drawRange(arc, origin, m.depth, arc.dataset.type, m.polarity);
-    motion(arc, origin, studioState.modActivity[i] ?? 0);
+    motion(arc, origin, studioState.modActivity[raw] ?? 0);
   }
   if (!running && studioState.restoreArcs) {
     refreshDepths();

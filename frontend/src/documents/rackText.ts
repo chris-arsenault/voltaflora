@@ -1,4 +1,4 @@
-import type { Patch, ModuleNode } from "../engine/model";
+import type { Patch, ModuleNode, Session } from "../engine/model";
 import { validateSequence } from "../sequencing/sequencing";
 import { labels } from "../modules/tone";
 import { canonicalSource } from "./migration";
@@ -8,13 +8,15 @@ import { make, types, ports, actual, norm, generatorTypes } from "../modules/mod
 import { signature } from "../engine/voices";
 import { divisions } from "../modules/stereoFx";
 import { defaults } from "../engine/ensemble";
-import { mixer, addSend, addChannel, boundary } from "../library/sketch";
+import { mixer, strips, addSend, addChannel, boundary } from "../library/sketch";
+import { syncConsoleChannels } from "../library/instrumentRack";
+import { isExtraChannel, isSourceChannel } from "../modules/summer";
 import { blankRack, parseJSON, fields } from "./documents";
 import { roots } from "../engine/values";
 import { checkRoute } from "../engine/bindings";
 
 const json = JSON.stringify;
-const builtins = ["kit", "strips", "summer", "sendin", "sendout"];
+const builtins = ["kit", "strips", "summer", "sendin", "sendout", "instout"];
 // Names a Set line may use in place of an index, by control unit.
 export const choices: Record<string, any> = {
   ...labels,
@@ -161,20 +163,25 @@ function installSend(g: Patch, key: string, a: any, b: any) {
   }
 }
 export function rackReader(g: Patch) {
+  const isPure = g.nodes.some((n: ModuleNode) => n.t === "instout");
+  const outDest = isPure ? "instout.In" : "strips.Main";
   const names = new Map(g.nodes.map((n: ModuleNode) => [n.id, n]));
   const find = (id: string) => {
     if (!names.has(id)) throw Error("Unknown module " + id + ". Add it before using it.");
     return names.get(id)!;
   };
   const path = (s: string) => {
-    if (s === "instrument") return "strips.Main";
+    if (s === "instrument") return outDest;
     const [id, port, ...tail] = s.split(".");
     if (!port || tail.length) throw Error("Expected module.port, got " + s);
-    return (/^(note|pad[0-9]+|mainHeld)$/.test(id) ? id : find(id).id) + "." + port;
+    return (/^(note|pad[0-9]+|mainHeld|inst[2-4]Held)$/.test(id) ? id : find(id).id) + "." + port;
   };
   const socket = (s: string, side: string) => {
     const k = path(side === "outputs" ? canonicalSource(s) : s),
-      table = ports(side === "outputs" ? { ...g, drums: { length: 32 } } : g, side);
+      table = ports(
+        side === "outputs" ? { ...g, drums: { length: 32 }, layers: { length: 3 } } : g,
+        side
+      );
     if (!Object.hasOwn(table, k))
       throw Error(
         "Unknown " +
@@ -200,6 +207,7 @@ export function rackReader(g: Patch) {
         throw Error("Unknown voice setting " + m[1]);
       g.settings[m[1]] = parseJSON(m[2]);
     } else if ((m = /^Send ([ABC])(?: (\w+) (\w+))?$/.exec(line))) {
+      if (isPure) throw Error("Effect sends belong to the session mixer");
       installSend(g, m[1], m[2], m[3]);
       for (const [t, suffix] of [
         ["sendin", "in"],
@@ -209,8 +217,10 @@ export function rackReader(g: Patch) {
         names.set(n.id, n);
         names.set(m[1] + suffix, n);
       }
-    } else if ((m = /^Channel (In[1-9]\d*)$/i.exec(line))) addChannel(g, m[1]);
-    else if ((m = /^Add (\w+)(?: as ([a-z][\w-]*))?(?: in ([ABC]))?$/i.exec(line))) {
+    } else if ((m = /^Channel (In[1-9]\d*)$/i.exec(line))) {
+      if (isPure) throw Error("Mixer channels belong to the session mixer");
+      addChannel(g, m[1]);
+    } else if ((m = /^Add (\w+)(?: as ([a-z][\w-]*))?(?: in ([ABC]))?$/i.exec(line))) {
       const t = m[1],
         name = m[2] || t;
       if (!Object.hasOwn(types, t) || builtins.includes(t))
@@ -251,7 +261,7 @@ export function rackReader(g: Patch) {
       const a = socket(m[1], "outputs"),
         b = socket(m[2], "inputs");
       if (g.wires.some((w) => w[1] === b)) throw Error("Already connected to " + m[2]);
-      const type = ports({ ...g, drums: { length: 32 } }, "outputs")[a],
+      const type = ports({ ...g, drums: { length: 32 }, layers: { length: 3 } }, "outputs")[a],
         accept = ports(g, "inputs")[b];
       if (!accept.includes(type))
         throw Error(m[1] + " is " + type + ". " + m[2] + " accepts " + accept.join(" or ") + ".");
@@ -291,9 +301,25 @@ export function rackReader(g: Patch) {
   };
 }
 const same = (a: any, b: any) => json(a) === json(b);
+function buildRackReference(g: Patch, isPure: boolean): Session {
+  const ref = blankRack();
+  if (isPure) {
+    ref.nodes = [make("instout", "instout")];
+    ref.wires = [];
+    return ref;
+  }
+  const srcList = strips(g)?.sources as string[] | undefined;
+  if (Array.isArray(srcList) && srcList.length > 2) {
+    ref.layers = Array.from({ length: srcList.length - 2 }, () => ({}) as Session);
+    syncConsoleChannels(ref);
+  }
+  return ref;
+}
+
 export function writeRack(g: Patch, keepIds = false) {
+  const isPure = g.nodes.some((n: ModuleNode) => n.t === "instout");
   const out = [],
-    ref = blankRack();
+    ref = buildRackReference(g, isPure);
   if (g.label !== g.name) out.push("Label " + json(g.label));
   for (const [k, v] of Object.entries<any>(g.settings)) {
     if (k === "voices") out.push("Voices " + v);
@@ -339,9 +365,9 @@ export function writeRack(g: Patch, keepIds = false) {
       used.add(name);
       nick.set(n.id, name);
     }
-  for (const k of mixer(g).channels) {
-    if (["Main", "Drums"].includes(k)) continue;
-    if (k.startsWith("In")) {
+  for (const k of isPure ? [] : mixer(g).channels) {
+    if (isSourceChannel(k)) continue;
+    if (isExtraChannel(k)) {
       addChannel(ref, k);
       out.push("Channel " + k);
       continue;
@@ -355,7 +381,9 @@ export function writeRack(g: Patch, keepIds = false) {
   }
   const path = (x: string) => {
     const [id, k] = x.split(".");
-    return x === "strips.Main" ? "instrument" : (nick.get(id) || id) + "." + k;
+    return x === "strips.Main" || x === "instout.In"
+      ? "instrument"
+      : (nick.get(id) || id) + "." + k;
   };
   // Implicit mixer and send modules are created before the user modules.
   for (const n of [...g.nodes].sort(

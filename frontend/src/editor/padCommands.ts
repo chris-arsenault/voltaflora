@@ -1,15 +1,23 @@
 import { fileDesk } from "./files";
-import { selectRack, folded } from "./selection";
+import { clampActiveInstrument, selectInstrument, selectRack, folded } from "./selection";
 import { studioState } from "./state";
 import { renderPad } from "./deskController";
 import { update } from "./history";
 import { rack } from "./rack";
 import { paint } from "./animation";
-import { $, pad } from "./dom";
+import { $, pad, toast } from "./dom";
 import { draw } from "./draw";
 import { confirmLoad } from "../components/loadConfirm";
 import { hasLocalMix } from "../library/sketch";
+import {
+  addInstrument,
+  duplicateInstrument,
+  instrumentAt,
+  removeInstrument,
+} from "../library/multiInstrument";
+import { isSourceChannel, sourceInstrumentIndex } from "../modules/summer";
 import type { Command } from "./installActions";
+
 function handleLoadMain() {
   fileDesk("open", "patch", null, true);
 }
@@ -19,7 +27,78 @@ function handleLoadPad({ index }: Command) {
 }
 
 function handleMainRack() {
-  selectRack(null);
+  selectInstrument(0, true);
+}
+
+function handleInstRack({ index }: Command) {
+  selectInstrument(index, true);
+}
+
+function handleAddInst() {
+  let newIdx = 0;
+  if (
+    update(
+      () => {
+        newIdx = addInstrument(studioState.g);
+      },
+      () => {}
+    )
+  ) {
+    selectInstrument(newIdx, studioState.tab === "Rack");
+    toast("Added " + instrumentAt(studioState.g, newIdx).name);
+  }
+}
+
+function handleDupInst() {
+  let newIdx = 0;
+  const cur = clampActiveInstrument();
+  const rootSlot = { bank: studioState.bank, alternate: studioState.alternate };
+  if (
+    update(
+      () => {
+        newIdx = duplicateInstrument(studioState.g, cur, rootSlot);
+      },
+      () => {}
+    )
+  ) {
+    selectInstrument(newIdx, studioState.tab === "Rack");
+    toast("Duplicated to " + instrumentAt(studioState.g, newIdx).name);
+  }
+}
+
+function handleRmInst({ key }: Command) {
+  const targetIdx = key !== undefined && key !== "" ? +key : clampActiveInstrument();
+  const removedName = instrumentAt(studioState.g, targetIdx).name;
+  let nextIdx = 0;
+  const rootSlot = { bank: studioState.bank, alternate: studioState.alternate };
+  if (
+    update(
+      () => {
+        nextIdx = removeInstrument(studioState.g, targetIdx, rootSlot);
+        studioState.bank = rootSlot.bank;
+        studioState.alternate = rootSlot.alternate;
+        studioState.activeInstrument = nextIdx;
+      },
+      () => {}
+    )
+  ) {
+    selectInstrument(nextIdx, studioState.tab === "Rack");
+    toast("Removed " + removedName + " · Undo to restore");
+  }
+}
+
+function handleMuteInst({ index }: Command) {
+  update(() => {
+    const tr = instrumentAt(studioState.g, index);
+    tr.muted = !tr.muted;
+  });
+}
+
+function handleSoloInst({ index }: Command) {
+  update(() => {
+    const tr = instrumentAt(studioState.g, index);
+    tr.solo = !tr.solo;
+  });
 }
 
 function handleKitRack() {
@@ -48,7 +127,8 @@ function handleIsolate({ index }: Command) {
 
 function handleJumpRack({ key }: Command) {
   if (key === "Drums") selectRack("sum");
-  const section = ["Main", "Drums"].includes(key) ? "main" : key;
+  else if (isSourceChannel(key)) selectInstrument(sourceInstrumentIndex(key), true);
+  const section = isSourceChannel(key) ? "main" : key;
   folded.delete(section);
   if (section !== "main") folded.delete("sends");
   rack();
@@ -87,10 +167,17 @@ function handlePastePad() {
       }),
   });
 }
+
 export const padCommands = {
   loadMain: handleLoadMain,
   loadPad: handleLoadPad,
   mainRack: handleMainRack,
+  instRack: handleInstRack,
+  addInst: handleAddInst,
+  dupInst: handleDupInst,
+  rmInst: handleRmInst,
+  muteInst: handleMuteInst,
+  soloInst: handleSoloInst,
   kitRack: handleKitRack,
   kitBus: handleKitBus,
   pad: handlePad,

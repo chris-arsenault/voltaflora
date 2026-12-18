@@ -1,6 +1,6 @@
 import type { Patch } from "../engine/model";
-import { resolve, polyPort } from "../engine/voices";
-import { make, types, ports } from "../modules/modules";
+import { types } from "../modules/modules";
+import { isConsoleNode } from "../library/instrumentRack";
 import { safe } from "./studio";
 import { effects } from "../engine/returns";
 const options = (list: any, current: any) =>
@@ -25,6 +25,7 @@ export function compare(
   const other = alt;
   const changes: any[] = [];
   for (const n of g.nodes) {
+    if (isConsoleNode(n)) continue;
     const target = other?.nodes.find((x: any) => x.id === n.id && x.t === n.t);
     if (target)
       for (const k in n.p)
@@ -45,8 +46,10 @@ export function compare(
     if (e.target.dataset.restore === undefined) return;
     const snap = g.variations[+e.target.dataset.restore];
     update(() => {
-      for (const n of g.nodes)
+      for (const n of g.nodes) {
+        if (isConsoleNode(n)) continue;
         if (snap[n.id]) for (const k in n.p) if (k in snap[n.id]) n.p[k] = snap[n.id][k];
+      }
     });
     dlg.close();
   };

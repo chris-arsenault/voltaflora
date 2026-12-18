@@ -6,9 +6,11 @@ import { loadTarget } from "../views/fileDesk";
 import { safe } from "../views/studio";
 import { modal, toast } from "./dom";
 import { loadDocument } from "./files";
+import { clampActiveInstrument } from "./selection";
+import { instrumentAt } from "../library/multiInstrument";
 import { studioState } from "./state";
 
-const BUILTIN_NODES = new Set(["kit", "strips", "summer", "sendin", "sendout"]);
+const BUILTIN_NODES = new Set(["kit", "strips", "summer", "sendin", "sendout", "instout"]);
 
 function plural(n: number, unit: string): string {
   return n + " " + unit + (n === 1 ? "" : "s");
@@ -82,18 +84,21 @@ export function stageSharedDocument(doc: Record<string, unknown>): void {
   const current = studioState.g;
   const alternate = studioState.alternate as Patch | null;
   const bank = studioState.bank;
+  const activeSlot = clampActiveInstrument();
 
   function stage(target: string) {
-    const part = partOf(doc, target) as Record<string, unknown>;
-    const pending = prepare(current, part, alternate, bank, null);
-    const where = loadTarget(current, target, null, bank);
+    const slot = target === "patch" || target === "notes" ? activeSlot : null;
+    const part = partOf(doc, target, slot ?? 0) as Record<string, unknown>;
+    const pending = prepare(current, part, alternate, bank, null, slot);
+    const where = loadTarget(current, target, null, bank, slot ?? 0);
     const extra = extraImportNotes(current, pending.g, part, target);
     const prefix = doc.kind === target ? "" : "From " + (doc.name as string) + " · ";
+    const targetGraph = slot !== null ? instrumentAt(pending.g, slot) : pending.g;
     return {
       ...where,
       kind: labels[target],
       name: part.name as string,
-      meta: prefix + summarizeTarget(pending.g, target),
+      meta: prefix + summarizeTarget(targetGraph, target),
       description: [where.description, ...extra].join(" "),
       apply: () => loadDocument(pending, target),
     };

@@ -25,7 +25,7 @@
  .prPatterns .patternWindow{overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
  .patternWindow .sequence{min-width:512px}
  .sequence .patternCell i{display:none}
- .prPatterns .seqLabel,.prPatterns .sequence{grid-template-rows:21px 31px 31px 21px}
+ .prPatterns .seqLabel,.prPatterns .sequence{grid-template-rows:21px repeat(var(--seq-rows,2),31px) 21px}
  .seqNumbers button{height:21px}
  .seqNumbers button:is(:hover,:focus-visible)::after{content:''}
  .patternLoop{height:21px}

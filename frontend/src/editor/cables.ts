@@ -188,7 +188,7 @@ export function ribbons(edges: any) {
     const [bank, signal] = src.split("."),
       [id, input] = dst.split(".");
     if (
-      !/^(note|pad\d+|mainHeld)$/.test(bank) ||
+      !/^(note|pad\d+|mainHeld|inst[2-4]Held)$/.test(bank) ||
       signal !== input ||
       !["Trigger", "Gate", "Pitch", "Velocity"].includes(signal)
     )
