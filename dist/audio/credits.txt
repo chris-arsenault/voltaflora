@@ -1,0 +1,25 @@
+Voltaflora recordings · bank version 1
+
+Concert grand and damper · Salamander Grand Piano by Alexander Holm
+https://github.com/sfzinstruments/SalamanderGrandPiano
+https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+Creative Commons Attribution 3.0 · https://creativecommons.org/licenses/by/3.0/
+
+Yamaha CP80, Wurlitzer EP200, Hohner Pianet T · Greg Sullivan
+SFZ mapping by kinwie · https://github.com/sfzinstruments/GregSullivan.E-Pianos
+Creative Commons Attribution 3.0 · https://creativecommons.org/licenses/by/3.0/
+
+FM Piano 2 · Roberto, FreePats
+https://github.com/freepats/fm-piano2
+
+Studio kit and hand percussion · Virtuosity Drums
+Versilian Studios and Karoryfer Lecolds, performances by Austin McMahon
+https://github.com/sfzinstruments/virtuosity_drums
+
+Orchestral percussion and woodblock · Versilian Community Sample Library
+https://github.com/sgossner/VCSL
+
+FM Piano 2, Virtuosity Drums and VCSL are dedicated to the public domain under CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Adapted for Voltaflora by selecting microphones, takes and velocity layers, adjusting levels, trimming silence and tails, fading, resampling, mapping and MP3 encoding. No endorsement implied.
