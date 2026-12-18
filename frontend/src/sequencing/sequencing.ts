@@ -83,6 +83,20 @@ export function sequenceDefaults(t: any) {
   for (const key of lanes[t].split(" ")) q[key] = Array(lengths[t]).fill(ranges[key][2]);
   return q;
 }
+// Sequencer settings that take one value from a fixed list.
+export const settingChoices: Record<string, Array<string | number>> = {
+  rate: Object.keys(times),
+  yRate: Object.keys(times),
+  direction: directions,
+  yDirection: directions,
+  mode: modes,
+  order: orders,
+  kind: kinds,
+  steal: steals,
+  size: [4, 8],
+};
+// Lanes that hold whole numbers.
+export const wholeLanes = ["gate", "slide", "ratchet", "mask", "curve", "pitch"];
 export function validateSequence(n: ModuleNode) {
   const q = n.seq,
     d = sequenceDefaults(n.t);
@@ -92,22 +106,11 @@ export function validateSequence(n: ModuleNode) {
   }
   if (!q || Object.keys(q).some((k) => !Object.hasOwn(d, k)))
     throw Error("Unknown " + n.t + " option");
-  const choices: Record<string, Array<string | number>> = {
-    rate: Object.keys(times),
-    yRate: Object.keys(times),
-    direction: directions,
-    yDirection: directions,
-    mode: modes,
-    order: orders,
-    kind: kinds,
-    steal: steals,
-    size: [4, 8],
-  };
   const valid = (v: any, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
   for (const [k, value] of Object.entries(d)) {
     const x = q?.[k];
     let ok = typeof x === typeof value;
-    if (choices[k]) ok = choices[k].includes(x);
+    if (settingChoices[k]) ok = settingChoices[k].includes(x);
     if (k === "length") ok = valid(x, 1, lengths[n.t]);
     if (k === "count") ok = valid(x, 2, 8);
     if (Array.isArray(value))
@@ -122,8 +125,7 @@ export function validateSequence(n: ModuleNode) {
             Number.isFinite(v) &&
             v >= lo &&
             v <= hi &&
-            (!["gate", "slide", "ratchet", "mask", "curve", "pitch"].includes(k) ||
-              Number.isInteger(v))
+            (!wholeLanes.includes(k) || Number.isInteger(v))
           );
         });
     if (!ok) throw Error("Invalid " + n.t + " " + k);

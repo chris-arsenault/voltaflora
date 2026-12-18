@@ -8,6 +8,7 @@ import { Ensemble } from "../engine/ensemble";
 import { seconds } from "../sequencing/rhythm";
 import { duration } from "../sequencing/music";
 import { nameOf, labels } from "../documents/documents";
+import { fencedDocument } from "../documents/recipe";
 import { isExpression } from "../engine/expression";
 import type { ModuleNode, Mapping } from "../engine/model";
 import { checkpoint } from "./history";
@@ -41,9 +42,9 @@ export function download(data: any, name: string, type: string) {
 }
 
 async function loadExample(kind: "patch" | "project") {
-  const response = await fetch("/example." + kind + ".txt");
+  const response = await fetch("/example." + kind + ".md");
   if (!response.ok) throw Error("Could not load example " + kind + ".");
-  return response.text();
+  return fencedDocument(await response.text());
 }
 
 export async function renderWav() {

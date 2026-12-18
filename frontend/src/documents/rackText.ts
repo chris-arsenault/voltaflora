@@ -15,7 +15,8 @@ import { checkRoute } from "../engine/bindings";
 
 const json = JSON.stringify;
 const builtins = ["kit", "strips", "summer", "sendin", "sendout"];
-const choices: Record<string, any> = {
+// Names a Set line may use in place of an index, by control unit.
+export const choices: Record<string, any> = {
   ...labels,
   wave: ["Sine", "Saw", "Square", "Tri"],
   root: roots,
@@ -51,7 +52,7 @@ const extras = fields.patch.filter(
       "groups",
     ].includes(k)
 );
-const nodeOptions = [
+export const nodeOptions = [
   "spectrum",
   "seq",
   "rackSlot",

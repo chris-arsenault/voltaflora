@@ -87,12 +87,16 @@ test("invalid import diagnostics and atomic rejection", async () => {
   const { bloom } = await import("../src/library/sketch");
   const { preset, Ensemble } = await import("../src/engine/ensemble");
   const { pollen } = await import("../src/modules/modules");
-  const { describe, readDocument } = await import("../src/documents/recipe");
-  const publicText = (name: string) =>
-    readFileSync(new URL("../public/" + name, import.meta.url), "utf8");
-  const guideText = publicText("agent-guide.txt");
-  const sample = publicText("example.patch.txt");
-  const exampleProject = publicText("example.project.txt");
+  const { describe, readDocument, fencedDocument } = await import("../src/documents/recipe");
+  const pages = Object.fromEntries(
+    ["agent-guide", "agent-reference", "example.patch", "example.project"].map((name) => [
+      name,
+      readFileSync(new URL("../public/" + name + ".md", import.meta.url), "utf8"),
+    ])
+  );
+  // Each example page carries its document in one fenced block.
+  const sample = fencedDocument(pages["example.patch"]) + "\n";
+  const exampleProject = fencedDocument(pages["example.project"]) + "\n";
   const { documentOf, fromLegacy, patchOf, partOf, prepare, labels } =
     await import("../src/documents/documents");
   const { put } = await import("../src/views/fileDesk");
@@ -168,7 +172,13 @@ test("invalid import diagnostics and atomic rejection", async () => {
   console.log(
     "Passed independent patch, sketch, notes and drums, preserved scratchpad and linked patterns, and same-name saves."
   );
-  assert.ok(guideText.includes(sample) && guideText.includes(exampleProject));
+  assert.match(sample, /^Voltaflora patch 1 /);
+  assert.match(exampleProject, /^Voltaflora project 1 /);
+  // The guide names its companion pages. Plain ASCII reads the same under any charset.
+  for (const [name, text] of Object.entries(pages)) {
+    assert.ok(name === "agent-guide" || pages["agent-guide"].includes(name + ".md"), name);
+    assert.match(text, /^[\n\x20-\x7e]*$/, name);
+  }
   for (const old of [
     base,
     factory(),

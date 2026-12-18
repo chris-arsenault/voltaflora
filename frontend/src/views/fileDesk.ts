@@ -233,7 +233,7 @@ export function files(api: any, mode = "open", kind = "patch") {
       draft = textSource();
       draftKind = kind;
     }
-    return `<div class="fileActions"><a class="fileLink" href="/agent-guide.txt" target="_blank" rel="noopener">Agent guide</a>${button("sample", "Example patch")}${patchOnly ? "" : button("song", "Example project")}<div class="grow"></div>${button("reset", "Current " + kind, "ghost")}</div>
+    return `<div class="fileActions"><a class="fileLink" href="/agent-guide.md" target="_blank" rel="noopener">Agent guide</a><a class="fileLink" href="/agent-reference.md" target="_blank" rel="noopener">Reference</a>${button("sample", "Example patch")}${patchOnly ? "" : button("song", "Example project")}<div class="grow"></div>${button("reset", "Current " + kind, "ghost")}</div>
    <textarea aria-label="Voltaflora text" spellcheck="false" placeholder='Voltaflora patch 1 "My sound"'>${safe(draft)}</textarea>
    <div class="fileActions">${button("review", "Review import", "primary")}${button("copy", "Copy text")}${button("draft", "Download draft")}<div class="grow"></div></div>`;
   }

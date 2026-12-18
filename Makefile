@@ -1,4 +1,4 @@
-.PHONY: install dev lint lint-fix format format-check typecheck test build browser release ci deploy
+.PHONY: install dev lint lint-fix format format-check typecheck test reference build browser release ci deploy
 
 FRONTEND := pnpm --dir frontend
 SOURCES := 'src/**/*.{ts,tsx}' 'tests/**/*.ts' '*.ts' index.html .prettierrc package.json tsconfig.json eslint.config.js
@@ -31,6 +31,10 @@ typecheck:
 
 test:
 	$(FRONTEND) exec vitest run --coverage --reporter=default --reporter=junit --outputFile=coverage/junit.xml
+
+# Rewrite public/agent-reference.md from the module registry.
+reference:
+	$(FRONTEND) exec vitest run tests/reference.test.ts -u
 
 build: typecheck
 	$(FRONTEND) exec vite build

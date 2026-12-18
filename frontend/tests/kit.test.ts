@@ -1,8 +1,28 @@
 import type { ModuleNode, Mapping } from "../src/engine/model";
-import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { make, types } from "../src/modules/modules";
+
+// A kit in the text format: a synth pad, a sampler pad and a stereo bus.
+const wireKit = [
+  'Voltaflora kit 1 "Wire kit"',
+  'Pad 1 {"name":"Deep","gate":120,"level":0.85,"pan":0,"choke":0}',
+  "Add kick",
+  "Connect note.Trigger to kick.Trigger",
+  "Connect note.Velocity to kick.Velocity",
+  "Connect note.Pitch to kick.Pitch",
+  "Connect kick.Out to instrument",
+  'Pad 2 {"name":"Snap"}',
+  "Add sampler",
+  "Configure sampler.sample 1",
+  "Connect note.Trigger to sampler.Trigger",
+  "Connect note.Gate to sampler.Gate",
+  "Connect note.Pitch to sampler.Pitch",
+  "Connect note.Velocity to sampler.Velocity",
+  "Connect sampler.Stereo to instrument",
+  'Kit bus "Stereo"',
+  "Connect kit.Pair to instrument",
+].join("\n");
 
 test("staff pitch and key mapping, clefs, focused bar timing, note selection and shared editing controls", async () => {
   const { spelling, staffLayout } = await import("../src/sequencing/score");
@@ -76,7 +96,6 @@ test("modular kits, mixed pad voices, typed cross-patch events, chance, stereo s
   const { bloom } = await import("../src/library/sketch");
   const { prepare, documentOf } = await import("../src/documents/documents");
   const { readDocument, describe } = await import("../src/documents/recipe");
-  const guideText = readFileSync(new URL("../public/agent-guide.txt", import.meta.url), "utf8");
   const { removePad } = await import("../src/sequencing/drumPatterns");
   const { pcm, importSample } = await import("../src/modules/percussion");
   const { Ensemble } = await import("../src/engine/ensemble");
@@ -145,8 +164,7 @@ test("modular kits, mixed pad voices, typed cross-patch events, chance, stereo s
     assert.equal(describe(restored, "drums"), describe(song, "drums"));
     assert.ok(start(restored).bus.peak > 0);
   }
-  const example = guideText.match(/Voltaflora kit 1 "Wire kit"[\s\S]*?\n\n/)![0];
-  const loaded = prepare(song, readDocument(example)).g;
+  const loaded = prepare(song, readDocument(wireKit)).g;
   assert.equal(loaded.kit.bus.wires.filter((w: any) => w[0] === "kit.Pair").length, 1);
   assert.deepEqual(documentOf(song, "sketch"), documentOf(loaded, "sketch"));
   const bad = documentOf(song, "kit");
@@ -183,12 +201,6 @@ test("catalog coverage, compact note sockets, waveform handle targets, trim boun
       .filter((k) => !hidden.includes(k))
       .sort()
   );
-  const guideText = readFileSync(new URL("../public/agent-guide.txt", import.meta.url), "utf8");
-  for (const k of Object.keys(types).filter(
-    (id) => !["summer", "kit", "strips", "sendin", "sendout"].includes(id)
-  )) {
-    assert.match(guideText, new RegExp("^" + k + " — ", "m"));
-  }
   const song = bloom(),
     n = ensureKit(song).pads[0].patch.nodes.find((n: ModuleNode) => n.t === "sampler");
   assert.equal(pointAt(n, 26, 9, 430, 125), "Start");

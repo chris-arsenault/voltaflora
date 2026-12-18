@@ -70,18 +70,19 @@ test("review a song, play through the worklet, edit sequence views and recover a
   const page = await openEditor();
   try {
     await click(page, "[data-do=files]", "[data-f=text]");
-    expect(await page.locator('a.fileLink[href="/agent-guide.txt"]').isVisible()).toBe(true);
+    for (const name of ["agent-guide", "agent-reference"])
+      expect(await page.locator(`a.fileLink[href="/${name}.md"]`).isVisible()).toBe(true);
     const guide = await page.evaluate(async () => {
-      const response = await fetch("/agent-guide.txt");
+      const response = await fetch("/agent-guide.md");
       return {
         status: response.status,
         type: response.headers.get("content-type"),
-        head: (await response.text()).slice(0, 32),
+        head: (await response.text()).split("\n")[0],
       };
     });
     expect(guide.status).toBe(200);
-    expect(guide.type).toContain("text/plain");
-    expect(guide.head).toBe("VOLTAFLORA 1  /  AUTHORING GUIDE");
+    expect(guide.type).toContain("text/markdown");
+    expect(guide.head).toBe("# Voltaflora 1 authoring guide for agents");
     await click(page, "[data-f=song]", "[data-f=review]", "[data-apply]", "[data-do=play]");
     await page.waitForFunction(() => document.body.dataset.processor);
     if (

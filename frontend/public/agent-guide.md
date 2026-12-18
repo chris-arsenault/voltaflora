@@ -1,0 +1,714 @@
+# Voltaflora 1 authoring guide for agents
+
+Voltaflora is a modular synthesizer and sequencer that runs in the browser. It imports sounds
+and music from a strict plain-text format. This guide specifies that format: the document kinds,
+every command, and the rules the reader enforces. Use it to write one document that a musician
+can import.
+
+Three files are served beside this guide:
+
+- [agent-reference.md](agent-reference.md) lists every module with its sockets, controls and
+  options, and every name list. Read it together with this guide.
+- [example.patch.md](example.patch.md) and [example.project.md](example.project.md) each hold one
+  complete, commented document.
+
+The work needs only these files: no plugin, JavaScript or source checkout.
+
+Conventions:
+
+- A fenced block gives the form of one or more lines.
+- `<angle brackets>` mark a value you supply. `a|b` separates alternatives. `1..16` is an
+  inclusive range. Everything else is literal.
+- "The reference" means agent-reference.md.
+
+Sections:
+
+1. Output contract
+2. Document kinds
+3. The basic voice
+4. Rack commands
+5. Signal types
+6. Sound sources
+7. Rack sequencers
+8. Music commands
+9. Kits
+10. Import errors
+11. Final check
+
+## 1. Output contract
+
+1. Return one document as a downloadable UTF-8 text file. Put commentary in your reply. The
+   file holds only the document. Where you cannot attach a file, reply with the document alone
+   in one code block.
+2. Name the file after its content and kind: `<Name>.<kind>.txt`.
+3. Start with the header from section 2. Blank lines and comments may come before it.
+4. Write one command per line. A comment is a whole line that starts with `#`. The reader skips
+   comments and blank lines.
+5. Copy module codes, module names, sockets and controls letter for letter. They are
+   case-sensitive.
+6. Use straight double quotes for names, and valid JSON wherever a command takes JSON.
+7. Use the commands in this guide and the modules, sockets, controls and names in the reference.
+   The reader is deterministic and strict. It loads a document only when every line is valid.
+8. Write the smallest kind that answers the request. A request for a sound gets a patch, which
+   keeps the musician's notes and drums. A request for both sound and music gets a project.
+9. To change existing work, start from the musician's exported text. Edit what was asked and
+   keep every other line as exported, including lines this guide leaves undescribed.
+10. Tell the musician how to load the file. In Voltaflora, choose Files, then Agent text, paste
+    the document and choose Review import. Files, Open, Import file reads a saved file. The
+    preview names what the import replaces before anything changes.
+
+## 2. Document kinds
+
+The header is the first command:
+
+```
+Voltaflora <kind> 1 "<Name>"
+```
+
+The `1` is the format version. The name has 1 to 96 characters.
+
+| Kind | Holds | Loading it replaces |
+| --- | --- | --- |
+| `patch` | rack commands (section 4) | the instrument: modules, voice settings, modulation, rack automation, sends and mixer |
+| `notes` | `Bars`, `Meter` and melody commands (section 8) | the melody row |
+| `drums` | `Bars`, `Meter` and drum commands (section 8) | the drum row |
+| `sketch` | timing, melody, drums and scratchpad (section 8) | all music and timing; the app calls this a Sequence |
+| `kit` | pad racks and a kit bus (section 9) | pad sounds, balance, choke groups and the kit bus |
+| `project` | one patch, one sketch, an optional second patch and an optional kit | the entire session |
+
+A notes or drums document leaves the tempo, the swing and the other row as they are.
+
+A project puts its parts in this order:
+
+```
+Voltaflora project 1 "<Name>"
+Master volume <0..1>
+Active bank <A|B>
+Patch "<Name>"
+<rack commands>
+Alternate patch "<Name>"
+<rack commands>
+Sketch "<Name>"
+<music commands>
+Kit "<Name>"
+<pad sections and the kit bus>
+```
+
+- `Patch` and `Sketch` are required, once each, in that order.
+- `Master volume` (default 0.64), `Active bank` (default A), `Alternate patch` and `Kit` are
+  optional.
+- `Active bank` names the bank that holds `Patch`. `Alternate patch` is the sound in the other
+  bank.
+- `Kit` comes after all music commands.
+
+## 3. The basic voice
+
+A rack is one instrument's graph of modules. A patch document describes one rack. A playable
+rack contains this chain, where `<source>` is a module from Sound sources in the reference that
+has a `Pitch` input and an `Out` output:
+
+```
+Voltaflora patch 1 "<Name>"
+Voices <count>
+Add <source> as <voice>
+Add env
+Add vca
+Connect note.Pitch to <voice>.Pitch
+Connect note.Gate to env.Gate
+Connect <voice>.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+```
+
+Choose the source, set the controls that shape the sound, and add filters, effects, modulation
+and sends around the chain. Keep these four properties:
+
+- Pitch reaches every pitched source. Connect `note.Pitch` to each one. An unpatched `Pitch`
+  input rests at one fixed note, which the reference lists as Unpatched.
+- A gated envelope controls the level. Connect `note.Gate` to an envelope and the envelope to
+  `vca.CV`, so each note starts and ends. An unpatched `vca.CV` stays fully open.
+- One wire reaches `instrument`. It is the rack's audio output and carries the sound to the
+  mixer.
+- The level is moderate. Voices add together, so keep the level that reaches `instrument`
+  between 0.2 and 0.5 for a full-range polyphonic source.
+
+Section 6 covers sources that take a strike or play a recording.
+
+## 4. Rack commands
+
+Rack commands fill a patch document, each `Patch` section of a project, and each pad and bus of
+a kit. Add a module before any line that names it. A readable order is voice settings, then
+modules with their `Set` and `Configure` lines, then `Connect`, `Map`, sends and `Automate`.
+
+### Add
+
+```
+Add <code>
+Add <code> as <name>
+Add <code> as <name> in <A|B|C>
+```
+
+- `<code>` is a module code from the reference.
+- Without `as`, the module's name is its code. Give each further module of the same code its
+  own name with `as`.
+- A name starts with a letter and continues with letters, digits, `_` or `-`. Each name is
+  unique in its rack.
+- Reserved names: `note`, `instrument`, `kit`, `strips`, `summer`, `mainHeld`, `pad1` to
+  `pad32`, and `Ain`, `Aout`, `Bin`, `Bout`, `Cin`, `Cout`.
+- `in A` places the module in send return A. Write `Send A` first.
+- A rack holds up to 128 modules. The built-in mixer uses three and each send uses two.
+
+### Set
+
+```
+Set <name>.<Control> to <value>
+```
+
+The reference gives each control's range, unit and default. A control you leave unset keeps its
+default.
+
+| Value form | Use it for |
+| --- | --- |
+| `<number>` | any control, within its range |
+| `<number> <unit>` | a control whose range shows a unit; write that same unit |
+| `<number>%` | a control whose range reads `0..1 or 0%..100%` |
+| `<choice name>` | a control that lists names; its index works as well |
+| `<position> normalized` | any control; the position along the knob travel from 0 to 1 |
+
+- A control marked for whole numbers takes whole numbers.
+- Write each value in the unit its control shows. The reader reads units and does no
+  conversion.
+- A percentage control takes either a fraction from 0 to 1 or a percentage with its `%` sign.
+
+### Connect
+
+```
+Connect <name>.<Output> to <name>.<Input>
+Connect <name>.<Output> to instrument
+```
+
+- The output's type must appear among the types the input accepts. The reference gives both.
+  Section 5 lists converters.
+- Each input takes one wire. An output feeds any number of inputs. Combine several signals in
+  `mix` ahead of a shared input.
+- `instrument` accepts audio or stereo and takes one wire.
+- A feedback loop is allowed. Put `unitdelay` on the returning wire to set where the one-sample
+  delay falls.
+
+Built-in sources are ready without an `Add` line:
+
+| Source | Type | Carries |
+| --- | --- | --- |
+| `note.Pitch` | pitch | MIDI note of the voice |
+| `note.Velocity` | velocity | 0..1 strength of the note |
+| `note.Gate` | gate | high while the note is held |
+| `note.Trigger` | trigger | 2 ms pulse at each new note |
+| `note.Slur` | gate | high on a slurred note |
+| `note.Staccato` | gate | high on a staccato note |
+| `note.Accent` | gate | high on an accented note |
+| `note.Pressure` | cv | per-note pressure |
+| `note.Timbre` | cv | per-note timbre |
+| `note.Bend` | cv | per-note bend |
+
+Every rack can also read the drum pads and the melody:
+
+- `pad1` to `pad32`, one per drum pad, written as in `pad1.Trigger`: `Trigger` (trigger), `Gate`
+  (gate), `Pitch` (pitch), `Velocity` (velocity), `Chance` (cv, 0..1), `Ratchets` (integer),
+  `Index` (integer, zero-based), `Nudge` (cv, -1..1) and `Event` (event).
+- `mainHeld`, the newest held melody voice, one sample late: `Pitch` (pitch), `Velocity`
+  (velocity), `Gate` (gate) and `Trigger` (trigger).
+
+### Map
+
+```
+Map <name>.<Output> to <name>.<Control> by <depth>
+Map <name>.<Output> to <name>.<Control> by <depth> via <name>.<Output>
+Map <name>.<Output> to <name>.<Control> by <depth> with {<options>}
+Map <name>.<Output> to <name>.<Control> by <depth> via <name>.<Output> with {<options>}
+```
+
+`Map` adds modulation to a control and leaves the input sockets free.
+
+- `<depth>` is a plain number from -1 to 1. It is a fraction of the control's full travel.
+- The source is a scalar output (section 5). Convert a structured output to a scalar first.
+- `via` names a second output that scales the depth, such as a macro.
+- Any number of `Map` lines can target one control.
+- Reduce a per-voice signal with a Voices module from the reference before mapping it to a
+  control on a shared module such as a send effect.
+
+Options are a JSON object with any of these keys:
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `curve` | 0.5, 1, 2 or 3 | response curve, default 1 |
+| `polarity` | `"native"`, `"positive"` or `"bipolar"` | `"native"` keeps the source's range, `"positive"` maps a bipolar source to 0..1, `"bipolar"` maps a 0..1 source to -1..1 |
+| `slew` | 0..3000 | smoothing in ms |
+| `center` | 0..127 | pitch sources: the note at zero, default 60 |
+| `span` | 1..127 | pitch sources: semitones to full depth, default 60 |
+| `low`, `high` | 0..1, with `low` below `high` | velocity sources: the input window |
+| `transfer` | array of exactly 33 values in 0..1 | custom response shape |
+
+### Voice settings
+
+```
+Voices <1|2|3|4|6|8>
+Unison <1..4>
+Voice glide <0..500>
+Voice legato <true|false>
+Voice detune <0..60>
+Voice width <0..1>
+Voice phase <0..1>
+Voice steal <"Oldest"|"Lowest"|"Quietest">
+Voice sleep <true|false>
+Label "<text>"
+```
+
+| Line | Meaning | Default |
+| --- | --- | --- |
+| `Voices` | polyphony | 4 |
+| `Unison` | stacked copies of each voice | 1 |
+| `Voice glide` | portamento in ms | 0 |
+| `Voice legato` | `true` connects overlapping notes without retriggering | `false` |
+| `Voice detune` | unison detune in cents | 10 |
+| `Voice width` | unison stereo width | 0.68 |
+| `Voice phase` | unison phase spread | 0.25 |
+| `Voice steal` | the voice a new note takes: `"Oldest"`, `"Lowest"` pitch or `"Quietest"` | `"Oldest"` |
+| `Voice sleep` | `true` pauses silent voices after release; `false` keeps drones and self-playing patches running | unset |
+| `Label` | display label | the patch name |
+
+Write the value after `Voice <setting>` as JSON: a number, `true` or `false`, or a quoted string.
+
+### Configure
+
+```
+Configure <name>.<option> <JSON value>
+```
+
+`Configure` sets what a knob cannot. Each module's option table in the reference lists the
+options it takes. These apply to many modules:
+
+| Option | Value | Meaning |
+| --- | --- | --- |
+| `scope` | `"auto"`, `"voice"` or `"shared"` | `"auto"`, the default, infers one copy per voice or one shared copy from the wiring |
+| `bypass` | `true` or `false` | passes the dry input while the processor keeps running |
+| `local` | `{"count":1..8,"cents":0..100}` | unison inside one `osc`, `complex` or `terrain` |
+| `seq` | `{<settings>}` | sequencer settings, section 7 |
+
+Exports carry further `Configure` lines such as `rackSlot`. Keep them unchanged.
+
+### Automate
+
+```
+Automate <name>.<Control> <Linear|Smooth|Step> <points>
+Automate <name>.<Control> <Linear|Smooth|Step> off <points>
+Automate scratch <name>.<Control> <Linear|Smooth|Step> <points>
+```
+
+- `<points>` is a JSON array of `[<time>,<position>]` or `[<time>,<position>,<curve>]`.
+- Time runs from 0 at the start of the sequence to 1 at its end. The first time is 0, the last
+  is 1, and times rise strictly.
+- Position is the knob position from 0 to 1. Curve is 0.1 to 8 and bends a `Linear` segment.
+- `off` stores the lane bypassed. `scratch` puts the lane on the scratchpad loop.
+- Write these keywords with the capitals shown.
+
+A beat-anchored lane takes an object in place of the array. The second line is the form of
+`<repeat>`:
+
+```
+{"points":<points>,"motion":{"span":<sixteenths>,"range":[<low>,<high>],"repeat":<repeat>}}
+{"start":<sixteenths>,"size":<sixteenths>,"points":<points>,"variants":{"<copy>":<points>}}
+```
+
+- `span` is the lane's length, 1 to 2048 sixteenths.
+- `range` is optional and scales the curve between two knob positions.
+- `repeat` is optional. It plays linked copies of its points from `start` through the end,
+  each `size` long. `variants` maps zero-based copy numbers to their own points and can be `{}`.
+- `"paused":true` inside `repeat` restores the underlying curve.
+
+### Sends and the mixer
+
+Every rack has a mixer with a Main strip, fed by `instrument`, and a Drums strip. These controls
+always exist:
+
+| Control | Value | Default |
+| --- | --- | --- |
+| `strips.MainVol`, `strips.DrumsVol` | channel gain: amplitude from 0 to 1.99, or decibels up to +6 dB written as `<number> dB` | 1 |
+| `strips.MainPan`, `strips.DrumsPan` | -1 left to 1 right | 0 |
+
+```
+Send <A|B|C>
+```
+
+`Send` adds a return bus fed after the faders by both strips. A send named `<S>` gives the rack:
+
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `<S>in.Stereo` | output, stereo | the send signal |
+| `<S>in.Mono` | output, audio | the send signal in mono |
+| `<S>out.In` | input, audio or stereo | returns the wet signal to the mixer |
+| `strips.MainSend<S>`, `strips.DrumsSend<S>` | control, `0..1 or 0%..100%`, default 0 | send amounts |
+| `summer.<S>Vol`, `summer.<S>Pan` | control | return gain and pan |
+
+A send effect is built in this order:
+
+```
+Send <S>
+Add <effect> as <name> in <S>
+Set <name>.Mix to 100%
+Set strips.MainSend<S> to <amount>
+Connect <S>in.Stereo to <name>.In
+Connect <name>.Out to <S>out.In
+```
+
+- Set the effect's `Mix` to 100% so the return is fully wet.
+- Feed an effect whose `In` accepts only audio from `<S>in.Mono`.
+- Raise a send amount above its default of zero so the return is heard.
+- An exported `Send` line can carry two port IDs after the letter. Keep them.
+
+```
+Channel In<n>
+```
+
+`Channel` adds a mixer input. `Channel In<n>` creates the input `summer.In<n>`, which accepts
+audio or stereo, and the controls `summer.In<n>Vol` and `summer.In<n>Pan`. Number the inputs
+from 1.
+
+```
+Clear connections
+```
+
+`Clear connections` removes every wire, including the mixer's own. It appears in exports whose
+mixer was rewired by hand. Keep it and the wires after it when editing such an export. New
+documents rely on the default mixer wiring.
+
+### Generate
+
+```
+Generate <event|pitch|gate|velocity> from <name>.<Output>
+```
+
+`Generate` binds a module output to the generator that plays when the sketch says
+`Playback generator`. `event` takes an event output, `pitch` a pitch output, `gate` a gate or
+trigger, and `velocity` a velocity or cv. The musician's sketch chooses the playback mode, so
+build a playable instrument on the `note.` sources.
+
+### Lines that belong to exports
+
+`Rack <setting> <JSON>` and `Group <JSON>` lines store editor state and saved module groups.
+Keep them unchanged when editing an export.
+
+## 5. Signal types
+
+A wire carries one type. `Map` takes scalar sources.
+
+| Type | Class | Carries |
+| --- | --- | --- |
+| audio | scalar | sample stream, -1..1 |
+| cv | scalar | control signal, -1..1 |
+| pitch | scalar | MIDI note number, 0..127, fractions allowed |
+| velocity | scalar | 0..1, held for the note |
+| gate | scalar | 0 or 1 while held |
+| trigger | scalar | short pulse |
+| hz | scalar | frequency, 0..20000 |
+| integer | scalar | count, 0..32 |
+| stereo | structured | two audio channels |
+| notes | structured | the held notes, up to 32 |
+| event | structured | note-on and note-off events with pitch and velocity |
+| spectrum | structured | 32 frequency bins |
+| buffer | structured | 256-sample frame |
+| excitation | structured | one audio lane per voice, up to 32 |
+
+Converters. Here a signal is audio, cv, pitch, gate, trigger or velocity.
+
+| From | To | Module |
+| --- | --- | --- |
+| pitch | cv | `p2cv` |
+| pitch | hz | `freq` |
+| hz | pitch | `hzpitch` |
+| cv | pitch | `quant` |
+| signal | cv | `map`, `hold` |
+| signal | gate | `cmp` |
+| gate | trigger | `edge` |
+| audio | stereo | `out`, `stereo` |
+| stereo | audio | `split` |
+| pitch and gate | event | `event` |
+| event | pitch | `unpack` |
+| event | voices | `allocator` |
+| pitch | notes | `collect` |
+| notes | pitch | `chordread` |
+| voices | one signal | `voicesum` (audio), `voicereduce` (cv, velocity), `gatereduce` (gate), `triggermerge` (trigger), `voiceselect`, `stereosum` (stereo) |
+
+## 6. Sound sources
+
+### Physical models: string, membrane, cavity
+
+- `Strike` takes a trigger or gate for a struck or plucked note. `Gate` sustains friction,
+  breath and bow excitation. `In` takes external audio.
+- `Pitch` and `Velocity` take the note. `Tuning` set to Musical keeps the fundamental on
+  `Pitch`. Physical lets dimensions and material set it.
+- A cv wire into a material socket such as `Tension` or `Damping` adds to that control.
+- `Out` is the main output. `Bridge` is a second pickup. `Energy` is a positive control signal.
+- One `exciter` can drive several `In` sockets. Its Friction, Breath and Bow types sustain while
+  `Gate` is high.
+
+### Additive
+
+`Configure <name>.spectrum <array>` takes exactly 64 amplitudes from 0 to 1, fundamental first.
+
+### Sampler
+
+```
+Configure <name>.sample <0..7>
+Configure <name>.sample {"bank":"<id>","version":1,"name":"<Label>"}
+```
+
+- A number selects a built-in drum hit: 0 kick, 1 snare, 2 closed hat, 3 open hat, 4 tom,
+  5 clap, 6 rim, 7 silence.
+- A bank object loads a recorded instrument. `bank` is an id from Sample banks in the
+  reference, `version` is 1 and `name` is the label shown in the app.
+- Connect `Pitch`, `Velocity`, `Gate` and `Trigger`. `Mode` 0 plays once, 1 follows `Gate` and
+  2 loops while `Gate` is high. A keyboard instrument uses `Mode` 1.
+- `Dynamics` sets how much velocity changes gain. `Blend` fades between neighboring velocity
+  layers. `Select` overrides the key map with a zero-based integer or a 0..1 cv.
+- An export can embed a user recording in a sample object. Keep that object unchanged.
+
+## 7. Rack sequencers
+
+```
+Configure <name>.seq {<settings>}
+```
+
+- Write the `seq` line right after the `Add` line and before any `Connect`, because it sets the
+  module's sockets.
+- Each sequencer's settings table in the reference gives the accepted values and defaults.
+  Settings you omit keep their defaults. An array shorter than its lane replaces the first steps
+  and leaves the rest.
+- An unwired `Clock` follows the project at `rate`. A wired `Clock` advances on each rising
+  edge.
+- `Address` takes a zero-based integer or scans the steps with a 0..1 cv.
+- A sequencer's `Pitch`, `Gate`, `Trigger` and `Velocity` outputs can drive a voice in place of
+  the `note.` sources. That voice plays whenever the transport runs.
+
+Settings shared by the clocked modules:
+
+| Setting | Meaning |
+| --- | --- |
+| `rate` | step length, a rate name from the reference |
+| `swing` | `true` follows the project swing |
+| `loop` | `true` resets at the loop boundary |
+| `direction` | the order steps play in |
+
+What the other settings mean, by module. A lane is an array with one value per step.
+
+| Module | Settings |
+| --- | --- |
+| `stepseq` | `length` is the number of steps played. `mode` sets what the `Run` input does: Free keeps stepping and plays while `Run` is high, Gated steps only while `Run` is high, Retrigger also restarts on each `Run` rise, and One-shot plays one pass per `Run` rise. Lanes: `pitch` in whole semitones around `Base`, or around the `Root` input when wired, or around C4 when `relative` is `false`; `gate` 0 rest, 1 play, 2 tie, 3 skip; `velocity`, `accent` and `chance` as fractions; `slide` 0 or 1; `ratchet` repeats per step; `a` and `b` free lanes on outputs `A` and `B`. |
+| `cartesian` | `size` is the number of steps along each axis. `rate` and `direction` drive X. `yRate` and `yDirection` drive Y. The lanes `pitch`, `gate` and `a` hold cells row by row with eight per row at either size. |
+| `cvseq` | `length` is the number of steps played. `bipolar` set to `true` outputs each value as written, and `false` maps -1..1 onto 0..1. Lanes: `cv` per step; `curve` 0 hold, 1 linear, 2 smooth. |
+| `arp` | `order` picks the next held note, and Chord plays them together. `latch` keeps the notes after the keys are released. `retrigger` restarts the pattern when new notes begin. The `mask` lane plays a step on 1 and rests on 0. |
+| `seqswitch` | `count` inputs of type `kind` step to one output. The sockets are `In1` to `In<count>` and `Out`, or `In` and `Out1` to `Out<count>` when `reverse` is `true`. |
+| `divider` | `ratio` holds eight whole numbers for outputs `P1` to `P8`: positive multiplies the clock and negative divides it. `offset` delays each output by a fraction of its cycle. |
+| `busclock` | `rate` sets the division its Pulse follows. |
+| `allocator` | `steal` picks the voice a new event takes. |
+
+To arpeggiate held notes, connect `note.Pitch` to `collect.In`, `collect.Out` to `arp.Notes` and
+`arp.Event` to `allocator.In`. Then drive the voice from the allocator's `Pitch`, `Gate`,
+`Trigger` and `Velocity` outputs in place of the `note.` sources. The allocator follows the
+rack's `Voices` and `Unison` settings, which lets Chord order play its notes together.
+
+## 8. Music commands
+
+Time counts sixteenth notes from 0. A quarter note is 4, an eighth is 2 and an eighth triplet is
+4/3. Times and lengths are decimals or fractions written `<a>/<b>`. A bar holds
+beats x 16 / unit sixteenths: 16 in 4/4, 12 in 3/4 and 6/8, 14 in 7/8.
+
+A sketch writes its parts in this order: timing, melody, drums, scratchpad. The reference lists
+the swing feels, drum sounds, drum grids, phrase steps and scales under Music names.
+
+### Timing
+
+```
+Bars <1..16>
+Meter <beats>/<unit>
+Tempo <35..250>
+Swing "<feel>" at <0..100>
+Loop bars <first> to <last>
+```
+
+- `Bars` and `Meter` work in notes, drums, sketch and project. `Tempo`, `Swing` and `Loop bars`
+  work in sketch and project.
+- Defaults: 1 bar, or one bar per entry when an order is given; `Meter` 4/4; `Tempo` 120.
+- `Meter` takes 1 to 16 beats and a unit of 2, 4, 8 or 16.
+- `Tempo` counts quarter notes per minute.
+- `<feel>` is a swing feel name.
+- `Loop bars` counts from 1 and includes both ends.
+
+### Melody
+
+```
+Notes "<Row name>"
+Playback <clip|generator>
+Play <pitch> at <time> for <length>
+Play <pitch> at <time> for <length> <modifiers>
+Play <pitch> at <time> for <length> <modifiers> with {<JSON>}
+```
+
+- Pitch is a MIDI number from 0 to 127, fractions included, or a note name: a letter A to G, an
+  optional `#` or `b`, an octave, and an optional cents offset written `+<cents>c` or
+  `-<cents>c`. C4 is MIDI 60.
+- Notes that share a time form a chord.
+- Modifiers follow in any order:
+  - `velocity <0..1>`, default 0.8
+  - the flags `accent`, `staccato`, `slur`, `tie`
+  - `pressure`, `pressureEnd`, `timbre`, `timbreEnd`, `bend`, `gate`, `strength`, `voice`, each
+    followed by a number
+- `with` ends the line. Its JSON key `slides` takes `[[<position>,<semitones>], ...]`: each pair
+  gives the pitch offset reached at that position along the note. Positions rise from above 0
+  to 1.
+- Exported notes can carry `id` and `to` in the JSON. Keep both on linked notes.
+- `Playback clip`, the default, plays the written notes. `Playback generator` plays the rack's
+  generator (section 4, Generate) shaped by a `Phrase` line.
+
+```
+Phrase {<settings>}
+```
+
+Phrase settings, each optional:
+
+| Setting | Value | Default |
+| --- | --- | --- |
+| `root` | 0..11 | 0 |
+| `scale` | a scale name | `"Minor"` |
+| `seed` | 0..999999 | 42 |
+| `step` | a phrase step name | `"1/8"` |
+| `density` | 0..100 | 80 |
+| `voices` | 1..4 | 1 |
+| `invert` | 0..3 | 0 |
+| `motif` | 1..32 | 4 |
+| `variation` | 0..100 | 35 |
+| `oct` | 0..96 | 36 |
+| `length` | 0..100 | 82 |
+| `human` | 0..100 | 25 |
+| `progression` | scale degrees in a string | `"1 6 4 5"` |
+
+Write a plain sequence with times counted from the start of the sequence. Write reusable bars
+with patterns:
+
+```
+Instrument order <n> <n> ...
+Pattern <n>
+```
+
+- `Instrument order` gives one number per bar, up to 16 bars: 1 to 16 names a pattern and 0 is
+  a rest. Write it once, before the first `Play` line.
+- `Pattern <n>` starts that pattern. `Play` times inside it count from the start of the bar.
+- Define every pattern the order names. Give the order an entry for every bar.
+
+### Drums
+
+```
+Drums "<Row name>"
+Pad <n> plays <sound> on <grid>
+Pad <n> plays <sound> on <grid> with {<JSON>}
+Hits <pad> at <time> <time> ...
+Hit <pad> at <time> <options>
+```
+
+- Pads 1 to 3 exist already as kick, snare and hat on 1/16. Add pads 4 to 32 in order.
+- `<sound>` is a drum sound name and `<grid>` is a drum grid name.
+- Pad JSON keys: `level` 0..1, `pitch` whole MIDI note 0..127 (default 36), `bars` 1..16,
+  `muted` and `solo` `true` or `false`. Keep any other keys an export carries.
+- `Hits` lists plain hits. `Hit` sets one hit, with options in any order: `velocity <0..1>`,
+  `chance <0..100>`, `ratchets <1..8>`, `nudge <-240..240>` ticks, `pitch <note>`,
+  `sound <sound>`.
+- A drum time is a multiple of 1/6 of a sixteenth, which covers 32nd notes and triplets.
+- A kit (section 9) replaces pad sounds with racks. The sound named here seeds a new kit slot.
+
+```
+Drum order <n> <n> ...
+Beat <n>
+```
+
+`Drum order` and `Beat` work like `Instrument order` and `Pattern`. Write `Drum order` before the
+first hit. Hit times inside a `Beat` count from the start of the bar. Beat numbers are separate
+from pattern numbers. Without `Drum order` the hits form one beat that repeats across the
+sketch.
+
+### Scratchpad
+
+```
+Scratchpad
+Stored loop
+```
+
+In a sketch or project, `Scratchpad` starts a separate one-bar loop for auditioning a sound. The
+`Play` lines after it belong to that loop. `Stored loop` starts a further saved loop. An exported
+`Stored loop` line can end with `with <JSON>`. Keep it.
+
+Exports can also contain `Offset <0..64>` and `Repeats <1..16>` in the melody. Keep them.
+
+## 9. Kits
+
+A kit gives each drum pad its own rack and sums the pads through a kit bus rack. Write it as a
+kit document, or append `Kit "<Name>"` and the same sections after all music in a project.
+
+```
+Pad <n> {<settings>}
+<rack commands>
+Kit bus "<Name>"
+<rack commands>
+```
+
+- Number pads from 1 in sequence, up to 32. Write every pad before the kit bus. A kit has at
+  least one pad and exactly one `Kit bus`.
+- Pad settings are JSON: `name`; `level` 0..2 (default 1); `pan` -1..1 (0); `gate` 1..4000 ms
+  (125); `choke` 0..16, where 0 is off and pads sharing a number cut each other (0).
+- Inside a pad rack the `note.` sources follow that pad's hits: `note.Trigger`,
+  `note.Velocity`, `note.Pitch` and `note.Gate`.
+- Connect each pad's sound to `instrument`.
+- In the bus rack, `kit.Pair` (stereo) carries the sum of the pads. Connect it to `instrument`,
+  through effects if wanted.
+- A kit document replaces existing pad sounds. `Pad` lines in the music set patterns and mix.
+
+## 10. Import errors
+
+An error that starts with `Line <n>` quotes its cause. Fix that line. These messages come
+without a line number or need translating:
+
+| Message contains | Fix |
+| --- | --- |
+| Start with Voltaflora patch 1 | make the header the first command |
+| Unknown allocation mode | set `Voices` to 1, 2, 3, 4, 6 or 8, `Unison` to 1..4 and `Voice steal` to a listed policy |
+| Setting outside supported range | bring voice settings, pad level, pitch and bars, and hit options into their ranges |
+| Invalid patch data | bring `Tempo`, `Master volume` and note pitches into range; make `Automate` points start at time 0, end at 1 and rise; make slide positions rise to 1 |
+| Invalid `<code>` configuration | give `Configure` a value the module's option table allows |
+| Invalid `<code>` `<setting>` | give the `seq` setting a value its settings table accepts |
+| Invalid send | write `Send <S>` before `in <S>` |
+| Missing dry path | restore the mixer wires after `Clear connections` |
+| Invalid generator | give `Generate` a module output of the right type |
+| Use a decoder before mapping | convert the `Map` source to a scalar |
+| Provide an order number for every bar | extend the order to the bar count, with 0 for rests |
+| Missing Pattern, Missing Beat | define each number the order names |
+| A project needs both Patch and Sketch | add the missing section header |
+| A kit needs pads and a Kit bus | add the `Kit bus` section after the pads |
+
+## 11. Final check
+
+Confirm each point before you return the document:
+
+1. The first command is a header whose kind matches the request. The file holds only commands,
+   comments and blank lines.
+2. Every module is added before use. Every code, socket, control and option matches the
+   reference letter for letter.
+3. Every `Set` value is inside its range, with whole numbers where the control asks for them.
+4. Every `Connect` joins an output to an input that accepts its type. No input has two wires.
+5. Each pitched source receives a pitch and a gated envelope controls the level. A playable
+   instrument takes them from `note.Pitch` and `note.Gate`.
+6. One wire reaches `instrument` in each rack.
+7. Each send has its `Send` line first, a fully wet effect wired from the send's `Stereo` or
+   `Mono` output to its return input, and a send amount above zero.
+8. `Map` depths are plain numbers from -1 to 1.
+9. JSON values parse, with double quotes around every key and string.
+10. In music, each order has one entry per bar, every nonzero entry has its `Pattern` or
+    `Beat`, and times count sixteenth notes.
+11. An edited export still contains every line you were not asked to change.

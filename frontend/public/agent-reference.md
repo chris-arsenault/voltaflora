@@ -1,0 +1,1441 @@
+# Voltaflora 1 reference for agents
+
+<!-- Generated from the module registry by frontend/src/documents/agentReference.ts. Run `make reference` after changing a module. -->
+
+This file lists every Voltaflora module with its sockets, controls and options, followed by the
+rate names, the music names and the sample banks. [agent-guide.md](agent-guide.md) specifies the
+commands that use them. Read the guide first, then look up each module and name you use here.
+
+## Reading an entry
+
+A heading gives the module code and, in parentheses, the name the app shows. Write the code in
+`Add`. Copy codes, sockets, controls and options letter for letter.
+
+- **Inputs** lists each input socket with the signal types it accepts, separated by `|`. An
+  input takes one wire.
+- **Outputs** lists each output socket with its type. An output feeds any number of wires.
+- **Unpatched** lists the inputs that rest at a value other than 0 while no wire reaches them.
+- The control table lists what `Set`, `Map` and `Automate` address.
+  - **Range** is the accepted range. A unit after it may follow the number in `Set`, as in
+    `3 ms`. A range written `0..1 or 0%..100%` takes the fraction or the percentage.
+  - **Default** is the value a control holds without a `Set` line.
+  - **Values** names the choices, which `Set` takes by index or by name, and marks the controls
+    that take whole numbers.
+- The option table lists what `Configure` sets on that module. Every module also takes `scope`.
+- A sequencer has a second table for the settings inside its `seq` option.
+
+## Modules by purpose
+
+| Purpose | Modules |
+| --- | --- |
+| Sound sources | osc, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant |
+| Resonators | string, cavity, membrane, exciter, resonator |
+| Samples & drums | sampler, kick, snare, metal |
+| Tone & dynamics | filter, stereofilter, fold, vca |
+| Effects | reverb, chorus, phaser, syncdelay, echo, delay |
+| Modulation | env, slope, lfo, mseg, macro, chaos, stochastic, hold, slew, map |
+| Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
+| Timing & gates | busclock, divider, eu, turing, bernoulli, edge, triggermerge, cmp, gateselect |
+| Notes & pitch | clip, quant, pitchselect, p2cv, freq, hzpitch, event, eventmap, unpack, chordread |
+| Voices | spread, voicecount, collect, stereosum, voicesum, voiceselect, voicereduce, gatereduce |
+| Mix & routing | mix, stereo, split, out, cvselect, unitdelay |
+| Analysis | scope, buffer, spectrum, band |
+
+## Sound sources
+
+### osc (Oscillator)
+
+Audio oscillator. Unpatched Pitch defaults to C3. FM spans one octave.
+
+- Inputs: Pitch (pitch), FM (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Wave | 0..3 | 1 (Saw) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
+| Tune | -24..24 st | 0 | whole numbers |
+| Fine | -100..100 ct | 3 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+
+### complex (Duplex)
+
+Two oscillators. A bipolar modulator drives the carrier frequency through zero. Blend the folded and clean carrier.
+
+- Inputs: Pitch (pitch), FM (audio|cv|velocity|gate|trigger), Sync (trigger|gate)
+- Outputs: Out (audio), Mod (audio), Raw (audio)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Ratio | 0.125..8 | 2 |  |
+| Index | 0..5 | 0.68 |  |
+| Fold | 1..8 | 1.45 |  |
+| Blend | 0..1 or 0%..100% | 0.72 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| carrier | "Sine", "Triangle", "Saw", "Square" | `"Sine"` |
+| modWave | "Sine", "Triangle", "Saw", "Square" | `"Sine"` |
+| topology | "Through-zero", "Phase", "Exponential" | `"Phase"` |
+| back | -3..3 | `0` |
+| tune | -24..24 semitones | `0` |
+| modTune | -24..24 semitones | `0` |
+| local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+
+### noise (Noise)
+
+White noise generator.
+
+- Inputs: none
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Level | 0..1 or 0%..100% | 0.5 |  |
+
+### terrain (Canopy)
+
+Wave-terrain oscillator. Scan a contour with a pitched ellipse. X and Y offset its center. Relief warps the surface.
+
+- Inputs: Pitch (pitch), X (cv|audio), Y (cv|audio)
+- Outputs: Out (audio), Xpos (cv), Ypos (cv)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Radius | 0.02..0.96 | 0.42 |  |
+| Tilt | 0.05..1 | 0.57 |  |
+| Relief | 0..6 | 1.4 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+
+### mycelium (Mycelium)
+
+32 locally coupled oscillators. Voices accepts a Voice Exciter bank starting at East. Draw links, disturb individual phases and listen to a neighborhood. Order measures phase coherence.
+
+- Inputs: Pitch (pitch), Disturb (audio|cv|velocity|gate|trigger), Inject (audio|cv|velocity|gate|trigger), Voices (excitation)
+- Outputs: Out (audio), Tap (audio), East (audio), West (audio), Order (cv)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Scatter | 0..2 oct | 0.61 |  |
+| Couple | 0..140 Hz | 23 |  |
+| Pull | 0..1 or 0%..100% | 0.32 |  |
+| Focus | 0..1 or 0%..100% | 0.23 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| edges | up to 496 links, each `[a,b]` or `[a,b,weight]`: a and b are different oscillators 0..31, weight -3..3 | a ring with 12 chords |
+| pickup | 0..31, an oscillator index | `0` |
+| east | 0..31, an oscillator index | `10` |
+| west | 0..31, an oscillator index | `21` |
+| evolve | -1..1 | `0` |
+| distribute | true or false | `false` |
+| tuning | object mapping an oscillator index to semitones -24..24 | `{}` |
+
+### excite (Voice Exciter)
+
+Send each voice to a distinct oscillator on a shared Mycelium. Patch Out to Voices.
+
+- Inputs: In (audio)
+- Outputs: Out (excitation)
+- Controls: none
+
+### distortion (Phase Distortion)
+
+Warp the phase of a cosine through a moving breakpoint. Resonance adds a synced sweep.
+
+- Inputs: Pitch (pitch), Sync (trigger|gate), Bend (cv), Resonance (cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 60 (C4)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -36..36 st | 0 |  |
+| Bend | 0..1 or 0%..100% | 0.32 |  |
+| Resonance | 0..1 or 0%..100% | 0.2 |  |
+| Sweep | 1..16 | 4 |  |
+
+### vector (Vector)
+
+Four band-limited waveform choices at each corner. Drag the XY pad or patch both axes.
+
+- Inputs: Pitch (pitch), Sync (trigger|gate), X (cv), Y (cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 60 (C4)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -36..36 st | 0 |  |
+| X | 0..1 or 0%..100% | 0.35 |  |
+| Y | 0..1 or 0%..100% | 0.28 |  |
+| NW | 0..3 | 0 (Sine) | 0 Sine, 1 Triangle, 2 Saw, 3 Pulse |
+| NE | 0..3 | 1 (Triangle) | 0 Sine, 1 Triangle, 2 Saw, 3 Pulse |
+| SW | 0..3 | 2 (Saw) | 0 Sine, 1 Triangle, 2 Saw, 3 Pulse |
+| SE | 0..3 | 3 (Pulse) | 0 Sine, 1 Triangle, 2 Saw, 3 Pulse |
+
+### additive (Additive)
+
+Draw up to 64 partials. Scan the spectral envelope, detune upper harmonics or shift the balance of odd and even tones.
+
+- Inputs: Pitch (pitch), Sync (trigger|gate), Even (cv), Stretch (cv), Scan (cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 60 (C4)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -36..36 st | 0 |  |
+| Partials | 1..64 | 32 | whole numbers |
+| Tilt | -1..1 | 0 |  |
+| Even | 0..1 or 0%..100% | 0.5 |  |
+| Stretch | 0..1 or 0%..100% | 0 |  |
+| Scan | 0..1 or 0%..100% | 0 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| spectrum | array of exactly 64 amplitudes 0..1, fundamental first | 1/n |
+
+### formant (Formant)
+
+Morph A / E / I / O / U. Three independent offsets tune the moving vowel peaks. A phase-synchronous oscillator pair tracks each formant.
+
+- Inputs: Pitch (pitch), Sync (trigger|gate), Vowel (cv), Width (cv), Brightness (cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 60 (C4)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -36..36 st | 0 |  |
+| Vowel | 0..1 or 0%..100% | 0.2 |  |
+| Width | 0..1 or 0%..100% | 0.5 |  |
+| Brightness | 0..1 or 0%..100% | 0.55 |  |
+| F1 | -250..600 Hz | 0 |  |
+| F2 | -600..1000 Hz | 0 |  |
+| F3 | -1000..2500 Hz | 0 |  |
+
+## Resonators
+
+### string (String)
+
+Fractional-delay string with a dispersive bridge. Gold marks the pluck, blue the pickup. Physical tuning follows tension and density.
+
+- Inputs: In (audio), Pitch (pitch), Strike (gate|trigger), Gate (gate), Velocity (velocity|cv), Tension (cv), Density (cv), Stiffness (cv), Brightness (cv), Pluck (cv), Pickup (cv), Damping (cv), Hardness (cv), Pressure (cv), Decay (cv)
+- Outputs: Out (audio), Bridge (audio), Energy (cv)
+- Unpatched: Pitch 48 (C3), Velocity 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Tuning | 0..1 | 0 (Musical) | 0 Musical, 1 Physical |
+| Drive | 0..6 | 1 |  |
+| Decay | 0.04..16 s | 2.8 |  |
+| Damping | 0..1 or 0%..100% | 0.35 |  |
+| Tension | 0..1 or 0%..100% | 0.5 |  |
+| Density | 0..1 or 0%..100% | 0.5 |  |
+| Stiffness | 0..1 or 0%..100% | 0.24 |  |
+| Brightness | 0..1 or 0%..100% | 0.7 |  |
+| Pluck | 0..1 or 0%..100% | 0.22 |  |
+| Pickup | 0..1 or 0%..100% | 0.76 |  |
+| Hardness | 0..1 or 0%..100% | 0.6 |  |
+| Pressure | 0..1 or 0%..100% | 0.55 |  |
+| Type | 0..6 | 1 (Pick) | 0 Impulse, 1 Pick, 2 Hammer, 3 Noise, 4 Friction, 5 Breath, 6 Bow |
+
+### cavity (Cavity)
+
+Closed or open air column, Helmholtz bottle or box. Switch to Physical for dimensions to set the fundamental. Feed In or strike the body.
+
+- Inputs: In (audio), Pitch (pitch), Strike (gate|trigger), Gate (gate), Velocity (velocity|cv), Length (cv), Diameter (cv), Volume (cv), Aperture (cv), Absorption (cv), Position (cv), Turbulence (cv), Damping (cv), Hardness (cv), Pressure (cv), Decay (cv)
+- Outputs: Out (audio), Bridge (audio), Energy (cv)
+- Unpatched: Pitch 48 (C3), Velocity 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Tuning | 0..1 | 0 (Musical) | 0 Musical, 1 Physical |
+| Drive | 0..6 | 1 |  |
+| Decay | 0.04..16 s | 2.8 |  |
+| Damping | 0..1 or 0%..100% | 0.35 |  |
+| Geometry | 0..3 | 0 (Closed) | 0 Closed, 1 Open, 2 Bottle, 3 Box |
+| Length | 0..1 or 0%..100% | 0.3 |  |
+| Diameter | 0..1 or 0%..100% | 0.24 |  |
+| Volume | 0..1 or 0%..100% | 0.27 |  |
+| Aperture | 0..1 or 0%..100% | 0.55 |  |
+| Absorption | 0..1 or 0%..100% | 0.32 |  |
+| Position | 0..1 or 0%..100% | 0.29 |  |
+| Turbulence | 0..1 or 0%..100% | 0.08 |  |
+| Hardness | 0..1 or 0%..100% | 0.6 |  |
+| Pressure | 0..1 or 0%..100% | 0.55 |  |
+| Type | 0..6 | 2 (Hammer) | 0 Impulse, 1 Pick, 2 Hammer, 3 Noise, 4 Friction, 5 Breath, 6 Bow |
+
+### membrane (Membrane)
+
+Twelve modes of a circular or rectangular skin. Strike near the center or edge. Physical tuning follows mass, rim and tension.
+
+- Inputs: In (audio), Pitch (pitch), Strike (gate|trigger), Gate (gate), Velocity (velocity|cv), Aspect (cv), Tension (cv), Mass (cv), Rim (cv), Spread (cv), Position (cv), Damping (cv), Hardness (cv), Pressure (cv), Decay (cv)
+- Outputs: Out (audio), Bridge (audio), Energy (cv)
+- Unpatched: Pitch 48 (C3), Velocity 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Tuning | 0..1 | 0 (Musical) | 0 Musical, 1 Physical |
+| Drive | 0..6 | 1 |  |
+| Decay | 0.04..16 s | 2.8 |  |
+| Damping | 0..1 or 0%..100% | 0.35 |  |
+| Shape | 0..1 | 0 (Round) | 0 Round, 1 Rectangle |
+| Aspect | 0..1 or 0%..100% | 0.38 |  |
+| Tension | 0..1 or 0%..100% | 0.5 |  |
+| Mass | 0..1 or 0%..100% | 0.5 |  |
+| Rim | 0..1 or 0%..100% | 0.6 |  |
+| Spread | 0..1 or 0%..100% | 0.18 |  |
+| Position | 0..1 or 0%..100% | 0.31 |  |
+| Hardness | 0..1 or 0%..100% | 0.6 |  |
+| Pressure | 0..1 or 0%..100% | 0.55 |  |
+| Type | 0..6 | 2 (Hammer) | 0 Impulse, 1 Pick, 2 Hammer, 3 Noise, 4 Friction, 5 Breath, 6 Bow |
+
+### exciter (Exciter)
+
+Strike a body or sustain friction, breath or bow with Gate. Patch Out into one or more audio inputs.
+
+- Inputs: Strike (gate|trigger), Gate (gate), Velocity (velocity|cv), Hardness (cv), Pressure (cv), Roughness (cv), Feedback (audio)
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Type | 0..6 | 1 (Pick) | 0 Impulse, 1 Pick, 2 Hammer, 3 Noise, 4 Friction, 5 Breath, 6 Bow |
+| Hardness | 0..1 or 0%..100% | 0.6 |  |
+| Pressure | 0..1 or 0%..100% | 0.55 |  |
+| Duration | 1..700 ms | 20 |  |
+| Roughness | 0..1 or 0%..100% | 0.3 |  |
+
+### resonator (Modal Resonator)
+
+Drive four tuned modes with audio or a Strike pulse. Shape stretches harmonics toward bell-like ratios. Ring sets decay to -60 dB.
+
+- Inputs: In (audio), Pitch (pitch), Strike (gate|trigger)
+- Outputs: Out (audio)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Shape | 0..1 or 0%..100% | 0.33 |  |
+| Ring | 0.045..9 s | 1.45 |  |
+| Damp | 0..1 or 0%..100% | 0.32 |  |
+| Mix | 0..1 or 0%..100% | 0.72 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+## Samples & drums
+
+### sampler (Sampler)
+
+Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain independently from layer selection.
+
+- Inputs: Trigger (trigger|gate), Gate (gate), Pitch (pitch), Velocity (velocity|cv), Start (cv), Rate (cv), Select (integer|cv)
+- Outputs: Stereo (stereo), Mono (audio), Position (cv), End (trigger)
+- Unpatched: Pitch 36 (C2), Velocity 1, Rate 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Start | 0..1 or 0%..100% | 0 |  |
+| End | 0..1 or 0%..100% | 1 |  |
+| Root | 0..127 | 36 | whole numbers |
+| Fine | -100..100 ct | 0 |  |
+| Attack | 0..500 ms | 0 |  |
+| Release | 1..2000 ms | 45 |  |
+| Gain | 0..2 | 1 |  |
+| Pan | -1..1 | 0 | -1 left, 1 right |
+| Mode | 0..2 | 0 | 0 play once, 1 follow Gate, 2 loop while Gate is high |
+| Reverse | 0..1 | 0 | 0 off, 1 on |
+| Tracking | 0..1 or 0%..100% | 1 |  |
+| Dynamics | 0..1 or 0%..100% | 1 |  |
+| Blend | 0..1 or 0%..100% | 0 |  |
+| Crossfade | 0..200 ms | 0 |  |
+| Damper | 0..1 or 0%..100% | 0.25 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| sample | 0..7 for a built-in hit, or a bank object (see the guide, Sampler) | `0` |
+
+### kick (Kick)
+
+Triggered percussion voice with pitch sweep and decay.
+
+- Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 36 (C2), Velocity 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Decay | 10..1500 ms | 450 |  |
+| Sweep | 0..36 st | 0 |  |
+| Drive | 1..8 | 1 |  |
+
+### snare (Snare)
+
+Triggered percussion voice with pitch sweep and decay.
+
+- Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 36 (C2), Velocity 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Decay | 10..1500 ms | 270 |  |
+| Sweep | 0..36 st | 0 |  |
+| Drive | 1..8 | 1 |  |
+
+### metal (Metal)
+
+Triggered percussion voice with pitch sweep and decay.
+
+- Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 36 (C2), Velocity 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Decay | 10..1500 ms | 150 |  |
+| Sweep | 0..36 st | 0 |  |
+| Drive | 1..8 | 1 |  |
+
+## Tone & dynamics
+
+### filter (Filter)
+
+Select low, band, high, notch, peak or four-pole ladder on Out. Drive adds saturation. Bias shifts its symmetry. CV spans five octaves.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity), CV (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio), High (audio), Band (audio), Notch (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Cutoff | 35..16000 Hz | 730 |  |
+| Res | 0..1 or 0%..100% | 0.59 |  |
+| Mode | 0..5 | 0 (LP12) | 0 LP12, 1 BP12, 2 HP12, 3 Notch, 4 Peak, 5 Ladder |
+| Drive | 0..1 or 0%..100% | 0 |  |
+| Bias | -1..1 | 0 |  |
+| Amount | 0..1 or 0%..100% | 0.68 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### stereofilter (Stereo filter)
+
+Independent filters for left and right. Choose low, band, high, notch, peak or ladder. Drive and Bias shape saturation.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Cutoff | 35..16000 Hz | 730 |  |
+| Res | 0..1 or 0%..100% | 0.59 |  |
+| Mode | 0..5 | 0 (LP12) | 0 LP12, 1 BP12, 2 HP12, 3 Notch, 4 Peak, 5 Ladder |
+| Drive | 0..1 or 0%..100% | 0 |  |
+| Bias | -1..1 | 0 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### fold (Wavefolder)
+
+Fold the signal back on itself to introduce harmonics.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Drive | 1..12 | 2.1 |  |
+| Mix | 0..1 or 0%..100% | 0.39 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### vca (VCA)
+
+Multiply a signal by a control signal.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity), CV (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio)
+- Unpatched: CV 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Level | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+## Effects
+
+### reverb (Reverb)
+
+Stereo diffusion and eight feedback lines. Pre sets pre-delay, Decay sets the tail in seconds.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Pre | 0..150 ms | 18 |  |
+| Decay | 0.25..16 s | 2.8 |  |
+| Damp | 0..1 or 0%..100% | 0.42 |  |
+| Width | 0..1 or 0%..100% | 0.94 |  |
+| Mix | 0..1 or 0%..100% | 0.28 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### chorus (Chorus)
+
+Two fractional delay voices per side. Width offsets the left and right modulation.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rate | 0.03..8 Hz | 0.65 |  |
+| Depth | 0..1 or 0%..100% | 0.46 |  |
+| Width | 0..1 or 0%..100% | 0.78 |  |
+| Feedback | 0..0.94 or 0%..94% | 0.1 |  |
+| Mix | 0..1 or 0%..100% | 0.45 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### phaser (Phaser)
+
+Six swept all-pass stages per side. Blend with the dry signal for moving notches.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rate | 0.03..8 Hz | 0.34 |  |
+| Center | 100..3200 Hz | 720 |  |
+| Depth | 0..1 or 0%..100% | 0.72 |  |
+| Feedback | 0..0.94 or 0%..94% | 0.35 |  |
+| Mix | 0..1 or 0%..100% | 0.5 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### syncdelay (Sync delay)
+
+Independent stereo divisions. Dot = dotted, T = triplet. Cross feeds the opposite side. Select Clean, Tape or BBD. Raise Age for more wobble or darker bucket-brigade repeats.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Left | 0..17 | 8 (1/8.) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
+| Right | 0..17 | 10 (1/4) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
+| Feedback | 0..0.94 or 0%..94% | 0.4 |  |
+| Cross | 0..1 or 0%..100% | 0.7 |  |
+| Mix | 0..1 or 0%..100% | 0.32 |  |
+| Type | 0..2 | 0 (Clean) | 0 Clean, 1 Tape, 2 BBD |
+| Age | 0..1 or 0%..100% | 0.42 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### echo (Ping pong)
+
+Wet stereo echoes with cross-feedback and a low-pass filter.
+
+- Inputs: In (stereo)
+- Outputs: Wet (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Time | 20..950 ms | 300 |  |
+| Feedback | 0..0.94 or 0%..94% | 0.35 |  |
+| Tone | 150..18000 Hz | 7200 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### delay (Delay)
+
+Free-time delay with clean, tape and bucket-brigade heads. Age controls wobble and bandwidth loss on colored heads.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Time | 10..900 ms | 345 |  |
+| Feedback | 0..1 or 0%..100% | 0.39 |  |
+| Mix | 0..1 or 0%..100% | 0.24 |  |
+| Type | 0..2 | 0 (Clean) | 0 Clean, 1 Tape, 2 BBD |
+| Age | 0..1 or 0%..100% | 0.42 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+## Modulation
+
+### env (Envelope)
+
+Gate-controlled ADSR. Gain is sampled at the rising edge. To control level with velocity, set Gain to zero and map Velocity at full depth.
+
+- Inputs: Gate (trigger|gate)
+- Outputs: Env (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Attack | 1..400 ms | 4 |  |
+| Decay | 10..1000 ms | 175 |  |
+| Sustain | 0..1 or 0%..100% | 0.34 |  |
+| Release | 5..1000 ms | 100 |  |
+| Gain | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| contour | 0.5, 1, 2 or 4 | `1` |
+
+### slope (Function)
+
+Trigger a rise and fall, enable Cycle for an LFO, or slew In while idle. EOR and EOC pulse at the peak and end.
+
+- Inputs: Trig (gate|trigger), In (cv|velocity|gate|trigger|audio)
+- Outputs: Out (cv), Inv (cv), EOR (trigger), EOC (trigger)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rise | 0.5..8000 ms | 35 |  |
+| Fall | 0.5..8000 ms | 375 |  |
+| Bend | -1..1 | 0 |  |
+| Cycle | 0..1 | 0 | 0 off, 1 on |
+
+### lfo (Orbit LFO)
+
+Draw a repeating waveform. A rising edge on Reset or Sync restarts the cycle.
+
+- Inputs: Reset (trigger|gate), Sync (trigger|gate)
+- Outputs: Out (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rate | 0.02..20 Hz | 1 |  |
+| Depth | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| mode | "Draw", "Sine", "Triangle", "Pulse", "Bend" | `"Draw"` |
+| sync | true or false | `false` |
+| division | 0..11, a sync length: 0 4 bars, 1 2 bars, 2 1 bar, 3 1/2 bar, 4 1/3 bar, 5 1/4 bar, 6 1/6 bar, 7 1/8 bar, 8 1/12 bar, 9 1/16 bar, 10 1/24 bar, 11 1/32 bar | `4` |
+| phase | 0..1 | `0` |
+| bend | 0..1 | `0.5` |
+| curve | array of 33, 129 or 513 values -1..1, the wave that Draw plays | one sine cycle |
+
+### mseg (MSEG)
+
+Multistage envelope. Draw breakpoints and curvature, hold or cycle a segment while gated, then play its release.
+
+- Inputs: Gate (gate|trigger)
+- Outputs: Env (cv), End (trigger)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Time | 0.04..8 s | 1.25 |  |
+| Depth | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| points | 3 to 64 points, each `[x,y]` or `[x,y,curve]`: x rises from 0 to 1, y 0..1, curve above 0 up to 5 | `[[0,0],[0.1,1,0.5],[0.33,0.4,2],[0.54,0.84],[0.73,0.53,2],[1,0]]` |
+| sustain | index of a point: loop < sustain < last point | `4` |
+| loop | index of a point, from 0 | `2` |
+| behavior | "Sustain", "One shot", "Loop" | `"Sustain"` |
+| sync | true or false | `false` |
+| division | 0..11, a sync length: 0 4 bars, 1 2 bars, 2 1 bar, 3 1/2 bar, 4 1/3 bar, 5 1/4 bar, 6 1/6 bar, 7 1/8 bar, 8 1/12 bar, 9 1/16 bar, 10 1/24 bar, 11 1/32 bar | `2` |
+
+### macro (Macros)
+
+Four named controls. Drag each output to any number of parameters or use it to scale a modulation route.
+
+- Inputs: none
+- Outputs: A (cv), B (cv), C (cv), D (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| A | 0..1 or 0%..100% | 0.3 |  |
+| B | 0..1 or 0%..100% | 0.55 |  |
+| C | 0..1 or 0%..100% | 0.4 |  |
+| D | 0..1 or 0%..100% | 0.27 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| names | array of 4 strings, each up to 16 characters | `["Bloom","Motion","Color","Space"]` |
+
+### chaos (Chaos)
+
+Lorenz attractor with two correlated control outputs.
+
+- Inputs: none
+- Outputs: X (cv), Y (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rate | 0.1..12 Hz | 2.8 |  |
+| Orbit | 23..48 | 29 |  |
+
+### stochastic (Drift)
+
+Clocked random walk, stepped uniform or smoothed chaos.
+
+- Inputs: Clock (trigger|gate)
+- Outputs: Out (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rate | 0.01..60 Hz | 2 |  |
+| Mode | 0..2 | 1 | 0 uniform steps, 1 random walk, 2 chaos |
+| Step | 0..1 | 0.25 |  |
+| Smooth | 0..1 | 0.2 |  |
+
+### hold (Sample & Hold)
+
+Capture an input on rising edges. Glide between values.
+
+- Inputs: Signal (audio|cv|pitch|gate|trigger|velocity), Trig (trigger|gate)
+- Outputs: Out (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Scale | 0..1 or 0%..100% | 0.65 |  |
+| Glide | 0..500 ms | 12 |  |
+
+### slew (Slew)
+
+Separate rise and fall times for smoothing or portamento.
+
+- Inputs: In (cv|velocity|gate|trigger)
+- Outputs: Out (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rise | 0.1..2000 ms | 45 |  |
+| Fall | 0.1..2000 ms | 180 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### map (Scale & Bias)
+
+Scale and offset any continuous stream.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Scale | -4..4 | 1 |  |
+| Bias | -2..2 | 0 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+## Sequencing
+
+### stepseq (Step Sequencer)
+
+Root replaces Base in relative mode. Offset adds semitones. Run enables playback or launches a phrase. Patch Event into Voice Allocator for overlapping tails.
+
+- Inputs: Clock (trigger|gate), Reset (trigger|gate), Run (gate), Address (integer|cv), Root (pitch), Offset (cv|integer)
+- Outputs: Pitch (pitch), Gate (gate), Trigger (trigger), Velocity (velocity), Accent (cv), Slide (gate), A (cv), B (cv), Index (integer), End (trigger), Event (event)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Base | 0..127 | 60 | whole numbers |
+| Transpose | -48..48 st | 0 | whole numbers |
+| Width | 0.01..1 or 1%..100% | 0.55 |  |
+| Glide | 0..1000 ms | 85 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"1/16"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+| direction | Forward, Reverse, Pendulum, Random, Walk | `"Forward"` |
+| length | 1..32 | `8` |
+| mode | Free, Gated, Retrigger, One-shot | `"Free"` |
+| relative | true or false | `true` |
+| pitch | array of up to 32 whole numbers, each -24..24 | all 0 |
+| gate | array of up to 32 whole numbers, each 0..3 | all 1 |
+| velocity | array of up to 32 values, each 0..1 | all 0.8 |
+| accent | array of up to 32 values, each 0..1 | all 0 |
+| slide | array of up to 32 whole numbers, each 0..1 | all 0 |
+| chance | array of up to 32 values, each 0..1 | all 1 |
+| ratchet | array of up to 32 whole numbers, each 1..8 | all 1 |
+| a | array of up to 32 values, each -1..1 | all 0 |
+| b | array of up to 32 values, each -1..1 | all 0 |
+
+### cvseq (CV Sequencer)
+
+Draw a modulation sequence. Set each transition to hold, linear or smooth. Address scans the lane by zero-based index or 0..1 CV.
+
+- Inputs: Clock (trigger|gate), Reset (trigger|gate), Run (gate), Address (integer|cv)
+- Outputs: Out (cv), Index (integer), End (trigger)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Smooth | 0..1000 ms | 0 |  |
+| Gain | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"1/16"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+| direction | Forward, Reverse, Pendulum, Random, Walk | `"Forward"` |
+| length | 1..64 | `8` |
+| bipolar | true or false | `true` |
+| cv | array of up to 64 values, each -1..1 | all 0 |
+| curve | array of up to 64 whole numbers, each 0..2 | all 0 |
+
+### cartesian (Cartesian)
+
+Two independent clocks move across a grid. Address either axis from zero, or scan with 0..1 CV. A disabled cell is silent. Skip searches along the moving axis.
+
+- Inputs: XClock (trigger|gate), YClock (trigger|gate), XReset (trigger|gate), YReset (trigger|gate), XAddr (integer|cv), YAddr (integer|cv), Run (gate), Root (pitch), Offset (cv|integer)
+- Outputs: Pitch (pitch), Gate (gate), Trigger (trigger), Velocity (velocity), A (cv), X (integer), Y (integer), Index (integer), End (trigger), Event (event)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Base | 0..127 | 60 | whole numbers |
+| Transpose | -48..48 st | 0 | whole numbers |
+| Width | 0.01..1 or 1%..100% | 0.55 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"1/16"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+| direction | Forward, Reverse, Pendulum, Random, Walk | `"Forward"` |
+| size | 4 or 8 | `4` |
+| yRate | a rate name | `"1/4"` |
+| yDirection | Forward, Reverse, Pendulum, Random, Walk | `"Forward"` |
+| relative | true or false | `true` |
+| pitch | array of up to 64 whole numbers, each -24..24 | all 0 |
+| gate | array of up to 64 whole numbers, each 0..3 | all 1 |
+| a | array of up to 64 values, each -1..1 | all 0 |
+
+### arp (Arpeggiator)
+
+Connect Chord Collector to Notes. The mask sets the rhythm. Chord sends simultaneous notes through Event to Voice Allocator.
+
+- Inputs: Notes (notes), Clock (trigger|gate), Reset (trigger|gate), Run (gate)
+- Outputs: Pitch (pitch), Gate (gate), Trigger (trigger), Velocity (velocity), Index (integer), End (trigger), Event (event)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Octaves | 1..4 | 1 | whole numbers |
+| Repeats | 1..8 | 1 | whole numbers |
+| Width | 0.01..1 or 1%..100% | 0.55 |  |
+| Inherit | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"1/16"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+| length | 1..32 | `8` |
+| order | Up, Down, Up-down, Played, Random, Chord | `"Up"` |
+| latch | true or false | `false` |
+| retrigger | true or false | `true` |
+| mask | array of up to 32 whole numbers, each 0..1 | all 1 |
+
+### seqswitch (Sequential Switch)
+
+Route one socket to many or select one of several sources. Choose the wire type before patching. Gates, triggers and integers switch instantly.
+
+- Inputs: Clock (trigger|gate), Reset (trigger|gate), Run (gate), Address (integer|cv), In1 (audio), In2 (audio), In3 (audio), In4 (audio)
+- Outputs: Index (integer), End (trigger), Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Fade | 0..250 ms | 5 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"1/16"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+| direction | Forward, Reverse, Pendulum, Random, Walk | `"Forward"` |
+| count | 2..8 | `4` |
+| kind | audio, stereo, cv, pitch, velocity, gate, trigger, integer, hz | `"audio"` |
+| reverse | true or false | `false` |
+
+### allocator (Voice Allocator)
+
+Distribute a shared event stream across the rack voice slots. Released slots keep their pitch while envelopes decay. Unison follows voice settings.
+
+- Inputs: In (event)
+- Outputs: Pitch (pitch), Gate (gate), Trigger (trigger), Velocity (velocity)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| steal | Oldest, Lowest, Quietest | `"Oldest"` |
+
+## Timing & gates
+
+### busclock (Project Clock)
+
+Pulse and Phase follow the selected division. Ramp tracks the bar. Position counts divisions from zero.
+
+- Inputs: none
+- Outputs: Pulse (trigger), Phase (cv), Beat (trigger), Bar (trigger), Ramp (cv), Running (gate), Reset (trigger), Position (integer)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"Bar"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+
+### divider (Clock Divider)
+
+Eight simultaneous clock ratios. Offset delays a pulse by a fraction of its output cycle. External multiplication estimates the incoming period.
+
+- Inputs: Clock (trigger|gate), Reset (trigger|gate)
+- Outputs: P1 (trigger), P2 (trigger), P3 (trigger), P4 (trigger), P5 (trigger), P6 (trigger), P7 (trigger), P8 (trigger)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"1/16"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+| ratio | 8 whole numbers: positive multiplies, negative divides, magnitude 1..32 | `[4,2,1,-2,-3,-4,-8,-16]` |
+| offset | 8 fractions of the output cycle, each 0 to below 1 | all 0 |
+
+### eu (Euclidean)
+
+Distribute pulses across a bar. Clocked in sync with transport.
+
+- Inputs: none
+- Outputs: Pulse (trigger), Gate (gate)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Steps | 1..16 | 16 | whole numbers |
+| Hits | 1..16 | 9 | whole numbers |
+| Shift | 0..15 | 0 | whole numbers |
+
+### turing (Shift register)
+
+Loop a seeded bit pattern. Change sets the chance of flipping each returned bit. Zero locks it. External Clock overrides Rate. Feed CV into a quantizer.
+
+- Inputs: Clock (gate|trigger), Reset (gate|trigger)
+- Outputs: CV (cv), Gate (gate), Step (trigger), Word (integer)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Length | 2..16 | 8 | whole numbers |
+| Change | 0..1 or 0%..100% | 0.16 |  |
+| Rate | 0.05..40 Hz | 4 |  |
+| Range | 0..1 or 0%..100% | 0.65 |  |
+| Seed | 1..65535 | 137 | whole numbers |
+
+### bernoulli (Bernoulli gate)
+
+Route each incoming gate to A or B. Chance plus CV sets the probability of A. Toggle mode uses that probability to switch sides.
+
+- Inputs: In (gate|trigger), CV (cv|velocity)
+- Outputs: A (gate), B (gate)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Chance | 0..1 or 0%..100% | 0.5 |  |
+| Toggle | 0..1 | 0 | 0 off, 1 on |
+| Seed | 1..65535 | 137 | whole numbers |
+
+### edge (Gate Edge)
+
+Separate rising and falling edge pulses.
+
+- Inputs: In (trigger|gate)
+- Outputs: Rise (trigger), Fall (trigger)
+- Controls: none
+
+### triggermerge (Trigger Merge)
+
+Combine trigger pulses across lanes.
+
+- Inputs: In (trigger)
+- Outputs: Out (trigger)
+- Controls: none
+
+### cmp (Comparator)
+
+Generate a gate when the signal exceeds the threshold.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Gate (gate)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Threshold | -1..1 | 0 |  |
+
+### gateselect (Gate Select)
+
+Pass Clip during sequence or scratch playback, Gen during generative playback.
+
+- Inputs: Clip (trigger|gate), Gen (trigger|gate)
+- Outputs: Out (gate)
+- Unpatched: Clip 0, Gen 0
+- Controls: none
+
+## Notes & pitch
+
+### clip (Clip)
+
+Notes and drum triggers from the active editor.
+
+- Inputs: none
+- Outputs: Pitch (pitch), Gate (gate), Velocity (velocity), Kick (trigger), Snare (trigger), Hat (trigger)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Transpose | -24..24 st | 0 | whole numbers |
+
+### quant (Quantizer)
+
+Snap bipolar input to a scale. Outputs MIDI note numbers.
+
+- Inputs: CV (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Pitch (pitch)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Root | 0..11 | 0 (C) | 0 C, 2 D, 4 E, 5 F, 7 G, 9 A, 11 B; other values by index |
+| Octave | 1..6 | 2 | whole numbers |
+| Scale | 0..3 | 1 (Minor) | 0 Major, 1 Minor, 2 Pent., 3 Chrom. |
+
+### pitchselect (Pitch Select)
+
+Pass Clip during sequence or scratch playback, Gen during generative playback.
+
+- Inputs: Clip (pitch), Gen (pitch)
+- Outputs: Out (pitch)
+- Unpatched: Clip 48 (C3), Gen 48 (C3)
+- Controls: none
+
+### p2cv (Pitch to CV)
+
+Map semitones around a center note into a bipolar voltage.
+
+- Inputs: In (pitch)
+- Outputs: Out (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Center | 0..127 | 60 | whole numbers |
+| Span | 1..120 st | 24 |  |
+
+### freq (Pitch to Hz)
+
+Convert MIDI pitch to frequency.
+
+- Inputs: In (pitch)
+- Outputs: Hz (hz)
+- Controls: none
+
+### hzpitch (Hz to Pitch)
+
+Convert cycles per second to a MIDI pitch.
+
+- Inputs: Hz (hz)
+- Outputs: Pitch (pitch)
+- Controls: none
+
+### event (Event Encoder)
+
+Latch a note on each rising edge. A falling edge ends that note. Select this stream in Generate.
+
+- Inputs: On (trigger|gate), Pitch (pitch), Vel (velocity)
+- Outputs: Event (event)
+- Controls: none
+
+### eventmap (Note Transform)
+
+Transpose, scale velocity and filter incoming notes. Controls are sampled at onset.
+
+- Inputs: In (event)
+- Outputs: Event (event)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Transpose | -36..36 st | 0 | whole numbers |
+| Gain | 0..2 | 1 |  |
+| Minimum | 0..1 or 0%..100% | 0 |  |
+
+### unpack (Event Decoder)
+
+Latch pitch and velocity from incoming events.
+
+- Inputs: In (event)
+- Outputs: On (trigger), Pitch (pitch), Vel (velocity)
+- Controls: none
+
+### chordread (Chord Reader)
+
+Read an indexed active pitch and chord size.
+
+- Inputs: Notes (notes)
+- Outputs: Pitch (pitch), Count (integer)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Index | 1..32 | 1 | whole numbers |
+
+## Voices
+
+### spread (Voice Spread)
+
+Add a symmetric lane offset. Thru carries the original shared signal.
+
+- Inputs: In (cv)
+- Outputs: Out (cv), Thru (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Amount | 0..1 or 0%..100% | 0.5 |  |
+
+### voicecount (Voice Count)
+
+Count the high gates. Unison lanes count separately.
+
+- Inputs: In (gate)
+- Outputs: Out (integer)
+- Controls: none
+
+### collect (Chord Collector)
+
+Collect held pitches with velocity and start order. Unison copies share one entry.
+
+- Inputs: In (pitch)
+- Outputs: Out (notes)
+- Controls: none
+
+### stereosum (Stereo Sum)
+
+Combine parallel stereo lanes, preserving both channels.
+
+- Inputs: In (stereo)
+- Outputs: Out (stereo)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| method | 0 Equal power, 1 Average, 2 Sum | `0` |
+
+### voicesum (Voice Sum)
+
+Mix all lanes including release tails. Equal power divides by sqrt(N).
+
+- Inputs: In (audio)
+- Outputs: Out (audio)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| method | 0 Equal power, 1 Average, 2 Sum | `0` |
+
+### voiceselect (Voice Select)
+
+Pick a held voice by note pitch or age. Index reads a fixed lane. Output retains the input type.
+
+- Inputs: In (pitch)
+- Outputs: Out (pitch)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| method | 0 Highest, 1 Lowest, 2 Newest, 3 Oldest, 4 Index | `0` |
+| domain | "pitch", "velocity", "gate", "trigger", "cv", "audio", the type of In and Out | `"pitch"` |
+| index | 1..32, the lane that method 4 reads | `1` |
+
+### voicereduce (Voice Reduce)
+
+Combine control values from held notes or all allocated lanes.
+
+- Inputs: In (cv|velocity)
+- Outputs: Out (cv)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| method | 0 Mean, 1 Maximum, 2 Minimum, 3 Sum, 4 RMS | `0` |
+| all | true or false; true includes released lanes | `false` |
+
+### gatereduce (Gate Reduce)
+
+Open when any, all, or at least the requested number of lanes are high.
+
+- Inputs: In (gate)
+- Outputs: Out (gate)
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| method | 0 Any, 1 All, 2 Threshold | `0` |
+| index | 1..32, the lane count that method 2 requires | `1` |
+
+## Mix & routing
+
+### mix (Signal mix)
+
+Combine three audio or control signals.
+
+- Inputs: A (audio|cv|pitch|gate|trigger|velocity), B (audio|cv|pitch|gate|trigger|velocity), C (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| A | 0..1 or 0%..100% | 0.5 |  |
+| B | 0..1 or 0%..100% | 0.5 |  |
+| C | 0..1 or 0%..100% | 0.5 |  |
+
+### stereo (Stereo Pair)
+
+Pack left and right into a two-channel audio socket.
+
+- Inputs: L (audio), R (audio)
+- Outputs: Pair (stereo)
+- Controls: none
+
+### split (Stereo Split)
+
+Separate a stereo socket into two audio cables.
+
+- Inputs: In (stereo)
+- Outputs: L (audio), R (audio)
+- Controls: none
+
+### out (Stereo tap)
+
+Pan and scale a signal before sending it to a stereo input.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity), Gain (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Pair (stereo)
+- Unpatched: Gain 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Level | 0..1 or 0%..100% | 0.67 |  |
+| Pan | -1..1 | 0 | -1 left, 1 right |
+
+### cvselect (CV Select)
+
+Pass Clip during sequence or scratch playback, Gen during generative playback.
+
+- Inputs: Clip (cv|velocity), Gen (cv|velocity)
+- Outputs: Out (cv)
+- Unpatched: Clip 1, Gen 1
+- Controls: none
+
+### unitdelay (Unit Delay)
+
+One sample of memory. Place this on a feedback cable to choose the exact delay boundary.
+
+- Inputs: In (audio|cv)
+- Outputs: Out (audio)
+- Controls: none
+
+## Analysis
+
+### scope (Oscilloscope)
+
+Monitor a live stream without affecting its level. Zoom is display-only.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Thru (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Zoom | 0.1..8 | 1 |  |
+
+### buffer (Frame)
+
+Continuously capture 256 samples into a typed frame.
+
+- Inputs: In (audio)
+- Outputs: Frame (buffer)
+- Controls: none
+
+### spectrum (Spectrum)
+
+Analyze a windowed frame into 32 spectral bins.
+
+- Inputs: Frame (buffer)
+- Outputs: Bins (spectrum)
+- Controls: none
+
+### band (Bin Level)
+
+Extract one amplitude from a spectral frame.
+
+- Inputs: Bins (spectrum)
+- Outputs: Level (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Bin | 1..32 | 3 | whole numbers |
+
+## Older exports only
+
+The module browser hides these. They appear in older exports. Keep them when editing one, and
+build new patches from the modules above.
+
+### busin (Bus Input)
+
+Insert, return or master audio. Out is the mono mix.
+
+- Inputs: none
+- Outputs: Out (audio), L (audio), R (audio), Pair (stereo)
+- Controls: none
+
+### sidechain (Sidechain)
+
+Previous sample of the channel selected in Mixer. Envelope is a smoothed level.
+
+- Inputs: none
+- Outputs: Out (audio), Env (cv), Mod (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Release | 5..900 ms | 120 |  |
+
+### stereoout (Stereo Output)
+
+Send a stereo socket to both channels.
+
+- Inputs: In (stereo)
+- Outputs: none
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Level | 0..1 or 0%..100% | 0.65 |  |
+
+## Rate names
+
+A sequencer `rate` or `yRate` takes one of these names. A trailing `.` is dotted and a trailing
+`T` is a triplet.
+
+Bar, Beat, 1/1, 1/2, 1/4, 1/8, 1/16, 1/32, 1/64, 1/1., 1/1T, 1/2., 1/2T, 1/4., 1/4T, 1/8., 1/8T, 1/16., 1/16T, 1/32., 1/32T, 1/64., 1/64T
+
+## Music names
+
+`Swing`, `Pad` and `Phrase` lines take these names as written.
+
+| List | Names |
+| --- | --- |
+| Swing feels | 16th swing, 8th swing, 32nd swing, Lilt, Broken, Push |
+| Drum sounds | kick, snare, hat, openhat, tom, clap, rim, trigger |
+| Drum grids | 1/4, 1/8, 1/16, 1/32, 1/4T, 1/8T, 1/16T, 1/32T |
+| Phrase steps | 1/4, 1/8, 1/16, 1/32, 1/4T, 1/8T, 1/16T, 1/32T, 1/1, 1/2, 1/2., 1/4., 1/8., 1/16., 1/64, 1/16 quint |
+| Scales | Major, Minor, Harmonic minor, Melodic minor, Dorian, Phrygian, Phrygian dominant, Double harmonic, Lydian, Mixolydian, Locrian, Pentatonic, Major pentatonic, Blues, Hirajoshi, In Sen, Whole tone, Diminished, Chromatic, Hijaz, Hijaz Kar, Hijaz Rast, Bayati, Rast, Saba, Sikah, Quarter-tone |
+
+## Sample banks
+
+`Configure <name>.sample {"bank":"<id>","version":1,"name":"<Name>"}` loads a recorded
+instrument into a sampler.
+
+| Bank id | Name | Group | Velocity layers |
+| --- | --- | --- | --- |
+| grand | Concert grand | Keys | 3 |
+| crash_crash | Crash | Studio kit | 3 |
+| hh_closed | Closed hat | Studio kit | 4 |
+| hh_open | Open hat | Studio kit | 4 |
+| hh_pedal | Pedal hat | Studio kit | 3 |
+| kick_snon | Kick | Studio kit | 4 |
+| ride_bell | Ride bell | Studio kit | 3 |
+| ride_ride | Ride | Studio kit | 3 |
+| Agogo_High | Agogo | Hand percussion | 3 |
+| BongoH_Hit1 | High bongo | Hand percussion | 3 |
+| BongoL_Hit1 | Low bongo | Hand percussion | 3 |
+| Claves1_Hit | Claves | Hand percussion | 3 |
+| Conga_22_HitN | Conga | Hand percussion | 3 |
+| Cowbell1_Normal | Cowbell | Hand percussion | 3 |
+| LShaker_Shake1D | Shaker | Hand percussion | 1 |
+| Tamb1_Shake | Tambourine | Hand percussion | 1 |
+| Triangle1_Hit | Triangle | Hand percussion | 2 |
+| Suspended | Suspended cymbal | Orchestral | 1 |
+| Woodblock | Woodblock | Orchestral | 2 |
+| Concert | Concert bass drum | Orchestral | 4 |
+| Timpani | Timpani | Orchestral | 3 |
+| htom_center | High tom | Studio kit | 4 |
+| ltom_center | Floor tom | Studio kit | 4 |
+| snare_center | Snare | Studio kit | 4 |
+| snare_crossstick | Cross stick | Studio kit | 4 |
+| snare_rimshot | Rimshot | Studio kit | 4 |
+| cp80 | Electric grand - CP80 | Keys | 4 |
+| pianet | Pianet T | Keys | 2 |
+| wurlitzer | Wurlitzer EP200 | Keys | 4 |
+| fm | FM piano | Keys | 1 |

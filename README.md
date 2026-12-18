@@ -36,7 +36,7 @@ Use **Files → Save → Project** and download the JSON to move a session betwe
 
 **Moving an existing library** — run this version on the original browser origin first. Match the scheme, host and port exactly, including the difference between `localhost` and `127.0.0.1`. Choose **Files → Save → Back up library**. On the new site, choose **Files → Open → Import file**, select the backup and review **Merge library**. This copies favorites, named saves and older instruments and projects. Recovery and working copies appear as named projects. Different saves with the same name get numbered suffixes. Your open session stays in place.
 
-To ask an agent to design a sound, open `/agent-guide.txt` (linked from **Files → Agent text → Agent guide**) or share its URL directly. It lists the command syntax, module catalog, parameter ranges and socket types. Ask for a `Voltaflora patch 1` document and review the result in the text editor before loading it. See [an editable example](docs/playing.md#write-a-patch-as-text).
+To ask an agent to design a sound, give it `/agent-guide.md` and `/agent-reference.md` (linked from **Files → Agent text**) as files or URLs. The guide specifies the document kinds and commands. The reference lists every module with its sockets, controls, ranges and options. Ask for a `Voltaflora patch 1` document and review the result in the text editor before loading it. See [an editable example](docs/playing.md#write-a-patch-as-text).
 
 ## Checks and deployment
 

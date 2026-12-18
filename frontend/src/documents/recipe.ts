@@ -46,6 +46,13 @@ export function describe(
   }
   return lines.join("\n") + "\n";
 }
+// The example files are Markdown. Each carries its document in one fenced block.
+export function fencedDocument(markdown: string) {
+  const open = markdown.indexOf("```"),
+    start = markdown.indexOf("\n", open) + 1,
+    end = markdown.indexOf("\n```", start);
+  return open < 0 || end < 0 ? markdown : markdown.slice(start, end);
+}
 export function readDocument(text: string) {
   if (typeof text !== "string" || text.length > 64000000)
     throw Error("Use a text or JSON document under 64 MB");
