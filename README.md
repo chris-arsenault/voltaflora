@@ -24,6 +24,12 @@ Vite bundles the React and TypeScript workspace and emits a separate AudioWorkle
 3. In **Rack**, load a patch into the main instrument. Check the destination before confirming. The same notes and beats now play against the new sound.
 4. Expand **Scratchpad** in the footer, draw a short phrase and switch it on. Tweak the rack while the phrase repeats. Switch it off to hear the sequence again.
 
+## Visualizer
+
+Choose **Visualizer** in the top bar to open [Olos](https://github.com/chris-arsenault/olos). Drag its title bar to move the window and the lower-right corner to resize it. You can also focus either grip and use the arrow keys. Hold Shift for larger steps.
+
+Press **Space** to play or pause. Use **Next scene** to change the visuals. **Esc** closes the window and leaves playback running. Olos analyzes the live stereo mix in your browser and requires WebGL 2 with floating-point render targets.
+
 ## Save and share
 
 Use **Files → Save → Project** and download the JSON to move a session between browsers. Named saves and automatic recovery live in browser storage. Clearing site data or changing the site's origin can make them unavailable.

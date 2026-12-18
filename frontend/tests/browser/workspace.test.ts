@@ -48,6 +48,10 @@ async function openEditor() {
     window.AudioWorkletNode = class extends native {
       constructor(...args: ConstructorParameters<typeof native>) {
         super(...args);
+        if (args[1] === "olos-analysis") {
+          const data = document.body.dataset;
+          data.analysers = String(Number(data.analysers ?? 0) + 1);
+        }
         this.port.addEventListener("message", (event) => {
           if (event.data?.[13]?.peak > 0) document.body.dataset.audible = "true";
         });
@@ -244,3 +248,89 @@ test("use the compact transport, swing settings and sequence at phone width", as
     await page.close();
   }
 });
+
+async function dragGrip(page: Page, selector: string, dx: number, dy: number) {
+  const box = (await page.locator(selector).boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 3 });
+  await page.mouse.up();
+}
+
+test("move and resize the Olos modal, retain its position and fit a smaller screen", async () => {
+  const page = await openEditor();
+  try {
+    await page.setViewportSize({ width: 720, height: 540 });
+    await page.click(".openOlos");
+    const modal = page.getByRole("dialog", { name: "Olos visualizer" });
+    const before = (await modal.boundingBox())!;
+    await dragGrip(page, ".olosMove", -44, -35);
+    await dragGrip(page, ".olosResize", -75, -48);
+    const after = (await modal.boundingBox())!;
+    expect(after.x).toBeCloseTo(before.x - 44, 0);
+    expect(after.y).toBeCloseTo(before.y - 35, 0);
+    expect(after.width).toBeCloseTo(before.width - 75, 0);
+    expect(after.height).toBeCloseTo(before.height - 48, 0);
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    await page.click(".openOlos");
+    expect(await modal.boundingBox()).toEqual(after);
+    await page.locator(".olosResize").press("ArrowRight");
+    expect((await modal.boundingBox())!.width).toBeCloseTo(after.width + 10, 0);
+    await page.setViewportSize({ width: 320, height: 360 });
+    await page.waitForFunction(
+      () => document.querySelector("dialog[open]")!.getBoundingClientRect().right <= 320
+    );
+    await modal.getByRole("button", { name: "Close visualizer" }).click();
+    await modal.waitFor({ state: "detached" });
+    await page.click("[data-do=files]");
+    expect(await page.locator("dialog[open] [data-f=save]").isVisible()).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
+test.runIf(engine === "chromium")(
+  "Olos reads the live synth, follows transport, and reopens without duplicating analysis",
+  async () => {
+    const page = await openEditor();
+    try {
+      await page.setViewportSize({ width: 440, height: 460 });
+      await page.click("#transport [data-do=play]");
+      await page.waitForFunction(() => document.body.dataset.audible);
+      expect(await page.getAttribute("body", "data-analysers")).toBeNull();
+      await page.click(".openOlos");
+      const modal = page.getByRole("dialog");
+      const active = () =>
+        page.waitForFunction(() => {
+          const screen = document.querySelector("dialog[open] canvas[data-analysis=worklet]");
+          return (
+            screen &&
+            !document.querySelector(".olosMessage") &&
+            Number(getComputedStyle(screen).getPropertyValue("--level")) > 0
+          );
+        });
+      await active();
+      await modal.getByRole("button", { name: "Next scene" }).click();
+      await modal.getByRole("button", { name: "Pause" }).click();
+      await modal.getByText(/Press Play/).waitFor();
+      await page.keyboard.press("Space");
+      await active();
+      await page.keyboard.press("Escape");
+      await page.locator(".olosWindow").waitFor({ state: "detached" });
+      await page.evaluate(() => {
+        delete document.body.dataset.audible;
+      });
+      await page.waitForFunction(() => document.body.dataset.audible);
+      await page.click(".openOlos");
+      await active();
+      expect(await page.getAttribute("body", "data-analysers")).toBe("1");
+      await modal.getByRole("button", { name: "Stop" }).click();
+      await modal.getByText(/Press Play/).waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+);

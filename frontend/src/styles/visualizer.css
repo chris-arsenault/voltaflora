@@ -1,0 +1,103 @@
+.openOlos svg,
+.olosMove svg,
+.olosBar .olosPlay {
+  color: var(--mint);
+}
+.olosWindow {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border: 1px solid #4d5b59;
+  background: #070909;
+  box-shadow: 0 18px 80px #000b;
+  --level: 0;
+}
+.olosWindow::backdrop {
+  background: #03080867;
+}
+.olosBar {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  gap: 2px;
+  padding: 3px 5px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.olosBar button {
+  min-width: 34px;
+  height: 34px;
+}
+.olosMove,
+.olosResize {
+  touch-action: none;
+  user-select: none;
+}
+.olosBar .olosMove {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 15px;
+  color: #ecf6f0;
+  cursor: grab;
+  background: transparent;
+}
+.olosMove:active {
+  cursor: grabbing;
+}
+.olosMove::after {
+  content: "";
+  width: min(52px, 25%);
+  height: 12px;
+  background: repeating-linear-gradient(90deg, var(--mint) 0 2px, transparent 2px 4px);
+  clip-path: inset(0 calc((1 - var(--level)) * 100%) 0 0);
+}
+.olosWindow canvas {
+  display: block;
+  width: 100%;
+  height: calc(100% - 40px);
+}
+.olosMessage {
+  position: absolute;
+  inset: 40px 0 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  color: #d1ded7;
+  background: #0a100f85;
+  pointer-events: none;
+}
+.olosWindow .olosResize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+  width: 34px;
+  height: 34px;
+  background: linear-gradient(135deg, transparent 25%, #0009);
+  color: white;
+  border-radius: 100% 0 0 0;
+  padding: 10px 0 0 10px;
+}
+.olosResize svg {
+  filter: drop-shadow(0 1px 2px #000);
+}
+@media (max-width: 950px) {
+  .openOlos span {
+    display: none;
+  }
+}
+@media (max-width: 355px) {
+  #top nav button {
+    padding-inline: 3px;
+  }
+  #top .row button {
+    padding-inline: 4px;
+  }
+}

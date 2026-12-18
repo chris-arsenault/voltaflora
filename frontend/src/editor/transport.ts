@@ -5,6 +5,13 @@ import { patterns } from "./scratchpad";
 import { checkpoint, sync } from "./history";
 import { pad } from "./dom";
 import { count, beat } from "../sequencing/rhythm";
+import { ensureAudio } from "./playback";
+
+const visualizer = {
+  connect: () => ensureAudio(),
+  isPlaying: () =>
+    studioState.run || Boolean(studioState.display.preview) || studioState.auditions.length > 0,
+};
 
 export const tabs = ["Rack", "Composer"];
 
@@ -18,6 +25,7 @@ export function renderControls() {
     tab: studioState.tab,
     bank: studioState.bank,
     running: studioState.run,
+    visualizer,
     mode: studioState.mode,
     expanded: studioState.transportMore,
     project: nameOf(studioState.g, "project"),

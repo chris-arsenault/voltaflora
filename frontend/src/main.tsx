@@ -6,6 +6,7 @@ import "./styles/workspace.css";
 import "./styles/automation.css";
 import "./styles/sound-browser.css";
 import "./styles/mobile.css";
+import "./styles/visualizer.css";
 import { mountWorkspace } from "./workspace";
 mountWorkspace();
 await import("./editor/app");

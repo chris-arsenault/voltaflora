@@ -1,6 +1,7 @@
 import type { Session } from "../engine/model";
 import { count } from "../sequencing/rhythm";
-import { paths } from "../components/icons";
+import { Icon } from "../components/Icon";
+import { Visualizer, type VisualizerSource } from "../components/Visualizer";
 import { Swing } from "../components/Swing";
 
 export interface WorkspaceProps {
@@ -8,6 +9,7 @@ export interface WorkspaceProps {
   tab: string;
   bank: string;
   running: boolean;
+  visualizer: VisualizerSource;
   mode: number;
   expanded: boolean;
   project: string;
@@ -18,22 +20,6 @@ export interface WorkspaceProps {
   scratchTool: string;
   checkpoint: () => void;
   changeSwing: (feel: string, amount: number) => void;
-}
-
-function Icon({ name }: { name: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill={["play", "pause", "stop"].includes(name) ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth={name === "more" ? 3 : 1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={paths[name]} />
-    </svg>
-  );
 }
 
 type ActionProps = {
@@ -65,7 +51,11 @@ const fileHelp = JSON.stringify({
   body: "Open, save or export a patch, kit, sequence or project.",
   gestures: [["Ctrl/⌘ + S", "Open Save"]],
 });
-export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
+export function Header({
+  tab,
+  visualizer,
+  running,
+}: Pick<WorkspaceProps, "tab" | "visualizer" | "running">) {
   return (
     <>
       <div className="brand row">
@@ -93,6 +83,7 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
         />
       </nav>
       <div className="row">
+        <Visualizer audio={visualizer} running={running} />
         <Action cmd="variations" label="A/B" title="Variations" />
         <Action cmd="help" icon="help" label="" title="Quick guide" />
         <Action cmd="files" icon="folder" label="Files" className="soft" hint={fileHelp} />

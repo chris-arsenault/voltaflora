@@ -1,4 +1,7 @@
 export const paths: Record<string, string> = {
+  visualizer: "M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4",
+  nextScene: "M4 5l10 7-10 7z M19 5v14",
+  resize: "M4 20L20 4M12 20l8-8",
   slope: "M2 18L7 5L14 18L19 5L22 18",
   turing: "M2 17h4V7h5v6h5V4h6M2 21h20",
   bernoulli: "M2 12h7m0 0q3 0 5-6h8M9 12q3 0 5 6h8",

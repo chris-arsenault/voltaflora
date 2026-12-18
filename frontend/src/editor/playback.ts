@@ -53,6 +53,7 @@ export async function ensureAudio() {
   await studioState.audioReady;
   await studioState.ctx!.resume();
   await loadBanks(studioState.g, studioState.work);
+  return studioState.work!;
 }
 
 export async function play(reset = false) {

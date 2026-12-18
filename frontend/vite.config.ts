@@ -1,8 +1,9 @@
+import { olos } from "olos/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [olos(), react()],
   server: { port: 8000, strictPort: true, watch: { ignored: ["**/coverage/**"] } },
   worker: { format: "es" },
   build: {
