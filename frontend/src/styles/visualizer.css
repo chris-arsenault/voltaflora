@@ -1,10 +1,10 @@
 .openOlos svg,
-.olosMove svg,
-.olosBar .olosPlay {
+.olosMove svg {
   color: var(--mint);
 }
 .olosWindow {
   position: fixed;
+  z-index: 19;
   inset: auto;
   margin: 0;
   padding: 0;
@@ -15,9 +15,6 @@
   background: #070909;
   box-shadow: 0 18px 80px #000b;
   --level: 0;
-}
-.olosWindow::backdrop {
-  background: #03080867;
 }
 .olosBar {
   display: flex;
@@ -88,16 +85,13 @@
 .olosResize svg {
   filter: drop-shadow(0 1px 2px #000);
 }
-@media (max-width: 950px) {
+@media (max-width: 460px) {
   .openOlos span {
     display: none;
   }
 }
-@media (max-width: 355px) {
-  #top nav button {
-    padding-inline: 3px;
-  }
-  #top .row button {
-    padding-inline: 4px;
+@media (max-width: 1150px) {
+  .foot:has(#pattern) {
+    flex-wrap: wrap;
   }
 }

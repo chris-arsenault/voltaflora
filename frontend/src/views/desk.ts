@@ -263,7 +263,7 @@ export function desk(api: any) {
         },
       },
       () =>
-        !!document.querySelector("dialog[open]") ||
+        !!document.querySelector("dialog:modal") ||
         rollBusy() ||
         drumView?.busy() ||
         (panel.contains(document.activeElement) && document.activeElement?.matches("input,select"))
@@ -334,7 +334,7 @@ export function desk(api: any) {
         const ns = readMidi(await file.arrayBuffer()),
           bars = Math.ceil(Math.max(...ns.map((n) => n[0] + n[2])) / bar);
         if (bars > 16) throw Error("Choose a MIDI clip up to 16 bars.");
-        if (!panel.isConnected || document.querySelector("dialog[open]")) return;
+        if (!panel.isConnected || document.querySelector("dialog:modal")) return;
         confirmLoad({
           kind: "MIDI",
           name: file.name,

@@ -8,9 +8,7 @@ const root = createRoot(document.body);
 function Workspace({ state }: { state: WorkspaceProps | null }) {
   return (
     <>
-      <header id="top">
-        {state && <Header tab={state.tab} visualizer={state.visualizer} running={state.running} />}
-      </header>
+      <header id="top">{state && <Header tab={state.tab} />}</header>
       <section id="transport" className={state?.expanded ? "expanded" : ""}>
         {state && <Transport {...state} />}
       </section>

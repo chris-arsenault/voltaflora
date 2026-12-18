@@ -259,32 +259,43 @@ async function dragGrip(page: Page, selector: string, dx: number, dy: number) {
   await page.mouse.up();
 }
 
-test("move and resize the Olos modal, retain its position and fit a smaller screen", async () => {
+test("move and resize the floating Olos window, retain its position and fit a smaller screen", async () => {
   const page = await openEditor();
   try {
     await page.setViewportSize({ width: 720, height: 540 });
-    await page.click(".openOlos");
-    const modal = page.getByRole("dialog", { name: "Olos visualizer" });
-    const before = (await modal.boundingBox())!;
+    await page.click("footer .openOlos");
+    const panel = page.getByRole("dialog", { name: "Olos visualizer" });
+    expect(await panel.evaluate((node) => node.matches(":modal"))).toBe(false);
+    expect(await panel.locator("[data-do=play], [data-do=stop]").count()).toBe(0);
+    await page.click("[data-do=Composer]");
+    await page.click('[data-cmd="page:Drums"]');
+    await page.click("[data-do=Rack]");
+    await page.click("[data-do=files]");
+    await page.locator("dialog:modal [data-f=save]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("dialog:modal").waitFor({ state: "detached" });
+    const before = (await panel.boundingBox())!;
     await dragGrip(page, ".olosMove", -44, -35);
     await dragGrip(page, ".olosResize", -75, -48);
-    const after = (await modal.boundingBox())!;
+    const after = (await panel.boundingBox())!;
     expect(after.x).toBeCloseTo(before.x - 44, 0);
     expect(after.y).toBeCloseTo(before.y - 35, 0);
     expect(after.width).toBeCloseTo(before.width - 75, 0);
     expect(after.height).toBeCloseTo(before.height - 48, 0);
-    await page.keyboard.press("Escape");
-    await modal.waitFor({ state: "detached" });
-    await page.click(".openOlos");
-    expect(await modal.boundingBox()).toEqual(after);
+    await page.locator(".olosMove").press("Escape");
+    await panel.waitFor({ state: "detached" });
+    await page.click("footer .openOlos");
+    expect(await panel.boundingBox()).toEqual(after);
     await page.locator(".olosResize").press("ArrowRight");
-    expect((await modal.boundingBox())!.width).toBeCloseTo(after.width + 10, 0);
+    expect((await panel.boundingBox())!.width).toBeCloseTo(after.width + 10, 0);
     await page.setViewportSize({ width: 320, height: 360 });
-    await page.waitForFunction(
-      () => document.querySelector("dialog[open]")!.getBoundingClientRect().right <= 320
-    );
-    await modal.getByRole("button", { name: "Close visualizer" }).click();
-    await modal.waitFor({ state: "detached" });
+    await page.waitForFunction(() => {
+      const windowBox = document.querySelector(".olosWindow")!.getBoundingClientRect();
+      const footer = document.querySelector("footer")!.getBoundingClientRect();
+      return windowBox.right <= 320 && windowBox.bottom <= footer.top;
+    });
+    await panel.getByRole("button", { name: "Close visualizer" }).click();
+    await panel.waitFor({ state: "detached" });
     await page.click("[data-do=files]");
     expect(await page.locator("dialog[open] [data-f=save]").isVisible()).toBe(true);
   } finally {
@@ -301,8 +312,8 @@ test.runIf(engine === "chromium")(
       await page.click("#transport [data-do=play]");
       await page.waitForFunction(() => document.body.dataset.audible);
       expect(await page.getAttribute("body", "data-analysers")).toBeNull();
-      await page.click(".openOlos");
-      const modal = page.getByRole("dialog");
+      await page.click("footer .openOlos");
+      const panel = page.getByRole("dialog");
       const active = () =>
         page.waitForFunction(() => {
           const screen = document.querySelector("dialog[open] canvas[data-analysis=worklet]");
@@ -313,22 +324,27 @@ test.runIf(engine === "chromium")(
           );
         });
       await active();
-      await modal.getByRole("button", { name: "Next scene" }).click();
-      await modal.getByRole("button", { name: "Pause" }).click();
-      await modal.getByText(/Press Play/).waitFor();
+      await panel.getByRole("button", { name: "Next scene" }).click();
+      const tempo = page.locator("#bpm");
+      await tempo.fill("153");
+      await tempo.press("Tab");
+      expect(await tempo.inputValue()).toBe("153");
+      await active();
+      await page.click("#transport [data-do=play]");
+      await panel.getByText(/Press Play/).waitFor();
       await page.keyboard.press("Space");
       await active();
-      await page.keyboard.press("Escape");
+      await page.click("footer .openOlos");
       await page.locator(".olosWindow").waitFor({ state: "detached" });
       await page.evaluate(() => {
         delete document.body.dataset.audible;
       });
       await page.waitForFunction(() => document.body.dataset.audible);
-      await page.click(".openOlos");
+      await page.click("footer .openOlos");
       await active();
       expect(await page.getAttribute("body", "data-analysers")).toBe("1");
-      await modal.getByRole("button", { name: "Stop" }).click();
-      await modal.getByText(/Press Play/).waitFor();
+      await page.click("#transport [data-do=stop]");
+      await panel.getByText(/Press Play/).waitFor();
     } finally {
       await page.close();
     }

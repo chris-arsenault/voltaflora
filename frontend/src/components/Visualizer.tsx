@@ -74,27 +74,13 @@ function useOlos(audio: VisualizerSource, open: boolean) {
 }
 
 interface ControlProps {
-  running: boolean;
   next: () => void;
   close: () => void;
 }
 
-function OlosControls({ running, next, close }: ControlProps) {
-  const play = running ? "Pause" : "Play";
+function OlosControls({ next, close }: ControlProps) {
   return (
     <>
-      <button
-        type="button"
-        data-do="play"
-        className="ghost olosPlay"
-        aria-label={play}
-        title={play + " (Space)"}
-      >
-        <Icon name={running ? "pause" : "play"} />
-      </button>
-      <button type="button" data-do="stop" className="ghost" title="Stop" aria-label="Stop">
-        <Icon name="stop" />
-      </button>
       <button
         type="button"
         className="ghost"
@@ -117,16 +103,19 @@ function OlosControls({ running, next, close }: ControlProps) {
   );
 }
 
-function modalKeys(event: KeyboardEvent) {
-  // Keep the transport shortcut but isolate the rack and score shortcuts behind the modal.
-  if (event.code !== "Space") event.stopPropagation();
+function windowKeys(event: KeyboardEvent<HTMLDialogElement>) {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    event.currentTarget.close();
+  }
 }
 
-export function Visualizer({ audio, running }: { audio: VisualizerSource; running: boolean }) {
+export function Visualizer({ audio }: { audio: VisualizerSource }) {
   const [open, setOpen] = useState(false);
   const { dialog, grip } = useDialogFrame(open);
   const { canvas, message, reset, next } = useOlos(audio, open);
-  function show() {
+  function toggle() {
+    if (open) return close();
     reset();
     setOpen(true);
   }
@@ -139,11 +128,12 @@ export function Visualizer({ audio, running }: { audio: VisualizerSource; runnin
     <>
       <button
         type="button"
-        className="ghost openOlos"
-        title="Open Olos visualizer"
-        aria-label="Open visualizer"
+        className={open ? "active openOlos" : "ghost openOlos"}
+        title={open ? "Hide Olos visualizer" : "Open Olos visualizer"}
+        aria-label="Visualizer"
+        aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={show}
+        onClick={toggle}
       >
         <Icon name="visualizer" />
         <span>Visualizer</span>
@@ -155,7 +145,7 @@ export function Visualizer({ audio, running }: { audio: VisualizerSource; runnin
             className="olosWindow"
             aria-label="Olos visualizer"
             onClose={dismiss}
-            onKeyDown={modalKeys}
+            onKeyDown={windowKeys}
           >
             <div className="olosBar">
               <button
@@ -168,7 +158,7 @@ export function Visualizer({ audio, running }: { audio: VisualizerSource; runnin
                 <Icon name="visualizer" />
                 Olos
               </button>
-              <OlosControls running={running} next={next} close={close} />
+              <OlosControls next={next} close={close} />
             </div>
             <canvas ref={canvas} aria-label="Music visualization" />
             {message && (

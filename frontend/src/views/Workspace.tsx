@@ -51,11 +51,7 @@ const fileHelp = JSON.stringify({
   body: "Open, save or export a patch, kit, sequence or project.",
   gestures: [["Ctrl/⌘ + S", "Open Save"]],
 });
-export function Header({
-  tab,
-  visualizer,
-  running,
-}: Pick<WorkspaceProps, "tab" | "visualizer" | "running">) {
+export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
   return (
     <>
       <div className="brand row">
@@ -83,7 +79,6 @@ export function Header({
         />
       </nav>
       <div className="row">
-        <Visualizer audio={visualizer} running={running} />
         <Action cmd="variations" label="A/B" title="Variations" />
         <Action cmd="help" icon="help" label="" title="Quick guide" />
         <Action cmd="files" icon="folder" label="Files" className="soft" hint={fileHelp} />
@@ -291,6 +286,7 @@ export function Scratchpad({
   patterns,
   pattern,
   scratchTool,
+  visualizer,
 }: WorkspaceProps) {
   return (
     <>
@@ -310,6 +306,7 @@ export function Scratchpad({
         />
         <small>1 BAR LOOP</small>
         <div className="grow" />
+        <Visualizer audio={visualizer} />
         <Usage />
         {scratch ? (
           <Phrases session={session} pattern={pattern} patterns={patterns} />

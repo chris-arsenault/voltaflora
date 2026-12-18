@@ -3,25 +3,26 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from "
 type Frame = Pick<DOMRect, "left" | "top" | "width" | "height">;
 const edge = 8;
 
-function fit(frame: Frame) {
+function fit(frame: Frame, workspace?: DOMRect) {
   const right = document.documentElement.clientWidth - edge;
-  const bottom = window.innerHeight - edge;
+  const bottom = (workspace?.bottom ?? window.innerHeight) - edge;
+  const upper = Math.max(edge, Math.min((workspace?.top ?? 0) + edge, bottom - 190));
   const width = Math.min(right - edge, Math.max(284, frame.width));
-  const height = Math.min(bottom - edge, Math.max(190, frame.height));
+  const height = Math.min(bottom - upper, Math.max(190, frame.height));
   const left = Math.max(edge, Math.min(right - width, frame.left));
-  const top = Math.max(edge, Math.min(bottom - height, frame.top));
+  const top = Math.max(upper, Math.min(bottom - height, frame.top));
   return { left, top, width, height };
 }
 
-function centered() {
-  const width = Math.min(820, Math.max(340, window.innerWidth * 0.7));
+function initialFrame(workspace: DOMRect) {
+  const width = Math.min(workspace.width - 2 * edge, 520, Math.max(370, workspace.width * 0.38));
   const height = (width * 9) / 16 + 42;
-  return fit({
+  return {
     width,
     height,
-    left: (window.innerWidth - width) / 2,
-    top: (window.innerHeight - height) / 2,
-  });
+    left: workspace.right - width - 2 * edge,
+    top: workspace.bottom - height - 2 * edge,
+  };
 }
 
 function adjust(frame: Frame, resize: boolean, dx: number, dy: number) {
@@ -57,14 +58,17 @@ export function useDialogFrame(open: boolean) {
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!open || !node) return;
+    const main = document.querySelector("main")!;
     function constrain() {
-      place(frame.current ? fit(frame.current) : centered());
+      const workspace = main.getBoundingClientRect();
+      place(fit(frame.current ?? initialFrame(workspace), workspace));
     }
     constrain();
-    node.showModal();
-    window.addEventListener("resize", constrain);
+    node.show();
+    const observer = new ResizeObserver(constrain);
+    observer.observe(main);
     return () => {
-      window.removeEventListener("resize", constrain);
+      observer.disconnect();
       drag.current = null;
       node.close();
     };
@@ -95,6 +99,7 @@ export function useDialogFrame(open: boolean) {
       const delta = arrows.get(e.key);
       if (!delta) return;
       e.preventDefault();
+      e.stopPropagation();
       const step = e.shiftKey ? 40 : 10;
       place(
         adjust(
