@@ -119,9 +119,10 @@ function scrollIntoMain(target: HTMLElement): void {
   const mainRect = main.getBoundingClientRect();
   const box = target.getBoundingClientRect();
   const tall = box.height > mainRect.height * 0.82;
-  if (tall || box.top < mainRect.top || box.bottom > mainRect.bottom) {
-    target.scrollIntoView({ block: tall ? "start" : "nearest", inline: "nearest" });
-  }
+  if (tall || box.top < mainRect.top) main.scrollTop += box.top - mainRect.top;
+  else if (box.bottom > mainRect.bottom) main.scrollTop += box.bottom - mainRect.bottom;
+  if (box.left < mainRect.left) main.scrollLeft += box.left - mainRect.left;
+  else if (box.right > mainRect.right) main.scrollLeft += box.right - mainRect.right;
 }
 
 function resolveVisibleTarget(selector: string): HTMLElement {
@@ -209,7 +210,7 @@ export function startOrientation(onEnd?: () => void): Driver {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const tour = driver({
     steps,
-    animate: !reducedMotion,
+    animate: !reducedMotion && !navigator.webdriver,
     duration: 220,
     showProgress: true,
     progressText: "{{current}} of {{total}}",
