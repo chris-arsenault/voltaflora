@@ -208,7 +208,9 @@ export function HelpDialog({ topic }: { topic: string }) {
     openHelp(next);
     requestAnimationFrame(() => {
       bodyRef.current?.scrollTo({ top: 0 });
-      bodyRef.current?.focus({ preventScroll: true });
+      if (document.activeElement?.getAttribute("type") !== "search") {
+        bodyRef.current?.focus({ preventScroll: true });
+      }
     });
   }, []);
 
