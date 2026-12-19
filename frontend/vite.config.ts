@@ -24,6 +24,7 @@ function dspWasmBase64Plugin(): Plugin {
 }
 
 export default defineConfig({
+  cacheDir: process.env.VITEST ? `node_modules/.vite-${process.pid}` : "node_modules/.vite",
   plugins: [dspWasmBase64Plugin(), olos(), react()],
   server: { port: 8000, strictPort: true, watch: { ignored: ["**/coverage/**"] } },
   worker: { format: "es", plugins: () => [dspWasmBase64Plugin()] },
