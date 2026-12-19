@@ -1,0 +1,86 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
+import { chromium, firefox, webkit, type Browser } from "playwright";
+import { createServer, preview, type PreviewServer, type ViteDevServer } from "vite";
+
+let server: ViteDevServer | PreviewServer;
+let browser: Browser;
+let url: string;
+const engines = { chromium, firefox, webkit };
+const engine = process.env.BROWSER || "chromium";
+const errors: string[] = [];
+
+beforeAll(async () => {
+  const options = { host: "127.0.0.1", port: 0, strictPort: false };
+  server =
+    process.env.VF_STAGE === "release"
+      ? await preview({ preview: options })
+      : await (await createServer({ server: { ...options, watch: null } })).listen();
+  url = server.resolvedUrls!.local[0];
+  browser = await engines[engine as keyof typeof engines].launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+afterEach(() => {
+  expect(errors.splice(0)).toEqual([]);
+});
+
+test("centers the Visualizer button in the footer and pulses its border to BPM during play", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(20000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => localStorage.setItem("voltaflora-orientation-1", "done"));
+  try {
+    await page.goto(url);
+    const button = page.locator("footer .openOlos");
+    await button.waitFor();
+
+    for (const width of [1280, 720, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const info = await button.evaluate((el) => {
+        const foot = document.querySelector("footer")!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          offset: Math.abs(box.left + box.width / 2 - (foot.left + foot.width / 2)),
+          ghost: el.classList.contains("ghost"),
+          playing: el.classList.contains("playing"),
+          borderWidth: style.borderTopWidth,
+          borderColor: style.borderTopColor,
+          backgroundImage: style.backgroundImage,
+        };
+      });
+      expect(info.offset).toBeLessThan(1.5);
+      expect(info.ghost).toBe(false);
+      expect(info.playing).toBe(false);
+      expect(info.borderWidth).toBe("1px");
+      expect(info.borderColor).not.toBe("rgba(0, 0, 0, 0)");
+      expect(info.backgroundImage).toContain("linear-gradient");
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.click("#transport [data-do=play]");
+    await page.locator("footer .openOlos.playing").waitFor();
+
+    const pulseAtDefaultBpm = await button.evaluate((el) => ({
+      beat: (el as HTMLElement).style.getPropertyValue("--beat"),
+      animationName: getComputedStyle(el).animationName,
+    }));
+    expect(pulseAtDefaultBpm.animationName).toBe("olosBeatPulse");
+    expect(pulseAtDefaultBpm.beat).toBe("0.5769s");
+
+    await page.locator("#bpm").fill("150");
+    await page.locator("#bpm").press("Tab");
+    await expect
+      .poll(() => button.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--beat")))
+      .toBe("0.4000s");
+
+    await page.click("#transport [data-do=stop]");
+    await expect.poll(() => page.locator("footer .openOlos.playing").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+});

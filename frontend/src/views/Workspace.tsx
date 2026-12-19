@@ -78,13 +78,15 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
           viewBox="0 0 40 42"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2.2"
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
           aria-hidden="true"
         >
-          {[0, 60, 120, 180, 240, 300].map((deg) => (
-            <ellipse key={deg} transform={`rotate(${deg} 20 21)`} cx="20" cy="12" rx="5.5" ry="9" />
-          ))}
-          <circle cx="20" cy="21" r="3" fill="currentColor" />
+          <path d="M20 25.8C11.2 25.3 6.3 18.8 7 9.6 11.8 10.7 14.9 14 16.2 18.6" />
+          <path d="M20 25.8C28.8 25.3 33.7 18.8 33 9.6 28.2 10.7 25.1 14 23.8 18.6" />
+          <path d="M20 4.5C14.3 11.4 14.7 20.2 20 25.8 25.3 20.2 25.7 11.4 20 4.5Z" />
+          <path d="M6.5 33.4H13.5L16.8 29.2 23.2 37.6 26.5 33.4H33.5" stroke="#ffb884" />
         </svg>
         Voltaflora
       </div>
@@ -310,6 +312,7 @@ function Phrases({
 export function Scratchpad({
   scratch,
   mode,
+  running,
   session,
   patterns,
   pattern,
@@ -318,31 +321,36 @@ export function Scratchpad({
 }: WorkspaceProps) {
   return (
     <>
-      <div className="foot">
-        <Action
-          cmd="drawer"
-          label="Scratchpad"
-          icon={scratch ? "collapse" : "unfold"}
-          className={scratch ? "active" : "ghost"}
-          title={scratch ? "Collapse scratchpad" : "Expand scratchpad"}
-        />
-        <Action
-          cmd="scratch"
-          label=""
-          className={mode ? "switch active" : "switch"}
-          title="Toggle audition loop"
-        />
-        <small>1 BAR LOOP</small>
-        <div className="grow" />
-        <div className="row" data-help-id="footer-monitors">
-          <Visualizer audio={visualizer} />
-          <Usage />
+      <div className="foot" data-help-id="footer-monitors">
+        <div className="footStart row">
+          <Action
+            cmd="drawer"
+            label="Scratchpad"
+            icon={scratch ? "collapse" : "unfold"}
+            className={scratch ? "active" : "ghost"}
+            title={scratch ? "Collapse scratchpad" : "Expand scratchpad"}
+          />
+          <Action
+            cmd="scratch"
+            label=""
+            className={mode ? "switch active" : "switch"}
+            title="Toggle audition loop"
+          />
+          <small>1 BAR LOOP</small>
         </div>
-        {scratch ? (
-          <Phrases session={session} pattern={pattern} patterns={patterns} />
-        ) : (
-          <small className="hide2">{playbackSource(mode, session.clip)}</small>
-        )}
+        <div className="footCenter">
+          <Visualizer audio={visualizer} running={running} bpm={session.bpm} />
+        </div>
+        <div className="footEnd row">
+          <Usage />
+          {scratch ? (
+            <div className="footPhrases row">
+              <Phrases session={session} pattern={pattern} patterns={patterns} />
+            </div>
+          ) : (
+            <small className="hide2">{playbackSource(mode, session.clip)}</small>
+          )}
+        </div>
       </div>
       {scratch && (
         <div id="scratch" data-tool={scratchTool}>

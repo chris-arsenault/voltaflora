@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
   <rect width="48" height="48" rx="11" fill="#101615"/>
-  <g fill="none" stroke="#9df4bb" stroke-width="3.1">
-    <ellipse id="petal" cx="24" cy="14.5" rx="5.8" ry="9.5"/>
-    <use href="#petal" transform="rotate(60 24 24)"/>
-    <use href="#petal" transform="rotate(120 24 24)"/>
-    <use href="#petal" transform="rotate(180 24 24)"/>
-    <use href="#petal" transform="rotate(240 24 24)"/>
-    <use href="#petal" transform="rotate(300 24 24)"/>
+  <g fill="#1e2c26" stroke="#9df4bb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 29.6C14.2 29.1 8.8 22 9.6 12 14.8 13.2 18.2 16.8 19.7 21.7Z"/>
+    <path d="M24 29.6C33.8 29.1 39.2 22 38.4 12 33.2 13.2 29.8 16.8 28.3 21.7Z"/>
+    <path d="M24 6.8C17.6 14.3 18 23.7 24 29.6 30 23.7 30.4 14.3 24 6.8Z"/>
   </g>
-  <circle cx="24" cy="24" r="4.5" fill="#ffb884" stroke="#101615" stroke-width="2"/>
+  <path d="M9.5 38.2H17L20.6 33.8 27.4 42.6 31 38.2H38.5" fill="none" stroke="#ffb884" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -110,8 +110,30 @@ function windowKeys(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
-export function Visualizer({ audio }: { audio: VisualizerSource }) {
+export interface VisualizerProps {
+  audio: VisualizerSource;
+  running?: boolean;
+  bpm?: number;
+}
+
+function buttonClass(open: boolean, running: boolean) {
+  let cls = open ? "active openOlos" : "openOlos";
+  if (running) cls += " playing";
+  return cls;
+}
+
+function useBeatVar(bpm: number) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const beatSeconds = 60 / Math.max(35, Math.min(250, bpm || 120));
+    button.current?.style.setProperty("--beat", `${beatSeconds.toFixed(4)}s`);
+  }, [bpm]);
+  return button;
+}
+
+export function Visualizer({ audio, running = false, bpm = 120 }: VisualizerProps) {
   const [open, setOpen] = useState(false);
+  const button = useBeatVar(bpm);
   const { dialog, grip } = useDialogFrame(open);
   const { canvas, message, reset, next } = useOlos(audio, open);
   function toggle() {
@@ -127,8 +149,9 @@ export function Visualizer({ audio }: { audio: VisualizerSource }) {
   return (
     <>
       <button
+        ref={button}
         type="button"
-        className={open ? "active openOlos" : "ghost openOlos"}
+        className={buttonClass(open, running)}
         title={open ? "Hide Olos visualizer" : "Open Olos visualizer"}
         aria-label="Visualizer"
         aria-expanded={open}

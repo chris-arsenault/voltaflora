@@ -1,3 +1,81 @@
+footer .foot {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+}
+.footStart {
+  justify-self: start;
+  gap: 6px;
+  min-width: 0;
+}
+.footCenter {
+  justify-self: center;
+}
+.footEnd {
+  justify-self: end;
+  gap: 6px;
+  min-width: 0;
+}
+.footPhrases {
+  gap: 6px;
+}
+footer .openOlos {
+  --beat: 0.5s;
+  --pulse-rest: #486158;
+  --pulse-peak: #7cc49b;
+  --pulse-glow: #9df4bb24;
+  min-height: 27px;
+  padding: 3px 12px;
+  border: 1px solid var(--pulse-rest);
+  border-radius: 6px;
+  background: linear-gradient(180deg, #283230, #1f2726);
+  color: #e2eee8;
+  box-shadow:
+    inset 0 1px #ffffff12,
+    0 1px 2px #0006;
+}
+footer .openOlos:hover {
+  background: linear-gradient(180deg, #30403c, #25312f);
+  border-color: #679180;
+  color: #fff;
+}
+footer .openOlos.active {
+  --pulse-rest: #5c9176;
+  --pulse-peak: #93e6b4;
+  --pulse-glow: #9df4bb2e;
+  background: linear-gradient(180deg, #2a4438, #21352c);
+  color: var(--mint);
+  box-shadow:
+    inset 0 1px #9df4bb20,
+    0 1px 2px #0006;
+}
+footer .openOlos.playing {
+  animation: olosBeatPulse var(--beat) ease-out infinite;
+}
+@keyframes olosBeatPulse {
+  0%,
+  84%,
+  100% {
+    border-color: var(--pulse-rest);
+    box-shadow:
+      inset 0 1px #ffffff12,
+      0 0 0 transparent,
+      0 1px 2px #0006;
+  }
+  14% {
+    border-color: var(--pulse-peak);
+    box-shadow:
+      inset 0 1px #9df4bb26,
+      0 0 6px var(--pulse-glow),
+      0 1px 2px #0006;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  footer .openOlos.playing {
+    animation: none;
+  }
+}
 .openOlos svg,
 .olosMove svg {
   color: var(--mint);
@@ -86,12 +164,27 @@
   filter: drop-shadow(0 1px 2px #000);
 }
 @media (max-width: 460px) {
+  footer .openOlos {
+    padding: 3px 8px;
+  }
   .openOlos span {
     display: none;
   }
 }
-@media (max-width: 1150px) {
-  .foot:has(#pattern) {
+@media (max-width: 1420px) {
+  .foot:has(#pattern) .footEnd {
+    display: contents;
+  }
+  .foot:has(#pattern) .usageGroup {
+    justify-self: end;
+    border-right: 0;
+    padding-right: 0;
+    margin-right: 0;
+  }
+  .foot:has(#pattern) .footPhrases {
+    grid-column: 1 / -1;
+    justify-self: end;
     flex-wrap: wrap;
+    padding-bottom: 4px;
   }
 }

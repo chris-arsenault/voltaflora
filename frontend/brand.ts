@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
-const flower = await readFile("public/favicon.svg", "utf8");
+const blossom = await readFile("public/favicon.svg", "utf8");
 const browser = await chromium.launch();
 const page = await browser.newPage();
 
@@ -15,7 +15,7 @@ async function icons() {
   const sizes = [16, 32, 48, 180, 192, 512];
   const frames: Buffer[] = [];
   for (const size of sizes) {
-    const svg = size >= 180 ? flower.replace('rx="11"', 'rx="0"') : flower;
+    const svg = size >= 180 ? blossom.replace('rx="11"', 'rx="0"') : blossom;
     const image = await render(svg, size);
     if (size < 100) frames.push(image);
     if (size === 48) continue;
@@ -44,28 +44,64 @@ async function icons() {
 function repeat(n: number, draw: (i: number) => string) {
   return Array.from({ length: n }, (_, i) => draw(i)).join("");
 }
+function traceStroke(index: number) {
+  return index === 0 ? "#d1ffcc" : "url(#trace)";
+}
+function sidePetal(dir: number) {
+  return repeat(16, (j) => {
+    const u = j / 15;
+    const c1x = (dir * (96 - u * 44)).toFixed(1);
+    const c1y = (66 - u * 12).toFixed(1);
+    const c2x = (dir * (146 - u * 70)).toFixed(1);
+    const c2y = (-2 - u * 10).toFixed(1);
+    const tipX = (dir * (142 - u * 72)).toFixed(1);
+    const tipY = (-88 + u * 84).toFixed(1);
+    const c3x = (dir * (92 - u * 42)).toFixed(1);
+    const c3y = (-76 + u * 68).toFixed(1);
+    const c4x = (dir * (56 - u * 20)).toFixed(1);
+    const c4y = (-34 + u * 42).toFixed(1);
+    const endX = (dir * (28 - u * 10)).toFixed(1);
+    const endY = (8 + u * 34).toFixed(1);
+    const width = j === 0 ? 3 : 1.3;
+    return `<path d="M0 72C${c1x} ${c1y} ${c2x} ${c2y} ${tipX} ${tipY} ${c3x} ${c3y} ${c4x} ${c4y} ${endX} ${endY}" stroke="${traceStroke(j)}" stroke-opacity="${(1 - u * 0.42).toFixed(2)}" stroke-width="${width}"/>`;
+  });
+}
+function centerPetal() {
+  const mask =
+    '<path d="M0 -164C-64 -92 -60 12 0 72 60 12 64 -92 0 -164Z" fill="#0f1b19" fill-opacity=".86" stroke="none"/>';
+  const traces = repeat(16, (j) => {
+    const u = j / 15;
+    const topY = (-164 + u * 136).toFixed(1);
+    const w1 = (64 - u * 52).toFixed(1);
+    const w2 = (60 - u * 49).toFixed(1);
+    const y1 = (-92 + u * 96).toFixed(1);
+    const y2 = (12 + u * 34).toFixed(1);
+    const width = j === 0 ? 3.1 : 1.3;
+    return `<path d="M0 ${topY}C-${w1} ${y1} -${w2} ${y2} 0 72 ${w2} ${y2} ${w1} ${y1} 0 ${topY}Z" stroke="${traceStroke(j)}" stroke-opacity="${(1 - u * 0.38).toFixed(2)}" stroke-width="${width}"/>`;
+  });
+  return mask + traces;
+}
+function pulseWave() {
+  return repeat(7, (j) => {
+    const u = j / 6;
+    const amp = 42 * (1 - u * 0.72);
+    const opacity = j === 0 ? "1" : (0.48 - u * 0.34).toFixed(2);
+    const width = j === 0 ? 3.2 : 1.25;
+    return `<path d="M-144 126H-68L-33 ${(126 - amp).toFixed(1)} 33 ${(126 + amp).toFixed(1)} 68 126H144" stroke="#ffb884" stroke-opacity="${opacity}" stroke-width="${width}"/>`;
+  });
+}
 function scope() {
   const ticks = repeat(
     120,
     (i) =>
       `<path transform="rotate(${3 * i})" d="M0 -247v${i % 5 ? 5 : 13}" stroke="${i % 5 ? "#47635d" : "#8eb9ad"}" stroke-width="${i % 5 ? 1 : 2}"/>`
   );
-  const petals = repeat(
-    6,
-    (i) =>
-      `<g transform="rotate(${60 * i})">${repeat(
-        21,
-        (j) =>
-          `<ellipse transform="rotate(${j * 1.08 - 9})" cy="${-106 + j * 1.36}" rx="${66 - j * 1.24}" ry="${106 - j * 1.36}" stroke="${j === 0 ? "#d1ffcc" : "url(#trace)"}" stroke-width="${j === 0 ? 3 : 1.3}"/>`
-      )}</g>`
-  );
-  return `<g transform="translate(903 315)" fill="none">
+  return `<g transform="translate(903 315)" fill="none" stroke-linecap="round" stroke-linejoin="round">
  ${ticks}
  <circle r="224" stroke="#2f514a"/>
  <circle r="142" stroke="#2f514a" stroke-dasharray="3 7"/>
  <path d="M-224 0H224M0 -224V224" stroke="#294c42"/>
- ${petals}
- <circle r="20" fill="#101615"/><circle r="12" fill="#ffb884"/>
+ ${sidePetal(-1)}${sidePetal(1)}${centerPetal()}${pulseWave()}
  </g>`;
 }
 function indicator(step: number) {
