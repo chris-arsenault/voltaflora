@@ -42,6 +42,18 @@ function hasPendingIdleRestCheck(part: ManagedPart): boolean {
   return false;
 }
 
+function sameWatchedPorts(
+  a: ReadonlyArray<{ key: string; poly: boolean }> | undefined,
+  b: ReadonlyArray<{ key: string; poly: boolean }> | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].key !== b[i].key) return false;
+  }
+  return true;
+}
+
 const MAX_BLOCK = 128;
 
 export interface PartTapLike {
@@ -132,6 +144,9 @@ export class PartDspController {
   private extPlans: Array<CompiledExtPlan | null> = [null, null];
   private activeExtMode = -1;
   private watchPlan: CompiledWatchPlan | null = null;
+  private watchNeedTail = false;
+  private watchTapKey: string | undefined = undefined;
+  private watchVisPorts: ReadonlyArray<{ key: string; poly: boolean }> | undefined = undefined;
   private endSyncPlan: CompiledEndSyncPlan | null = null;
   private prevIdleMask = 0;
   private staticKeepRegs = new Set<number>();
@@ -154,6 +169,9 @@ export class PartDspController {
     this.extPlans = [null, null];
     this.activeExtMode = -1;
     this.watchPlan = null;
+    this.watchNeedTail = false;
+    this.watchTapKey = undefined;
+    this.watchVisPorts = undefined;
     this.endSyncPlan = null;
     this.prevIdleMask = 0;
     this.staticKeepRegs = new Set<number>();
@@ -166,6 +184,7 @@ export class PartDspController {
   invalidateLanes(): void {
     this.extPlans = [null, null];
     this.activeExtMode = -1;
+    this.endSyncPlan = null;
   }
 
   getExtPlan(part: ManagedPart, mode: number): CompiledExtPlan {
@@ -188,16 +207,6 @@ export class PartDspController {
     return plan;
   }
 
-  private ensureInstalledExtPlan(part: ManagedPart, mode: number): CompiledExtPlan {
-    const m = mode ? 1 : 0;
-    const plan = this.getExtPlan(part, m);
-    if (this.activeExtMode !== m) {
-      installExtPlan(this.runtime, this.tape, part.track, plan);
-      this.activeExtMode = m;
-    }
-    return plan;
-  }
-
   private ensureWatchPlan(
     kernel: DspKernelHandle,
     part: ManagedPart,
@@ -205,21 +214,28 @@ export class PartDspController {
   ): CompiledWatchPlan {
     const tapKey = part.tap?.key;
     const visPorts = part.visuals?.watchedPorts;
-    const visStr = visPorts ? visPorts.map((v) => v.key).join(",") : "";
-    const wantKey = `${Number(needTail)}|${tapKey ?? ""}|${visStr}`;
-    if (!this.watchPlan || this.watchPlan.key !== wantKey) {
-      this.watchPlan = buildWatchStreamPlan(
-        this.tape,
-        part.stacks,
-        part.family.outputs,
-        part.family.poly,
-        this.tailKeys,
-        needTail,
-        tapKey,
-        visPorts
-      );
-      kernel.configureWatchStream(this.watchPlan.triples, MAX_BLOCK);
+    if (
+      this.watchPlan &&
+      this.watchNeedTail === needTail &&
+      this.watchTapKey === tapKey &&
+      sameWatchedPorts(visPorts, this.watchVisPorts)
+    ) {
+      return this.watchPlan;
     }
+    this.watchPlan = buildWatchStreamPlan(
+      this.tape,
+      part.stacks,
+      part.family.outputs,
+      part.family.poly,
+      this.tailKeys,
+      needTail,
+      tapKey,
+      visPorts
+    );
+    this.watchNeedTail = needTail;
+    this.watchTapKey = tapKey;
+    this.watchVisPorts = visPorts;
+    kernel.configureWatchStream(this.watchPlan.triples, MAX_BLOCK);
     return this.watchPlan;
   }
 
@@ -321,7 +337,7 @@ export class PartDspController {
     preferredMon?: Engine
   ): void {
     const kernel = this.runtime.ensureKernel();
-    const extPlan = this.ensureInstalledExtPlan(part, timing.mode);
+    const extPlan = this.getExtPlan(part, timing.mode);
     const watchPlan = this.ensureWatchPlan(kernel, part, needTail);
     const syncPlan = this.ensureEndSyncPlan(kernel, part);
     const monVoice = preferredMon ?? (monitorVoice(part) as Engine);
@@ -372,12 +388,7 @@ export class PartDspController {
 
   private ensureEndSyncPlan(kernel: DspKernelHandle, part: ManagedPart): CompiledEndSyncPlan {
     const p = this.endSyncPlan;
-    if (
-      p &&
-      p.stacksRef === part.stacks &&
-      p.lanes === part.stacks.length &&
-      p.firstEffRef === part.stacks[0]?.effective
-    ) {
+    if (p && p.stacksRef === part.stacks && p.lanes === part.stacks.length) {
       return p;
     }
     const next = buildEndSyncPlan(this.tape, part.stacks, part.family.outputs);

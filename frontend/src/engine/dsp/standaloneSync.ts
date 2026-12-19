@@ -136,17 +136,18 @@ function syncHostRegisters(
   syncArrayHostRegs(put, host);
 }
 
-const fallbackTransportTurns = new WeakMap<
-  DspKernelHandle,
-  { turn: number; loop: number; phase: number }
->();
+export interface FallbackTransportState {
+  turn: number;
+  loop: number;
+  phase: number;
+}
 
 function syncTransportSlot(
-  kernel: DspKernelHandle,
   tv: Float64Array,
   host: Record<string, unknown>,
   tr: Record<string, unknown> | undefined,
-  sr: number
+  sr: number,
+  st: FallbackTransportState
 ): void {
   if (tr) {
     const time = num(tr.time);
@@ -161,11 +162,6 @@ function syncTransportSlot(
     tv[8] = num(tr.turn);
     tv[9] = num(tr.phase);
     return;
-  }
-  let st = fallbackTransportTurns.get(kernel);
-  if (!st) {
-    st = { turn: 0, loop: 0, phase: 0 };
-    fallbackTransportTurns.set(kernel, st);
   }
   const ph = num(host.phase);
   if (ph < st.phase) st.loop = ++st.turn;
@@ -193,16 +189,17 @@ export function syncHostAndTransport(
   host: Record<string, unknown>,
   family: StandaloneFamily | undefined,
   sr: number,
+  fallbackTransport: FallbackTransportState,
   hasHostRegs = true
 ): void {
   if (hasHostRegs) syncHostRegisters(kernel.regsS1View(), tape, host);
   if (tape.transportSlot >= 0) {
     syncTransportSlot(
-      kernel,
       kernel.stateSlotView(tape.transportSlot),
       host,
       family?.transport,
-      sr
+      sr,
+      fallbackTransport
     );
   }
 }

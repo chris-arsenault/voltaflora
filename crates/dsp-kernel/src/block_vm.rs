@@ -310,35 +310,6 @@ struct BlockExecEnv {
     has_kind2: bool,
 }
 
-#[inline(always)]
-fn mat_reg(blk: &mut [[f64; BLK]], uni: &mut [u8], r: usize) {
-    if uni[r] == 1 {
-        blk[r] = [blk[r][0]; BLK];
-        uni[r] = 2;
-    }
-}
-
-#[inline(always)]
-fn last_reg(blk: &[[f64; BLK]], uni: &[u8], r: usize) -> f64 {
-    if uni[r] == 1 {
-        blk[r][0]
-    } else {
-        blk[r][BLK - 1]
-    }
-}
-
-#[inline(always)]
-fn tag_uniform_blk(blk: &[[f64; BLK]], uni: &mut [u8], r: usize) {
-    let p = blk[r].as_ptr();
-    uni[r] = if unsafe {
-        (*p).to_bits() == (*p.add(1)).to_bits() && crate::rec_kernels::is_uniform16(p)
-    } {
-        2
-    } else {
-        0
-    };
-}
-
 #[derive(Clone, Copy)]
 enum BlockLaneMode {
     Single { lane: usize, sleeping: bool },
@@ -481,10 +452,7 @@ impl KernelInstance {
                 active_mask.trailing_zeros() as usize
             };
             Some((BlockLaneMode::Single { lane, sleeping }, has_kind2))
-        } else if plan.uncolored_multi.is_some()
-            && plan.colored_multi.is_some()
-            && plan.end_colored_multi.is_some()
-        {
+        } else if plan.multi.is_some() {
             Some((BlockLaneMode::Multi { active_mask }, has_kind2))
         } else {
             None
@@ -575,33 +543,21 @@ impl KernelInstance {
             };
             self.lane_base_blk[p_idx] = [b; BLK];
         }
-        for &r in &plan.static_seed_s1 {
-            let val = self.regs_s1[r];
-            if self.s1_uni[r] != 2 || self.s1_blk[r][0].to_bits() != val.to_bits() {
-                self.s1_blk[r] = [val; BLK];
-            }
-        }
-        self.s1_uni.fill(0);
-        for &r in &plan.static_seed_s1 {
-            self.s1_uni[r] = 2;
-        }
-        for &r in plan.branch_seed_s1.iter().chain(plan.extra_seed_s1.iter()) {
+        for &r in plan
+            .static_seed_s1
+            .iter()
+            .chain(plan.branch_seed_s1.iter())
+            .chain(plan.extra_seed_s1.iter())
+        {
             self.s1_blk[r] = [self.regs_s1[r]; BLK];
-            self.s1_uni[r] = 2;
         }
-        for &r in &plan.static_seed_v4 {
-            let val = self.regs_v4[r].lane(active_lane);
-            if self.v4_uni[r] != 2 || self.v4_blk[r][0].to_bits() != val.to_bits() {
-                self.v4_blk[r] = [val; BLK];
-            }
-        }
-        self.v4_uni.fill(0);
-        for &r in &plan.static_seed_v4 {
-            self.v4_uni[r] = 2;
-        }
-        for &r in plan.branch_seed_v4.iter().chain(plan.extra_seed_v4.iter()) {
+        for &r in plan
+            .static_seed_v4
+            .iter()
+            .chain(plan.branch_seed_v4.iter())
+            .chain(plan.extra_seed_v4.iter())
+        {
             self.v4_blk[r] = [self.regs_v4[r].lane(active_lane); BLK];
-            self.v4_uni[r] = 2;
         }
     }
 
@@ -628,47 +584,24 @@ impl KernelInstance {
         col: usize,
         fallback: f64,
         dst: &mut [f64; BLK],
-    ) -> (f64, u8) {
+    ) -> f64 {
         if frame_start + BLK <= ext_frames {
-            let base = frame_start * stride + col;
-            let first = ext_stream[base];
-            let first_bits = first.to_bits();
-            let mut idx = base + stride;
-            let mut same = true;
-            for _ in 1..BLK {
-                if ext_stream[idx].to_bits() != first_bits {
-                    same = false;
-                    break;
-                }
-                idx += stride;
-            }
-            if same {
-                dst[0] = first;
-                return (first, 1);
-            }
-            idx = base;
+            let mut idx = frame_start * stride + col;
             for slot in dst.iter_mut() {
                 *slot = ext_stream[idx];
                 idx += stride;
             }
-            return (dst[BLK - 1], 0);
+            return dst[BLK - 1];
         }
         let mut cur = fallback;
-        let mut first_bits = 0_u64;
-        let mut same = true;
         for (f, slot) in dst.iter_mut().enumerate() {
             let af = frame_start + f;
             if af < ext_frames {
                 cur = ext_stream[af * stride + col];
             }
             *slot = cur;
-            if f == 0 {
-                first_bits = cur.to_bits();
-            } else if cur.to_bits() != first_bits {
-                same = false;
-            }
         }
-        (cur, if same { 2 } else { 0 })
+        cur
     }
 
     fn stream_ext_into_block16(&mut self, frame_start: usize, active_lane: usize) {
@@ -680,7 +613,7 @@ impl KernelInstance {
             let t = self.ext_targets[i];
             match t.kind {
                 0 if t.target < self.s1_blk.len() => {
-                    let (cur, u) = Self::stream_ext_col_into_blk(
+                    let cur = Self::stream_ext_col_into_blk(
                         &self.ext_stream,
                         self.ext_frames,
                         frame_start,
@@ -690,12 +623,11 @@ impl KernelInstance {
                         &mut self.s1_blk[t.target],
                     );
                     self.regs_s1[t.target] = cur;
-                    self.s1_uni[t.target] = u;
                 }
                 1 if t.target < self.v4_blk.len() => {
                     let sub = t.sub & 3;
                     if sub == active_lane {
-                        let (cur, u) = Self::stream_ext_col_into_blk(
+                        let cur = Self::stream_ext_col_into_blk(
                             &self.ext_stream,
                             self.ext_frames,
                             frame_start,
@@ -705,7 +637,6 @@ impl KernelInstance {
                             &mut self.v4_blk[t.target],
                         );
                         self.regs_v4[t.target] = self.regs_v4[t.target].with_lane(active_lane, cur);
-                        self.v4_uni[t.target] = u;
                     } else {
                         let last_af = (frame_start + BLK - 1).min(self.ext_frames - 1);
                         let val = self.ext_stream[last_af * stride + i];
@@ -732,7 +663,7 @@ impl KernelInstance {
         self.use_lane_baseline[p_idx] = u8::from(use_base);
         let is_modulated = self.modulated_params.iter().any(|mp| mp.param_idx == p_idx);
         let mut raw_blk = [0.0; BLK];
-        let (last_raw, raw_uni) = Self::stream_ext_col_into_blk(
+        let last_raw = Self::stream_ext_col_into_blk(
             &self.ext_stream,
             self.ext_frames,
             frame_start,
@@ -743,16 +674,14 @@ impl KernelInstance {
         );
         self.lane_baselines[p_idx] = last_raw;
         if is_modulated {
-            if !use_base {
-                self.lane_base_blk[p_idx] = [self.base_params[p_idx]; BLK];
-            } else if raw_uni == 1 {
-                self.lane_base_blk[p_idx] = [raw_blk[0]; BLK];
+            self.lane_base_blk[p_idx] = if use_base {
+                raw_blk
             } else {
-                self.lane_base_blk[p_idx] = raw_blk;
-            }
+                [self.base_params[p_idx]; BLK]
+            };
             return;
         }
-        if !use_base || raw_uni != 0 {
+        if !use_base || crate::fast_rec::is_uniform_blk(&raw_blk) {
             let base_v = if use_base {
                 raw_blk[0]
             } else {
@@ -770,27 +699,18 @@ impl KernelInstance {
             self.actual_params[p_idx] = scaled;
             if spec.is_v4 {
                 self.regs_v4[spec.out_reg] = F64x4::splat(scaled);
-                self.v4_blk[spec.out_reg][0] = scaled;
-                self.v4_uni[spec.out_reg] = 1;
+                self.v4_blk[spec.out_reg] = [scaled; BLK];
             } else {
                 self.regs_s1[spec.out_reg] = scaled;
-                self.s1_blk[spec.out_reg][0] = scaled;
-                self.s1_uni[spec.out_reg] = 1;
+                self.s1_blk[spec.out_reg] = [scaled; BLK];
             }
             return;
         }
         let mut last_clamped = 0.0;
         let mut last_scaled = 0.0;
-        let mut first_bits = 0_u64;
-        let mut same_scaled = true;
         for (f, &base_v) in raw_blk.iter().enumerate() {
             last_clamped = base_v.clamp(0.0, 1.0);
             last_scaled = spec.scale_s1(last_clamped);
-            if f == 0 {
-                first_bits = last_scaled.to_bits();
-            } else if last_scaled.to_bits() != first_bits {
-                same_scaled = false;
-            }
             if spec.is_v4 {
                 self.v4_blk[spec.out_reg][f] = last_scaled;
             } else {
@@ -805,13 +725,10 @@ impl KernelInstance {
             }
         }
         self.actual_params[p_idx] = last_scaled;
-        let u_val = if same_scaled { 2 } else { 0 };
         if spec.is_v4 {
             self.regs_v4[spec.out_reg] = F64x4::splat(last_scaled);
-            self.v4_uni[spec.out_reg] = u_val;
         } else {
             self.regs_s1[spec.out_reg] = last_scaled;
-            self.s1_uni[spec.out_reg] = u_val;
         }
     }
 
@@ -850,12 +767,10 @@ impl KernelInstance {
             }
             self.dispatch_segment(seg_idx, false, slab_store);
             for &r in out_s1 {
-                self.s1_blk[r][0] = self.regs_s1[r];
-                self.s1_uni[r] = 1;
+                self.s1_blk[r] = [self.regs_s1[r]; BLK];
             }
             for &r in out_v4 {
-                self.v4_blk[r][0] = self.regs_v4[r].lane(env.active_lane);
-                self.v4_uni[r] = 1;
+                self.v4_blk[r] = [self.regs_v4[r].lane(env.active_lane); BLK];
             }
         }
     }
@@ -863,30 +778,24 @@ impl KernelInstance {
     fn commit_superword_outputs(&mut self, plan: &BlockPlan, env: BlockExecEnv) {
         if env.full_commit {
             for &r in &plan.written_s1 {
-                self.regs_s1[r] = last_reg(&self.s1_blk, &self.s1_uni, r);
+                self.regs_s1[r] = self.s1_blk[r][BLK - 1];
             }
             if !env.poly_sleeping {
                 for &r in &plan.written_v4 {
-                    self.regs_v4[r] = self.regs_v4[r]
-                        .with_lane(env.active_lane, last_reg(&self.v4_blk, &self.v4_uni, r));
+                    self.regs_v4[r] =
+                        self.regs_v4[r].with_lane(env.active_lane, self.v4_blk[r][BLK - 1]);
                 }
             }
         } else if env.touches_end && self.end_sync_configured {
             for &r in &plan.end_sync_s1 {
-                self.regs_s1[r] = last_reg(&self.s1_blk, &self.s1_uni, r);
+                self.regs_s1[r] = self.s1_blk[r][BLK - 1];
             }
             if !env.poly_sleeping {
                 for &r in &plan.end_sync_v4 {
-                    self.regs_v4[r] = self.regs_v4[r]
-                        .with_lane(env.active_lane, last_reg(&self.v4_blk, &self.v4_uni, r));
+                    self.regs_v4[r] =
+                        self.regs_v4[r].with_lane(env.active_lane, self.v4_blk[r][BLK - 1]);
                 }
             }
-        }
-        if let Some(r) = self.out_l_reg {
-            mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-        }
-        if let Some(r) = self.out_r_reg {
-            mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
         }
         for f in 0..BLK {
             let af = env.frame_start + f;
@@ -903,17 +812,15 @@ impl KernelInstance {
         }
 
         for &r in plan.cross_block_s1.iter().chain(plan.extra_cross_s1.iter()) {
-            let last = last_reg(&self.s1_blk, &self.s1_uni, r);
+            let last = self.s1_blk[r][BLK - 1];
             self.regs_s1[r] = last;
-            self.s1_blk[r][0] = last;
-            self.s1_uni[r] = 1;
+            self.s1_blk[r] = [last; BLK];
         }
         if !env.poly_sleeping {
             for &r in plan.cross_block_v4.iter().chain(plan.extra_cross_v4.iter()) {
-                let last = last_reg(&self.v4_blk, &self.v4_uni, r);
+                let last = self.v4_blk[r][BLK - 1];
                 self.regs_v4[r] = self.regs_v4[r].with_lane(env.active_lane, last);
-                self.v4_blk[r][0] = last;
-                self.v4_uni[r] = 1;
+                self.v4_blk[r] = [last; BLK];
             }
         }
     }
@@ -926,15 +833,8 @@ impl KernelInstance {
             match wt.kind {
                 0 => {
                     if let Some(src) = self.s1_blk.get(wt.target) {
-                        if self.s1_uni.get(wt.target).copied().unwrap_or(0) == 1 {
-                            let val = src[0];
-                            for f in 0..BLK {
-                                self.watch_stream[col_base + f * w_stride] = val;
-                            }
-                        } else {
-                            for (f, &val) in src.iter().enumerate() {
-                                self.watch_stream[col_base + f * w_stride] = val;
-                            }
+                        for (f, &val) in src.iter().enumerate() {
+                            self.watch_stream[col_base + f * w_stride] = val;
                         }
                     } else {
                         for f in 0..BLK {
@@ -946,15 +846,8 @@ impl KernelInstance {
                     let sub = wt.sub & 3;
                     if sub == env.active_lane && !env.poly_sleeping {
                         if let Some(src) = self.v4_blk.get(wt.target) {
-                            if self.v4_uni.get(wt.target).copied().unwrap_or(0) == 1 {
-                                let val = src[0];
-                                for f in 0..BLK {
-                                    self.watch_stream[col_base + f * w_stride] = val;
-                                }
-                            } else {
-                                for (f, &val) in src.iter().enumerate() {
-                                    self.watch_stream[col_base + f * w_stride] = val;
-                                }
+                            for (f, &val) in src.iter().enumerate() {
+                                self.watch_stream[col_base + f * w_stride] = val;
                             }
                         } else {
                             for f in 0..BLK {
@@ -998,15 +891,7 @@ impl KernelInstance {
         let is_tick = self.param_dirty || (self.frame_counter & ((BLK as u64) - 1)) == 0;
         self.param_dirty = false;
 
-        let (active_stages, active_ops) = if env.full_commit {
-            (&plan.stages, &plan.sample_ops)
-        } else if env.touches_end && self.end_sync_configured {
-            (&plan.end_colored_stages, &plan.end_colored_ops)
-        } else {
-            (&plan.colored_stages, &plan.colored_ops)
-        };
-
-        for stage in active_stages {
+        for stage in &plan.stages {
             match stage {
                 PlanStage::Tick {
                     seg_idx,
@@ -1020,7 +905,7 @@ impl KernelInstance {
                     );
                 }
                 PlanStage::Sample { steps } => {
-                    self.exec_step_list(steps, active_ops, env, slab_store);
+                    self.exec_step_list(steps, &plan.sample_ops, env, slab_store);
                 }
             }
         }
@@ -1041,7 +926,7 @@ impl KernelInstance {
             let t = self.ext_targets[i];
             match t.kind {
                 0 if t.target < self.s1_blk.len() => {
-                    let (cur, u) = Self::stream_ext_col_into_blk(
+                    let cur = Self::stream_ext_col_into_blk(
                         &self.ext_stream,
                         self.ext_frames,
                         frame_start,
@@ -1051,7 +936,6 @@ impl KernelInstance {
                         &mut self.s1_blk[t.target],
                     );
                     self.regs_s1[t.target] = cur;
-                    self.s1_uni[t.target] = u;
                 }
                 1 if t.target < self.v4_blk.len() => {
                     let sub = t.sub & 3;
@@ -1079,7 +963,7 @@ impl KernelInstance {
         for i in 0..stride {
             let t = self.ext_targets[i];
             if t.kind == 1 && (t.sub & 3) == lane && t.target < self.v4_blk.len() {
-                let (cur, u) = Self::stream_ext_col_into_blk(
+                let cur = Self::stream_ext_col_into_blk(
                     &self.ext_stream,
                     self.ext_frames,
                     frame_start,
@@ -1089,7 +973,6 @@ impl KernelInstance {
                     &mut self.v4_blk[t.target],
                 );
                 self.regs_v4[t.target] = self.regs_v4[t.target].with_lane(lane, cur);
-                self.v4_uni[t.target] = u;
             }
         }
     }
@@ -1102,16 +985,9 @@ impl KernelInstance {
         for (wi, &wt) in self.watch_targets.iter().enumerate() {
             if wt.kind == 1 && (wt.sub & 3) == lane {
                 if active {
-                    if self.v4_uni.get(wt.target).copied().unwrap_or(0) == 1 {
-                        let v = self.v4_blk.get(wt.target).map_or(0.0, |b| b[0]);
-                        for f in 0..BLK {
-                            self.watch_stream[(frame_start + f) * w_stride + wi] = v;
-                        }
-                    } else {
-                        for f in 0..BLK {
-                            let v = self.v4_blk.get(wt.target).map_or(0.0, |b| b[f]);
-                            self.watch_stream[(frame_start + f) * w_stride + wi] = v;
-                        }
+                    for f in 0..BLK {
+                        let v = self.v4_blk.get(wt.target).map_or(0.0, |b| b[f]);
+                        self.watch_stream[(frame_start + f) * w_stride + wi] = v;
                     }
                 } else {
                     let v = self.regs_v4.get(wt.target).map_or(0.0, |r| r.lane(lane));
@@ -1126,18 +1002,12 @@ impl KernelInstance {
     fn commit_multi_shared_outputs(&mut self, plan: &BlockPlan, env: BlockExecEnv) {
         if env.full_commit {
             for &r in &plan.written_s1 {
-                self.regs_s1[r] = last_reg(&self.s1_blk, &self.s1_uni, r);
+                self.regs_s1[r] = self.s1_blk[r][BLK - 1];
             }
         } else if env.touches_end && self.end_sync_configured {
             for &r in &plan.end_sync_s1 {
-                self.regs_s1[r] = last_reg(&self.s1_blk, &self.s1_uni, r);
+                self.regs_s1[r] = self.s1_blk[r][BLK - 1];
             }
-        }
-        if let Some(r) = self.out_l_reg {
-            mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-        }
-        if let Some(r) = self.out_r_reg {
-            mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
         }
         for f in 0..BLK {
             let af = env.frame_start + f;
@@ -1152,16 +1022,9 @@ impl KernelInstance {
             let w_stride = self.watch_targets.len();
             for (wi, &wt) in self.watch_targets.iter().enumerate() {
                 if wt.kind == 0 {
-                    if self.s1_uni.get(wt.target).copied().unwrap_or(0) == 1 {
-                        let v = self.s1_blk.get(wt.target).map_or(0.0, |b| b[0]);
-                        for f in 0..BLK {
-                            self.watch_stream[(env.frame_start + f) * w_stride + wi] = v;
-                        }
-                    } else {
-                        for f in 0..BLK {
-                            let v = self.s1_blk.get(wt.target).map_or(0.0, |b| b[f]);
-                            self.watch_stream[(env.frame_start + f) * w_stride + wi] = v;
-                        }
+                    for f in 0..BLK {
+                        let v = self.s1_blk.get(wt.target).map_or(0.0, |b| b[f]);
+                        self.watch_stream[(env.frame_start + f) * w_stride + wi] = v;
                     }
                 } else if wt.kind == 2 {
                     let v = self
@@ -1177,10 +1040,9 @@ impl KernelInstance {
             }
         }
         for &r in plan.cross_block_s1.iter().chain(plan.extra_cross_s1.iter()) {
-            let last = last_reg(&self.s1_blk, &self.s1_uni, r);
+            let last = self.s1_blk[r][BLK - 1];
             self.regs_s1[r] = last;
-            self.s1_blk[r][0] = last;
-            self.s1_uni[r] = 1;
+            self.s1_blk[r] = [last; BLK];
         }
     }
 
@@ -1198,8 +1060,7 @@ impl KernelInstance {
             .chain(ctx.plan.branch_seed_v4.iter())
             .chain(ctx.plan.extra_seed_v4.iter())
         {
-            self.v4_blk[r][0] = self.regs_v4[r].lane(lane);
-            self.v4_uni[r] = 1;
+            self.v4_blk[r] = [self.regs_v4[r].lane(lane); BLK];
         }
         self.stream_multi_ext_lane(ctx.env.frame_start, lane);
         let lane_env = BlockExecEnv {
@@ -1212,27 +1073,20 @@ impl KernelInstance {
             self.exec_step_list(ctx.pre_tick_poly, ctx.ops, lane_env, ctx.slab_store);
         }
         for &r in ctx.tick_out_v4 {
-            self.v4_blk[r][0] = self.regs_v4[r].lane(lane);
-            self.v4_uni[r] = 1;
+            self.v4_blk[r] = [self.regs_v4[r].lane(lane); BLK];
         }
         self.exec_step_list(ctx.steps, ctx.ops, lane_env, ctx.slab_store);
         for (ri, red) in ctx.reduces.iter().enumerate() {
-            if self.v4_uni[red.src_v4] != 0 {
-                accs[ri].fold_const(self.v4_blk[red.src_v4][0]);
-            } else {
-                accs[ri].fold_blk(&self.v4_blk[red.src_v4]);
-            }
+            accs[ri].fold_blk(&self.v4_blk[red.src_v4]);
         }
         self.capture_multi_watch_lane(ctx.env.frame_start, lane, true);
         if ctx.env.full_commit {
             for &r in &ctx.plan.written_v4 {
-                self.regs_v4[r] =
-                    self.regs_v4[r].with_lane(lane, last_reg(&self.v4_blk, &self.v4_uni, r));
+                self.regs_v4[r] = self.regs_v4[r].with_lane(lane, self.v4_blk[r][BLK - 1]);
             }
         } else if ctx.env.touches_end && self.end_sync_configured {
             for &r in &ctx.plan.end_sync_v4 {
-                self.regs_v4[r] =
-                    self.regs_v4[r].with_lane(lane, last_reg(&self.v4_blk, &self.v4_uni, r));
+                self.regs_v4[r] = self.regs_v4[r].with_lane(lane, self.v4_blk[r][BLK - 1]);
             }
         }
         for &r in ctx
@@ -1241,7 +1095,7 @@ impl KernelInstance {
             .iter()
             .chain(ctx.plan.extra_cross_v4.iter())
         {
-            let last = last_reg(&self.v4_blk, &self.v4_uni, r);
+            let last = self.v4_blk[r][BLK - 1];
             self.regs_v4[r] = self.regs_v4[r].with_lane(lane, last);
         }
     }
@@ -1281,8 +1135,7 @@ impl KernelInstance {
                 }
                 self.dispatch_segment(*seg_idx, false, slab_store);
                 for &r in out_s1 {
-                    self.s1_blk[r][0] = self.regs_s1[r];
-                    self.s1_uni[r] = 1;
+                    self.s1_blk[r] = [self.regs_s1[r]; BLK];
                 }
             }
         }
@@ -1310,8 +1163,7 @@ impl KernelInstance {
                 .chain(plan.branch_seed_v4.iter())
                 .chain(plan.extra_seed_v4.iter())
             {
-                self.v4_blk[r][0] = self.regs_v4[r].lane(lane);
-                self.v4_uni[r] = 1;
+                self.v4_blk[r] = [self.regs_v4[r].lane(lane); BLK];
             }
             self.stream_multi_ext_lane(env.frame_start, lane);
             let lane_env = BlockExecEnv {
@@ -1338,61 +1190,30 @@ impl KernelInstance {
         self.param_dirty = false;
         self.stream_multi_ext_shared(env.frame_start, active_mask);
 
-        fn select_multi(
-            p: &BlockPlan,
-            full_commit: bool,
-            use_end: bool,
-        ) -> Option<&MultiLaneSplit> {
-            if full_commit {
-                p.uncolored_multi.as_ref()
-            } else if use_end {
-                p.end_colored_multi.as_ref()
-            } else {
-                p.colored_multi.as_ref()
-            }
-        }
-        let use_end = env.touches_end && self.end_sync_configured;
-        let ops: &[DecodedOp] = if env.full_commit {
-            &plan.sample_ops
-        } else if use_end {
-            &plan.end_colored_ops
-        } else {
-            &plan.colored_ops
-        };
-        let Some(split) = select_multi(plan, env.full_commit, use_end) else {
+        let ops: &[DecodedOp] = &plan.sample_ops;
+        let Some(split) = plan.multi.as_ref() else {
             return;
         };
         if !split.pre_tick_shared.is_empty() {
-            let pre_ts = split.pre_tick_shared.clone();
-            self.exec_step_list(&pre_ts, ops, env, slab_store);
+            self.exec_step_list(&split.pre_tick_shared, ops, env, slab_store);
         }
-        let split = select_multi(plan, env.full_commit, use_end).unwrap();
         if !split.tick_stages.is_empty() {
             let need_tick = is_tick
                 || split.tick_stages.iter().any(|s| {
                     matches!(s, PlanStage::Tick { seg_idx, .. } if !self.segments[*seg_idx].initialized)
                 });
             if need_tick && !split.pre_tick_poly.is_empty() && !split.tick_sync_v4.is_empty() {
-                let pre_tp = split.pre_tick_poly.clone();
-                let sync_v4 = split.tick_sync_v4.clone();
                 self.sync_multi_pre_tick_poly(
                     plan,
-                    &pre_tp,
-                    &sync_v4,
+                    &split.pre_tick_poly,
+                    &split.tick_sync_v4,
                     ops,
                     active_mask,
                     env,
                     slab_store,
                 );
             }
-            let ticks = select_multi(plan, env.full_commit, use_end)
-                .unwrap()
-                .tick_stages
-                .clone();
-            self.exec_multi_tick_stages(&ticks, is_tick, env, slab_store);
-            let split = select_multi(plan, env.full_commit, use_end).unwrap();
-            self.exec_multi_lane_body(plan, split, ops, active_mask, env, slab_store);
-            return;
+            self.exec_multi_tick_stages(&split.tick_stages, is_tick, env, slab_store);
         }
         self.exec_multi_lane_body(plan, split, ops, active_mask, env, slab_store);
     }
@@ -1443,7 +1264,6 @@ impl KernelInstance {
         }
         for (ri, red) in split.reduces.iter().enumerate() {
             self.s1_blk[red.dst_s1] = accs[ri].finalize(self.active_lanes, red.method);
-            tag_uniform_blk(&self.s1_blk, &mut self.s1_uni, red.dst_s1);
         }
         self.exec_step_list(&split.post_shared, ops, env, slab_store);
         if env.has_kind2 {
@@ -1477,9 +1297,7 @@ impl KernelInstance {
                 BlockStep::VecBatch(batch) => {
                     let mut ctx = fast_rec::RecBlockCtx {
                         s1_blk: &mut self.s1_blk,
-                        s1_uni: &mut self.s1_uni,
                         v4_blk: &mut self.v4_blk,
-                        v4_uni: &mut self.v4_uni,
                         regs_v4: &self.regs_v4,
                         states: &mut self.state_slots,
                         arena: &self.solver_arena,
@@ -1506,11 +1324,6 @@ impl KernelInstance {
                 } => {
                     if !(*poly && env.poly_sleeping) {
                         self.exec_delay_read_block16(*poly, *slot, *cap, *lag, *interp, *dst, env);
-                        if *poly {
-                            self.v4_uni[*dst] = 0;
-                        } else {
-                            self.s1_uni[*dst] = 0;
-                        }
                     }
                 }
                 BlockStep::DelayWrite16 {
@@ -1520,11 +1333,6 @@ impl KernelInstance {
                     src,
                 } => {
                     if !(*poly && env.poly_sleeping) {
-                        if *poly {
-                            mat_reg(&mut self.v4_blk, &mut self.v4_uni, *src);
-                        } else {
-                            mat_reg(&mut self.s1_blk, &mut self.s1_uni, *src);
-                        }
                         self.exec_delay_write_block16(*poly, *slot, *cap, *src, env);
                     }
                 }
@@ -1537,15 +1345,9 @@ impl KernelInstance {
                     else_steps,
                 } => {
                     let first_jump = should_jump_le(self.s1_blk[*lhs][0], self.s1_blk[*rhs][0]);
-                    let uniform = if self.s1_uni[*lhs] != 0 && self.s1_uni[*rhs] != 0 {
-                        true
-                    } else {
-                        mat_reg(&mut self.s1_blk, &mut self.s1_uni, *lhs);
-                        mat_reg(&mut self.s1_blk, &mut self.s1_uni, *rhs);
-                        (1..BLK).all(|f| {
-                            should_jump_le(self.s1_blk[*lhs][f], self.s1_blk[*rhs][f]) == first_jump
-                        })
-                    };
+                    let uniform = (1..BLK).all(|f| {
+                        should_jump_le(self.s1_blk[*lhs][f], self.s1_blk[*rhs][f]) == first_jump
+                    });
                     if uniform {
                         let branch = if first_jump { else_steps } else { then_steps };
                         self.exec_step_list(branch, sample_ops, env, slab_store);
@@ -1573,9 +1375,7 @@ impl KernelInstance {
                     let handled = if let Some(rec) = compiled {
                         let mut ctx = fast_rec::RecBlockCtx {
                             s1_blk: &mut self.s1_blk,
-                            s1_uni: &mut self.s1_uni,
                             v4_blk: &mut self.v4_blk,
-                            v4_uni: &mut self.v4_uni,
                             regs_v4: &self.regs_v4,
                             states: &mut self.state_slots,
                             arena: &self.solver_arena,
@@ -1678,37 +1478,18 @@ impl KernelInstance {
         }
     }
 
-    fn materialize_mod_route_inputs(&mut self, mp_idx: usize) {
-        let route_count = self.modulated_params[mp_idx].routes.len();
-        for ri in 0..route_count {
-            let r = &self.modulated_params[mp_idx].routes[ri];
-            if r.src_is_v4 {
-                mat_reg(&mut self.v4_blk, &mut self.v4_uni, r.src_reg);
-            } else {
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, r.src_reg);
-            }
-            if r.has_side {
-                if r.side_is_v4 {
-                    mat_reg(&mut self.v4_blk, &mut self.v4_uni, r.side_reg);
-                } else {
-                    mat_reg(&mut self.s1_blk, &mut self.s1_uni, r.side_reg);
-                }
-            }
-        }
-    }
-
     fn scale_mod_sums_block16(
         spec: crate::vm::ParamSpec,
         sums: &[f64; BLK],
         out_blk: &mut [f64; BLK],
-    ) -> (f64, f64, u8) {
+    ) -> (f64, f64) {
         let mut last_clamped = 0.0;
         let mut last_scaled = 0.0;
-        if unsafe { crate::rec_kernels::is_uniform16(sums.as_ptr()) } {
+        if crate::fast_rec::is_uniform_blk(sums) {
             last_clamped = sums[0].clamp(0.0, 1.0);
             last_scaled = spec.scale_s1(last_clamped);
             *out_blk = [last_scaled; BLK];
-            return (last_clamped, last_scaled, 2);
+            return (last_clamped, last_scaled);
         }
         if spec.taper as u32 == TAPER_LOG && !spec.round_int {
             let ratio = (spec.max / spec.min.max(1e-30)).max(1e-30);
@@ -1731,7 +1512,7 @@ impl KernelInstance {
                 out_blk[f] = last_scaled;
             }
         }
-        (last_clamped, last_scaled, 0)
+        (last_clamped, last_scaled)
     }
 
     fn exec_mod_param_block16(
@@ -1747,7 +1528,6 @@ impl KernelInstance {
             return;
         }
         let active_lane = env.active_lane;
-        self.materialize_mod_route_inputs(mp_idx);
         if env.sync_idle_mods {
             self.sync_idle_mod_lanes(mp_idx, side_from_prev);
         }
@@ -1821,13 +1601,11 @@ impl KernelInstance {
         } else {
             &mut self.s1_blk[spec.out_reg]
         };
-        let (last_clamped, last_scaled, u_val) = Self::scale_mod_sums_block16(spec, &sums, out_blk);
+        let (last_clamped, last_scaled) = Self::scale_mod_sums_block16(spec, &sums, out_blk);
         if spec.is_v4 {
-            self.v4_uni[spec.out_reg] = u_val;
             self.regs_v4[spec.out_reg] =
                 self.regs_v4[spec.out_reg].with_lane(active_lane, last_scaled);
         } else {
-            self.s1_uni[spec.out_reg] = u_val;
             self.regs_s1[spec.out_reg] = last_scaled;
         }
         let np = self.param_specs.len();
@@ -1847,25 +1625,16 @@ impl KernelInstance {
         let lane = env.active_lane;
         match op {
             DecodedOp::ConstV4 { dst, val } => {
-                self.v4_blk[dst][0] = val;
-                self.v4_uni[dst] = 1;
+                self.v4_blk[dst] = [val; BLK];
             }
             DecodedOp::ConstS1 { dst, val } => {
-                self.s1_blk[dst][0] = val;
-                self.s1_uni[dst] = 1;
+                self.s1_blk[dst] = [val; BLK];
             }
             DecodedOp::VoiceIndexV4 { dst } => {
-                self.v4_blk[dst][0] = lane as f64;
-                self.v4_uni[dst] = 1;
+                self.v4_blk[dst] = [lane as f64; BLK];
             }
             DecodedOp::SplatS1ToV4 { src, dst } => {
-                if self.s1_uni[src] != 0 {
-                    self.v4_blk[dst][0] = self.s1_blk[src][0];
-                    self.v4_uni[dst] = 1;
-                } else {
-                    self.v4_blk[dst] = self.s1_blk[src];
-                    self.v4_uni[dst] = 0;
-                }
+                self.v4_blk[dst] = self.s1_blk[src];
             }
             DecodedOp::WriteLaneFromS1 {
                 src,
@@ -1873,16 +1642,10 @@ impl KernelInstance {
                 dst,
             } => {
                 if req_lane == lane {
-                    if self.s1_uni[src] != 0 {
-                        self.v4_blk[dst][0] = self.s1_blk[src][0];
-                        self.v4_uni[dst] = 1;
-                    } else {
-                        self.v4_blk[dst] = self.s1_blk[src];
-                        self.v4_uni[dst] = 0;
-                    }
+                    self.v4_blk[dst] = self.s1_blk[src];
                 } else {
-                    let v = last_reg(&self.s1_blk, &self.s1_uni, src);
-                    self.regs_v4[dst] = self.regs_v4[dst].with_lane(req_lane, v);
+                    self.regs_v4[dst] =
+                        self.regs_v4[dst].with_lane(req_lane, self.s1_blk[src][BLK - 1]);
                 }
             }
             DecodedOp::ExtractLaneToS1 {
@@ -1891,33 +1654,21 @@ impl KernelInstance {
                 dst,
             } => {
                 if req_lane == lane && !env.poly_sleeping {
-                    if self.v4_uni[src] != 0 {
-                        self.s1_blk[dst][0] = self.v4_blk[src][0];
-                        self.s1_uni[dst] = 1;
-                    } else {
-                        self.s1_blk[dst] = self.v4_blk[src];
-                        self.s1_uni[dst] = 0;
-                    }
+                    self.s1_blk[dst] = self.v4_blk[src];
                 } else {
-                    self.s1_blk[dst][0] = self.regs_v4[src].lane(req_lane);
-                    self.s1_uni[dst] = 1;
+                    self.s1_blk[dst] = [self.regs_v4[src].lane(req_lane); BLK];
                 }
             }
             DecodedOp::ReduceV4ToS1 { src, method, dst } => {
-                if env.poly_sleeping || self.v4_uni[src] != 0 {
-                    let v0 = if env.poly_sleeping {
-                        self.regs_v4[src].lane(lane)
-                    } else {
-                        self.v4_blk[src][0]
-                    };
-                    self.s1_blk[dst][0] = reduce_single_lane_scalar(
+                if env.poly_sleeping {
+                    let v0 = self.regs_v4[src].lane(lane);
+                    self.s1_blk[dst] = [reduce_single_lane_scalar(
                         v0,
                         self.regs_v4[src],
                         lane,
                         self.active_lanes,
                         method,
-                    );
-                    self.s1_uni[dst] = 1;
+                    ); BLK];
                 } else {
                     self.s1_blk[dst] = reduce_single_lane_blk16(
                         &self.v4_blk[src],
@@ -1926,18 +1677,15 @@ impl KernelInstance {
                         self.active_lanes,
                         method,
                     );
-                    self.s1_uni[dst] = 0;
                 }
             }
             DecodedOp::StateReadV4 { slot, offset, dst } => {
                 let per_lane = self.state_slots[slot].group_stride >> 2;
-                self.v4_blk[dst][0] = self.state_slots[slot].data[lane * per_lane + offset];
-                self.v4_uni[dst] = 1;
+                self.v4_blk[dst] = [self.state_slots[slot].data[lane * per_lane + offset]; BLK];
             }
             DecodedOp::StateWriteV4 { slot, offset, src } => {
                 let per_lane = self.state_slots[slot].group_stride >> 2;
-                self.state_slots[slot].data[lane * per_lane + offset] =
-                    last_reg(&self.v4_blk, &self.v4_uni, src);
+                self.state_slots[slot].data[lane * per_lane + offset] = self.v4_blk[src][BLK - 1];
             }
             DecodedOp::StateReadS1 { slot, offset, dst } => {
                 if env.has_kind2 && self.ext_kind2_slots.get(slot).copied().unwrap_or(false) {
@@ -1945,14 +1693,12 @@ impl KernelInstance {
                         self.apply_ext_kind2_at(env.frame_start + f);
                         self.s1_blk[dst][f] = self.state_slots[slot].data[offset];
                     }
-                    tag_uniform_blk(&self.s1_blk, &mut self.s1_uni, dst);
                 } else {
-                    self.s1_blk[dst][0] = self.state_slots[slot].data[offset];
-                    self.s1_uni[dst] = 1;
+                    self.s1_blk[dst] = [self.state_slots[slot].data[offset]; BLK];
                 }
             }
             DecodedOp::StateWriteS1 { slot, offset, src } => {
-                self.state_slots[slot].data[offset] = last_reg(&self.s1_blk, &self.s1_uni, src);
+                self.state_slots[slot].data[offset] = self.s1_blk[src][BLK - 1];
             }
             DecodedOp::StateIndexReadV4 {
                 slot,
@@ -1963,20 +1709,13 @@ impl KernelInstance {
             } => {
                 let tbl = &self.state_slots[slot].data[base..base + max_len];
                 let max_i = (max_len - 1) as isize;
-                if self.v4_uni[idx] != 0 {
-                    let k = (math::floor_s(self.v4_blk[idx][0]) as isize).clamp(0, max_i) as usize;
-                    self.v4_blk[dst][0] = tbl[k];
-                    self.v4_uni[dst] = 1;
-                } else {
-                    let idxs = self.v4_blk[idx];
-                    let mut out = [0.0; BLK];
-                    for f in 0..BLK {
-                        let k = (math::floor_s(idxs[f]) as isize).clamp(0, max_i) as usize;
-                        out[f] = tbl[k];
-                    }
-                    self.v4_blk[dst] = out;
-                    self.v4_uni[dst] = 0;
+                let idxs = self.v4_blk[idx];
+                let mut out = [0.0; BLK];
+                for f in 0..BLK {
+                    let k = (math::floor_s(idxs[f]) as isize).clamp(0, max_i) as usize;
+                    out[f] = tbl[k];
                 }
+                self.v4_blk[dst] = out;
             }
             DecodedOp::StateIndexReadS1 {
                 slot,
@@ -1987,20 +1726,13 @@ impl KernelInstance {
             } => {
                 let tbl = &self.state_slots[slot].data[base..base + max_len];
                 let max_i = (max_len - 1) as isize;
-                if self.s1_uni[idx] != 0 {
-                    let k = (math::floor_s(self.s1_blk[idx][0]) as isize).clamp(0, max_i) as usize;
-                    self.s1_blk[dst][0] = tbl[k];
-                    self.s1_uni[dst] = 1;
-                } else {
-                    let idxs = self.s1_blk[idx];
-                    let mut out = [0.0; BLK];
-                    for f in 0..BLK {
-                        let k = (math::floor_s(idxs[f]) as isize).clamp(0, max_i) as usize;
-                        out[f] = tbl[k];
-                    }
-                    self.s1_blk[dst] = out;
-                    self.s1_uni[dst] = 0;
+                let idxs = self.s1_blk[idx];
+                let mut out = [0.0; BLK];
+                for f in 0..BLK {
+                    let k = (math::floor_s(idxs[f]) as isize).clamp(0, max_i) as usize;
+                    out[f] = tbl[k];
                 }
+                self.s1_blk[dst] = out;
             }
             DecodedOp::StateIndexWriteS1 {
                 slot,
@@ -2010,17 +1742,9 @@ impl KernelInstance {
                 src,
             } => {
                 let max_i = (max_len - 1) as isize;
-                if self.s1_uni[idx] != 0 && self.s1_uni[src] != 0 {
-                    let k = (math::floor_s(self.s1_blk[idx][0]) as isize).clamp(0, max_i) as usize;
-                    self.state_slots[slot].data[base + k] = self.s1_blk[src][0];
-                } else {
-                    mat_reg(&mut self.s1_blk, &mut self.s1_uni, idx);
-                    mat_reg(&mut self.s1_blk, &mut self.s1_uni, src);
-                    for f in 0..BLK {
-                        let k =
-                            (math::floor_s(self.s1_blk[idx][f]) as isize).clamp(0, max_i) as usize;
-                        self.state_slots[slot].data[base + k] = self.s1_blk[src][f];
-                    }
+                for f in 0..BLK {
+                    let k = (math::floor_s(self.s1_blk[idx][f]) as isize).clamp(0, max_i) as usize;
+                    self.state_slots[slot].data[base + k] = self.s1_blk[src][f];
                 }
             }
             DecodedOp::NoiseBipolarV4 { slot, offset, dst } => {
@@ -2034,7 +1758,6 @@ impl KernelInstance {
                 for out in &mut self.v4_blk[dst] {
                     *out = xorshift64_bipolar_s(&mut seed);
                 }
-                self.v4_uni[dst] = 0;
                 self.state_slots[slot].data[off] = f64::from_bits(seed);
             }
             DecodedOp::NoiseBipolarS1 { slot, offset, dst } => {
@@ -2043,18 +1766,13 @@ impl KernelInstance {
                 for out in &mut self.s1_blk[dst] {
                     *out = xorshift64_bipolar_s(&mut seed);
                 }
-                self.s1_uni[dst] = 0;
                 self.state_slots[slot].data[offset] = f64::from_bits(seed);
             }
             DecodedOp::UnaryV4 { kind, src, dst } => {
-                mat_reg(&mut self.v4_blk, &mut self.v4_uni, src);
                 unary_blk_in_place(&mut self.v4_blk, kind, src, dst);
-                self.v4_uni[dst] = 0;
             }
             DecodedOp::UnaryS1 { kind, src, dst } => {
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, src);
                 unary_blk_in_place(&mut self.s1_blk, kind, src, dst);
-                self.s1_uni[dst] = 0;
             }
             DecodedOp::BinaryV4 {
                 kind,
@@ -2062,10 +1780,7 @@ impl KernelInstance {
                 rhs,
                 dst,
             } => {
-                mat_reg(&mut self.v4_blk, &mut self.v4_uni, lhs);
-                mat_reg(&mut self.v4_blk, &mut self.v4_uni, rhs);
                 binary_blk_in_place(&mut self.v4_blk, kind, lhs, rhs, dst);
-                self.v4_uni[dst] = 0;
             }
             DecodedOp::BinaryS1 {
                 kind,
@@ -2073,24 +1788,13 @@ impl KernelInstance {
                 rhs,
                 dst,
             } => {
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, lhs);
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, rhs);
                 binary_blk_in_place(&mut self.s1_blk, kind, lhs, rhs, dst);
-                self.s1_uni[dst] = 0;
             }
             DecodedOp::TernaryV4 { kind, a, b, c, dst } => {
-                for r in [a, b, c] {
-                    mat_reg(&mut self.v4_blk, &mut self.v4_uni, r);
-                }
                 ternary_blk_in_place(&mut self.v4_blk, kind, a, b, c, dst);
-                self.v4_uni[dst] = 0;
             }
             DecodedOp::TernaryS1 { kind, a, b, c, dst } => {
-                for r in [a, b, c] {
-                    mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-                }
                 ternary_blk_in_place(&mut self.s1_blk, kind, a, b, c, dst);
-                self.s1_uni[dst] = 0;
             }
             DecodedOp::SelectV4 {
                 cmp,
@@ -2100,11 +1804,7 @@ impl KernelInstance {
                 f,
                 dst,
             } => {
-                for r in [lhs, rhs, t, f] {
-                    mat_reg(&mut self.v4_blk, &mut self.v4_uni, r);
-                }
                 select_blk_in_place(&mut self.v4_blk, cmp, lhs, rhs, t, f, dst);
-                self.v4_uni[dst] = 0;
             }
             DecodedOp::SelectS1 {
                 cmp,
@@ -2114,11 +1814,7 @@ impl KernelInstance {
                 f,
                 dst,
             } => {
-                for r in [lhs, rhs, t, f] {
-                    mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-                }
                 select_blk_in_place(&mut self.s1_blk, cmp, lhs, rhs, t, f, dst);
-                self.s1_uni[dst] = 0;
             }
             DecodedOp::Solver(sop) => {
                 self.exec_solver_block16(sop, env, slab_store);
@@ -2129,36 +1825,20 @@ impl KernelInstance {
 
     fn exec_svf_zdf_block16(&mut self, poly: bool, idx: usize, env: BlockExecEnv) {
         let d = self.solver_arena.svf_zdfs[idx];
-        let (params_uni, clean_fast, cut_uni, x_zero) = {
-            let (b, u) = if poly {
-                (&mut self.v4_blk, &mut self.v4_uni)
-            } else {
-                (&mut self.s1_blk, &mut self.s1_uni)
-            };
-            let c_uni = u[d.cut] != 0;
-            let base_uni = u[d.res] != 0 && u[d.mode] != 0 && u[d.circuit] != 0;
-            let p_uni = c_uni && base_uni && u[d.warmth] != 0;
-            let clean = base_uni && b[d.circuit][0] < -0.5;
-            let xz = u[d.x] != 0 && b[d.x][0] == 0.0;
-            mat_reg(b, u, d.x);
-            if clean {
-                if !c_uni {
-                    mat_reg(b, u, d.cut);
-                }
-            } else if !p_uni {
-                for r in [d.cut, d.res, d.mode, d.circuit, d.warmth] {
-                    mat_reg(b, u, r);
-                }
-            }
-            (p_uni, clean, c_uni, xz)
-        };
+        let src_ref = if poly { &self.v4_blk } else { &self.s1_blk };
+        let cut_uni = crate::fast_rec::is_uniform_blk(&src_ref[d.cut]);
+        let base_uni = crate::fast_rec::is_uniform_blk(&src_ref[d.res])
+            && crate::fast_rec::is_uniform_blk(&src_ref[d.mode])
+            && crate::fast_rec::is_uniform_blk(&src_ref[d.circuit]);
+        let params_uni = cut_uni && base_uni && crate::fast_rec::is_uniform_blk(&src_ref[d.warmth]);
+        let clean_fast = base_uni && src_ref[d.circuit][0] < -0.5;
+        let x_zero = src_ref[d.x].iter().all(|&v| v == 0.0);
         let off = if poly {
             d.offset + env.active_lane * filters::SVF_ZDF_STRIDE
         } else {
             d.offset
         };
         let st = &mut self.state_slots[d.slot].data[off..off + filters::SVF_ZDF_STRIDE];
-        let src_ref = if poly { &self.v4_blk } else { &self.s1_blk };
         let xs = src_ref[d.x];
         let mut o_out = [0.0; BLK];
         let mut o_hi = [0.0; BLK];
@@ -2229,34 +1909,21 @@ impl KernelInstance {
                 }
             }
         }
-        let (dst_ref, u_ref) = if poly {
-            (&mut self.v4_blk, &mut self.v4_uni)
+        let dst_ref = if poly {
+            &mut self.v4_blk
         } else {
-            (&mut self.s1_blk, &mut self.s1_uni)
+            &mut self.s1_blk
         };
         dst_ref[d.dst_out] = o_out;
-        tag_uniform_blk(dst_ref, u_ref, d.dst_out);
         if always_aux || env.touches_end {
             dst_ref[d.dst_high] = o_hi;
             dst_ref[d.dst_band] = o_bp;
             dst_ref[d.dst_notch] = o_nt;
-            u_ref[d.dst_high] = 0;
-            u_ref[d.dst_band] = 0;
-            u_ref[d.dst_notch] = 0;
         }
     }
 
     fn exec_biquad_block16(&mut self, poly: bool, idx: usize, lane: usize) {
         let d = self.solver_arena.biquads[idx];
-        if poly {
-            for r in [d.x, d.b0, d.b1, d.b2, d.a1, d.a2] {
-                mat_reg(&mut self.v4_blk, &mut self.v4_uni, r);
-            }
-        } else {
-            for r in [d.x, d.b0, d.b1, d.b2, d.a1, d.a2] {
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-            }
-        }
         let src_ref = if poly { &self.v4_blk } else { &self.s1_blk };
         let xs = src_ref[d.x];
         let b0s = src_ref[d.b0];
@@ -2280,24 +1947,13 @@ impl KernelInstance {
         z[i1] = z1;
         if poly {
             self.v4_blk[d.dst] = out;
-            self.v4_uni[d.dst] = 0;
         } else {
             self.s1_blk[d.dst] = out;
-            self.s1_uni[d.dst] = 0;
         }
     }
 
     fn exec_fdn8_block16(&mut self, poly: bool, idx: usize, lane: usize) {
         let d = self.solver_arena.fdn8s[idx];
-        if poly {
-            for r in [d.in_l, d.in_r, d.pre_ms, d.decay_s, d.damp_alpha, d.width] {
-                mat_reg(&mut self.v4_blk, &mut self.v4_uni, r);
-            }
-        } else {
-            for r in [d.in_l, d.in_r, d.pre_ms, d.decay_s, d.damp_alpha, d.width] {
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-            }
-        }
         let (off, per_lane) = if poly {
             let pl = self.state_slots[d.slot].group_stride / 4;
             (lane * pl, pl)
@@ -2330,13 +1986,9 @@ impl KernelInstance {
         if poly {
             self.v4_blk[d.out_l] = ol;
             self.v4_blk[d.out_r] = or_arr;
-            self.v4_uni[d.out_l] = 0;
-            self.v4_uni[d.out_r] = 0;
         } else {
             self.s1_blk[d.out_l] = ol;
             self.s1_blk[d.out_r] = or_arr;
-            self.s1_uni[d.out_l] = 0;
-            self.s1_uni[d.out_r] = 0;
         }
     }
 
@@ -2350,24 +2002,17 @@ impl KernelInstance {
         dst: usize,
     ) {
         let tbl = &self.state_slots[table_slot].data[offset..offset + len];
-        let (b, u) = if poly {
-            (&mut self.v4_blk, &mut self.v4_uni)
+        let b = if poly {
+            &mut self.v4_blk
         } else {
-            (&mut self.s1_blk, &mut self.s1_uni)
+            &mut self.s1_blk
         };
-        if u[pos] != 0 {
-            let y = delays::table_lerp(tbl, b[pos][0]);
-            b[dst][0] = y;
-            u[dst] = 1;
-            return;
-        }
         let p_blk = b[pos];
         let mut out = [0.0; BLK];
         for (f, slot) in out.iter_mut().enumerate() {
             *slot = delays::table_lerp(tbl, p_blk[f]);
         }
         b[dst] = out;
-        u[dst] = 0;
     }
 
     fn exec_piecewise_curve_block16(
@@ -2379,24 +2024,17 @@ impl KernelInstance {
         dst: usize,
     ) {
         let tbl = &self.state_slots[table_slot].data[..count * 3];
-        let (b, u) = if poly {
-            (&mut self.v4_blk, &mut self.v4_uni)
+        let b = if poly {
+            &mut self.v4_blk
         } else {
-            (&mut self.s1_blk, &mut self.s1_uni)
+            &mut self.s1_blk
         };
-        if u[x] != 0 {
-            let y = delays::piecewise_curve(tbl, count, b[x][0]);
-            b[dst][0] = y;
-            u[dst] = 1;
-            return;
-        }
         let x_blk = b[x];
         let mut out = [0.0; BLK];
         for (f, slot) in out.iter_mut().enumerate() {
             *slot = delays::piecewise_curve(tbl, count, x_blk[f]);
         }
         b[dst] = out;
-        u[dst] = 0;
     }
 
     fn exec_solver_block16(
@@ -2472,8 +2110,6 @@ impl KernelInstance {
                 k,
                 dst,
             } => {
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, x);
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, k);
                 let st = &mut self.state_slots[slot].data[offset..offset + stages];
                 let xs = self.s1_blk[x];
                 let ks = self.s1_blk[k];
@@ -2482,7 +2118,6 @@ impl KernelInstance {
                     out[f] = filters::allpass1_chain_s1(st, stages, xs[f], ks[f]);
                 }
                 self.s1_blk[dst] = out;
-                self.s1_uni[dst] = 0;
             }
             SolverOp::Allpass2ChainS1 {
                 slot,
@@ -2491,7 +2126,6 @@ impl KernelInstance {
                 x,
                 dst,
             } => {
-                mat_reg(&mut self.s1_blk, &mut self.s1_uni, x);
                 let coeffs = if branch == 0 { &HILB_A } else { &HILB_B };
                 let st = &mut self.state_slots[slot].data[offset..offset + 16];
                 let xs = self.s1_blk[x];
@@ -2500,7 +2134,6 @@ impl KernelInstance {
                     out[f] = filters::allpass2_chain_s1(st, xs[f], coeffs);
                 }
                 self.s1_blk[dst] = out;
-                self.s1_uni[dst] = 0;
             }
             SolverOp::ModalBankV4 {
                 slot,
@@ -2519,11 +2152,6 @@ impl KernelInstance {
                 dst_re,
             } => {
                 let poly = matches!(sop, SolverOp::ModalBankV4 { .. });
-                if poly {
-                    mat_reg(&mut self.v4_blk, &mut self.v4_uni, drive);
-                } else {
-                    mat_reg(&mut self.s1_blk, &mut self.s1_uni, drive);
-                }
                 let per_lane = modes * 6;
                 let off = if poly { env.active_lane * per_lane } else { 0 };
                 let st = &mut self.state_slots[slot].data[off..off + per_lane];
@@ -2542,13 +2170,9 @@ impl KernelInstance {
                 if poly {
                     self.v4_blk[dst_im] = o_im;
                     self.v4_blk[dst_re] = o_re;
-                    self.v4_uni[dst_im] = 0;
-                    self.v4_uni[dst_re] = 0;
                 } else {
                     self.s1_blk[dst_im] = o_im;
                     self.s1_blk[dst_re] = o_re;
-                    self.s1_uni[dst_im] = 0;
-                    self.s1_uni[dst_re] = 0;
                 }
             }
             SolverOp::PackHeldLanes {
@@ -2587,23 +2211,10 @@ impl KernelInstance {
         pkt_slot: usize,
         dst_count: usize,
     ) {
-        let uni = if self.v4_uni[gate] != 0
-            && self.v4_uni[val] != 0
-            && self.v4_uni[vel] != 0
-            && self.v4_uni[age] != 0
-        {
-            true
-        } else {
-            for r in [val, gate, vel, age] {
-                mat_reg(&mut self.v4_blk, &mut self.v4_uni, r);
-            }
-            unsafe {
-                crate::rec_kernels::is_uniform16(self.v4_blk[gate].as_ptr())
-                    && crate::rec_kernels::is_uniform16(self.v4_blk[val].as_ptr())
-                    && crate::rec_kernels::is_uniform16(self.v4_blk[vel].as_ptr())
-                    && crate::rec_kernels::is_uniform16(self.v4_blk[age].as_ptr())
-            }
-        };
+        let uni = crate::fast_rec::is_uniform_blk(&self.v4_blk[gate])
+            && crate::fast_rec::is_uniform_blk(&self.v4_blk[val])
+            && crate::fast_rec::is_uniform_blk(&self.v4_blk[vel])
+            && crate::fast_rec::is_uniform_blk(&self.v4_blk[age]);
         if uni {
             for r in [val, gate, vel, age] {
                 self.regs_v4[r] = self.regs_v4[r].with_lane(lane, self.v4_blk[r][0]);
@@ -2619,8 +2230,7 @@ impl KernelInstance {
                 age,
                 &mut self.state_slots[pkt_slot].data,
             );
-            self.s1_blk[dst_count][0] = cnt;
-            self.s1_uni[dst_count] = 1;
+            self.s1_blk[dst_count] = [cnt; BLK];
             return;
         }
         let mut out = [0.0; BLK];
@@ -2641,14 +2251,10 @@ impl KernelInstance {
             );
         }
         self.s1_blk[dst_count] = out;
-        self.s1_uni[dst_count] = 0;
     }
 
     fn exec_seq_timer_block16(&mut self, idx: usize, env: BlockExecEnv) {
         let d = self.solver_arena.seq_timers[idx];
-        for r in [d.clk_in, d.clk_period, d.rst_in, d.launch_in] {
-            mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-        }
         let clk_a = self.s1_blk[d.clk_in];
         let per_a = self.s1_blk[d.clk_period];
         let rst_a = self.s1_blk[d.rst_in];
@@ -2697,11 +2303,6 @@ impl KernelInstance {
         self.s1_blk[d.dst_index] = o_idx;
         self.s1_blk[d.dst_phase] = o_ph;
         self.s1_blk[d.dst_samples] = o_smp;
-        tag_uniform_blk(&self.s1_blk, &mut self.s1_uni, d.dst_tick);
-        tag_uniform_blk(&self.s1_blk, &mut self.s1_uni, d.dst_restart);
-        tag_uniform_blk(&self.s1_blk, &mut self.s1_uni, d.dst_index);
-        self.s1_uni[d.dst_phase] = 0;
-        self.s1_uni[d.dst_samples] = 0;
     }
 
     fn exec_seq_axis_block16(&mut self, idx: usize) {
@@ -2709,58 +2310,20 @@ impl KernelInstance {
         if d.addr_mode == 0 && self.state_slots[d.state_slot].data.len() >= 6 {
             let st0 = self.state_slots[d.state_slot].data[0];
             if st0 != 0.0 {
-                let half = F64x4::splat(0.5);
-                let adv_trig = if self.s1_uni[d.advance_reg] != 0 {
-                    self.s1_blk[d.advance_reg][0] > 0.5
-                } else {
-                    let ap = self.s1_blk[d.advance_reg].as_ptr();
-                    unsafe {
-                        let mut hit = false;
-                        for c in 0..(BLK / 4) {
-                            if fast_rec::load4(ap, c * 4).gt_mask(half).any_true() {
-                                hit = true;
-                                break;
-                            }
-                        }
-                        hit
-                    }
-                };
-                let rst_trig = if adv_trig {
-                    true
-                } else if self.s1_uni[d.reset_reg] != 0 {
-                    self.s1_blk[d.reset_reg][0] > 0.5
-                } else {
-                    let rp = self.s1_blk[d.reset_reg].as_ptr();
-                    unsafe {
-                        let mut hit = false;
-                        for c in 0..(BLK / 4) {
-                            if fast_rec::load4(rp, c * 4).gt_mask(half).any_true() {
-                                hit = true;
-                                break;
-                            }
-                        }
-                        hit
-                    }
-                };
+                let adv_trig = self.s1_blk[d.advance_reg].iter().any(|&v| v > 0.5);
+                let rst_trig = adv_trig || self.s1_blk[d.reset_reg].iter().any(|&v| v > 0.5);
                 if !adv_trig && !rst_trig {
                     let st = &mut self.state_slots[d.state_slot].data;
                     st[5] = 0.0;
                     let cur_idx = st[2];
                     let cur_stp = st[1];
-                    self.s1_blk[d.dst_moved][0] = 0.0;
-                    self.s1_uni[d.dst_moved] = 1;
-                    self.s1_blk[d.dst_index][0] = cur_idx;
-                    self.s1_uni[d.dst_index] = 1;
-                    self.s1_blk[d.dst_step][0] = cur_stp;
-                    self.s1_uni[d.dst_step] = 1;
-                    self.s1_blk[d.dst_end][0] = 0.0;
-                    self.s1_uni[d.dst_end] = 1;
+                    self.s1_blk[d.dst_moved] = [0.0; BLK];
+                    self.s1_blk[d.dst_index] = [cur_idx; BLK];
+                    self.s1_blk[d.dst_step] = [cur_stp; BLK];
+                    self.s1_blk[d.dst_end] = [0.0; BLK];
                     return;
                 }
             }
-        }
-        for r in [d.row_offset_reg, d.addr_reg, d.advance_reg, d.reset_reg] {
-            mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
         }
         let row_a = self.s1_blk[d.row_offset_reg];
         let addr_a = self.s1_blk[d.addr_reg];
@@ -2816,9 +2379,6 @@ impl KernelInstance {
         self.s1_blk[d.dst_index] = o_idx;
         self.s1_blk[d.dst_step] = o_stp;
         self.s1_blk[d.dst_end] = o_end;
-        for r in [d.dst_moved, d.dst_index, d.dst_step, d.dst_end] {
-            tag_uniform_blk(&self.s1_blk, &mut self.s1_uni, r);
-        }
     }
 
     fn exec_cold_solver_block16(
@@ -2829,12 +2389,6 @@ impl KernelInstance {
     ) {
         let mut acc = OpAccess::default();
         inspect_op(DecodedOp::Solver(sop), &self.solver_arena, &mut acc);
-        for &r in &acc.r_s1 {
-            mat_reg(&mut self.s1_blk, &mut self.s1_uni, r);
-        }
-        for &r in &acc.r_v4 {
-            mat_reg(&mut self.v4_blk, &mut self.v4_uni, r);
-        }
         for f in 0..BLK {
             if env.has_kind2 && !acc.r_st.is_empty() {
                 self.apply_ext_kind2_at(env.frame_start + f);
@@ -2847,12 +2401,6 @@ impl KernelInstance {
                 env.touches_end && f + 1 == BLK,
                 slab_store,
             );
-        }
-        for &r in &acc.w_s1 {
-            self.s1_uni[r] = 0;
-        }
-        for &r in &acc.w_v4 {
-            self.v4_uni[r] = 0;
         }
     }
 
@@ -2915,21 +2463,14 @@ impl KernelInstance {
             if c.poly && poly_sleeping {
                 continue;
             }
-            let (lags, u) = if c.poly {
-                (&self.v4_blk[c.lag_reg], self.v4_uni[c.lag_reg])
+            let lags = if c.poly {
+                &self.v4_blk[c.lag_reg]
             } else {
-                (&self.s1_blk[c.lag_reg], self.s1_uni[c.lag_reg])
+                &self.s1_blk[c.lag_reg]
             };
-            if u != 0 {
-                let v = lags[0];
+            for &v in lags {
                 if !(v >= c.min_lag && v <= c.max_lag) {
                     return false;
-                }
-            } else {
-                for &v in lags {
-                    if !(v >= c.min_lag && v <= c.max_lag) {
-                        return false;
-                    }
                 }
             }
         }
@@ -2951,16 +2492,8 @@ impl KernelInstance {
         let off = if poly { env.active_lane * stride } else { 0 };
         let buf = &self.state_slots[slot].data[off..off + stride];
         if poly {
-            if self.v4_uni[lag] != 0 {
-                let lag0 = self.v4_blk[lag][0];
-                delays::delay_read_block16_uniform(buf, cap, lag0, interp, &mut self.v4_blk[dst]);
-            } else {
-                let lags = self.v4_blk[lag];
-                delays::delay_read_block16(buf, cap, &lags, interp, &mut self.v4_blk[dst]);
-            }
-        } else if self.s1_uni[lag] != 0 {
-            let lag0 = self.s1_blk[lag][0];
-            delays::delay_read_block16_uniform(buf, cap, lag0, interp, &mut self.s1_blk[dst]);
+            let lags = self.v4_blk[lag];
+            delays::delay_read_block16(buf, cap, &lags, interp, &mut self.v4_blk[dst]);
         } else {
             let lags = self.s1_blk[lag];
             delays::delay_read_block16(buf, cap, &lags, interp, &mut self.s1_blk[dst]);
@@ -2991,20 +2524,6 @@ impl KernelInstance {
         env: BlockExecEnv,
         slab_store: &GlobalSlabStore,
     ) {
-        for r in 0..self.s1_uni.len() {
-            if self.s1_uni[r] == 1 {
-                self.s1_blk[r] = [self.s1_blk[r][0]; BLK];
-                self.s1_uni[r] = 2;
-            }
-        }
-        if !env.poly_sleeping {
-            for r in 0..self.v4_uni.len() {
-                if self.v4_uni[r] == 1 {
-                    self.v4_blk[r] = [self.v4_blk[r][0]; BLK];
-                    self.v4_uni[r] = 2;
-                }
-            }
-        }
         for f in 0..BLK {
             if env.has_kind2 {
                 self.apply_ext_kind2_at(env.frame_start + f);
@@ -3027,10 +2546,6 @@ impl KernelInstance {
                     }
                 }
             }
-        }
-        self.s1_uni.fill(0);
-        if !env.poly_sleeping {
-            self.v4_uni.fill(0);
         }
     }
 
@@ -3279,7 +2794,7 @@ impl KernelInstance {
 }
 
 /// Executes a unified single-group (`num_groups == 1`) segment containing mixed `*S1` and `*V4` ops
-/// in sample-major fallback mode (`active_mask`: `0` = all voices sleeping, `1` = lane 0, `2..=15` = SIMD group 0).
+/// in sample-major fallback mode (`active_mask`: `0` = all voices sleeping, `1..=15` = SIMD group 0).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_unified_group0_segment(
     seg: &Segment,
@@ -3292,66 +2807,8 @@ pub(crate) fn run_unified_group0_segment(
     states: &mut [StateSlot],
     sctx: &mut SolverExecCtx<'_>,
 ) {
-    let ops = &seg.ops;
-    if active_mask == 0 {
-        let mut pc = 0_usize;
-        while pc < ops.len() {
-            let op = ops[pc];
-            pc += 1;
-            match op {
-                DecodedOp::JumpIfLeS1 { lhs, rhs, skip } => {
-                    if should_jump_le(s1[lhs], s1[rhs]) {
-                        pc += skip;
-                    }
-                }
-                DecodedOp::Jump { skip } => pc += skip,
-                _ if is_v4_domain_op(op) => {}
-                _ => {
-                    crate::vm::run_single_shared_op(
-                        op,
-                        active_lanes,
-                        num_v4,
-                        all_v4,
-                        s1,
-                        states,
-                        sctx,
-                    );
-                }
-            }
-        }
-        return;
-    }
-    if active_mask == 1 {
-        let mut pc = 0_usize;
-        while pc < ops.len() {
-            let op = ops[pc];
-            pc += 1;
-            match op {
-                DecodedOp::JumpIfLeS1 { lhs, rhs, skip } => {
-                    if should_jump_le(s1[lhs], s1[rhs]) {
-                        pc += skip;
-                    }
-                }
-                DecodedOp::Jump { skip } => pc += skip,
-                _ if is_v4_domain_op(op) => {
-                    crate::vm::run_single_poly_lane0_op(op, 0, num_v4, all_v4, s1, states, sctx);
-                }
-                _ => {
-                    crate::vm::run_single_shared_op(
-                        op,
-                        active_lanes,
-                        num_v4,
-                        all_v4,
-                        s1,
-                        states,
-                        sctx,
-                    );
-                }
-            }
-        }
-        return;
-    }
     let idle_mask = (idle_bits != 0).then(|| idle_mask_to_simd(idle_bits));
+    let ops = &seg.ops;
     let mut pc = 0_usize;
     while pc < ops.len() {
         let op = ops[pc];
@@ -3364,17 +2821,20 @@ pub(crate) fn run_unified_group0_segment(
             }
             DecodedOp::Jump { skip } => pc += skip,
             _ if is_v4_domain_op(op) => {
-                crate::vm::run_single_poly_group_op(
-                    op,
-                    0,
-                    num_v4,
-                    idle_mask,
-                    active_mask,
-                    all_v4,
-                    s1,
-                    states,
-                    sctx,
-                );
+                if active_mask != 0 {
+                    crate::vm::run_single_poly_group_op(
+                        op,
+                        0,
+                        num_v4,
+                        idle_mask,
+                        idle_mask,
+                        active_mask,
+                        all_v4,
+                        s1,
+                        states,
+                        sctx,
+                    );
+                }
             }
             _ => {
                 crate::vm::run_single_shared_op(op, active_lanes, num_v4, all_v4, s1, states, sctx);

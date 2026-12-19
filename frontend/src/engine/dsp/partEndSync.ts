@@ -21,7 +21,6 @@ interface ScalarCell {
 
 export interface CompiledEndSyncPlan {
   readonly stacksRef: Engine[];
-  readonly firstEffRef: Record<string, number> | undefined;
   readonly lanes: number;
   readonly scalarSharedRegs: Int32Array;
   readonly scalarSharedCells: readonly ScalarCell[];
@@ -171,7 +170,6 @@ export function buildEndSyncPlan(
   prevEff.fill(Number.NaN);
   return {
     stacksRef: stacks,
-    firstEffRef: stacks[0]?.effective,
     lanes: stacks.length,
     scalarSharedRegs: new Int32Array(scalarSharedRegList),
     scalarSharedCells,

@@ -10,8 +10,6 @@ pub mod math;
 pub mod opcodes;
 pub mod opt;
 pub mod opt_peel;
-pub mod rec_kernels;
-pub mod rec_kernels_ext;
 pub mod simd;
 pub mod solvers;
 pub mod vm;
@@ -522,8 +520,6 @@ mod tests {
             ("opt.rs", include_str!("opt.rs")),
             ("opt_peel.rs", include_str!("opt_peel.rs")),
             ("fast_rec.rs", include_str!("fast_rec.rs")),
-            ("rec_kernels.rs", include_str!("rec_kernels.rs")),
-            ("rec_kernels_ext.rs", include_str!("rec_kernels_ext.rs")),
             ("block_vm.rs", include_str!("block_vm.rs")),
         ];
         // Prohibited Voltaflora module catalog IDs: Rust must remain a closed, domain-agnostic DSP hyperkernel.
@@ -832,8 +828,10 @@ mod tests {
         ];
         assert!(inst.load_program(&words, &consts));
         assert!(
-            inst.segments.iter().any(|s| !s.tick16 && s.unified),
-            "expected post-hoist merged sample segment to retain unified=true"
+            inst.segments
+                .iter()
+                .any(|s| !s.tick16 && s.domain == crate::vm::SegDomain::Unified),
+            "expected post-hoist merged sample segment to retain SegDomain::Unified"
         );
         inst.render(64);
         assert!(

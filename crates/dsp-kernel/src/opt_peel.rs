@@ -1,5 +1,5 @@
 //! Fine-grained `(slot, offset)` state disambiguation, 3-way `(P, C, S)` DAG recurrence
-//! peeling, decoupleable delay-ring detection, and linear-scan L1 block register coloring.
+//! peeling, and decoupleable delay-ring detection.
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -779,646 +779,6 @@ pub(crate) fn try_extract_delay_checks(
     Some((active, checks))
 }
 
-fn linear_scan_color_map(
-    num_regs: usize,
-    pinned: &[bool],
-    first_touch: &[usize],
-    last_touch: &[usize],
-) -> Vec<usize> {
-    let mut map: Vec<usize> = (0..num_regs).collect();
-    let free_pool: Vec<usize> = (0..num_regs).filter(|&r| !pinned[r]).collect();
-    if free_pool.len() <= 8 {
-        return map;
-    }
-    let mut intervals: Vec<(usize, usize, usize)> = (0..num_regs)
-        .filter(|&r| !pinned[r] && first_touch[r] != usize::MAX)
-        .map(|r| (first_touch[r], last_touch[r], r))
-        .collect();
-    intervals.sort_unstable_by_key(|&(s, e, r)| (s, e, r));
-
-    let mut active: Vec<(usize, usize)> = Vec::new(); // (end_pos, pool_idx)
-    let mut avail: Vec<usize> = (0..free_pool.len()).rev().collect();
-
-    for (start, end, orig_r) in intervals {
-        let mut i = 0;
-        while i < active.len() {
-            if active[i].0 < start {
-                let (_, p_idx) = active.swap_remove(i);
-                avail.push(p_idx);
-            } else {
-                i += 1;
-            }
-        }
-        // Pick lowest pool_idx for tightest L1 cache packing.
-        if let Some((best_pos, &best_p)) = avail.iter().enumerate().min_by_key(|&(_, &p)| p) {
-            avail.swap_remove(best_pos);
-            map[orig_r] = free_pool[best_p];
-            active.push((end, best_p));
-        }
-    }
-    map
-}
-
-fn remap_solver_op(
-    sop: SolverOp,
-    map_s1: &[usize],
-    map_v4: &[usize],
-    arena_used: &mut bool,
-) -> SolverOp {
-    match sop {
-        SolverOp::DelayReadV4 {
-            slot,
-            cap,
-            lag,
-            interp,
-            dst,
-        } => SolverOp::DelayReadV4 {
-            slot,
-            cap,
-            lag: map_v4[lag],
-            interp,
-            dst: map_v4[dst],
-        },
-        SolverOp::DelayReadS1 {
-            slot,
-            cap,
-            lag,
-            interp,
-            dst,
-        } => SolverOp::DelayReadS1 {
-            slot,
-            cap,
-            lag: map_s1[lag],
-            interp,
-            dst: map_s1[dst],
-        },
-        SolverOp::DelayWriteV4 { slot, cap, src } => SolverOp::DelayWriteV4 {
-            slot,
-            cap,
-            src: map_v4[src],
-        },
-        SolverOp::DelayWriteS1 { slot, cap, src } => SolverOp::DelayWriteS1 {
-            slot,
-            cap,
-            src: map_s1[src],
-        },
-        SolverOp::TableLerpV4 {
-            table_slot,
-            offset,
-            len,
-            pos,
-            dst,
-        } => SolverOp::TableLerpV4 {
-            table_slot,
-            offset,
-            len,
-            pos: map_v4[pos],
-            dst: map_v4[dst],
-        },
-        SolverOp::TableLerpS1 {
-            table_slot,
-            offset,
-            len,
-            pos,
-            dst,
-        } => SolverOp::TableLerpS1 {
-            table_slot,
-            offset,
-            len,
-            pos: map_s1[pos],
-            dst: map_s1[dst],
-        },
-        SolverOp::PiecewiseCurveV4 {
-            table_slot,
-            count,
-            x,
-            dst,
-        } => SolverOp::PiecewiseCurveV4 {
-            table_slot,
-            count,
-            x: map_v4[x],
-            dst: map_v4[dst],
-        },
-        SolverOp::PiecewiseCurveS1 {
-            table_slot,
-            count,
-            x,
-            dst,
-        } => SolverOp::PiecewiseCurveS1 {
-            table_slot,
-            count,
-            x: map_s1[x],
-            dst: map_s1[dst],
-        },
-        SolverOp::Allpass1ChainV4 {
-            slot,
-            offset,
-            stages,
-            x,
-            k,
-            dst,
-        } => SolverOp::Allpass1ChainV4 {
-            slot,
-            offset,
-            stages,
-            x: map_v4[x],
-            k: map_v4[k],
-            dst: map_v4[dst],
-        },
-        SolverOp::Allpass1ChainS1 {
-            slot,
-            offset,
-            stages,
-            x,
-            k,
-            dst,
-        } => SolverOp::Allpass1ChainS1 {
-            slot,
-            offset,
-            stages,
-            x: map_s1[x],
-            k: map_s1[k],
-            dst: map_s1[dst],
-        },
-        SolverOp::Allpass2ChainV4 {
-            slot,
-            offset,
-            branch,
-            x,
-            dst,
-        } => SolverOp::Allpass2ChainV4 {
-            slot,
-            offset,
-            branch,
-            x: map_v4[x],
-            dst: map_v4[dst],
-        },
-        SolverOp::Allpass2ChainS1 {
-            slot,
-            offset,
-            branch,
-            x,
-            dst,
-        } => SolverOp::Allpass2ChainS1 {
-            slot,
-            offset,
-            branch,
-            x: map_s1[x],
-            dst: map_s1[dst],
-        },
-        SolverOp::ModalBankV4 {
-            slot,
-            modes,
-            drive,
-            power_limit,
-            dst_im,
-            dst_re,
-        } => SolverOp::ModalBankV4 {
-            slot,
-            modes,
-            drive: map_v4[drive],
-            power_limit,
-            dst_im: map_v4[dst_im],
-            dst_re: map_v4[dst_re],
-        },
-        SolverOp::ModalBankS1 {
-            slot,
-            modes,
-            drive,
-            power_limit,
-            dst_im,
-            dst_re,
-        } => SolverOp::ModalBankS1 {
-            slot,
-            modes,
-            drive: map_s1[drive],
-            power_limit,
-            dst_im: map_s1[dst_im],
-            dst_re: map_s1[dst_re],
-        },
-        other => {
-            *arena_used = true;
-            other
-        }
-    }
-}
-
-fn remap_decoded_op(op: DecodedOp, map_s1: &[usize], map_v4: &[usize]) -> DecodedOp {
-    match op {
-        DecodedOp::ConstV4 { dst, val } => DecodedOp::ConstV4 {
-            dst: map_v4[dst],
-            val,
-        },
-        DecodedOp::ConstS1 { dst, val } => DecodedOp::ConstS1 {
-            dst: map_s1[dst],
-            val,
-        },
-        DecodedOp::VoiceIndexV4 { dst } => DecodedOp::VoiceIndexV4 { dst: map_v4[dst] },
-        DecodedOp::SplatS1ToV4 { src, dst } => DecodedOp::SplatS1ToV4 {
-            src: map_s1[src],
-            dst: map_v4[dst],
-        },
-        DecodedOp::WriteLaneFromS1 { src, lane, dst } => DecodedOp::WriteLaneFromS1 {
-            src: map_s1[src],
-            lane,
-            dst: map_v4[dst],
-        },
-        DecodedOp::ExtractLaneToS1 { src, lane, dst } => DecodedOp::ExtractLaneToS1 {
-            src: map_v4[src],
-            lane,
-            dst: map_s1[dst],
-        },
-        DecodedOp::ReduceV4ToS1 { src, method, dst } => DecodedOp::ReduceV4ToS1 {
-            src: map_v4[src],
-            method,
-            dst: map_s1[dst],
-        },
-        DecodedOp::StateReadV4 { slot, offset, dst } => DecodedOp::StateReadV4 {
-            slot,
-            offset,
-            dst: map_v4[dst],
-        },
-        DecodedOp::StateWriteV4 { slot, offset, src } => DecodedOp::StateWriteV4 {
-            slot,
-            offset,
-            src: map_v4[src],
-        },
-        DecodedOp::StateReadS1 { slot, offset, dst } => DecodedOp::StateReadS1 {
-            slot,
-            offset,
-            dst: map_s1[dst],
-        },
-        DecodedOp::StateWriteS1 { slot, offset, src } => DecodedOp::StateWriteS1 {
-            slot,
-            offset,
-            src: map_s1[src],
-        },
-        DecodedOp::StateIndexReadV4 {
-            slot,
-            base,
-            max_len,
-            idx,
-            dst,
-        } => DecodedOp::StateIndexReadV4 {
-            slot,
-            base,
-            max_len,
-            idx: map_v4[idx],
-            dst: map_v4[dst],
-        },
-        DecodedOp::StateIndexReadS1 {
-            slot,
-            base,
-            max_len,
-            idx,
-            dst,
-        } => DecodedOp::StateIndexReadS1 {
-            slot,
-            base,
-            max_len,
-            idx: map_s1[idx],
-            dst: map_s1[dst],
-        },
-        DecodedOp::StateIndexWriteS1 {
-            slot,
-            base,
-            max_len,
-            idx,
-            src,
-        } => DecodedOp::StateIndexWriteS1 {
-            slot,
-            base,
-            max_len,
-            idx: map_s1[idx],
-            src: map_s1[src],
-        },
-        DecodedOp::NoiseBipolarV4 { slot, offset, dst } => DecodedOp::NoiseBipolarV4 {
-            slot,
-            offset,
-            dst: map_v4[dst],
-        },
-        DecodedOp::NoiseBipolarS1 { slot, offset, dst } => DecodedOp::NoiseBipolarS1 {
-            slot,
-            offset,
-            dst: map_s1[dst],
-        },
-        DecodedOp::UnaryV4 { kind, src, dst } => DecodedOp::UnaryV4 {
-            kind,
-            src: map_v4[src],
-            dst: map_v4[dst],
-        },
-        DecodedOp::UnaryS1 { kind, src, dst } => DecodedOp::UnaryS1 {
-            kind,
-            src: map_s1[src],
-            dst: map_s1[dst],
-        },
-        DecodedOp::BinaryV4 {
-            kind,
-            lhs,
-            rhs,
-            dst,
-        } => DecodedOp::BinaryV4 {
-            kind,
-            lhs: map_v4[lhs],
-            rhs: map_v4[rhs],
-            dst: map_v4[dst],
-        },
-        DecodedOp::BinaryS1 {
-            kind,
-            lhs,
-            rhs,
-            dst,
-        } => DecodedOp::BinaryS1 {
-            kind,
-            lhs: map_s1[lhs],
-            rhs: map_s1[rhs],
-            dst: map_s1[dst],
-        },
-        DecodedOp::TernaryV4 { kind, a, b, c, dst } => DecodedOp::TernaryV4 {
-            kind,
-            a: map_v4[a],
-            b: map_v4[b],
-            c: map_v4[c],
-            dst: map_v4[dst],
-        },
-        DecodedOp::TernaryS1 { kind, a, b, c, dst } => DecodedOp::TernaryS1 {
-            kind,
-            a: map_s1[a],
-            b: map_s1[b],
-            c: map_s1[c],
-            dst: map_s1[dst],
-        },
-        DecodedOp::SelectV4 {
-            cmp,
-            lhs,
-            rhs,
-            t,
-            f,
-            dst,
-        } => DecodedOp::SelectV4 {
-            cmp,
-            lhs: map_v4[lhs],
-            rhs: map_v4[rhs],
-            t: map_v4[t],
-            f: map_v4[f],
-            dst: map_v4[dst],
-        },
-        DecodedOp::SelectS1 {
-            cmp,
-            lhs,
-            rhs,
-            t,
-            f,
-            dst,
-        } => DecodedOp::SelectS1 {
-            cmp,
-            lhs: map_s1[lhs],
-            rhs: map_s1[rhs],
-            t: map_s1[t],
-            f: map_s1[f],
-            dst: map_s1[dst],
-        },
-        DecodedOp::JumpIfLeS1 { lhs, rhs, skip } => DecodedOp::JumpIfLeS1 {
-            lhs: map_s1[lhs],
-            rhs: map_s1[rhs],
-            skip,
-        },
-        DecodedOp::Jump { skip } => DecodedOp::Jump { skip },
-        DecodedOp::Solver(sop) => {
-            let mut unused = false;
-            DecodedOp::Solver(remap_solver_op(sop, map_s1, map_v4, &mut unused))
-        }
-    }
-}
-
-fn remap_steps(steps: &[BlockStep], map_s1: &[usize], map_v4: &[usize]) -> Vec<BlockStep> {
-    steps
-        .iter()
-        .map(|st| match st {
-            BlockStep::EvalModParam { .. }
-            | BlockStep::Recurrence { .. }
-            | BlockStep::VecBatch(_) => st.clone(),
-            BlockStep::SingleOp(op) => BlockStep::SingleOp(remap_decoded_op(*op, map_s1, map_v4)),
-            BlockStep::DelayRead16 {
-                poly,
-                slot,
-                cap,
-                lag,
-                interp,
-                dst,
-            } => BlockStep::DelayRead16 {
-                poly: *poly,
-                slot: *slot,
-                cap: *cap,
-                lag: if *poly { map_v4[*lag] } else { map_s1[*lag] },
-                interp: *interp,
-                dst: if *poly { map_v4[*dst] } else { map_s1[*dst] },
-            },
-            BlockStep::DelayWrite16 {
-                poly,
-                slot,
-                cap,
-                src,
-            } => BlockStep::DelayWrite16 {
-                poly: *poly,
-                slot: *slot,
-                cap: *cap,
-                src: if *poly { map_v4[*src] } else { map_s1[*src] },
-            },
-            BlockStep::UniformBranch {
-                lhs,
-                rhs,
-                start,
-                end,
-                then_steps,
-                else_steps,
-            } => BlockStep::UniformBranch {
-                lhs: map_s1[*lhs],
-                rhs: map_s1[*rhs],
-                start: *start,
-                end: *end,
-                then_steps: remap_steps(then_steps, map_s1, map_v4),
-                else_steps: remap_steps(else_steps, map_s1, map_v4),
-            },
-            BlockStep::GuardedDelay {
-                checks,
-                fast_steps,
-                start,
-                end,
-            } => BlockStep::GuardedDelay {
-                checks: checks
-                    .iter()
-                    .map(|c| DelayLagCheck {
-                        poly: c.poly,
-                        lag_reg: if c.poly {
-                            map_v4[c.lag_reg]
-                        } else {
-                            map_s1[c.lag_reg]
-                        },
-                        min_lag: c.min_lag,
-                        max_lag: c.max_lag,
-                    })
-                    .collect(),
-                fast_steps: remap_steps(fast_steps, map_s1, map_v4),
-                start: *start,
-                end: *end,
-            },
-        })
-        .collect()
-}
-
-fn expand_loop_ranges(
-    steps: &[BlockStep],
-    first_s1: &mut [usize],
-    last_s1: &mut [usize],
-    first_v4: &mut [usize],
-    last_v4: &mut [usize],
-) {
-    for st in steps {
-        match st {
-            BlockStep::Recurrence { start, end, .. } => {
-                for r in 0..first_s1.len() {
-                    if first_s1[r] <= *end && last_s1[r] >= *start {
-                        first_s1[r] = first_s1[r].min(*start);
-                        last_s1[r] = last_s1[r].max(*end);
-                    }
-                }
-                for r in 0..first_v4.len() {
-                    if first_v4[r] <= *end && last_v4[r] >= *start {
-                        first_v4[r] = first_v4[r].min(*start);
-                        last_v4[r] = last_v4[r].max(*end);
-                    }
-                }
-            }
-            BlockStep::GuardedDelay {
-                fast_steps,
-                start,
-                end,
-                ..
-            } => {
-                expand_loop_ranges(fast_steps, first_s1, last_s1, first_v4, last_v4);
-                for r in 0..first_s1.len() {
-                    if first_s1[r] <= *end && last_s1[r] >= *start {
-                        first_s1[r] = first_s1[r].min(*start);
-                        last_s1[r] = last_s1[r].max(*end);
-                    }
-                }
-                for r in 0..first_v4.len() {
-                    if first_v4[r] <= *end && last_v4[r] >= *start {
-                        first_v4[r] = first_v4[r].min(*start);
-                        last_v4[r] = last_v4[r].max(*end);
-                    }
-                }
-            }
-            BlockStep::UniformBranch {
-                then_steps,
-                else_steps,
-                ..
-            } => {
-                expand_loop_ranges(then_steps, first_s1, last_s1, first_v4, last_v4);
-                expand_loop_ranges(else_steps, first_s1, last_s1, first_v4, last_v4);
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Builds L1-colored `(colored_ops, colored_stages)` by mapping purely intra-block temporary
-/// registers onto the lowest non-pinned slots. Arena-referenced registers (such as `SvfZdf`,
-/// `Biquad`, `Fdn8`, or cold solvers whose register numbers live inside `SolverArena`) are pinned
-/// automatically so `SolverArena` requires zero mutation.
-pub(crate) fn build_colored_execution(
-    sample_ops: &[DecodedOp],
-    stages: &[PlanStage],
-    arena: &SolverArena,
-    mut pin_s1: Vec<bool>,
-    mut pin_v4: Vec<bool>,
-) -> (Vec<DecodedOp>, Vec<PlanStage>, Vec<bool>, Vec<bool>) {
-    let num_s1 = pin_s1.len();
-    let num_v4 = pin_v4.len();
-    let mut first_s1 = vec![usize::MAX; num_s1];
-    let mut last_s1 = vec![0_usize; num_s1];
-    let mut first_v4 = vec![usize::MAX; num_v4];
-    let mut last_v4 = vec![0_usize; num_v4];
-    let dummy_s1: Vec<usize> = (0..num_s1).collect();
-    let dummy_v4: Vec<usize> = (0..num_v4).collect();
-    let mut acc = OpAccess::default();
-
-    for (idx, &op) in sample_ops.iter().enumerate() {
-        inspect_op(op, arena, &mut acc);
-        let mut uses_arena = false;
-        if let DecodedOp::Solver(sop) = op {
-            let _ = remap_solver_op(sop, &dummy_s1, &dummy_v4, &mut uses_arena);
-        }
-        for &r in acc.r_s1.iter().chain(acc.w_s1.iter()) {
-            first_s1[r] = first_s1[r].min(idx);
-            last_s1[r] = last_s1[r].max(idx);
-            if uses_arena {
-                pin_s1[r] = true;
-            }
-        }
-        if let DecodedOp::SplatS1ToV4 { src, .. } = op {
-            first_s1[src] = 0;
-            last_s1[src] = sample_ops.len();
-        }
-        if let DecodedOp::JumpIfLeS1 { lhs, rhs, .. } = op {
-            first_s1[lhs] = 0;
-            last_s1[lhs] = sample_ops.len();
-            first_s1[rhs] = 0;
-            last_s1[rhs] = sample_ops.len();
-        }
-        for &r in acc.r_v4.iter().chain(acc.w_v4.iter()) {
-            first_v4[r] = first_v4[r].min(idx);
-            last_v4[r] = last_v4[r].max(idx);
-            if uses_arena {
-                pin_v4[r] = true;
-            }
-        }
-    }
-
-    for stg in stages {
-        if let PlanStage::Sample { steps } = stg {
-            expand_loop_ranges(
-                steps,
-                &mut first_s1,
-                &mut last_s1,
-                &mut first_v4,
-                &mut last_v4,
-            );
-        }
-    }
-
-    let map_s1 = linear_scan_color_map(num_s1, &pin_s1, &first_s1, &last_s1);
-    let map_v4 = linear_scan_color_map(num_v4, &pin_v4, &first_v4, &last_v4);
-
-    let colored_ops: Vec<DecodedOp> = sample_ops
-        .iter()
-        .map(|&op| remap_decoded_op(op, &map_s1, &map_v4))
-        .collect();
-    let colored_stages: Vec<PlanStage> = stages
-        .iter()
-        .map(|stg| match stg {
-            PlanStage::Tick {
-                seg_idx,
-                sync_s1,
-                sync_v4,
-                out_s1,
-                out_v4,
-            } => PlanStage::Tick {
-                seg_idx: *seg_idx,
-                sync_s1: sync_s1.clone(),
-                sync_v4: sync_v4.clone(),
-                out_s1: out_s1.iter().copied().filter(|&r| pin_s1[r]).collect(),
-                out_v4: out_v4.iter().copied().filter(|&r| pin_v4[r]).collect(),
-            },
-            PlanStage::Sample { steps } => PlanStage::Sample {
-                steps: remap_steps(steps, &map_s1, &map_v4),
-            },
-        })
-        .collect();
-    (colored_ops, colored_stages, pin_s1, pin_v4)
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn scan_liveness_slice(
     ops: &[DecodedOp],
@@ -1526,13 +886,13 @@ fn compute_live_after_end(
     ops: &[DecodedOp],
     end: usize,
     arena: &SolverArena,
-    pin_s1: &[bool],
-    pin_v4: &[bool],
+    num_s1: usize,
+    num_v4: usize,
 ) -> (Vec<bool>, Vec<bool>) {
-    let mut live_s1 = vec![false; pin_s1.len()];
-    let mut live_v4 = vec![false; pin_v4.len()];
-    let mut killed_s1 = vec![false; pin_s1.len()];
-    let mut killed_v4 = vec![false; pin_v4.len()];
+    let mut live_s1 = vec![false; num_s1];
+    let mut live_v4 = vec![false; num_v4];
+    let mut killed_s1 = vec![false; num_s1];
+    let mut killed_v4 = vec![false; num_v4];
     if end + 1 < ops.len() {
         scan_liveness_slice(
             ops,
@@ -1545,13 +905,13 @@ fn compute_live_after_end(
             &mut killed_v4,
         );
     }
-    for r in 0..pin_s1.len() {
-        if pin_s1[r] && !killed_s1[r] {
+    for r in 0..num_s1 {
+        if !killed_s1[r] {
             live_s1[r] = true;
         }
     }
-    for r in 0..pin_v4.len() {
-        if pin_v4[r] && !killed_v4[r] {
+    for r in 0..num_v4 {
+        if !killed_v4[r] {
             live_v4[r] = true;
         }
     }
@@ -1562,8 +922,8 @@ fn attach_steps_recs(
     ops: &[DecodedOp],
     steps: &mut [BlockStep],
     arena: &SolverArena,
-    pin_s1: &[bool],
-    pin_v4: &[bool],
+    num_s1: usize,
+    num_v4: usize,
 ) {
     for st in steps {
         match st {
@@ -1572,7 +932,7 @@ fn attach_steps_recs(
                 end,
                 compiled,
             } => {
-                let (live_s1, live_v4) = compute_live_after_end(ops, *end, arena, pin_s1, pin_v4);
+                let (live_s1, live_v4) = compute_live_after_end(ops, *end, arena, num_s1, num_v4);
                 *compiled = try_compile_recurrence(ops, *start, *end, arena, &live_s1, &live_v4)
                     .map(Box::new);
             }
@@ -1581,11 +941,11 @@ fn attach_steps_recs(
                 else_steps,
                 ..
             } => {
-                attach_steps_recs(ops, then_steps, arena, pin_s1, pin_v4);
-                attach_steps_recs(ops, else_steps, arena, pin_s1, pin_v4);
+                attach_steps_recs(ops, then_steps, arena, num_s1, num_v4);
+                attach_steps_recs(ops, else_steps, arena, num_s1, num_v4);
             }
             BlockStep::GuardedDelay { fast_steps, .. } => {
-                attach_steps_recs(ops, fast_steps, arena, pin_s1, pin_v4);
+                attach_steps_recs(ops, fast_steps, arena, num_s1, num_v4);
             }
             _ => {}
         }
@@ -1636,12 +996,12 @@ pub(crate) fn attach_compiled_recurrences(
     ops: &[DecodedOp],
     stages: &mut [PlanStage],
     arena: &SolverArena,
-    pin_s1: &[bool],
-    pin_v4: &[bool],
+    num_s1: usize,
+    num_v4: usize,
 ) {
     for stg in stages {
         if let PlanStage::Sample { steps } = stg {
-            attach_steps_recs(ops, steps, arena, pin_s1, pin_v4);
+            attach_steps_recs(ops, steps, arena, num_s1, num_v4);
             batch_step_vec_ops(steps);
         }
     }

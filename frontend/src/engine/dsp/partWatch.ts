@@ -35,7 +35,6 @@ export interface WatchColMeta {
 export const watchCellCols = new WeakMap<object, WatchColMeta>();
 
 export interface CompiledWatchPlan {
-  readonly key: string;
   readonly targetCount: number;
   readonly triples: Uint32Array;
   readonly appliers: readonly WatchApplier[];
@@ -284,9 +283,7 @@ export function buildWatchStreamPlan(
     }
   }
 
-  const visStr = visualPorts ? visualPorts.map((v) => v.key).join(",") : "";
   return {
-    key: `${Number(needTail)}|${tapKey ?? ""}|${visStr}`,
     targetCount: appliers.length,
     triples: new Uint32Array(triples),
     appliers,

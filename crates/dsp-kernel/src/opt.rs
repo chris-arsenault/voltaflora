@@ -7,11 +7,11 @@ use alloc::vec::Vec;
 
 use crate::fast_rec::{CompiledRec, FlatVecOp};
 use crate::opt_peel::{
-    analyze_slice_states, attach_compiled_recurrences, build_colored_execution,
-    detect_multi_lane_split, peel_segment_ops, scan_liveness_slice, try_extract_delay_checks,
+    analyze_slice_states, attach_compiled_recurrences, detect_multi_lane_split, peel_segment_ops,
+    scan_liveness_slice, try_extract_delay_checks,
 };
 use crate::solvers::{SolverArena, SolverOp};
-use crate::vm::{DecodedOp, ModulatedParam, ParamSpec, Segment};
+use crate::vm::{DecodedOp, ModulatedParam, ParamSpec, SegDomain, Segment};
 
 pub const BLK: usize = 64;
 
@@ -104,18 +104,7 @@ pub enum PlanStage {
 #[derive(Clone, Debug)]
 pub struct BlockPlan {
     pub sample_ops: Vec<DecodedOp>,
-    pub raw_stages: Vec<PlanStage>,
     pub stages: Vec<PlanStage>,
-    pub colored_ops: Vec<DecodedOp>,
-    pub colored_stages: Vec<PlanStage>,
-    pub end_colored_ops: Vec<DecodedOp>,
-    pub end_colored_stages: Vec<PlanStage>,
-    pub base_pin_s1: Vec<bool>,
-    pub base_pin_v4: Vec<bool>,
-    pub active_mid_pin_s1: Vec<bool>,
-    pub active_mid_pin_v4: Vec<bool>,
-    pub active_pin_s1: Vec<bool>,
-    pub active_pin_v4: Vec<bool>,
     pub wrote_s1: Vec<bool>,
     pub wrote_v4: Vec<bool>,
     pub branch_arm_w_s1: Vec<bool>,
@@ -135,23 +124,19 @@ pub struct BlockPlan {
     pub written_s1: Vec<usize>,
     pub written_v4: Vec<usize>,
     pub written_states: Vec<bool>,
-    pub uncolored_multi: Option<MultiLaneSplit>,
-    pub colored_multi: Option<MultiLaneSplit>,
-    pub end_colored_multi: Option<MultiLaneSplit>,
+    pub multi: Option<MultiLaneSplit>,
 }
 
 fn mark_target_reg(
     r: usize,
     wrote: &[bool],
     branch_arm: &[bool],
-    pin: &mut [bool],
     seed_mask: &mut [bool],
     cross_mask: &mut [bool],
 ) {
-    if r >= pin.len() {
+    if r >= wrote.len() {
         return;
     }
-    pin[r] = true;
     if !wrote[r] || branch_arm[r] {
         seed_mask[r] = true;
     }
@@ -160,45 +145,15 @@ fn mark_target_reg(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn rebuild_colored_variant(
-    sample_ops: &[DecodedOp],
-    raw_stages: &[PlanStage],
-    arena: &SolverArena,
-    param_specs: &[ParamSpec],
-    modulated_params: &[ModulatedParam],
-    written_states: &[bool],
-    pin_s1: Vec<bool>,
-    pin_v4: Vec<bool>,
-) -> (Vec<DecodedOp>, Vec<PlanStage>, Option<MultiLaneSplit>) {
-    let (c_ops, mut c_stages, fp_s1, fp_v4) =
-        build_colored_execution(sample_ops, raw_stages, arena, pin_s1, pin_v4);
-    attach_compiled_recurrences(&c_ops, &mut c_stages, arena, &fp_s1, &fp_v4);
-    let c_multi = detect_multi_lane_split(
-        &c_stages,
-        &c_ops,
-        arena,
-        param_specs,
-        modulated_params,
-        written_states,
-    );
-    (c_ops, c_stages, c_multi)
-}
-
 impl BlockPlan {
-    pub fn repin_for_targets(
+    pub fn update_targets(
         &mut self,
         watches: &[crate::vm::ExtStreamTarget],
         end_s1: &[usize],
         end_v4: &[usize],
-        arena: &SolverArena,
-        param_specs: &[ParamSpec],
-        modulated_params: &[ModulatedParam],
     ) {
-        let ns1 = self.base_pin_s1.len();
-        let nv4 = self.base_pin_v4.len();
-        let mut mid_pin_s1 = self.base_pin_s1.clone();
-        let mut mid_pin_v4 = self.base_pin_v4.clone();
+        let ns1 = self.wrote_s1.len();
+        let nv4 = self.wrote_v4.len();
         let mut seed_s1 = vec![false; ns1];
         let mut seed_v4 = vec![false; nv4];
         let mut cross_s1 = vec![false; ns1];
@@ -210,7 +165,6 @@ impl BlockPlan {
                     wt.target,
                     &self.wrote_s1,
                     &self.branch_arm_w_s1,
-                    &mut mid_pin_s1,
                     &mut seed_s1,
                     &mut cross_s1,
                 );
@@ -219,39 +173,28 @@ impl BlockPlan {
                     wt.target,
                     &self.wrote_v4,
                     &self.branch_arm_w_v4,
-                    &mut mid_pin_v4,
                     &mut seed_v4,
                     &mut cross_v4,
                 );
             }
         }
-        let mut end_pin_s1 = mid_pin_s1.clone();
-        let mut end_pin_v4 = mid_pin_v4.clone();
         for &r in end_s1 {
             mark_target_reg(
                 r,
                 &self.wrote_s1,
                 &self.branch_arm_w_s1,
-                &mut end_pin_s1,
                 &mut seed_s1,
                 &mut cross_s1,
             );
-            if r < ns1 && (!self.wrote_s1[r] || self.branch_arm_w_s1[r]) {
-                mid_pin_s1[r] = true;
-            }
         }
         for &r in end_v4 {
             mark_target_reg(
                 r,
                 &self.wrote_v4,
                 &self.branch_arm_w_v4,
-                &mut end_pin_v4,
                 &mut seed_v4,
                 &mut cross_v4,
             );
-            if r < nv4 && (!self.wrote_v4[r] || self.branch_arm_w_v4[r]) {
-                mid_pin_v4[r] = true;
-            }
         }
 
         self.end_sync_s1 = end_s1.iter().copied().filter(|&r| r < ns1).collect();
@@ -260,49 +203,6 @@ impl BlockPlan {
         self.extra_seed_v4 = (0..nv4).filter(|&r| seed_v4[r]).collect();
         self.extra_cross_s1 = (0..ns1).filter(|&r| cross_s1[r]).collect();
         self.extra_cross_v4 = (0..nv4).filter(|&r| cross_v4[r]).collect();
-
-        if mid_pin_s1 != self.active_mid_pin_s1 || mid_pin_v4 != self.active_mid_pin_v4 {
-            self.active_mid_pin_s1 = mid_pin_s1.clone();
-            self.active_mid_pin_v4 = mid_pin_v4.clone();
-            let (c_ops, c_stages, c_multi) = rebuild_colored_variant(
-                &self.sample_ops,
-                &self.raw_stages,
-                arena,
-                param_specs,
-                modulated_params,
-                &self.written_states,
-                mid_pin_s1,
-                mid_pin_v4,
-            );
-            self.colored_ops = c_ops;
-            self.colored_stages = c_stages;
-            self.colored_multi = c_multi;
-        }
-        if end_pin_s1 != self.active_pin_s1 || end_pin_v4 != self.active_pin_v4 {
-            self.active_pin_s1 = end_pin_s1.clone();
-            self.active_pin_v4 = end_pin_v4.clone();
-            if self.active_pin_s1 == self.active_mid_pin_s1
-                && self.active_pin_v4 == self.active_mid_pin_v4
-            {
-                self.end_colored_ops = self.colored_ops.clone();
-                self.end_colored_stages = self.colored_stages.clone();
-                self.end_colored_multi = self.colored_multi.clone();
-            } else {
-                let (e_ops, e_stages, e_multi) = rebuild_colored_variant(
-                    &self.sample_ops,
-                    &self.raw_stages,
-                    arena,
-                    param_specs,
-                    modulated_params,
-                    &self.written_states,
-                    end_pin_s1,
-                    end_pin_v4,
-                );
-                self.end_colored_ops = e_ops;
-                self.end_colored_stages = e_stages;
-                self.end_colored_multi = e_multi;
-            }
-        }
     }
 }
 
@@ -1136,8 +1036,7 @@ fn try_split_sample_for_tick(
         }
     }
     let make_half = |ops: Vec<DecodedOp>| Segment {
-        poly: sample.poly,
-        unified: sample.unified,
+        domain: sample.domain,
         tick16: false,
         initialized: false,
         guard_s1: Vec::new(),
@@ -1159,12 +1058,10 @@ fn merge_compatible_segments(segments: Vec<Segment>, num_groups: usize) -> Vec<S
             && prev.tick16 == seg.tick16
             && prev.guard_s1 == seg.guard_s1
             && prev.guard_v4 == seg.guard_v4
-            && ((prev.poly == seg.poly && prev.unified == seg.unified)
-                || (!seg.tick16 && num_groups == 1))
+            && (prev.domain == seg.domain || (!seg.tick16 && num_groups == 1))
         {
-            if prev.poly != seg.poly || prev.unified || seg.unified {
-                prev.unified = true;
-                prev.poly = false;
+            if prev.domain != seg.domain {
+                prev.domain = SegDomain::Unified;
             }
             prev.ops.extend_from_slice(&seg.ops);
         } else {
@@ -1880,37 +1777,15 @@ fn compute_op_touch_bounds(
     (tf_s1, tl_s1, tf_v4, tl_v4)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compute_pinned_and_cross_regs(
+fn compute_cross_block_regs(
     sample_ops: &[DecodedOp],
-    stages: &[PlanStage],
-    param_specs: &[ParamSpec],
     modulated_params: &[ModulatedParam],
-    out_l_reg: Option<usize>,
-    out_r_reg: Option<usize>,
     tl: &RegTimeline,
-    static_seed_s1: &[usize],
-    static_seed_v4: &[usize],
     branch_seed_s1: &[usize],
     branch_seed_v4: &[usize],
     num_s1: usize,
     num_v4: usize,
-) -> (Vec<bool>, Vec<bool>, Vec<usize>, Vec<usize>) {
-    let mut pin_s1 = vec![false; num_s1];
-    let mut pin_v4 = vec![false; num_v4];
-    for &r in static_seed_s1.iter().chain(branch_seed_s1.iter()) {
-        pin_s1[r] = true;
-    }
-    for &r in static_seed_v4.iter().chain(branch_seed_v4.iter()) {
-        pin_v4[r] = true;
-    }
-    for spec in param_specs {
-        if spec.is_v4 && spec.out_reg < num_v4 {
-            pin_v4[spec.out_reg] = true;
-        } else if !spec.is_v4 && spec.out_reg < num_s1 {
-            pin_s1[spec.out_reg] = true;
-        }
-    }
+) -> (Vec<usize>, Vec<usize>) {
     let mut cross_s1_mask = vec![false; num_s1];
     let mut cross_v4_mask = vec![false; num_v4];
     for &r in branch_seed_s1 {
@@ -1924,7 +1799,6 @@ fn compute_pinned_and_cross_regs(
             DecodedOp::ReduceV4ToS1 { src: r, .. }
             | DecodedOp::ExtractLaneToS1 { src: r, .. }
             | DecodedOp::WriteLaneFromS1 { dst: r, .. } => {
-                pin_v4[r] = true;
                 cross_v4_mask[r] |= tl.wrote_v4[r];
             }
             _ => {}
@@ -1933,59 +1807,22 @@ fn compute_pinned_and_cross_regs(
     for mp in modulated_params {
         for r in &mp.routes {
             if r.src_is_v4 {
-                pin_v4[r.src_reg] = true;
                 cross_v4_mask[r.src_reg] |= tl.wrote_v4[r.src_reg];
             } else {
-                pin_s1[r.src_reg] = true;
                 cross_s1_mask[r.src_reg] |= tl.wrote_s1[r.src_reg];
             }
             if r.has_side {
                 if r.side_is_v4 {
-                    pin_v4[r.side_reg] = true;
                     cross_v4_mask[r.side_reg] |= tl.wrote_v4[r.side_reg];
                 } else {
-                    pin_s1[r.side_reg] = true;
                     cross_s1_mask[r.side_reg] |= tl.wrote_s1[r.side_reg];
                 }
             }
         }
     }
-    for stg in stages {
-        if let PlanStage::Tick {
-            sync_s1,
-            sync_v4,
-            out_s1,
-            out_v4,
-            ..
-        } = stg
-        {
-            for &r in sync_s1 {
-                pin_s1[r] = true;
-            }
-            for &r in sync_v4 {
-                pin_v4[r] = true;
-            }
-            for &r in out_s1 {
-                if tl.read_any_s1[r] || tl.wrote_s1[r] {
-                    pin_s1[r] = true;
-                }
-            }
-            for &r in out_v4 {
-                if tl.read_any_v4[r] || tl.wrote_v4[r] {
-                    pin_v4[r] = true;
-                }
-            }
-        }
-    }
-    if let Some(l) = out_l_reg {
-        pin_s1[l] = true;
-    }
-    if let Some(r) = out_r_reg {
-        pin_s1[r] = true;
-    }
     let cross_s1 = (0..num_s1).filter(|&r| cross_s1_mask[r]).collect();
     let cross_v4 = (0..num_v4).filter(|&r| cross_v4_mask[r]).collect();
-    (pin_s1, pin_v4, cross_s1, cross_v4)
+    (cross_s1, cross_v4)
 }
 
 fn assemble_plan_stages(
@@ -2215,40 +2052,18 @@ fn build_block_plan(
     let written_s1: Vec<usize> = (0..num_s1).filter(|&r| tl.wrote_s1[r]).collect();
     let written_v4: Vec<usize> = (0..num_v4).filter(|&r| tl.wrote_v4[r]).collect();
 
-    let (pin_s1, pin_v4, cross_block_s1, cross_block_v4) = compute_pinned_and_cross_regs(
+    let (cross_block_s1, cross_block_v4) = compute_cross_block_regs(
         &sample_ops,
-        &stages,
-        param_specs,
         modulated_params,
-        out_l_reg,
-        out_r_reg,
         &tl,
-        &static_seed_s1,
-        &static_seed_v4,
         &branch_seed_s1,
         &branch_seed_v4,
         num_s1,
         num_v4,
     );
-    let base_pin_s1 = pin_s1.clone();
-    let base_pin_v4 = pin_v4.clone();
-    let active_pin_s1 = pin_s1.clone();
-    let active_pin_v4 = pin_v4.clone();
-    let raw_stages = stages.clone();
-    let (colored_ops, mut colored_stages, final_pin_s1, final_pin_v4) =
-        build_colored_execution(&sample_ops, &raw_stages, arena, pin_s1, pin_v4);
     let mut stages = stages;
-    let all_pin_s1 = vec![true; num_s1];
-    let all_pin_v4 = vec![true; num_v4];
-    attach_compiled_recurrences(&sample_ops, &mut stages, arena, &all_pin_s1, &all_pin_v4);
-    attach_compiled_recurrences(
-        &colored_ops,
-        &mut colored_stages,
-        arena,
-        &final_pin_s1,
-        &final_pin_v4,
-    );
-    let uncolored_multi = detect_multi_lane_split(
+    attach_compiled_recurrences(&sample_ops, &mut stages, arena, num_s1, num_v4);
+    let multi = detect_multi_lane_split(
         &stages,
         &sample_ops,
         arena,
@@ -2256,33 +2071,10 @@ fn build_block_plan(
         modulated_params,
         &tl.written_states,
     );
-    let colored_multi = detect_multi_lane_split(
-        &colored_stages,
-        &colored_ops,
-        arena,
-        param_specs,
-        modulated_params,
-        &tl.written_states,
-    );
-
-    let end_colored_ops = colored_ops.clone();
-    let end_colored_stages = colored_stages.clone();
-    let end_colored_multi = colored_multi.clone();
 
     Some(BlockPlan {
         sample_ops,
-        raw_stages,
         stages,
-        colored_ops,
-        colored_stages,
-        end_colored_ops,
-        end_colored_stages,
-        base_pin_s1,
-        base_pin_v4,
-        active_mid_pin_s1: active_pin_s1.clone(),
-        active_mid_pin_v4: active_pin_v4.clone(),
-        active_pin_s1,
-        active_pin_v4,
         wrote_s1: tl.wrote_s1,
         wrote_v4: tl.wrote_v4,
         branch_arm_w_s1,
@@ -2302,9 +2094,7 @@ fn build_block_plan(
         written_s1,
         written_v4,
         written_states: tl.written_states,
-        uncolored_multi,
-        colored_multi,
-        end_colored_multi,
+        multi,
     })
 }
 

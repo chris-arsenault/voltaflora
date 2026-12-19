@@ -60,7 +60,6 @@ export { analogCircuitToIndex, type ModRouteInput };
 interface SegmentBuffer extends SegmentRecord {
   poly: boolean;
   splatCache: Map<number, SignalExpr>;
-  constCache: Map<number, SignalExpr>;
 }
 
 const UNIT_SPEC: Parameter = [0, 1, 0, ""];
@@ -164,7 +163,6 @@ export class ProgramBuilder {
       opCount: 0,
       words: [],
       splatCache: new Map(),
-      constCache: new Map(),
     };
   }
 

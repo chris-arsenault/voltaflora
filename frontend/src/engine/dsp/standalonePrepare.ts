@@ -14,6 +14,7 @@ import {
   makeStandaloneTraceCtx,
 } from "./standalonePorts";
 import {
+  type FallbackTransportState,
   type SinkMode,
   syncHostAndTransport,
   syncStandaloneInputs,
@@ -86,6 +87,7 @@ function makeStepClosure(
 ): () => void {
   const curveSlot = tape.liveTables.get(`${n.id}:curve`);
   const lastParams = new Float64Array(paramSpecs.length).fill(Number.NaN);
+  const fallbackTransport: FallbackTransportState = { turn: 0, loop: 0, phase: 0 };
   const instFam = n.t === "instout" ? family : undefined;
   const hasHostRegs = hasSignalPrefix(tape, "host.");
   const needHostSync = hasHostRegs || tape.transportSlot >= 0;
@@ -108,7 +110,7 @@ function makeStepClosure(
     }
     if (needHostSync) {
       const hostObj = (rawCtx.host ?? EMPTY_HOST) as Record<string, unknown>;
-      syncHostAndTransport(kernel, tape, hostObj, family, sr, hasHostRegs);
+      syncHostAndTransport(kernel, tape, hostObj, family, sr, fallbackTransport, hasHostRegs);
     }
     syncStandaloneInputs(kernel, tape, rawCtx, inputBinds, family, curLanes, hasNotePoly);
     if (curveSlot !== undefined) syncStepCurve(kernel, curveSlot, n.curve);

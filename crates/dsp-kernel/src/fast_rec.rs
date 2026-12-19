@@ -7,17 +7,18 @@ use alloc::vec::Vec;
 
 use crate::math;
 use crate::opt::{BLK, OpAccess, inspect_op};
-use crate::rec_kernels::{
-    FastRecKernel, exec_fast_kernel, fuse_multi_selects, is_uniform16, propagate_rec_moves,
-    try_detect_fast_kernel, try_stationary_fast_kernel,
-};
 pub use crate::simd::F64x4;
+
+#[inline(always)]
+pub(crate) fn is_uniform_blk(blk: &[f64; BLK]) -> bool {
+    let first = blk[0].to_bits();
+    blk.iter().all(|v| v.to_bits() == first)
+}
 use crate::simd::xorshift64_bipolar_s;
 use crate::solvers::{SolverArena, SolverOp, delays, routing, split_two_mut_and_ref};
 use crate::vm::{
     BinaryKind, CmpKind, DecodedOp, StateSlot, TernaryKind, UnaryKind, eval_binary_s1,
-    eval_binary_v4, eval_select_s1, eval_select_v4, eval_ternary_s1, eval_ternary_v4,
-    eval_unary_s1, eval_unary_v4, should_jump_le,
+    eval_binary_v4, eval_select_v4, eval_ternary_v4, eval_unary_s1, eval_unary_v4, should_jump_le,
 };
 
 pub const MAX_REC_LOCALS: usize = 224;
@@ -180,52 +181,6 @@ pub enum RecOp {
         f: u16,
         dst: u16,
     },
-    SelectGt2 {
-        lhs: u16,
-        rhs: u16,
-        t0: u16,
-        f0: u16,
-        d0: u16,
-        t1: u16,
-        f1: u16,
-        d1: u16,
-    },
-    SelectLt2 {
-        lhs: u16,
-        rhs: u16,
-        t0: u16,
-        f0: u16,
-        d0: u16,
-        t1: u16,
-        f1: u16,
-        d1: u16,
-    },
-    SelectGt3 {
-        lhs: u16,
-        rhs: u16,
-        t0: u16,
-        f0: u16,
-        d0: u16,
-        t1: u16,
-        f1: u16,
-        d1: u16,
-        t2: u16,
-        f2: u16,
-        d2: u16,
-    },
-    SelectLt3 {
-        lhs: u16,
-        rhs: u16,
-        t0: u16,
-        f0: u16,
-        d0: u16,
-        t1: u16,
-        f1: u16,
-        d1: u16,
-        t2: u16,
-        f2: u16,
-        d2: u16,
-    },
     TableLerp {
         slot: u16,
         offset: u32,
@@ -290,10 +245,7 @@ pub enum RecOp {
 
 #[derive(Clone, Debug)]
 pub struct CompiledRec {
-    pub kernel: Option<FastRecKernel>,
     pub has_v4_ops: bool,
-    pub can_stationary_skip: bool,
-    pub chord_arp_op: Option<(u16, u16, u16)>,
     pub raw_s1_slots: Vec<u16>,
     pub const_inits: Vec<(u16, f64)>,
     pub voice_idx_locs: Vec<u16>,
@@ -339,102 +291,18 @@ impl LocTable {
     }
 }
 
-fn fuse_adjacent_selects(raw_ops: &[RecOp], jump_targets: &[(usize, usize)]) -> Option<Vec<RecOp>> {
-    let n = raw_ops.len();
-    let mut is_target = vec![false; n + 1];
-    for &(_, tgt) in jump_targets {
-        if tgt <= n {
-            is_target[tgt] = true;
-        }
-    }
-    let mut raw_to_final = vec![0_usize; n + 1];
-    let mut out = Vec::with_capacity(n);
-    let mut i = 0_usize;
-    while i < n {
-        raw_to_final[i] = out.len();
-        if i + 1 < n && !is_target[i + 1] {
-            match (raw_ops[i], raw_ops[i + 1]) {
-                (
-                    RecOp::SelectGt {
-                        lhs: l0,
-                        rhs: r0,
-                        t: t0,
-                        f: f0,
-                        dst: d0,
-                    },
-                    RecOp::SelectGt {
-                        lhs: l1,
-                        rhs: r1,
-                        t: t1,
-                        f: f1,
-                        dst: d1,
-                    },
-                ) if l0 == l1 && r0 == r1 && d0 != l0 && d0 != r0 && d0 != t1 && d0 != f1 => {
-                    out.push(RecOp::SelectGt2 {
-                        lhs: l0,
-                        rhs: r0,
-                        t0,
-                        f0,
-                        d0,
-                        t1,
-                        f1,
-                        d1,
-                    });
-                    raw_to_final[i + 1] = out.len();
-                    i += 2;
-                    continue;
-                }
-                (
-                    RecOp::SelectLt {
-                        lhs: l0,
-                        rhs: r0,
-                        t: t0,
-                        f: f0,
-                        dst: d0,
-                    },
-                    RecOp::SelectLt {
-                        lhs: l1,
-                        rhs: r1,
-                        t: t1,
-                        f: f1,
-                        dst: d1,
-                    },
-                ) if l0 == l1 && r0 == r1 && d0 != l0 && d0 != r0 && d0 != t1 && d0 != f1 => {
-                    out.push(RecOp::SelectLt2 {
-                        lhs: l0,
-                        rhs: r0,
-                        t0,
-                        f0,
-                        d0,
-                        t1,
-                        f1,
-                        d1,
-                    });
-                    raw_to_final[i + 1] = out.len();
-                    i += 2;
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        out.push(raw_ops[i]);
-        i += 1;
-    }
-    raw_to_final[n] = out.len();
-
+fn patch_rec_jumps(raw_ops: &mut [RecOp], jump_targets: &[(usize, usize)]) -> Option<()> {
     for &(raw_src, raw_tgt) in jump_targets {
-        let fin_src = raw_to_final[raw_src];
-        let fin_tgt = raw_to_final[raw_tgt];
-        if fin_tgt < fin_src + 1 {
+        if raw_tgt < raw_src + 1 {
             return None;
         }
-        let skip = u16::try_from(fin_tgt - (fin_src + 1)).ok()?;
-        match &mut out[fin_src] {
+        let skip = u16::try_from(raw_tgt - (raw_src + 1)).ok()?;
+        match &mut raw_ops[raw_src] {
             RecOp::JumpIfLe { skip: s, .. } | RecOp::Jump { skip: s } => *s = skip,
             _ => return None,
         }
     }
-    Some(out)
+    Some(())
 }
 
 fn make_select_rec_op(
@@ -961,7 +829,6 @@ pub fn try_compile_recurrence(
         write_counts,
         state_writes,
     } = scan_slice_state_metadata(slice, arena);
-    let fast_kernel = try_detect_fast_kernel(slice, &indexed_slots, live_after_s1, live_after_v4);
     let mut locs = LocTable::new();
     let mut hoisted_map: BTreeMap<(bool, usize, usize), u16> = BTreeMap::new();
     let mut hoisted_states: Vec<HoistedScalarState> = Vec::new();
@@ -1052,7 +919,6 @@ pub fn try_compile_recurrence(
 
     finalize_compiled_rec(
         bctx,
-        fast_kernel,
         hoisted_states,
         ext_in_set,
         ext_out_set,
@@ -1064,8 +930,7 @@ pub fn try_compile_recurrence(
 
 #[allow(clippy::too_many_arguments)]
 fn finalize_compiled_rec(
-    bctx: RecBuildCtx<'_>,
-    fast_kernel: Option<FastRecKernel>,
+    mut bctx: RecBuildCtx<'_>,
     hoisted_states: Vec<HoistedScalarState>,
     ext_in_set: BTreeMap<(bool, usize), u16>,
     ext_out_set: BTreeMap<(bool, usize), u16>,
@@ -1078,25 +943,9 @@ fn finalize_compiled_rec(
         .into_iter()
         .map(|(src_raw, orig_tgt)| (src_raw, orig_to_raw[orig_tgt]))
         .collect();
-
-    let mut out_entries: Vec<((bool, usize), u16)> = ext_out_set.into_iter().collect();
-    let ops = if raw_jumps.is_empty() {
-        let hoisted_locs: Vec<u16> = hoisted_states.iter().map(|h| h.loc).collect();
-        let mut out_locs: Vec<u16> = out_entries.iter().map(|&(_, l)| l).collect();
-        let prop = propagate_rec_moves(
-            &bctx.raw_ops,
-            &raw_jumps,
-            bctx.locs.next_loc as usize,
-            &hoisted_locs,
-            &mut out_locs,
-        );
-        for (entry, new_loc) in out_entries.iter_mut().zip(out_locs) {
-            entry.1 = new_loc;
-        }
-        fuse_multi_selects(&prop, false).into_vec()
-    } else {
-        fuse_adjacent_selects(&bctx.raw_ops, &raw_jumps)?
-    };
+    patch_rec_jumps(&mut bctx.raw_ops, &raw_jumps)?;
+    let ops = bctx.raw_ops;
+    let out_entries: Vec<((bool, usize), u16)> = ext_out_set.into_iter().collect();
 
     let mut ext_ins = Vec::with_capacity(ext_in_set.len());
     for ((poly, r), loc) in ext_in_set {
@@ -1125,32 +974,8 @@ fn finalize_compiled_rec(
         }
     }
 
-    let mut chord_arp_op: Option<(u16, u16, u16)> = None;
-    let mut chord_arp_count = 0_usize;
-    let mut has_impure_op = false;
-    for op in &ops {
-        match *op {
-            RecOp::StoreRawStateS1 { .. } | RecOp::StateIdxWrite { .. } | RecOp::Noise { .. } => {
-                has_impure_op = true;
-            }
-            RecOp::ChordArp { idx, tick, rst, .. } => {
-                chord_arp_count += 1;
-                chord_arp_op = Some((idx, tick, rst));
-            }
-            _ => {}
-        }
-    }
-    if chord_arp_count > 1 {
-        chord_arp_op = None;
-    }
-    let can_stationary_skip =
-        bctx.hoisted_seeds.is_empty() && !has_impure_op && chord_arp_count <= 1;
-
     Some(CompiledRec {
-        kernel: fast_kernel,
         has_v4_ops: bctx.has_v4_ops,
-        can_stationary_skip,
-        chord_arp_op,
         raw_s1_slots: bctx.raw_s1_slots,
         const_inits: bctx.const_inits,
         voice_idx_locs: bctx.voice_idx_locs,
@@ -1461,88 +1286,6 @@ unsafe fn step_rec_select_or_misc(
                 *loc.get_unchecked_mut(dst as usize) =
                     *loc.get_unchecked(if c { t } else { fv } as usize);
             }
-            RecOp::SelectGt2 {
-                lhs,
-                rhs,
-                t0,
-                f0,
-                d0,
-                t1,
-                f1,
-                d1,
-            } => {
-                if *loc.get_unchecked(lhs as usize) > *loc.get_unchecked(rhs as usize) {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(t0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(t1 as usize);
-                } else {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(f0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(f1 as usize);
-                }
-            }
-            RecOp::SelectLt2 {
-                lhs,
-                rhs,
-                t0,
-                f0,
-                d0,
-                t1,
-                f1,
-                d1,
-            } => {
-                if *loc.get_unchecked(lhs as usize) < *loc.get_unchecked(rhs as usize) {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(t0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(t1 as usize);
-                } else {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(f0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(f1 as usize);
-                }
-            }
-            RecOp::SelectGt3 {
-                lhs,
-                rhs,
-                t0,
-                f0,
-                d0,
-                t1,
-                f1,
-                d1,
-                t2,
-                f2,
-                d2,
-            } => {
-                if *loc.get_unchecked(lhs as usize) > *loc.get_unchecked(rhs as usize) {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(t0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(t1 as usize);
-                    *loc.get_unchecked_mut(d2 as usize) = *loc.get_unchecked(t2 as usize);
-                } else {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(f0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(f1 as usize);
-                    *loc.get_unchecked_mut(d2 as usize) = *loc.get_unchecked(f2 as usize);
-                }
-            }
-            RecOp::SelectLt3 {
-                lhs,
-                rhs,
-                t0,
-                f0,
-                d0,
-                t1,
-                f1,
-                d1,
-                t2,
-                f2,
-                d2,
-            } => {
-                if *loc.get_unchecked(lhs as usize) < *loc.get_unchecked(rhs as usize) {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(t0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(t1 as usize);
-                    *loc.get_unchecked_mut(d2 as usize) = *loc.get_unchecked(t2 as usize);
-                } else {
-                    *loc.get_unchecked_mut(d0 as usize) = *loc.get_unchecked(f0 as usize);
-                    *loc.get_unchecked_mut(d1 as usize) = *loc.get_unchecked(f1 as usize);
-                    *loc.get_unchecked_mut(d2 as usize) = *loc.get_unchecked(f2 as usize);
-                }
-            }
             _ => step_rec_misc_solver(op, loc, seeds, states, arena, pc),
         }
     }
@@ -1642,61 +1385,6 @@ fn flush_rec_states(
 }
 
 #[inline(always)]
-fn mat_rec_inputs(
-    ext_ins: &[RecExtIo],
-    s1_blk: &mut [[f64; BLK]],
-    s1_uni: &mut [u8],
-    v4_blk: &mut [[f64; BLK]],
-    v4_uni: &mut [u8],
-    poly_sleeping: bool,
-) {
-    for io in ext_ins {
-        let r = io.reg as usize;
-        if io.poly {
-            if !poly_sleeping && v4_uni[r] == 1 {
-                v4_blk[r] = [v4_blk[r][0]; BLK];
-                v4_uni[r] = 2;
-            }
-        } else if s1_uni[r] == 1 {
-            s1_blk[r] = [s1_blk[r][0]; BLK];
-            s1_uni[r] = 2;
-        }
-    }
-}
-
-#[inline(always)]
-fn tag_rec_outputs(
-    outs: &[RecExtIo],
-    s1_blk: &[[f64; BLK]],
-    s1_uni: &mut [u8],
-    v4_blk: &[[f64; BLK]],
-    v4_uni: &mut [u8],
-    poly_sleeping: bool,
-) {
-    for io in outs {
-        let r = io.reg as usize;
-        if io.poly {
-            if !poly_sleeping {
-                let p = v4_blk[r].as_ptr();
-                v4_uni[r] = if unsafe { (*p).to_bits() == (*p.add(1)).to_bits() && is_uniform16(p) }
-                {
-                    2
-                } else {
-                    0
-                };
-            }
-        } else {
-            let p = s1_blk[r].as_ptr();
-            s1_uni[r] = if unsafe { (*p).to_bits() == (*p.add(1)).to_bits() && is_uniform16(p) } {
-                2
-            } else {
-                0
-            };
-        }
-    }
-}
-
-#[inline(always)]
 unsafe fn exec_rec_ops_frame(
     ops: &[RecOp],
     loc: &mut [f64; MAX_REC_LOCALS],
@@ -1717,34 +1405,9 @@ unsafe fn exec_rec_ops_frame(
     }
 }
 
-fn hoisted_states_unchanged(
-    rec: &CompiledRec,
-    states: &[StateSlot],
-    active_lane: usize,
-    loc: &[f64; MAX_REC_LOCALS],
-) -> bool {
-    for hs in &rec.hoisted_states {
-        if hs.written {
-            let st = &states[hs.slot as usize];
-            let off = if hs.poly {
-                active_lane * (st.group_stride >> 2) + (hs.offset as usize)
-            } else {
-                hs.offset as usize
-            };
-            let new_bits = unsafe { *loc.get_unchecked(hs.loc as usize) }.to_bits();
-            if new_bits != st.data[off].to_bits() {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 pub struct RecBlockCtx<'a> {
     pub s1_blk: &'a mut [[f64; BLK]],
-    pub s1_uni: &'a mut [u8],
     pub v4_blk: &'a mut [[f64; BLK]],
-    pub v4_uni: &'a mut [u8],
     pub regs_v4: &'a [F64x4],
     pub states: &'a mut [StateSlot],
     pub arena: &'a SolverArena,
@@ -1773,9 +1436,7 @@ pub fn exec_compiled_rec(
         let only_poly_outs = rec.fast_outs.iter().all(|o| o.poly);
         let any_shared_state = rec.hoisted_states.iter().any(|s| !s.poly && s.written)
             || rec.hoisted_seeds.iter().any(|s| !s.poly);
-        if !full_commit && only_poly_outs && !any_shared_state {
-            return true;
-        }
+        return only_poly_outs && !any_shared_state;
     }
 
     let need_kind2 = ctx.has_kind2
@@ -1785,56 +1446,6 @@ pub fn exec_compiled_rec(
                 .copied()
                 .unwrap_or(false)
         });
-    if let Some(ref kernel) = rec.kernel
-        && !full_commit
-        && !need_kind2
-    {
-        if try_stationary_fast_kernel(
-            kernel,
-            ctx.s1_blk,
-            ctx.s1_uni,
-            ctx.v4_blk,
-            ctx.v4_uni,
-            ctx.states,
-            active_lane,
-        ) {
-            return true;
-        }
-        mat_rec_inputs(
-            &rec.ext_ins,
-            ctx.s1_blk,
-            ctx.s1_uni,
-            ctx.v4_blk,
-            ctx.v4_uni,
-            poly_sleeping,
-        );
-        let ok = exec_fast_kernel(
-            kernel,
-            ctx.s1_blk,
-            ctx.v4_blk,
-            ctx.states,
-            active_lane,
-            poly_sleeping,
-            full_commit,
-        );
-        if ok {
-            tag_rec_outputs(
-                &rec.fast_outs,
-                ctx.s1_blk,
-                ctx.s1_uni,
-                ctx.v4_blk,
-                ctx.v4_uni,
-                poly_sleeping,
-            );
-        }
-        return ok;
-    }
-    if poly_sleeping && rec.has_v4_ops {
-        let only_poly_outs = rec.fast_outs.iter().all(|o| o.poly);
-        let any_shared_state = rec.hoisted_states.iter().any(|s| !s.poly && s.written)
-            || rec.hoisted_seeds.iter().any(|s| !s.poly);
-        return only_poly_outs && !any_shared_state;
-    }
 
     let outs = if full_commit {
         rec.full_outs.as_slice()
@@ -1842,90 +1453,12 @@ pub fn exec_compiled_rec(
         rec.fast_outs.as_slice()
     };
     let ops = rec.ops.as_slice();
-    let all_ext_uni = !need_kind2
-        && rec.can_stationary_skip
-        && rec.ext_ins.iter().all(|io| {
-            if io.poly {
-                ctx.v4_uni[io.reg as usize] != 0
-            } else {
-                ctx.s1_uni[io.reg as usize] != 0
-            }
-        });
-
     init_rec_locals(rec, ctx.states, active_lane, loc, seeds);
-
-    let start_frame = if all_ext_uni {
-        for io in &rec.ext_ins {
-            let val = if io.poly {
-                ctx.v4_blk[io.reg as usize][0]
-            } else {
-                ctx.s1_blk[io.reg as usize][0]
-            };
-            unsafe { *loc.get_unchecked_mut(io.loc as usize) = val };
-        }
-        let arp_pre = rec.chord_arp_op.map(|(arp_idx, _, _)| {
-            let slot = ctx.arena.chord_arps[arp_idx as usize].state_slot;
-            let hdr: [u64; 7] = core::array::from_fn(|k| ctx.states[slot].data[k].to_bits());
-            (slot, hdr)
-        });
-        unsafe { exec_rec_ops_frame(ops, loc, seeds, ctx.states, ctx.arena) };
-        let arp_stationary = match (rec.chord_arp_op, arp_pre) {
-            (Some((_, tick_l, rst_l)), Some((slot, hdr))) => {
-                let tick_v = unsafe { *loc.get_unchecked(tick_l as usize) };
-                let rst_v = unsafe { *loc.get_unchecked(rst_l as usize) };
-                should_jump_le(tick_v, 0.5)
-                    && should_jump_le(rst_v, 0.5)
-                    && (0..7).all(|k| ctx.states[slot].data[k].to_bits() == hdr[k])
-            }
-            _ => true,
-        };
-        if arp_stationary && hoisted_states_unchanged(rec, ctx.states, active_lane, loc) {
-            for io in outs {
-                let val = unsafe { *loc.get_unchecked(io.loc as usize) };
-                let r = io.reg as usize;
-                if io.poly {
-                    ctx.v4_blk[r][0] = val;
-                    ctx.v4_uni[r] = 1;
-                } else {
-                    ctx.s1_blk[r][0] = val;
-                    ctx.s1_uni[r] = 1;
-                }
-            }
-            return true;
-        }
-        mat_rec_inputs(
-            &rec.ext_ins,
-            ctx.s1_blk,
-            ctx.s1_uni,
-            ctx.v4_blk,
-            ctx.v4_uni,
-            poly_sleeping,
-        );
-        for io in outs {
-            let val = unsafe { *loc.get_unchecked(io.loc as usize) };
-            if io.poly {
-                ctx.v4_blk[io.reg as usize][0] = val;
-            } else {
-                ctx.s1_blk[io.reg as usize][0] = val;
-            }
-        }
-        1_usize
-    } else {
-        mat_rec_inputs(
-            &rec.ext_ins,
-            ctx.s1_blk,
-            ctx.s1_uni,
-            ctx.v4_blk,
-            ctx.v4_uni,
-            poly_sleeping,
-        );
-        0_usize
-    };
 
     let s1_ptr = ctx.s1_blk.as_mut_ptr();
     let v4_ptr = ctx.v4_blk.as_mut_ptr();
 
-    for f in start_frame..BLK {
+    for f in 0..BLK {
         if need_kind2 {
             apply_kind2_frame(
                 ctx.states,
@@ -1962,14 +1495,6 @@ pub fn exec_compiled_rec(
     }
 
     flush_rec_states(rec, ctx.states, active_lane, loc, seeds);
-    tag_rec_outputs(
-        outs,
-        ctx.s1_blk,
-        ctx.s1_uni,
-        ctx.v4_blk,
-        ctx.v4_uni,
-        poly_sleeping,
-    );
     true
 }
 
@@ -2026,14 +1551,9 @@ pub(crate) unsafe fn simd16_fma(ap: *const f64, bp: *const f64, cp: *const f64, 
 #[inline(never)]
 unsafe fn simd16_unary_math(kind: UnaryKind, sp: *const f64, dp: *mut f64) {
     unsafe {
-        if is_uniform16(sp) {
-            let y = eval_unary_s1(kind, *sp);
-            *(dp as *mut [f64; BLK]) = [y; BLK];
-        } else {
-            for c in 0..(BLK / 4) {
-                let b = c * 4;
-                store4(dp, b, eval_unary_v4(kind, load4(sp, b)));
-            }
+        for c in 0..(BLK / 4) {
+            let b = c * 4;
+            store4(dp, b, eval_unary_v4(kind, load4(sp, b)));
         }
     }
 }
@@ -2068,62 +1588,9 @@ pub(crate) unsafe fn simd16_unary(kind: UnaryKind, sp: *const f64, dp: *mut f64)
 #[inline(never)]
 unsafe fn simd16_binary_math(kind: BinaryKind, lp: *const f64, rp: *const f64, dp: *mut f64) {
     unsafe {
-        if is_uniform16(lp) && is_uniform16(rp) {
-            let y = eval_binary_s1(kind, *lp, *rp);
-            *(dp as *mut [f64; BLK]) = [y; BLK];
-        } else if is_uniform16(rp) {
-            let r0 = *rp;
-            match kind {
-                BinaryKind::Div => {
-                    if r0 == 0.0 {
-                        *(dp as *mut [f64; BLK]) = [0.0; BLK];
-                    } else {
-                        let rv = F64x4::splat(r0);
-                        for c in 0..(BLK / 4) {
-                            let b = c * 4;
-                            store4(dp, b, load4(lp, b) / rv);
-                        }
-                    }
-                }
-                BinaryKind::Pow if r0 == 0.0 => {
-                    *(dp as *mut [f64; BLK]) = [1.0; BLK];
-                }
-                BinaryKind::Pow if r0 == 1.0 => {
-                    let z = F64x4::zero();
-                    for c in 0..(BLK / 4) {
-                        let b = c * 4;
-                        store4(dp, b, load4(lp, b).max(z));
-                    }
-                }
-                BinaryKind::Pow if r0 == 2.0 => {
-                    let z = F64x4::zero();
-                    for c in 0..(BLK / 4) {
-                        let b = c * 4;
-                        let a = load4(lp, b).max(z);
-                        store4(dp, b, a * a);
-                    }
-                }
-                BinaryKind::RemEuclid if r0 == 1.0 => {
-                    let z = F64x4::zero();
-                    for c in 0..(BLK / 4) {
-                        let b = c * 4;
-                        let a = load4(lp, b);
-                        store4(dp, b, (a - a.floor()) + z);
-                    }
-                }
-                _ => {
-                    let rv = F64x4::splat(r0);
-                    for c in 0..(BLK / 4) {
-                        let b = c * 4;
-                        store4(dp, b, eval_binary_v4(kind, load4(lp, b), rv));
-                    }
-                }
-            }
-        } else {
-            for c in 0..(BLK / 4) {
-                let b = c * 4;
-                store4(dp, b, eval_binary_v4(kind, load4(lp, b), load4(rp, b)));
-            }
+        for c in 0..(BLK / 4) {
+            let b = c * 4;
+            store4(dp, b, eval_binary_v4(kind, load4(lp, b), load4(rp, b)));
         }
     }
 }
@@ -2161,38 +1628,14 @@ pub(crate) unsafe fn simd16_ternary(
     dp: *mut f64,
 ) {
     unsafe {
-        match kind {
-            TernaryKind::Fma => simd16_fma(ap, bp, cp, dp),
-            TernaryKind::Lerp if is_uniform16(cp) => {
-                let c0 = *cp;
-                if c0 == 0.0 {
-                    if ap != dp {
-                        core::ptr::copy_nonoverlapping(ap, dp, BLK);
-                    }
-                } else if c0 == 1.0 {
-                    if bp != dp {
-                        core::ptr::copy_nonoverlapping(bp, dp, BLK);
-                    }
-                } else {
-                    let cv = F64x4::splat(c0);
-                    for k in 0..(BLK / 4) {
-                        let off = k * 4;
-                        let a = load4(ap, off);
-                        let b = load4(bp, off);
-                        store4(dp, off, a + (b - a) * cv);
-                    }
-                }
-            }
-            TernaryKind::Clamp if is_uniform16(ap) && is_uniform16(bp) && is_uniform16(cp) => {
-                *(dp as *mut [f64; BLK]) = [eval_ternary_s1(kind, *ap, *bp, *cp); BLK];
-            }
-            _ => {
-                for k in 0..(BLK / 4) {
-                    let off = k * 4;
-                    let v = eval_ternary_v4(kind, load4(ap, off), load4(bp, off), load4(cp, off));
-                    store4(dp, off, v);
-                }
-            }
+        if matches!(kind, TernaryKind::Fma) {
+            simd16_fma(ap, bp, cp, dp);
+            return;
+        }
+        for k in 0..(BLK / 4) {
+            let off = k * 4;
+            let v = eval_ternary_v4(kind, load4(ap, off), load4(bp, off), load4(cp, off));
+            store4(dp, off, v);
         }
     }
 }
@@ -2207,14 +1650,6 @@ pub(crate) unsafe fn simd16_select(
     dp: *mut f64,
 ) {
     unsafe {
-        if is_uniform16(lp) && is_uniform16(rp) {
-            let take_true = eval_select_s1(cmp, *lp, *rp, 1.0, 0.0) > 0.5;
-            let src = if take_true { tp } else { fp };
-            if src != dp {
-                core::ptr::copy_nonoverlapping(src, dp, BLK);
-            }
-            return;
-        }
         for k in 0..(BLK / 4) {
             let off = k * 4;
             let v = eval_select_v4(
@@ -2572,457 +2007,105 @@ pub fn try_make_flat_vec_op(op: DecodedOp) -> Option<FlatVecOp> {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn ensure_mat16(b_p: *mut [f64; BLK], u_p: *mut u8, r: usize) {
-    unsafe {
-        if *u_p.add(r) == 1 {
-            let v = (*b_p.add(r))[0];
-            *b_p.add(r) = [v; BLK];
-            *u_p.add(r) = 2;
-        }
-    }
-}
-
-#[inline(always)]
-unsafe fn vec_add(b_p: *mut [f64; BLK], u_p: *mut u8, l: usize, r: usize, d: usize) {
-    unsafe {
-        let ul = *u_p.add(l);
-        let ur = *u_p.add(r);
-        if ul != 0 && ur != 0 {
-            let y = (*b_p.add(l))[0] + (*b_p.add(r))[0];
-            (*b_p.add(d))[0] = y;
-            *u_p.add(d) = 1;
-        } else if ul != 0 {
-            let lv = F64x4::splat((*b_p.add(l))[0]);
-            let rp = (*b_p.add(r)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for c in 0..(BLK / 4) {
-                let off = c * 4;
-                store4(dp, off, lv + load4(rp, off));
-            }
-            *u_p.add(d) = 0;
-        } else if ur != 0 {
-            let rv = F64x4::splat((*b_p.add(r))[0]);
-            let lp = (*b_p.add(l)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for c in 0..(BLK / 4) {
-                let off = c * 4;
-                store4(dp, off, load4(lp, off) + rv);
-            }
-            *u_p.add(d) = 0;
-        } else {
-            simd16_add(
-                (*b_p.add(l)).as_ptr(),
-                (*b_p.add(r)).as_ptr(),
-                (*b_p.add(d)).as_mut_ptr(),
-            );
-            *u_p.add(d) = 0;
-        }
-    }
-}
-
-#[inline(always)]
-unsafe fn vec_sub(b_p: *mut [f64; BLK], u_p: *mut u8, l: usize, r: usize, d: usize) {
-    unsafe {
-        let ul = *u_p.add(l);
-        let ur = *u_p.add(r);
-        if ul != 0 && ur != 0 {
-            let y = (*b_p.add(l))[0] - (*b_p.add(r))[0];
-            (*b_p.add(d))[0] = y;
-            *u_p.add(d) = 1;
-        } else if ul != 0 {
-            let lv = F64x4::splat((*b_p.add(l))[0]);
-            let rp = (*b_p.add(r)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for c in 0..(BLK / 4) {
-                let off = c * 4;
-                store4(dp, off, lv - load4(rp, off));
-            }
-            *u_p.add(d) = 0;
-        } else if ur != 0 {
-            let rv = F64x4::splat((*b_p.add(r))[0]);
-            let lp = (*b_p.add(l)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for c in 0..(BLK / 4) {
-                let off = c * 4;
-                store4(dp, off, load4(lp, off) - rv);
-            }
-            *u_p.add(d) = 0;
-        } else {
-            simd16_sub(
-                (*b_p.add(l)).as_ptr(),
-                (*b_p.add(r)).as_ptr(),
-                (*b_p.add(d)).as_mut_ptr(),
-            );
-            *u_p.add(d) = 0;
-        }
-    }
-}
-
-#[inline(always)]
-unsafe fn vec_mul(b_p: *mut [f64; BLK], u_p: *mut u8, l: usize, r: usize, d: usize) {
-    unsafe {
-        let ul = *u_p.add(l);
-        let ur = *u_p.add(r);
-        if ul != 0 && ur != 0 {
-            let y = (*b_p.add(l))[0] * (*b_p.add(r))[0];
-            (*b_p.add(d))[0] = y;
-            *u_p.add(d) = 1;
-        } else if ul != 0 {
-            let lv = F64x4::splat((*b_p.add(l))[0]);
-            let rp = (*b_p.add(r)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for c in 0..(BLK / 4) {
-                let off = c * 4;
-                store4(dp, off, lv * load4(rp, off));
-            }
-            *u_p.add(d) = 0;
-        } else if ur != 0 {
-            let rv = F64x4::splat((*b_p.add(r))[0]);
-            let lp = (*b_p.add(l)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for c in 0..(BLK / 4) {
-                let off = c * 4;
-                store4(dp, off, load4(lp, off) * rv);
-            }
-            *u_p.add(d) = 0;
-        } else {
-            simd16_mul(
-                (*b_p.add(l)).as_ptr(),
-                (*b_p.add(r)).as_ptr(),
-                (*b_p.add(d)).as_mut_ptr(),
-            );
-            *u_p.add(d) = 0;
-        }
-    }
-}
-
-#[inline(always)]
-unsafe fn vec_fma(b_p: *mut [f64; BLK], u_p: *mut u8, a: usize, b: usize, c: usize, d: usize) {
-    unsafe {
-        let ua = *u_p.add(a);
-        let ub = *u_p.add(b);
-        let uc = *u_p.add(c);
-        if ua != 0 && ub != 0 && uc != 0 {
-            let y = (*b_p.add(a))[0] * (*b_p.add(b))[0] + (*b_p.add(c))[0];
-            (*b_p.add(d))[0] = y;
-            *u_p.add(d) = 1;
-        } else if ua != 0 && uc != 0 {
-            let av = F64x4::splat((*b_p.add(a))[0]);
-            let cv = F64x4::splat((*b_p.add(c))[0]);
-            let bp = (*b_p.add(b)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for k in 0..(BLK / 4) {
-                let off = k * 4;
-                store4(dp, off, av.fma(load4(bp, off), cv));
-            }
-            *u_p.add(d) = 0;
-        } else if ub != 0 && uc != 0 {
-            let bv = F64x4::splat((*b_p.add(b))[0]);
-            let cv = F64x4::splat((*b_p.add(c))[0]);
-            let ap = (*b_p.add(a)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for k in 0..(BLK / 4) {
-                let off = k * 4;
-                store4(dp, off, load4(ap, off).fma(bv, cv));
-            }
-            *u_p.add(d) = 0;
-        } else {
-            ensure_mat16(b_p, u_p, a);
-            ensure_mat16(b_p, u_p, b);
-            ensure_mat16(b_p, u_p, c);
-            simd16_fma(
-                (*b_p.add(a)).as_ptr(),
-                (*b_p.add(b)).as_ptr(),
-                (*b_p.add(c)).as_ptr(),
-                (*b_p.add(d)).as_mut_ptr(),
-            );
-            *u_p.add(d) = 0;
-        }
-    }
-}
-
-#[inline(never)]
-unsafe fn vec_binary_varying(
-    b_p: *mut [f64; BLK],
-    u_p: *mut u8,
-    kind: BinaryKind,
-    l: usize,
-    r: usize,
-    d: usize,
-) {
-    unsafe {
-        let ul = *u_p.add(l);
-        let ur = *u_p.add(r);
-        match kind {
-            BinaryKind::Div if ur != 0 => {
-                let r0 = (*b_p.add(r))[0];
-                if (1e-100..=1e100).contains(&r0.abs()) {
-                    let inv = F64x4::splat(1.0 / r0);
-                    let lp = (*b_p.add(l)).as_ptr();
-                    let dp = (*b_p.add(d)).as_mut_ptr();
-                    for c in 0..(BLK / 4) {
-                        let off = c * 4;
-                        store4(dp, off, load4(lp, off) * inv);
-                    }
-                    *u_p.add(d) = 0;
-                    return;
-                }
-            }
-            BinaryKind::Min if ul != 0 || ur != 0 => {
-                let (cv, vp) = if ul != 0 {
-                    (F64x4::splat((*b_p.add(l))[0]), (*b_p.add(r)).as_ptr())
-                } else {
-                    (F64x4::splat((*b_p.add(r))[0]), (*b_p.add(l)).as_ptr())
-                };
-                let dp = (*b_p.add(d)).as_mut_ptr();
-                for c in 0..(BLK / 4) {
-                    let off = c * 4;
-                    store4(dp, off, load4(vp, off).min(cv));
-                }
-                *u_p.add(d) = 0;
-                return;
-            }
-            BinaryKind::Max if ul != 0 || ur != 0 => {
-                let (cv, vp) = if ul != 0 {
-                    (F64x4::splat((*b_p.add(l))[0]), (*b_p.add(r)).as_ptr())
-                } else {
-                    (F64x4::splat((*b_p.add(r))[0]), (*b_p.add(l)).as_ptr())
-                };
-                let dp = (*b_p.add(d)).as_mut_ptr();
-                for c in 0..(BLK / 4) {
-                    let off = c * 4;
-                    store4(dp, off, load4(vp, off).max(cv));
-                }
-                *u_p.add(d) = 0;
-                return;
-            }
-            _ => {}
-        }
-        ensure_mat16(b_p, u_p, l);
-        ensure_mat16(b_p, u_p, r);
-        simd16_binary(
-            kind,
-            (*b_p.add(l)).as_ptr(),
-            (*b_p.add(r)).as_ptr(),
-            (*b_p.add(d)).as_mut_ptr(),
-        );
-        *u_p.add(d) = 0;
-    }
-}
-
-#[inline(always)]
-unsafe fn vec_binary(
-    b_p: *mut [f64; BLK],
-    u_p: *mut u8,
-    kind: BinaryKind,
-    l: usize,
-    r: usize,
-    d: usize,
-) {
-    unsafe {
-        if *u_p.add(l) != 0 && *u_p.add(r) != 0 {
-            let y = eval_binary_s1(kind, (*b_p.add(l))[0], (*b_p.add(r))[0]);
-            (*b_p.add(d))[0] = y;
-            *u_p.add(d) = 1;
-        } else {
-            vec_binary_varying(b_p, u_p, kind, l, r, d);
-        }
-    }
-}
-
-#[inline(always)]
-unsafe fn vec_unary(b_p: *mut [f64; BLK], u_p: *mut u8, kind: UnaryKind, s: usize, d: usize) {
-    unsafe {
-        if *u_p.add(s) != 0 {
-            let y = eval_unary_s1(kind, (*b_p.add(s))[0]);
-            (*b_p.add(d))[0] = y;
-            *u_p.add(d) = 1;
-        } else {
-            simd16_unary(kind, (*b_p.add(s)).as_ptr(), (*b_p.add(d)).as_mut_ptr());
-            *u_p.add(d) = 0;
-        }
-    }
-}
-
-#[inline(always)]
-unsafe fn vec_ternary(
-    b_p: *mut [f64; BLK],
-    u_p: *mut u8,
-    kind: TernaryKind,
-    a: usize,
-    b: usize,
-    c: usize,
-    d: usize,
-) {
-    unsafe {
-        let ua = *u_p.add(a);
-        let ub = *u_p.add(b);
-        let uc = *u_p.add(c);
-        if ua != 0 && ub != 0 && uc != 0 {
-            let y = eval_ternary_s1(kind, (*b_p.add(a))[0], (*b_p.add(b))[0], (*b_p.add(c))[0]);
-            (*b_p.add(d))[0] = y;
-            *u_p.add(d) = 1;
-            return;
-        }
-        if matches!(kind, TernaryKind::Lerp) && uc != 0 {
-            let c0 = (*b_p.add(c))[0];
-            if c0 == 0.0 {
-                if ua != 0 {
-                    (*b_p.add(d))[0] = (*b_p.add(a))[0];
-                    *u_p.add(d) = 1;
-                } else {
-                    if a != d {
-                        *b_p.add(d) = *b_p.add(a);
-                    }
-                    *u_p.add(d) = 0;
-                }
-                return;
-            }
-            if c0 == 1.0 {
-                if ub != 0 {
-                    (*b_p.add(d))[0] = (*b_p.add(b))[0];
-                    *u_p.add(d) = 1;
-                } else {
-                    if b != d {
-                        *b_p.add(d) = *b_p.add(b);
-                    }
-                    *u_p.add(d) = 0;
-                }
-                return;
-            }
-        } else if matches!(kind, TernaryKind::Clamp) && ub != 0 && uc != 0 {
-            let lo = F64x4::splat((*b_p.add(b))[0]);
-            let hi = F64x4::splat((*b_p.add(c))[0]);
-            let ap = (*b_p.add(a)).as_ptr();
-            let dp = (*b_p.add(d)).as_mut_ptr();
-            for k in 0..(BLK / 4) {
-                let off = k * 4;
-                store4(dp, off, load4(ap, off).clamp(lo, hi));
-            }
-            *u_p.add(d) = 0;
-            return;
-        }
-        ensure_mat16(b_p, u_p, a);
-        ensure_mat16(b_p, u_p, b);
-        ensure_mat16(b_p, u_p, c);
-        simd16_ternary(
-            kind,
-            (*b_p.add(a)).as_ptr(),
-            (*b_p.add(b)).as_ptr(),
-            (*b_p.add(c)).as_ptr(),
-            (*b_p.add(d)).as_mut_ptr(),
-        );
-        *u_p.add(d) = 0;
-    }
-}
-
-#[inline(always)]
-#[allow(clippy::too_many_arguments)]
-unsafe fn vec_select(
-    b_p: *mut [f64; BLK],
-    u_p: *mut u8,
-    cmp: CmpKind,
-    l: usize,
-    r: usize,
-    t: usize,
-    f: usize,
-    d: usize,
-) {
-    unsafe {
-        if *u_p.add(l) != 0 && *u_p.add(r) != 0 {
-            let take_t = eval_select_s1(cmp, (*b_p.add(l))[0], (*b_p.add(r))[0], 1.0, 0.0) > 0.5;
-            let src = if take_t { t } else { f };
-            if *u_p.add(src) != 0 {
-                (*b_p.add(d))[0] = (*b_p.add(src))[0];
-                *u_p.add(d) = 1;
-            } else {
-                if src != d {
-                    *b_p.add(d) = *b_p.add(src);
-                }
-                *u_p.add(d) = 0;
-            }
-            return;
-        }
-        ensure_mat16(b_p, u_p, l);
-        ensure_mat16(b_p, u_p, r);
-        ensure_mat16(b_p, u_p, t);
-        ensure_mat16(b_p, u_p, f);
-        simd16_select(
-            cmp,
-            (*b_p.add(l)).as_ptr(),
-            (*b_p.add(r)).as_ptr(),
-            (*b_p.add(t)).as_ptr(),
-            (*b_p.add(f)).as_ptr(),
-            (*b_p.add(d)).as_mut_ptr(),
-        );
-        *u_p.add(d) = 0;
-    }
-}
-
-#[inline(always)]
-unsafe fn step_flat_vec_alu(
-    vop: FlatVecOp,
-    s1_p: *mut [f64; BLK],
-    s1_u: *mut u8,
-    v4_p: *mut [f64; BLK],
-    v4_u: *mut u8,
-) -> bool {
+unsafe fn step_flat_vec_alu(vop: FlatVecOp, s1_p: *mut [f64; BLK], v4_p: *mut [f64; BLK]) -> bool {
     unsafe {
         match vop {
-            FlatVecOp::AddV4 { l, r, d } => vec_add(v4_p, v4_u, l as usize, r as usize, d as usize),
-            FlatVecOp::SubV4 { l, r, d } => vec_sub(v4_p, v4_u, l as usize, r as usize, d as usize),
-            FlatVecOp::MulV4 { l, r, d } => vec_mul(v4_p, v4_u, l as usize, r as usize, d as usize),
-            FlatVecOp::AddS1 { l, r, d } => vec_add(s1_p, s1_u, l as usize, r as usize, d as usize),
-            FlatVecOp::SubS1 { l, r, d } => vec_sub(s1_p, s1_u, l as usize, r as usize, d as usize),
-            FlatVecOp::MulS1 { l, r, d } => vec_mul(s1_p, s1_u, l as usize, r as usize, d as usize),
-            FlatVecOp::FmaV4 { a, b, c, d } => {
-                vec_fma(v4_p, v4_u, a as usize, b as usize, c as usize, d as usize);
-            }
-            FlatVecOp::FmaS1 { a, b, c, d } => {
-                vec_fma(s1_p, s1_u, a as usize, b as usize, c as usize, d as usize);
-            }
-            FlatVecOp::BinaryV4 { kind, l, r, d } => {
-                vec_binary(v4_p, v4_u, kind, l as usize, r as usize, d as usize);
-            }
-            FlatVecOp::BinaryS1 { kind, l, r, d } => {
-                vec_binary(s1_p, s1_u, kind, l as usize, r as usize, d as usize);
-            }
-            FlatVecOp::UnaryV4 { kind, s, d } => {
-                vec_unary(v4_p, v4_u, kind, s as usize, d as usize);
-            }
-            FlatVecOp::UnaryS1 { kind, s, d } => {
-                vec_unary(s1_p, s1_u, kind, s as usize, d as usize);
-            }
-            FlatVecOp::TernaryV4 { kind, a, b, c, d } => {
-                vec_ternary(
-                    v4_p, v4_u, kind, a as usize, b as usize, c as usize, d as usize,
-                );
-            }
-            FlatVecOp::TernaryS1 { kind, a, b, c, d } => {
-                vec_ternary(
-                    s1_p, s1_u, kind, a as usize, b as usize, c as usize, d as usize,
-                );
-            }
-            FlatVecOp::SelectV4 { cmp, l, r, t, f, d } => {
-                vec_select(
-                    v4_p, v4_u, cmp, l as usize, r as usize, t as usize, f as usize, d as usize,
-                );
-            }
-            FlatVecOp::SelectS1 { cmp, l, r, t, f, d } => {
-                vec_select(
-                    s1_p, s1_u, cmp, l as usize, r as usize, t as usize, f as usize, d as usize,
-                );
-            }
+            FlatVecOp::AddV4 { l, r, d } => simd16_add(
+                (*v4_p.add(l as usize)).as_ptr(),
+                (*v4_p.add(r as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::SubV4 { l, r, d } => simd16_sub(
+                (*v4_p.add(l as usize)).as_ptr(),
+                (*v4_p.add(r as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::MulV4 { l, r, d } => simd16_mul(
+                (*v4_p.add(l as usize)).as_ptr(),
+                (*v4_p.add(r as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::AddS1 { l, r, d } => simd16_add(
+                (*s1_p.add(l as usize)).as_ptr(),
+                (*s1_p.add(r as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::SubS1 { l, r, d } => simd16_sub(
+                (*s1_p.add(l as usize)).as_ptr(),
+                (*s1_p.add(r as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::MulS1 { l, r, d } => simd16_mul(
+                (*s1_p.add(l as usize)).as_ptr(),
+                (*s1_p.add(r as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::FmaV4 { a, b, c, d } => simd16_fma(
+                (*v4_p.add(a as usize)).as_ptr(),
+                (*v4_p.add(b as usize)).as_ptr(),
+                (*v4_p.add(c as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::FmaS1 { a, b, c, d } => simd16_fma(
+                (*s1_p.add(a as usize)).as_ptr(),
+                (*s1_p.add(b as usize)).as_ptr(),
+                (*s1_p.add(c as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::BinaryV4 { kind, l, r, d } => simd16_binary(
+                kind,
+                (*v4_p.add(l as usize)).as_ptr(),
+                (*v4_p.add(r as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::BinaryS1 { kind, l, r, d } => simd16_binary(
+                kind,
+                (*s1_p.add(l as usize)).as_ptr(),
+                (*s1_p.add(r as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::UnaryV4 { kind, s, d } => simd16_unary(
+                kind,
+                (*v4_p.add(s as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::UnaryS1 { kind, s, d } => simd16_unary(
+                kind,
+                (*s1_p.add(s as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::TernaryV4 { kind, a, b, c, d } => simd16_ternary(
+                kind,
+                (*v4_p.add(a as usize)).as_ptr(),
+                (*v4_p.add(b as usize)).as_ptr(),
+                (*v4_p.add(c as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::TernaryS1 { kind, a, b, c, d } => simd16_ternary(
+                kind,
+                (*s1_p.add(a as usize)).as_ptr(),
+                (*s1_p.add(b as usize)).as_ptr(),
+                (*s1_p.add(c as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::SelectV4 { cmp, l, r, t, f, d } => simd16_select(
+                cmp,
+                (*v4_p.add(l as usize)).as_ptr(),
+                (*v4_p.add(r as usize)).as_ptr(),
+                (*v4_p.add(t as usize)).as_ptr(),
+                (*v4_p.add(f as usize)).as_ptr(),
+                (*v4_p.add(d as usize)).as_mut_ptr(),
+            ),
+            FlatVecOp::SelectS1 { cmp, l, r, t, f, d } => simd16_select(
+                cmp,
+                (*s1_p.add(l as usize)).as_ptr(),
+                (*s1_p.add(r as usize)).as_ptr(),
+                (*s1_p.add(t as usize)).as_ptr(),
+                (*s1_p.add(f as usize)).as_ptr(),
+                (*s1_p.add(d as usize)).as_mut_ptr(),
+            ),
             FlatVecOp::SplatS1ToV4 { src, dst } => {
-                let s = src as usize;
-                let d = dst as usize;
-                if *s1_u.add(s) != 0 {
-                    (*v4_p.add(d))[0] = (*s1_p.add(s))[0];
-                    *v4_u.add(d) = 1;
-                } else {
-                    *v4_p.add(d) = *s1_p.add(s);
-                    *v4_u.add(d) = 0;
-                }
+                *v4_p.add(dst as usize) = *s1_p.add(src as usize);
             }
             _ => return false,
         }
@@ -3035,79 +2118,45 @@ unsafe fn exec_state_idx_read16(
     tbl: &[f64],
     max_len: usize,
     b_p: *mut [f64; BLK],
-    u_p: *mut u8,
     idx: usize,
     dst: usize,
 ) {
     let max_i = (max_len - 1) as isize;
     unsafe {
-        if *u_p.add(idx) != 0 {
-            let k = (math::floor_s((*b_p.add(idx))[0]) as isize).clamp(0, max_i) as usize;
-            (*b_p.add(dst))[0] = tbl[k];
-            *u_p.add(dst) = 1;
-            return;
-        }
         let idx_p = (*b_p.add(idx)).as_ptr();
-        if is_uniform16(idx_p) {
-            let k = (math::floor_s(*idx_p) as isize).clamp(0, max_i) as usize;
-            (*b_p.add(dst))[0] = tbl[k];
-            *u_p.add(dst) = 1;
-            return;
-        }
         let mut out = [0.0; BLK];
         for (f, o) in out.iter_mut().enumerate() {
             let k = (math::floor_s(*idx_p.add(f)) as isize).clamp(0, max_i) as usize;
             *o = tbl[k];
         }
         *b_p.add(dst) = out;
-        *u_p.add(dst) = 0;
     }
 }
 
 #[inline(never)]
 unsafe fn step_flat_vec_non_alu(vop: FlatVecOp, ctx: &mut RecBlockCtx<'_>, lane_f: f64) {
     let s1_p = ctx.s1_blk.as_mut_ptr();
-    let s1_u = ctx.s1_uni.as_mut_ptr();
     let v4_p = ctx.v4_blk.as_mut_ptr();
-    let v4_u = ctx.v4_uni.as_mut_ptr();
     let active_lane = ctx.active_lane;
     unsafe {
         match vop {
-            FlatVecOp::ConstV4 { dst, val } => {
-                (*v4_p.add(dst as usize))[0] = val;
-                *v4_u.add(dst as usize) = 1;
-            }
-            FlatVecOp::ConstS1 { dst, val } => {
-                (*s1_p.add(dst as usize))[0] = val;
-                *s1_u.add(dst as usize) = 1;
-            }
-            FlatVecOp::VoiceIndexV4 { dst } => {
-                (*v4_p.add(dst as usize))[0] = lane_f;
-                *v4_u.add(dst as usize) = 1;
-            }
+            FlatVecOp::ConstV4 { dst, val } => *v4_p.add(dst as usize) = [val; BLK],
+            FlatVecOp::ConstS1 { dst, val } => *s1_p.add(dst as usize) = [val; BLK],
+            FlatVecOp::VoiceIndexV4 { dst } => *v4_p.add(dst as usize) = [lane_f; BLK],
             FlatVecOp::StateReadV4 { slot, offset, dst } => {
                 let st = &ctx.states[slot as usize];
                 let v = st.data[active_lane * (st.group_stride >> 2) + (offset as usize)];
-                (*v4_p.add(dst as usize))[0] = v;
-                *v4_u.add(dst as usize) = 1;
+                *v4_p.add(dst as usize) = [v; BLK];
             }
             FlatVecOp::StateWriteV4 { slot, offset, src } => {
                 let st = &mut ctx.states[slot as usize];
                 let idx = active_lane * (st.group_stride >> 2) + (offset as usize);
-                let s = src as usize;
-                let v = if *v4_u.add(s) == 1 {
-                    (*v4_p.add(s))[0]
-                } else {
-                    (*v4_p.add(s))[BLK - 1]
-                };
-                st.data[idx] = v;
+                st.data[idx] = (*v4_p.add(src as usize))[BLK - 1];
             }
             FlatVecOp::StateReadS1 { slot, offset, dst } => {
                 let s_idx = slot as usize;
                 let d = dst as usize;
                 if ctx.has_kind2 && ctx.ext_kind2_slots.get(s_idx).copied().unwrap_or(false) {
-                    let mut first_bits = 0_u64;
-                    let mut same = true;
                     for f in 0..BLK {
                         apply_kind2_frame(
                             ctx.states,
@@ -3117,44 +2166,24 @@ unsafe fn step_flat_vec_non_alu(vop: FlatVecOp, ctx: &mut RecBlockCtx<'_>, lane_
                             ctx.ext_frames,
                             ctx.frame_start + f,
                         );
-                        let v = ctx.states[s_idx].data[offset as usize];
-                        (*s1_p.add(d))[f] = v;
-                        if f == 0 {
-                            first_bits = v.to_bits();
-                        } else if v.to_bits() != first_bits {
-                            same = false;
-                        }
+                        (*s1_p.add(d))[f] = ctx.states[s_idx].data[offset as usize];
                     }
-                    *s1_u.add(d) = if same { 2 } else { 0 };
                 } else {
-                    (*s1_p.add(d))[0] = ctx.states[s_idx].data[offset as usize];
-                    *s1_u.add(d) = 1;
+                    *s1_p.add(d) = [ctx.states[s_idx].data[offset as usize]; BLK];
                 }
             }
             FlatVecOp::StateWriteS1 { slot, offset, src } => {
-                let s = src as usize;
-                let v = if *s1_u.add(s) == 1 {
-                    (*s1_p.add(s))[0]
-                } else {
-                    (*s1_p.add(s))[BLK - 1]
-                };
-                ctx.states[slot as usize].data[offset as usize] = v;
+                ctx.states[slot as usize].data[offset as usize] =
+                    (*s1_p.add(src as usize))[BLK - 1];
             }
             FlatVecOp::ExtractLaneToS1 { src, lane, dst } => {
                 let req = lane as usize;
                 let s = src as usize;
                 let d = dst as usize;
                 if req == active_lane && !ctx.poly_sleeping {
-                    if *v4_u.add(s) != 0 {
-                        (*s1_p.add(d))[0] = (*v4_p.add(s))[0];
-                        *s1_u.add(d) = 1;
-                    } else {
-                        *s1_p.add(d) = *v4_p.add(s);
-                        *s1_u.add(d) = 0;
-                    }
+                    *s1_p.add(d) = *v4_p.add(s);
                 } else {
-                    (*s1_p.add(d))[0] = ctx.regs_v4[s].lane(req);
-                    *s1_u.add(d) = 1;
+                    *s1_p.add(d) = [ctx.regs_v4[s].lane(req); BLK];
                 }
             }
             FlatVecOp::StateIdxReadV4 {
@@ -3167,7 +2196,7 @@ unsafe fn step_flat_vec_non_alu(vop: FlatVecOp, ctx: &mut RecBlockCtx<'_>, lane_
                 let b = base as usize;
                 let m = max_len as usize;
                 let tbl = &ctx.states[slot as usize].data[b..b + m];
-                exec_state_idx_read16(tbl, m, v4_p, v4_u, idx as usize, dst as usize);
+                exec_state_idx_read16(tbl, m, v4_p, idx as usize, dst as usize);
             }
             FlatVecOp::StateIdxReadS1 {
                 slot,
@@ -3179,7 +2208,7 @@ unsafe fn step_flat_vec_non_alu(vop: FlatVecOp, ctx: &mut RecBlockCtx<'_>, lane_
                 let b = base as usize;
                 let m = max_len as usize;
                 let tbl = &ctx.states[slot as usize].data[b..b + m];
-                exec_state_idx_read16(tbl, m, s1_p, s1_u, idx as usize, dst as usize);
+                exec_state_idx_read16(tbl, m, s1_p, idx as usize, dst as usize);
             }
             _ => {}
         }
@@ -3188,9 +2217,7 @@ unsafe fn step_flat_vec_non_alu(vop: FlatVecOp, ctx: &mut RecBlockCtx<'_>, lane_
 
 pub fn exec_flat_vec_batch(batch: &[FlatVecOp], ctx: &mut RecBlockCtx<'_>) {
     let s1_p = ctx.s1_blk.as_mut_ptr();
-    let s1_u = ctx.s1_uni.as_mut_ptr();
     let v4_p = ctx.v4_blk.as_mut_ptr();
-    let v4_u = ctx.v4_uni.as_mut_ptr();
     let lane_f = ctx.active_lane as f64;
     let poly_sleeping = ctx.poly_sleeping;
     for &vop in batch {
@@ -3198,7 +2225,7 @@ pub fn exec_flat_vec_batch(batch: &[FlatVecOp], ctx: &mut RecBlockCtx<'_>) {
             continue;
         }
         unsafe {
-            if !step_flat_vec_alu(vop, s1_p, s1_u, v4_p, v4_u) {
+            if !step_flat_vec_alu(vop, s1_p, v4_p) {
                 step_flat_vec_non_alu(vop, ctx, lane_f);
             }
         }
