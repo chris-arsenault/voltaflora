@@ -209,6 +209,7 @@ test("opens Help with ?, searches guides and shortcuts, and allows live cable in
       await page.keyboard.press("ArrowRight");
       await expect.poll(() => title.textContent()).not.toBe(prev);
     }
+    await expect.poll(() => nextFocused(page)).toBe(true);
 
     // Hovering and clicking a cable during the interactive patching stop opens live signal inspection.
     const cableMidpoint = await page.evaluate(() => {
@@ -216,9 +217,10 @@ test("opens Help with ?, searches guides and shortcuts, and allows live cable in
         document.querySelector<SVGGeometryElement>('#wires .cableHit[data-edge="2"]') ??
         document.querySelector<SVGGeometryElement>("#wires .cableHit")!;
       const pt = chosen.getPointAtLength(chosen.getTotalLength() * 0.5);
-      const ctm = chosen.getScreenCTM()!;
-      return { x: pt.x * ctm.a + ctm.e, y: pt.y * ctm.d + ctm.f };
+      const svgRect = chosen.ownerSVGElement!.getBoundingClientRect();
+      return { x: svgRect.left + pt.x, y: svgRect.top + pt.y };
     });
+    await page.mouse.move(cableMidpoint.x - 4, cableMidpoint.y - 4);
     await page.mouse.move(cableMidpoint.x, cableMidpoint.y);
     await expect.poll(() => page.locator("#controlHint:popover-open").count()).toBe(1);
     await page.mouse.click(cableMidpoint.x, cableMidpoint.y);

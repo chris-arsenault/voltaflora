@@ -64,9 +64,13 @@ export async function ensureAudio() {
       throw err;
     });
   await studioState.audioReady;
-  await studioState.ctx!.resume();
+  await Promise.race([
+    studioState.ctx!.resume().catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, 150)),
+  ]);
+  if (!studioState.work) throw Error("Audio processor crashed");
   await loadBanks(studioState.g, studioState.work);
-  return studioState.work!;
+  return studioState.work;
 }
 
 export async function play(reset = false) {
