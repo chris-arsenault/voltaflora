@@ -84,3 +84,45 @@ test("centers the Visualizer button in the footer and pulses its border to BPM d
     await page.close();
   }
 });
+
+test("upgrades unversioned OG-shell favicon links to ?v=2 and records cache eviction", async () => {
+  const context = await browser.newContext({ viewport: { width: 1024, height: 720 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => localStorage.setItem("voltaflora-orientation-1", "done"));
+  try {
+    await page.route(
+      (target) => target.pathname === "/",
+      async (route) => {
+        const resp = await route.fetch();
+        const html = (await resp.text()).replaceAll("?v=2", "");
+        await route.fulfill({ response: resp, body: html });
+      }
+    );
+    await page.goto(url);
+    await page.locator("footer .openOlos").waitFor();
+
+    const hrefs = await page.evaluate(() =>
+      [
+        ...document.head.querySelectorAll<HTMLLinkElement>(
+          'link[rel="icon"], link[rel="apple-touch-icon"]'
+        ),
+      ].map((link) => link.getAttribute("href"))
+    );
+    expect(hrefs).toEqual([
+      "/favicon.svg?v=2",
+      "/favicon-32x32.png?v=2",
+      "/favicon-16x16.png?v=2",
+      "/favicon.ico?v=2",
+      "/apple-touch-icon.png?v=2",
+    ]);
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("voltaflora-favicon-rev")), {
+        timeout: 5000,
+      })
+      .toBe("2");
+  } finally {
+    await context.close();
+  }
+});

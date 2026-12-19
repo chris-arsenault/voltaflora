@@ -168,7 +168,7 @@ module "frontend" {
     defaults = {
       title       = "Modular Synthesizer & Sequencer"
       description = "Build a synth from scratch, patch effects and sequence melodies and drums in your browser with Voltaflora."
-      image       = "/voltaflora-share.png"
+      image       = "/voltaflora-share.png?v=2"
     }
     routes = [
       {

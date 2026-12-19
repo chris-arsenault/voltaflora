@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { FAVICON_VERSION } from "../src/favicons";
 
 const asset = (name: string) => readFileSync(new URL("../public/" + name, import.meta.url));
 
@@ -16,22 +17,24 @@ test.each([
   expect([data.readUInt32BE(16), data.readUInt32BE(20)]).toEqual([width, height]);
 });
 
-test("the local page and app manifest reference the icons served with the OG page", () => {
+test("the local page and app manifest reference cache-busted icons served with the OG page", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   for (const name of [
     "favicon.svg",
     "favicon-16x16.png",
     "favicon-32x32.png",
+    "favicon.ico",
     "apple-touch-icon.png",
-    "manifest.webmanifest",
   ]) {
-    expect(html).toContain('href="/' + name + '"');
+    expect(html).toContain(`href="/${name}?v=${FAVICON_VERSION}"`);
     expect(asset(name).length).toBeGreaterThan(0);
   }
+  expect(html).toContain('href="/manifest.webmanifest"');
+  expect(asset("manifest.webmanifest").length).toBeGreaterThan(0);
   const manifest = JSON.parse(asset("manifest.webmanifest").toString());
   expect(manifest.icons).toEqual(
     [192, 512].map((size) => ({
-      src: "/icon-" + size + ".png",
+      src: `/icon-${size}.png?v=${FAVICON_VERSION}`,
       sizes: size + "x" + size,
       type: "image/png",
     }))
