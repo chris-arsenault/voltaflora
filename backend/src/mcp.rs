@@ -3,7 +3,7 @@ use crate::agent_text::{bank_badge, decode_base64url, gunzip_bounded, kind_name,
 use crate::api::ApiState;
 use crate::auth::UserClaims;
 use crate::error::{Error, Result};
-use crate::mcp_docs::{read_guide, read_module_reference};
+use crate::mcp_docs::{doc_url, list_resources, read_guide, read_module_reference, read_resource};
 use crate::models::{
     CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CreateItemRequest, UpdateItemRequest,
 };
@@ -13,13 +13,20 @@ pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25"];
 
-const SERVER_INSTRUCTIONS: &str = "\
-Voltaflora Seedbank MCP server (CRUD over the Voltaflora modular synth & sequencer marketplace). \
+fn server_instructions(app_base_url: &str) -> String {
+    let guide_url = doc_url(app_base_url, "agent-guide.md");
+    let reference_url = doc_url(app_base_url, "agent-reference.md");
+    format!(
+        "Voltaflora Seedbank MCP server (CRUD over the Voltaflora modular synth & sequencer marketplace). \
 All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are authored in Voltaflora 1 plain agent text. \
 Before creating or editing content, call get_guide (for syntax/examples) and get_module_reference (by module code or family) \
-for exact module codes, sockets, and control ranges. Use validate_document to check agent text before saving, \
-get_item to read existing plain agent text before updating, and create_item / update_item / delete_item / set_star to manage Seedbank entries. \
-New items default to visibility='private' unless visibility='public' is explicitly specified.";
+for exact module codes, sockets, and control ranges. Documentation is also exposed as MCP resources (resources/list, resources/read) \
+and published at {guide_url} (authoring guide) and {reference_url} (module reference). \
+Use validate_document to check agent text before saving, get_item to read existing plain agent text before updating, \
+and create_item / update_item / delete_item / set_star to manage Seedbank entries. \
+New items default to visibility='private' unless visibility='public' is explicitly specified."
+    )
+}
 
 const READ_ONLY_TOOLS: &[&str] = &[
     "get_guide",
@@ -76,7 +83,7 @@ fn doc_and_validation_tools() -> Vec<Value> {
     vec![
         tool(
             "get_guide",
-            "Read the Voltaflora 1 plain-text authoring guide or complete commented examples.",
+            "Read the Voltaflora 1 plain-text authoring guide or complete commented examples, with full public documentation URLs.",
             schema(
                 json!({
                     "topic": {
@@ -94,7 +101,7 @@ fn doc_and_validation_tools() -> Vec<Value> {
         ),
         tool(
             "get_module_reference",
-            "Look up exact Voltaflora module codes, sockets, signal types, control ranges, options, rates, music names, or sample banks.",
+            "Look up exact Voltaflora module codes, sockets, signal types, control ranges, options, rates, music names, or sample banks, with full public documentation URLs.",
             schema(
                 json!({
                     "modules": {
@@ -282,11 +289,15 @@ fn negotiate_protocol_version(params: &Value) -> &'static str {
         .unwrap_or(MCP_PROTOCOL_VERSION)
 }
 
-fn initialize_result(protocol_version: &'static str) -> Value {
+fn initialize_result(protocol_version: &'static str, app_base_url: &str) -> Value {
     json!({
         "protocolVersion": protocol_version,
         "capabilities": {
             "tools": {
+                "listChanged": false
+            },
+            "resources": {
+                "subscribe": false,
                 "listChanged": false
             }
         },
@@ -294,7 +305,7 @@ fn initialize_result(protocol_version: &'static str) -> Value {
             "name": "voltaflora",
             "version": env!("CARGO_PKG_VERSION"),
         },
-        "instructions": SERVER_INSTRUCTIONS,
+        "instructions": server_instructions(app_base_url),
     })
 }
 
@@ -317,6 +328,26 @@ fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> McpHttpReply {
             "error": {
                 "code": code,
                 "message": message.into(),
+            }
+        }),
+        protocol_version: MCP_PROTOCOL_VERSION,
+    }
+}
+
+fn rpc_error_with_data(
+    id: Value,
+    code: i64,
+    message: impl Into<String>,
+    data: Value,
+) -> McpHttpReply {
+    McpHttpReply::Json {
+        body: json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": code,
+                "message": message.into(),
+                "data": data,
             }
         }),
         protocol_version: MCP_PROTOCOL_VERSION,
@@ -368,12 +399,36 @@ pub async fn handle_request(payload: Value, state: &ApiState, claims: &UserClaim
     match method {
         "initialize" => {
             let version = negotiate_protocol_version(&params);
-            rpc_result(id, initialize_result(version), version)
+            rpc_result(id, initialize_result(version, &state.app_base_url), version)
         }
         "ping" => rpc_result(id, json!({}), MCP_PROTOCOL_VERSION),
         "tools/list" => rpc_result(id, json!({ "tools": tools() }), MCP_PROTOCOL_VERSION),
         "tools/call" => handle_tool_call(id, &params, state, claims).await,
+        "resources/list" => rpc_result(
+            id,
+            json!({ "resources": list_resources(&state.app_base_url) }),
+            MCP_PROTOCOL_VERSION,
+        ),
+        "resources/templates/list" => {
+            rpc_result(id, json!({ "resourceTemplates": [] }), MCP_PROTOCOL_VERSION)
+        }
+        "resources/read" => handle_resource_read(id, &params, &state.app_base_url),
         other => rpc_error(id, -32601, format!("Method not found: {other}")),
+    }
+}
+
+fn handle_resource_read(id: Value, params: &Value, app_base_url: &str) -> McpHttpReply {
+    let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+        return rpc_error(id, -32602, "resources/read requires a string 'uri'");
+    };
+    match read_resource(uri, app_base_url) {
+        Some(result) => rpc_result(id, result, MCP_PROTOCOL_VERSION),
+        None => rpc_error_with_data(
+            id,
+            -32002,
+            format!("Resource not found: {uri}"),
+            json!({ "uri": uri }),
+        ),
     }
 }
 
@@ -414,8 +469,8 @@ async fn dispatch_tool(
     claims: &UserClaims,
 ) -> Result<Value> {
     match name {
-        "get_guide" => call_get_guide(args),
-        "get_module_reference" => call_get_module_reference(args),
+        "get_guide" => call_get_guide(args, &state.app_base_url),
+        "get_module_reference" => call_get_module_reference(args, &state.app_base_url),
         "validate_document" => call_validate_document(args),
         "get_me" => call_get_me(state, claims).await,
         "list_items" => call_list_items(args, state, claims).await,
@@ -431,16 +486,16 @@ async fn dispatch_tool(
 
 // ── Tool handlers ───────────────────────────────────────────────────────────
 
-fn call_get_guide(args: &Map<String, Value>) -> Result<Value> {
+fn call_get_guide(args: &Map<String, Value>, app_base_url: &str) -> Result<Value> {
     let topic = opt_str(args, "topic")?;
-    read_guide(topic)
+    read_guide(topic, app_base_url)
 }
 
-fn call_get_module_reference(args: &Map<String, Value>) -> Result<Value> {
+fn call_get_module_reference(args: &Map<String, Value>, app_base_url: &str) -> Result<Value> {
     let modules = opt_string_vec(args, "modules")?.unwrap_or_default();
     let family = opt_str(args, "family")?;
     let section = opt_str(args, "section")?;
-    read_module_reference(&modules, family, section)
+    read_module_reference(&modules, family, section, app_base_url)
 }
 
 fn call_validate_document(args: &Map<String, Value>) -> Result<Value> {
@@ -801,9 +856,23 @@ mod tests {
     }
 
     #[test]
-    fn guide_and_module_reference_tools_return_markdown_and_reject_unknowns() {
-        let overview = read_guide(None).expect("overview");
+    fn guide_and_module_reference_tools_return_markdown_urls_and_reject_unknowns() {
+        let base = "https://voltaflora.ahara.io/";
+
+        let overview = read_guide(None, base).expect("overview");
         assert_eq!(overview["topic"], "overview");
+        assert_eq!(
+            overview["url"],
+            "https://voltaflora.ahara.io/agent-guide.md"
+        );
+        assert_eq!(
+            overview["guideUrl"],
+            "https://voltaflora.ahara.io/agent-guide.md"
+        );
+        assert_eq!(
+            overview["referenceUrl"],
+            "https://voltaflora.ahara.io/agent-reference.md"
+        );
         assert!(
             overview["markdown"]
                 .as_str()
@@ -811,16 +880,50 @@ mod tests {
                 .contains("Voltaflora <kind> 1")
         );
 
-        let example = read_guide(Some("example_patch")).expect("example_patch");
+        let full_guide = read_guide(Some("all"), base).expect("all");
+        let full_md = full_guide["markdown"].as_str().unwrap();
+        assert!(full_md.contains("(https://voltaflora.ahara.io/agent-reference.md)"));
+        assert!(full_md.contains("(https://voltaflora.ahara.io/example.patch.md)"));
+        assert!(full_md.contains("(https://voltaflora.ahara.io/example.project.md)"));
+        assert!(!full_md.contains("](agent-reference.md)"));
+        assert!(!full_md.contains("](example.patch.md)"));
+        assert!(!full_md.contains("](example.project.md)"));
+
+        let example = read_guide(Some("example_patch"), base).expect("example_patch");
+        assert_eq!(
+            example["url"],
+            "https://voltaflora.ahara.io/example.patch.md"
+        );
+        let example_md = example["markdown"].as_str().unwrap();
+        assert!(example_md.contains("Copper Rain"));
+        assert!(example_md.contains("(https://voltaflora.ahara.io/agent-guide.md)"));
+        assert!(example_md.contains("(https://voltaflora.ahara.io/agent-reference.md)"));
+        assert!(!example_md.contains("](agent-guide.md)"));
+        assert!(!example_md.contains("](agent-reference.md)"));
+
+        let project_example = read_guide(Some("example_project"), base).expect("example_project");
+        assert_eq!(
+            project_example["url"],
+            "https://voltaflora.ahara.io/example.project.md"
+        );
         assert!(
-            example["markdown"]
+            project_example["markdown"]
                 .as_str()
                 .unwrap()
-                .contains("Copper Rain")
+                .contains("(https://voltaflora.ahara.io/agent-reference.md)")
         );
-        assert!(read_guide(Some("nonexistent")).is_err());
 
-        let index = read_module_reference(&[], None, None).expect("index");
+        assert!(read_guide(Some("nonexistent"), base).is_err());
+
+        let index = read_module_reference(&[], None, None, base).expect("index");
+        assert_eq!(
+            index["referenceUrl"],
+            "https://voltaflora.ahara.io/agent-reference.md"
+        );
+        assert_eq!(
+            index["guideUrl"],
+            "https://voltaflora.ahara.io/agent-guide.md"
+        );
         assert!(
             index["markdown"]
                 .as_str()
@@ -828,18 +931,81 @@ mod tests {
                 .contains("Modules by purpose")
         );
 
-        let mods =
-            read_module_reference(&["osc".into(), "filter".into()], None, None).expect("mods");
+        let mods = read_module_reference(&["osc".into(), "filter".into()], None, None, base)
+            .expect("mods");
+        assert_eq!(
+            mods["referenceUrl"],
+            "https://voltaflora.ahara.io/agent-reference.md"
+        );
+        assert_eq!(
+            mods["guideUrl"],
+            "https://voltaflora.ahara.io/agent-guide.md"
+        );
         let md = mods["markdown"].as_str().unwrap();
         assert!(md.contains("### osc (Oscillator)"));
         assert!(md.contains("### filter (Filter)"));
 
-        let fam = read_module_reference(&[], Some("Effects"), None).expect("family");
+        let fam = read_module_reference(&[], Some("Effects"), None, base).expect("family");
         assert_eq!(fam["family"], "Effects");
+        assert_eq!(
+            fam["referenceUrl"],
+            "https://voltaflora.ahara.io/agent-reference.md"
+        );
         assert!(fam["markdown"].as_str().unwrap().contains("### reverb"));
 
-        assert!(read_module_reference(&["notamodule".into()], None, None).is_err());
-        assert!(read_module_reference(&[], Some("NoSuchFamily"), None).is_err());
+        assert!(read_module_reference(&["notamodule".into()], None, None, base).is_err());
+        assert!(read_module_reference(&[], Some("NoSuchFamily"), None, base).is_err());
+    }
+
+    #[test]
+    fn resources_and_initialize_expose_full_doc_urls() {
+        let base = "https://voltaflora.ahara.io";
+        let init = initialize_result(MCP_PROTOCOL_VERSION, base);
+        assert_eq!(init["capabilities"]["resources"]["subscribe"], false);
+        assert_eq!(init["capabilities"]["resources"]["listChanged"], false);
+        let instructions = init["instructions"].as_str().unwrap();
+        assert!(instructions.contains("https://voltaflora.ahara.io/agent-guide.md"));
+        assert!(instructions.contains("https://voltaflora.ahara.io/agent-reference.md"));
+
+        let resources = list_resources(base);
+        assert_eq!(resources.len(), 4);
+        let uris: Vec<&str> = resources
+            .iter()
+            .map(|r| r["uri"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            uris,
+            vec![
+                "https://voltaflora.ahara.io/agent-guide.md",
+                "https://voltaflora.ahara.io/agent-reference.md",
+                "https://voltaflora.ahara.io/example.patch.md",
+                "https://voltaflora.ahara.io/example.project.md",
+            ]
+        );
+        for res in &resources {
+            assert_eq!(res["mimeType"], "text/markdown");
+            let uri = res["uri"].as_str().unwrap();
+            let read = read_resource(uri, base).expect("resource readable");
+            let content = &read["contents"][0];
+            assert_eq!(content["uri"], uri);
+            assert_eq!(content["mimeType"], "text/markdown");
+            let text = content["text"].as_str().unwrap();
+            assert!(!text.is_empty());
+            assert!(!text.contains("](agent-guide.md)"));
+            assert!(!text.contains("](agent-reference.md)"));
+            assert!(!text.contains("](example.patch.md)"));
+            assert!(!text.contains("](example.project.md)"));
+        }
+
+        let ref_res = read_resource("https://voltaflora.ahara.io/agent-reference.md", base)
+            .expect("reference resource");
+        assert!(
+            ref_res["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("(https://voltaflora.ahara.io/agent-guide.md)")
+        );
+        assert!(read_resource("https://voltaflora.ahara.io/unknown.md", base).is_none());
     }
 
     #[test]

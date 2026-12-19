@@ -6,33 +6,153 @@ const AGENT_REFERENCE_MD: &str = include_str!("../../frontend/public/agent-refer
 const EXAMPLE_PATCH_MD: &str = include_str!("../../frontend/public/example.patch.md");
 const EXAMPLE_PROJECT_MD: &str = include_str!("../../frontend/public/example.project.md");
 
-pub fn read_guide(topic: Option<&str>) -> Result<Value> {
+struct DocResource {
+    file: &'static str,
+    title: &'static str,
+    description: &'static str,
+    content: &'static str,
+}
+
+const DOC_RESOURCES: &[DocResource] = &[
+    DocResource {
+        file: "agent-guide.md",
+        title: "Voltaflora 1 authoring guide",
+        description: "Plain-text authoring guide covering document kinds, rack commands, signals, sequencers, music, kits, and import rules.",
+        content: AGENT_GUIDE_MD,
+    },
+    DocResource {
+        file: "agent-reference.md",
+        title: "Voltaflora 1 module reference",
+        description: "Complete reference of every Voltaflora module (sockets, controls, ranges, defaults, options), rate names, music names, and sample banks.",
+        content: AGENT_REFERENCE_MD,
+    },
+    DocResource {
+        file: "example.patch.md",
+        title: "Voltaflora 1 example patch",
+        description: "Complete, commented Voltaflora 1 patch document.",
+        content: EXAMPLE_PATCH_MD,
+    },
+    DocResource {
+        file: "example.project.md",
+        title: "Voltaflora 1 example project",
+        description: "Complete, commented Voltaflora 1 project document.",
+        content: EXAMPLE_PROJECT_MD,
+    },
+];
+
+pub fn doc_url(app_base_url: &str, file: &str) -> String {
+    let base = app_base_url.trim_end_matches('/');
+    format!("{base}/{file}")
+}
+
+fn rewrite_doc_links(md: &str, app_base_url: &str) -> String {
+    let mut out = md.to_owned();
+    for doc in DOC_RESOURCES {
+        let relative = format!("]({})", doc.file);
+        let absolute = format!("]({})", doc_url(app_base_url, doc.file));
+        out = out.replace(&relative, &absolute);
+    }
+    out
+}
+
+pub fn list_resources(app_base_url: &str) -> Vec<Value> {
+    DOC_RESOURCES
+        .iter()
+        .map(|doc| {
+            json!({
+                "uri": doc_url(app_base_url, doc.file),
+                "name": doc.file,
+                "title": doc.title,
+                "description": doc.description,
+                "mimeType": "text/markdown",
+            })
+        })
+        .collect()
+}
+
+pub fn read_resource(uri: &str, app_base_url: &str) -> Option<Value> {
+    let trimmed = uri.trim();
+    for doc in DOC_RESOURCES {
+        let expected = doc_url(app_base_url, doc.file);
+        if trimmed == expected {
+            return Some(json!({
+                "contents": [{
+                    "uri": expected,
+                    "mimeType": "text/markdown",
+                    "text": rewrite_doc_links(doc.content, app_base_url),
+                }]
+            }));
+        }
+    }
+    None
+}
+
+pub fn read_guide(topic: Option<&str>, app_base_url: &str) -> Result<Value> {
     let key = topic.unwrap_or("overview").trim().to_ascii_lowercase();
-    let (resolved_topic, markdown) = match key.as_str() {
-        "all" => ("all", AGENT_GUIDE_MD.to_owned()),
-        "example_patch" => ("example_patch", EXAMPLE_PATCH_MD.to_owned()),
-        "example_project" => ("example_project", EXAMPLE_PROJECT_MD.to_owned()),
+    let (resolved_topic, source_file, markdown) = match key.as_str() {
+        "all" => ("all", "agent-guide.md", AGENT_GUIDE_MD.to_owned()),
+        "example_patch" => (
+            "example_patch",
+            "example.patch.md",
+            EXAMPLE_PATCH_MD.to_owned(),
+        ),
+        "example_project" => (
+            "example_project",
+            "example.project.md",
+            EXAMPLE_PROJECT_MD.to_owned(),
+        ),
         "overview" => (
             "overview",
+            "agent-guide.md",
             slice_sections(
                 AGENT_GUIDE_MD,
                 "## 1. Output contract",
                 Some("## 4. Rack commands"),
             ),
         ),
-        "kinds" => ("kinds", slice_h2(AGENT_GUIDE_MD, "## 2. Document kinds")),
-        "voice" => ("voice", slice_h2(AGENT_GUIDE_MD, "## 3. The basic voice")),
-        "rack" => ("rack", slice_h2(AGENT_GUIDE_MD, "## 4. Rack commands")),
-        "signals" => ("signals", slice_h2(AGENT_GUIDE_MD, "## 5. Signal types")),
-        "sources" => ("sources", slice_h2(AGENT_GUIDE_MD, "## 6. Sound sources")),
+        "kinds" => (
+            "kinds",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 2. Document kinds"),
+        ),
+        "voice" => (
+            "voice",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 3. The basic voice"),
+        ),
+        "rack" => (
+            "rack",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 4. Rack commands"),
+        ),
+        "signals" => (
+            "signals",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 5. Signal types"),
+        ),
+        "sources" => (
+            "sources",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 6. Sound sources"),
+        ),
         "sequencers" => (
             "sequencers",
+            "agent-guide.md",
             slice_h2(AGENT_GUIDE_MD, "## 7. Rack sequencers"),
         ),
-        "music" => ("music", slice_h2(AGENT_GUIDE_MD, "## 8. Music commands")),
-        "kits" => ("kits", slice_h2(AGENT_GUIDE_MD, "## 9. Kits")),
+        "music" => (
+            "music",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 8. Music commands"),
+        ),
+        "kits" => (
+            "kits",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 9. Kits"),
+        ),
         "errors" => (
             "errors",
+            "agent-guide.md",
             slice_sections(AGENT_GUIDE_MD, "## 10. Import errors", None),
         ),
         other => {
@@ -43,7 +163,10 @@ pub fn read_guide(topic: Option<&str>) -> Result<Value> {
     };
     Ok(json!({
         "topic": resolved_topic,
-        "markdown": markdown,
+        "url": doc_url(app_base_url, source_file),
+        "guideUrl": doc_url(app_base_url, "agent-guide.md"),
+        "referenceUrl": doc_url(app_base_url, "agent-reference.md"),
+        "markdown": rewrite_doc_links(&markdown, app_base_url),
     }))
 }
 
@@ -51,12 +174,13 @@ pub fn read_module_reference(
     modules: &[String],
     family: Option<&str>,
     section: Option<&str>,
+    app_base_url: &str,
 ) -> Result<Value> {
     if !modules.is_empty() {
-        return lookup_modules(modules);
+        return lookup_modules(modules, app_base_url);
     }
     if let Some(fam) = family.map(str::trim).filter(|s| !s.is_empty()) {
-        return lookup_family(fam);
+        return lookup_family(fam, app_base_url);
     }
     let sec = section.unwrap_or("index").trim().to_ascii_lowercase();
     let heading = match sec.as_str() {
@@ -73,11 +197,13 @@ pub fn read_module_reference(
     let md = slice_h2(AGENT_REFERENCE_MD, heading);
     Ok(json!({
         "section": sec,
-        "markdown": md,
+        "referenceUrl": doc_url(app_base_url, "agent-reference.md"),
+        "guideUrl": doc_url(app_base_url, "agent-guide.md"),
+        "markdown": rewrite_doc_links(&md, app_base_url),
     }))
 }
 
-fn lookup_modules(requested: &[String]) -> Result<Value> {
+fn lookup_modules(requested: &[String], app_base_url: &str) -> Result<Value> {
     let mut found = Vec::new();
     let mut missing = Vec::new();
     for raw in requested {
@@ -97,12 +223,14 @@ fn lookup_modules(requested: &[String]) -> Result<Value> {
         )));
     }
     Ok(json!({
-        "markdown": found.join("\n\n"),
+        "referenceUrl": doc_url(app_base_url, "agent-reference.md"),
+        "guideUrl": doc_url(app_base_url, "agent-guide.md"),
+        "markdown": rewrite_doc_links(&found.join("\n\n"), app_base_url),
         "missing": missing,
     }))
 }
 
-fn lookup_family(family: &str) -> Result<Value> {
+fn lookup_family(family: &str, app_base_url: &str) -> Result<Value> {
     let needle = family.to_ascii_lowercase();
     for line in AGENT_REFERENCE_MD.lines() {
         if let Some(h2) = line.strip_prefix("## ")
@@ -112,7 +240,9 @@ fn lookup_family(family: &str) -> Result<Value> {
             let md = slice_h2(AGENT_REFERENCE_MD, &full_heading);
             return Ok(json!({
                 "family": h2.trim(),
-                "markdown": md,
+                "referenceUrl": doc_url(app_base_url, "agent-reference.md"),
+                "guideUrl": doc_url(app_base_url, "agent-guide.md"),
+                "markdown": rewrite_doc_links(&md, app_base_url),
             }));
         }
     }

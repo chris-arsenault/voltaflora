@@ -615,12 +615,13 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
     assert_eq!(init_st, StatusCode::OK);
     assert_eq!(init_val["result"]["protocolVersion"], "2025-11-25");
     assert_eq!(init_val["result"]["serverInfo"]["name"], "voltaflora");
-    assert!(
-        !init_val["result"]["instructions"]
-            .as_str()
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        init_val["result"]["capabilities"]["resources"]["listChanged"],
+        false
     );
+    let instructions = init_val["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("https://voltaflora.ahara.io/agent-guide.md"));
+    assert!(instructions.contains("https://voltaflora.ahara.io/agent-reference.md"));
 
     let (notif_st, notif_val) = mcp_call(
         state,
@@ -645,7 +646,7 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
     let (_, err_32601) = mcp_call(
         state,
         &alice,
-        json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }),
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "prompts/list" }),
     )
     .await;
     assert_eq!(err_32601["error"]["code"], -32601);
@@ -664,6 +665,104 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
     )
     .await;
     assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 11);
+
+    // MCP resources (guide, module reference, examples) and full doc URLs in doc tools.
+    let (res_list_st, res_list) = mcp_call(
+        state,
+        &alice,
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "resources/list" }),
+    )
+    .await;
+    assert_eq!(res_list_st, StatusCode::OK);
+    let resources = res_list["result"]["resources"].as_array().unwrap();
+    assert_eq!(resources.len(), 4);
+    assert_eq!(
+        resources[0]["uri"],
+        "https://voltaflora.ahara.io/agent-guide.md"
+    );
+    assert_eq!(
+        resources[1]["uri"],
+        "https://voltaflora.ahara.io/agent-reference.md"
+    );
+
+    let (_, tpl_list) = mcp_call(
+        state,
+        &alice,
+        json!({ "jsonrpc": "2.0", "id": 8, "method": "resources/templates/list" }),
+    )
+    .await;
+    assert_eq!(tpl_list["result"]["resourceTemplates"], json!([]));
+
+    let (_, res_read) = mcp_call(
+        state,
+        &alice,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "resources/read",
+            "params": { "uri": "https://voltaflora.ahara.io/agent-reference.md" }
+        }),
+    )
+    .await;
+    let ref_text = res_read["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(ref_text.contains("(https://voltaflora.ahara.io/agent-guide.md)"));
+    assert!(!ref_text.contains("](agent-guide.md)"));
+
+    let (_, res_missing) = mcp_call(
+        state,
+        &alice,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "resources/read",
+            "params": { "uri": "https://voltaflora.ahara.io/nope.md" }
+        }),
+    )
+    .await;
+    assert_eq!(res_missing["error"]["code"], -32002);
+
+    let (_, res_bad_params) = mcp_call(
+        state,
+        &alice,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "resources/read",
+            "params": {}
+        }),
+    )
+    .await;
+    assert_eq!(res_bad_params["error"]["code"], -32602);
+
+    let guide_tool = mcp_tool(state, &alice, "get_guide", json!({ "topic": "all" })).await;
+    assert_eq!(guide_tool["isError"], false);
+    assert_eq!(
+        guide_tool["structuredContent"]["result"]["referenceUrl"],
+        "https://voltaflora.ahara.io/agent-reference.md"
+    );
+    assert!(
+        guide_tool["structuredContent"]["result"]["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("(https://voltaflora.ahara.io/agent-reference.md)")
+    );
+
+    let mod_ref_tool = mcp_tool(
+        state,
+        &alice,
+        "get_module_reference",
+        json!({ "modules": ["osc"] }),
+    )
+    .await;
+    assert_eq!(mod_ref_tool["isError"], false);
+    assert_eq!(
+        mod_ref_tool["structuredContent"]["result"]["referenceUrl"],
+        "https://voltaflora.ahara.io/agent-reference.md"
+    );
+    assert_eq!(
+        mod_ref_tool["structuredContent"]["result"]["guideUrl"],
+        "https://voltaflora.ahara.io/agent-guide.md"
+    );
 
     // 3. End-to-end CRUD lifecycle, DAG decomposition, multi-user ACLs, HTTP parity, and GC.
     let me = mcp_tool(state, &alice, "get_me", json!({})).await;
