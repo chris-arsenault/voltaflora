@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { threadId } from "node:worker_threads";
 import { olos } from "olos/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
@@ -25,9 +24,6 @@ function dspWasmBase64Plugin(): Plugin {
 }
 
 export default defineConfig({
-  cacheDir: process.env.VITEST
-    ? `node_modules/.vite-${process.pid}-${threadId}`
-    : "node_modules/.vite",
   plugins: [dspWasmBase64Plugin(), olos(), react()],
   server: { port: 8000, strictPort: true, watch: { ignored: ["**/coverage/**"] } },
   worker: { format: "es", plugins: () => [dspWasmBase64Plugin()] },
