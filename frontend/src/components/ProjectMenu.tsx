@@ -99,10 +99,13 @@ function ProjectMenuPopover({
   activeId: string | null;
   onClose: () => void;
 }) {
-  const act = (fn: () => Promise<unknown> | void) => () => {
-    onClose();
-    void fn();
-  };
+  const act = useCallback(
+    (fn: () => Promise<unknown> | void) => () => {
+      onClose();
+      void fn();
+    },
+    [onClose]
+  );
 
   return (
     <div className="projMenuPopover" role="menu">

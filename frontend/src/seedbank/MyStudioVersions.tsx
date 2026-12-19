@@ -4,10 +4,10 @@ import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import type { MarketAudioController } from "./useSeedbankAudio";
 import {
   decodeStudioDoc,
-  deletePinnedVersion,
   type StudioItemRecord,
   type VersionSnapshot,
 } from "../storage/studioStore";
+import { deletePinnedVersion } from "../storage/studioVersions";
 
 export interface MyStudioVersionsProps {
   item: StudioItemRecord;

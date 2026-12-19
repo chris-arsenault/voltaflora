@@ -22,6 +22,7 @@ import type { Command } from "./installActions";
 function handleLoadMain() {
   const slot = clampActiveInstrument();
   openMarketDrawer({
+    tab: "seedbank",
     kind: "patch",
     instrumentIndex: slot,
     label: instrumentAt(studioState.g, slot).name || `Inst ${slot + 1}`,
@@ -30,6 +31,7 @@ function handleLoadMain() {
 
 function handleLoadPad({ index }: Command) {
   openMarketDrawer({
+    tab: "seedbank",
     kind: "patch",
     padIndex: index,
     label: `Pad ${pad(index + 1)}`,
@@ -39,7 +41,7 @@ function handleLoadPad({ index }: Command) {
 function handleLoadFx({ key }: Command) {
   const fxTarget = parseEffectTarget(key || "A");
   const label = fxTarget.kind === "kitBus" ? "Kit Bus FX" : `Send ${fxTarget.bus}`;
-  openMarketDrawer({ kind: "fx", fxTarget, label });
+  openMarketDrawer({ tab: "seedbank", kind: "fx", fxTarget, label });
 }
 
 function handleMainRack() {

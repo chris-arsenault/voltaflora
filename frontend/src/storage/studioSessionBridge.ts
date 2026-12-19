@@ -13,14 +13,12 @@ import {
   getStudioItem,
   getStudioStoreState,
   initStudioStore,
-  pinItemVersion,
-  recordAutoCheckpoint,
-  restoreItemVersion,
   saveActiveProjectDraft,
   saveCutItem,
   setActiveProjectId,
   type StudioItemRecord,
 } from "./studioStore";
+import { pinItemVersion, recordAutoCheckpoint, restoreItemVersion } from "./studioVersions";
 
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 let suspendAutosave = false;

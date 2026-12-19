@@ -10,13 +10,15 @@ import {
   getStudioStoreState,
   initStudioStore,
   MAX_AUTO_CHECKPOINTS,
-  pinItemVersion,
-  recordAutoCheckpoint,
   resetStudioStoreForTests,
-  restoreItemVersion,
   saveActiveProjectDraft,
   saveCutItem,
 } from "../src/storage/studioStore";
+import {
+  pinItemVersion,
+  recordAutoCheckpoint,
+  restoreItemVersion,
+} from "../src/storage/studioVersions";
 
 function makeProjectDoc(name: string, bpm = 120) {
   const s = starterSession();

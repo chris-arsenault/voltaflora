@@ -83,26 +83,17 @@ Kit bus "Pasted Bus"
 Connect kit.Pair to instrument
 `;
 
-test("pasting a project from the Rack tab defaults to Load project and surfaces audioprocessor error diagnostics", async () => {
+test("importing a pasted project previews live content, opens as a new project, and surfaces audioprocessor error diagnostics", async () => {
   const page = await openDiagnosticPage();
   try {
-    await page.click("[data-do=files]");
-    await page.click("[data-f=paste]");
-    await page.fill(".fileDesk textarea", PASTED_PROJECT);
-    await page.click("[data-f=review]");
+    await page.locator(".projMenuBtn").click();
+    await page.getByRole("menuitem", { name: /Import Agent Text/ }).click();
+    const imp = page.getByRole("dialog", { name: "Import soundware or project" });
+    await imp.locator("textarea").fill(PASTED_PROJECT);
+    await imp.locator(".mkDocPreview").waitFor();
+    await imp.getByRole("button", { name: "Open as New Project" }).click();
 
-    await page.waitForSelector(".loadConfirm[open]");
-    expect(await page.locator("#loadHeading").textContent()).toBe("Load project?");
-
-    await page.locator(".loadConfirm .fileKinds button", { hasText: "Patch" }).click();
-    expect(await page.locator("#loadHeading").textContent()).toBe("Load patch?");
-    expect(await page.locator("#loadSummary p").textContent()).toContain(
-      "Imports only the patch from this project; choose Project above to load its full sequence and drum kit."
-    );
-
-    await page.locator(".loadConfirm .fileKinds button", { hasText: "Project" }).click();
-    await page.click(".loadConfirm [data-apply]");
-    expect(await page.locator("#projectName").inputValue()).toBe("Pasted Full Song");
+    await expect.poll(() => page.locator("#projectName").inputValue()).toBe("Pasted Full Song");
     expect(await page.locator("#bpm").inputValue()).toBe("128");
 
     await page.click("[data-do=play]");

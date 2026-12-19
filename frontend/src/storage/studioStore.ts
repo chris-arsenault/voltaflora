@@ -84,13 +84,6 @@ function sortItems(items: StudioItemRecord[]): StudioItemRecord[] {
   return [...items].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export {
-  deletePinnedVersion,
-  pinItemVersion,
-  recordAutoCheckpoint,
-  restoreItemVersion,
-} from "./studioVersions";
-
 export function makeStudioId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().slice(0, 10)}`;
 }

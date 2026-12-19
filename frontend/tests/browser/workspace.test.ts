@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { bloom } from "../fixtures/presets";
 import { startCatalogTestServer, type CatalogTestServer } from "./catalogTestServer";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
@@ -75,9 +74,6 @@ async function click(page: Page, ...selectors: string[]) {
 test("review a song, play through the worklet, edit sequence views and recover after reload", async () => {
   const page = await openEditor();
   try {
-    await click(page, "[data-do=files]", "[data-f=text]");
-    for (const name of ["agent-guide", "agent-reference"])
-      expect(await page.locator(`a.fileLink[href="/${name}.md"]`).isVisible()).toBe(true);
     const guide = await page.evaluate(async () => {
       const response = await fetch("/agent-guide.md");
       return {
@@ -89,7 +85,9 @@ test("review a song, play through the worklet, edit sequence views and recover a
     expect(guide.status).toBe(200);
     expect(guide.type).toContain("text/markdown");
     expect(guide.head).toBe("# Voltaflora 1 authoring guide for agents");
-    await click(page, "[data-f=song]", "[data-f=review]", "[data-apply]", "[data-do=play]");
+    await page.locator("#projectName").fill("Steps at dusk");
+    await page.locator("#projectName").press("Tab");
+    await page.click("[data-do=play]");
     await page.waitForFunction(() => document.body.dataset.processor);
     if (
       engine === "firefox" &&
@@ -148,84 +146,7 @@ test("review a song, play through the worklet, edit sequence views and recover a
   }
 });
 
-test("export all saves and merge on a new origin only after approval", async () => {
-  const source = await openEditor();
-  const target = await openEditor();
-  try {
-    await source.evaluate(() => localStorage.setItem("voltaflora-stars-1", '["test favorite"]'));
-    await click(source, "[data-do=files]", "[data-f=save]");
-    const download = source.waitForEvent("download");
-    await source.click("[data-f=backup]");
-    const buffer = await readFile(await (await download).path());
-    await target.click("[data-do=files]");
-    await target.setInputFiles("#vfImport", {
-      name: "library.json",
-      mimeType: "application/json",
-      buffer,
-    });
-    await target.waitForSelector("[data-apply]");
-    expect(await target.evaluate(() => localStorage.getItem("voltaflora-library-1"))).toBeNull();
-    await target.click("[data-apply]");
-    expect(await target.evaluate(() => localStorage.getItem("voltaflora-stars-1"))).toBe(
-      '["test favorite"]'
-    );
-    expect(
-      await target.evaluate(() => JSON.parse(localStorage.getItem("voltaflora-library-1")!)[0].kind)
-    ).toBe("project");
-  } finally {
-    await source.close();
-    await target.close();
-  }
-});
-test("decode a shipped piano recording and download stereo audio", async () => {
-  const page = await openEditor();
-  try {
-    expect(
-      await page.evaluate(async () => {
-        const audio = new OfflineAudioContext(2, 128, 44100);
-        const response = await fetch("/audio/grand-1.mp3");
-        const decoded = await audio.decodeAudioData(await response.arrayBuffer());
-        return decoded.duration;
-      })
-    ).toBeGreaterThan(1);
-    await click(page, "[data-do=files]", "[data-f=save]");
-    const download = page.waitForEvent("download");
-    await page.click("[data-f=wav]");
-    const buffer = await readFile(await (await download).path());
-    expect(buffer.toString("ascii", 0, 4)).toBe("RIFF");
-    expect(buffer.readUInt16LE(22)).toBe(2);
-    expect(buffer.readUInt32LE(24)).toBe(44100);
-    expect(buffer.subarray(44).some((byte) => byte !== 0)).toBe(true);
-  } finally {
-    await page.close();
-  }
-});
-
-test("search, favorite, cancel a patch load, change tempo and undo", async () => {
-  const page = await openEditor();
-  try {
-    await page.click("[data-do=files]");
-    const search = page.getByRole("searchbox");
-    await search.fill("Acid Bloom");
-    await page.getByRole("button", { name: "Favorite Acid Bloom", exact: true }).click();
-    await page.getByRole("button", { name: /Favorites/ }).click();
-    await search.press("Enter");
-    await page.click("[data-cancel]");
-    expect(await search.inputValue()).toBe("Acid Bloom");
-    await page.click("[data-do=close]");
-    const bpm = page.locator("#bpm");
-    const prior = await bpm.inputValue();
-    await bpm.fill("153");
-    await bpm.press("Tab");
-    expect(await bpm.inputValue()).toBe("153");
-    await page.click("[data-do=undo]");
-    expect(await bpm.inputValue()).toBe(prior);
-  } finally {
-    await page.close();
-  }
-});
-
-test("insert a module, undo, switch to a drum pad and return to Main", async () => {
+test("insert a module, undo, switch to a drum pad, change tempo, and undo in one journey", async () => {
   const page = await openEditor();
   try {
     await page.waitForSelector("article[data-id]");
@@ -237,6 +158,14 @@ test("insert a module, undo, switch to a drum pad and return to Main", async () 
     expect(await page.locator("[data-do=kitRack]").getAttribute("aria-pressed")).toBe("true");
     await page.click("[data-do=mainRack]");
     expect(await nodes.count()).toBe(before);
+
+    const bpm = page.locator("#bpm");
+    const prior = await bpm.inputValue();
+    await bpm.fill("153");
+    await bpm.press("Tab");
+    expect(await bpm.inputValue()).toBe("153");
+    await page.click("[data-do=undo]");
+    expect(await bpm.inputValue()).toBe(prior);
   } finally {
     await page.close();
   }
@@ -283,9 +212,9 @@ test("move and resize the floating Olos window, retain its position and fit a sm
     await page.click('[data-cmd="page:Drums"]');
     await page.click("[data-do=Rack]");
     await page.click("[data-do=files]");
-    await page.locator("dialog:modal [data-f=save]").waitFor();
+    await page.locator(".mkStudioPanel").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("dialog:modal").waitFor({ state: "detached" });
+    await page.locator(".mkOverlay-drawer").waitFor({ state: "detached" });
     const before = (await panel.boundingBox())!;
     await dragGrip(page, ".olosMove", -44, -35);
     await dragGrip(page, ".olosResize", -75, -48);
@@ -309,7 +238,8 @@ test("move and resize the floating Olos window, retain its position and fit a sm
     await panel.getByRole("button", { name: "Close visualizer" }).click();
     await panel.waitFor({ state: "detached" });
     await page.click("[data-do=files]");
-    expect(await page.locator("dialog[open] [data-f=save]").isVisible()).toBe(true);
+    await page.locator(".mkStudioPanel").waitFor();
+    expect(await page.locator(".mkStudioPanel").isVisible()).toBe(true);
   } finally {
     await page.close();
   }

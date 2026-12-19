@@ -6,7 +6,6 @@ import { instrumentAt } from "../library/multiInstrument";
 import type { EffectTarget } from "../library/effectRack";
 import { studioState } from "./state";
 import { loadBanks } from "../samples/sampleBanks";
-import { preloadWasmKernel } from "../audio/wasmLoader";
 import { Ensemble } from "../engine/ensemble";
 import { seconds } from "../sequencing/rhythm";
 import { duration } from "../sequencing/music";
@@ -44,7 +43,6 @@ export function download(data: any, name: string, type: string) {
 
 export async function renderWav() {
   try {
-    await preloadWasmKernel();
     await loadBanks(studioState.g, studioState.work);
   } catch (e: any) {
     toast(e.message);
