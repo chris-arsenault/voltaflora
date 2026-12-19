@@ -1,23 +1,22 @@
 import { modal, dlg, btn, esc, toast, pad } from "./dom";
 import { picker } from "../components/catalog";
 import { types } from "../modules/modules";
-import { active, clampActiveInstrument, selectInstrument, selectRack, folded } from "./selection";
+import { active, selectInstrument, selectRack, folded } from "./selection";
 import { instrumentAt } from "../library/multiInstrument";
-import { defaultEffectTarget, type EffectTarget } from "../library/effectRack";
+import type { EffectTarget } from "../library/effectRack";
 import { studioState } from "./state";
 import { loadBanks } from "../samples/sampleBanks";
+import { preloadWasmKernel } from "../audio/wasmLoader";
 import { Ensemble } from "../engine/ensemble";
 import { seconds } from "../sequencing/rhythm";
 import { duration } from "../sequencing/music";
 import { nameOf, labels } from "../documents/documents";
-import { fencedDocument } from "../documents/recipe";
 import { isExpression } from "../engine/expression";
 import type { ModuleNode, Mapping, Patch, Session } from "../engine/model";
 import { checkpoint } from "./history";
 import { resetView } from "./studioController";
 import { openPiano } from "../views/desk";
 import { draw } from "./draw";
-import { files } from "../views/fileDesk";
 
 export function library() {
   modal("Add module", '<div class="moduleBrowser"></div>');
@@ -43,14 +42,9 @@ export function download(data: any, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-async function loadExample(kind: "patch" | "project") {
-  const response = await fetch("/example." + kind + ".md");
-  if (!response.ok) throw Error("Could not load example " + kind + ".");
-  return fencedDocument(await response.text());
-}
-
 export async function renderWav() {
   try {
+    await preloadWasmKernel();
     await loadBanks(studioState.g, studioState.work);
   } catch (e: any) {
     toast(e.message);
@@ -265,42 +259,4 @@ export function loadDocument(next: LoadedDocumentResult, kind: string) {
       ? instrumentAt(studioState.g, instrumentIndex)
       : studioState.g;
   toast(labels[kind] + " loaded · " + nameOf(loadedTarget, kind));
-}
-
-export function fileDesk(
-  mode: any,
-  kind = studioState.tab === "Composer"
-    ? "sketch"
-    : studioState.focusPad === "sum"
-      ? "kit"
-      : "patch",
-  padIndex = studioState.focusPad !== null && Number.isInteger(studioState.focusPad)
-    ? studioState.focusPad
-    : null,
-  patchOnly = false,
-  fxTarget: EffectTarget | null = null
-) {
-  files(
-    {
-      g: studioState.g,
-      padIndex,
-      instrumentIndex: clampActiveInstrument(),
-      fxTarget: fxTarget ?? defaultEffectTarget(studioState.g, studioState.focusPad),
-      patchOnly,
-      alternate: studioState.alternate,
-      bank: studioState.bank,
-      dialog: dlg,
-      modal,
-      download,
-      example: loadExample,
-      commit: loadDocument,
-      renamed: (message: string) => {
-        draw();
-        toast(message);
-      },
-      wav: renderWav,
-    },
-    mode,
-    kind
-  );
 }

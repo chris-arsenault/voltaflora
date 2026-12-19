@@ -160,3 +160,109 @@ dialog.fileDesk {
     grid-template-columns: 1fr;
   }
 }
+
+/* Project menu & auto-save status */
+.projMenuWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.projMenuBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #b7c6c0;
+  font-size: 11.5px;
+}
+
+.projMenuBtn:hover {
+  border-color: rgba(137, 223, 191, 0.4);
+  color: #eef6f2;
+}
+
+.projSaveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #89dfbf;
+}
+
+.projSaveDot[data-status="saving"] {
+  background: #ffb884;
+}
+
+.projMenuPopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 42;
+  min-width: 240px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #141a1b;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.projMenuSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.projMenuSection:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.projMenuLabel {
+  padding: 4px 8px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7b8f87;
+}
+
+.projMenuPopover button[role="menuitem"] {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #ddeae4;
+  font-size: 12.5px;
+  text-align: left;
+  min-height: 28px;
+}
+
+.projMenuPopover button[role="menuitem"]:hover {
+  background: rgba(137, 223, 191, 0.13);
+  color: #ffffff;
+}
+
+.projMenuPopover button[role="menuitem"].is-current {
+  color: #89dfbf;
+  font-weight: 600;
+}
+
+.projMenuPopover kbd {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10.5px;
+  color: #93a79f;
+}

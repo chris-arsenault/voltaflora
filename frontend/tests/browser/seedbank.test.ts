@@ -155,17 +155,10 @@ test("opens right-hand Studio drawer, expands to /market, inspects kit DAG, and 
     await page.locator(".mkAudioBanner").getByRole("button", { name: "Stop Audio" }).click();
 
     await page.getByRole("link", { name: "Use Effect in Voltaflora" }).click();
-    await page.locator("dialog.loadConfirm[open]").waitFor();
-    expect(await page.locator("#loadHeading").textContent()).toBe("Load effect?");
-    expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
-    await page.click("dialog.loadConfirm [data-cancel]");
-    expect(new URL(page.url()).pathname).toBe("/");
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/");
     expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
 
     await page.goto(`${appUrl}/?open=copper-tape-echo`);
-    await page.locator("dialog.loadConfirm[open]").waitFor();
-    expect(await page.locator("#loadSummary").textContent()).toContain("Copper Tape Echo");
-    await page.click("dialog.loadConfirm [data-apply]");
     await expect.poll(() => page.evaluate(() => window.location.search)).toBe("");
     expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
   } finally {
@@ -225,42 +218,42 @@ test("signs in via OIDC PKCE on /market, publishes private then shared effect, s
   }
 });
 
-test("preserves synth project across PKCE sign-in, loads Send A effect, and saves/deletes cloud item", async () => {
+test("preserves synth project across PKCE sign-in, pins versions, loads Send A via drawer, and imports agent text", async () => {
   const { context, page } = await createConfiguredContext();
   try {
     await page.goto(appUrl);
+    await page.locator('[data-do="signIn"]').waitFor();
     await page.locator("#projectName").fill("Cloud Session");
     await page.locator("#projectName").press("Tab");
 
     await page.click('[data-do="signIn"]');
     await page.locator(".authHandle", { hasText: "@studio_maker" }).waitFor();
-    expect(await page.locator("#projectName").inputValue()).toBe("Cloud Session");
+    await expect.poll(() => page.locator("#projectName").inputValue()).toBe("Cloud Session");
 
     await page.click('[data-do="loadFx:A"]');
-    const desk = page.locator("dialog.fileDesk[open]");
-    await desk.waitFor();
-    await desk.getByRole("searchbox").fill("Cathedral Hall");
-    await desk.getByRole("button", { name: "Cathedral Hall", exact: true }).click();
-    await page.click("dialog.loadConfirm [data-apply]");
-    await expect.poll(() => desk.count()).toBe(0);
+    await page.locator(".mkOverlay-drawer .mkTargetPill", { hasText: "Target: Send A" }).waitFor();
+    await page.locator(".mkOverlay-drawer").getByRole("searchbox").fill("Cathedral Hall");
+    await page.locator('.mkOverlay-drawer .mkCard[data-slug="cathedral-hall"]').waitFor();
+    await page
+      .locator('.mkOverlay-drawer .mkCard[data-slug="cathedral-hall"]')
+      .getByRole("link", { name: /Use in Voltaflora/ })
+      .click();
+    await expect.poll(() => page.locator(".mkOverlay-drawer").count()).toBe(0);
 
     await page.click("[data-do=files]");
-    await desk.waitFor();
-    await desk.locator("[data-f=save]").click();
-    await desk.locator('[data-f="type:fx"]').click();
-    await desk.locator("#fileName").fill("Studio Send Hall");
-    await desk.locator("#cloudSummary").fill("Saved from Voltaflora file desk");
-    await desk.locator("#cloudVisibility").selectOption("public");
-    await desk.locator("[data-f=cloudSave]").click();
-    await expect
-      .poll(() => desk.locator(".fileStatus").textContent())
-      .toContain("Published to Seedbank:");
-    await expect
-      .poll(() => desk.locator(".cloudOwnedRow b", { hasText: "Studio Send Hall" }).count())
-      .toBe(1);
+    await page.locator(".mkStudioPanel").waitFor();
+    await page.locator(".mkStudioToolbar").getByRole("button", { name: "Pin Version" }).click();
+    const pinDlg = page.getByRole("dialog", { name: "Pin project version" });
+    await pinDlg.locator("input").fill("First Milestone");
+    await pinDlg.getByRole("button", { name: "Pin Version" }).click();
+    await expect.poll(() => page.locator(".mkPinCount", { hasText: "1 pinned" }).count()).toBe(1);
 
-    await desk.locator('[data-f^="cloudDel:"]').first().click();
-    await expect.poll(() => desk.locator(".fileStatus").textContent()).toBe("Deleted cloud item.");
+    await page.locator(".mkStudioToolbar").getByRole("button", { name: "Import…" }).click();
+    const impDlg = page.getByRole("dialog", { name: "Import soundware or project" });
+    await impDlg.locator("textarea").fill(FX_RECIPE);
+    await impDlg.locator(".mkDocPreview").waitFor();
+    await impDlg.getByRole("button", { name: "Load Effect into Studio" }).click();
+    await expect.poll(() => impDlg.count()).toBe(0);
   } finally {
     await context.close();
   }

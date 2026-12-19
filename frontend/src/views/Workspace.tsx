@@ -1,5 +1,6 @@
 import type { Session } from "../engine/model";
 import { HeaderAccountControls } from "../components/HeaderAccountControls";
+import { ProjectMenu } from "../components/ProjectMenu";
 import { count } from "../sequencing/rhythm";
 import { Icon } from "../components/Icon";
 import { Visualizer, type VisualizerSource } from "../components/Visualizer";
@@ -62,10 +63,10 @@ const helpHint = JSON.stringify({
   body: "Open the guides, shortcuts and interactive workspace tour.",
   gestures: [["?", "Open Help"]],
 });
-const fileHelp = JSON.stringify({
-  title: "Files",
-  body: "Open, save or export a patch, kit, sequence or project.",
-  gestures: [["Ctrl/⌘ + S", "Open Save"]],
+const studioBrowserHelp = JSON.stringify({
+  title: "My Studio",
+  body: "Browse your auto-saved projects, version history, and saved cuts.",
+  gestures: [["Ctrl/⌘ + S", "Pin Version"]],
 });
 const shareHelp = JSON.stringify({
   title: "Share",
@@ -111,7 +112,13 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
             title="Copy project share link"
             hint={shareHelp}
           />
-          <Action cmd="files" icon="folder" label="Files" className="soft" hint={fileHelp} />
+          <Action
+            cmd="files"
+            icon="folder"
+            label="My Studio"
+            className="soft"
+            hint={studioBrowserHelp}
+          />
         </div>
         <HeaderAccountControls />
       </div>
@@ -169,6 +176,7 @@ function ProjectName({ project }: Pick<WorkspaceProps, "project">) {
         />
         <Icon name="editName" />
       </label>
+      <ProjectMenu />
       <div className="sep" />
       <Action cmd="undo" label="" icon="undo" title="Undo" />
       <Action cmd="redo" label="" icon="redo" title="Redo" />

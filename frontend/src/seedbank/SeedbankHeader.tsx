@@ -1,9 +1,16 @@
 import { useCallback, type ChangeEvent, type MouseEvent } from "react";
 import { startSignIn, startSignOut, useCatalogAuth } from "../catalog/auth";
-import { closeMarket, openMarketFull, type DrawerTargetContext } from "./seedbankBridge";
+import {
+  closeMarket,
+  openMarketFull,
+  setDrawerTab,
+  type DrawerTab,
+  type DrawerTargetContext,
+} from "./seedbankBridge";
 
 export interface MarketHeaderProps {
   mode: "drawer" | "full";
+  drawerTab?: DrawerTab;
   studioBooted: boolean;
   activeSlug: string | null;
   drawerTarget: DrawerTargetContext | null;
@@ -129,39 +136,57 @@ function FullHeaderActions({
 }
 
 function DrawerHeader({
+  drawerTab = "seedbank",
   activeSlug,
   drawerTarget,
   searchQuery,
   isFetching,
   onSearchChange,
-  onNavigateHome,
   onOpenPublish,
-}: Omit<MarketHeaderProps, "mode" | "studioBooted">) {
+}: Omit<MarketHeaderProps, "mode" | "studioBooted" | "onNavigateHome">) {
   const auth = useCatalogAuth();
   const handleExpand = useCallback(() => openMarketFull(activeSlug ?? undefined), [activeSlug]);
 
   return (
     <header className="mkHeader mkDrawerHeader">
       <div className="mkDrawerTopRow">
-        <button type="button" className="mkBrand" onClick={onNavigateHome}>
-          <MarketBrandLogo />
-          <span className="mkBrandWordmark">Seedbank</span>
-        </button>
+        <div className="mkDrawerTabGroup" role="tablist" aria-label="Browser source">
+          <button
+            type="button"
+            role="tab"
+            className="mkDrawerTab"
+            aria-selected={drawerTab === "studio"}
+            onClick={() => setDrawerTab("studio")}
+          >
+            My Studio
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="mkDrawerTab"
+            aria-selected={drawerTab === "seedbank"}
+            onClick={() => setDrawerTab("seedbank")}
+          >
+            Seedbank
+          </button>
+        </div>
         {drawerTarget?.label && <span className="mkTargetPill">Target: {drawerTarget.label}</span>}
         <div className="mkHeaderRight">
-          {auth.authenticated && (
+          {drawerTab === "seedbank" && auth.authenticated && (
             <button type="button" className="mkBtn mkBtnSm mkBtnPrimary" onClick={onOpenPublish}>
               + Publish
             </button>
           )}
-          <button
-            type="button"
-            className="mkBtn mkBtnSm mkBtnGhost"
-            onClick={handleExpand}
-            title="Expand to full-screen Seedbank"
-          >
-            ⤢ Full Screen
-          </button>
+          {drawerTab === "seedbank" && (
+            <button
+              type="button"
+              className="mkBtn mkBtnSm mkBtnGhost"
+              onClick={handleExpand}
+              title="Expand to full-screen Seedbank"
+            >
+              ⤢ Full Screen
+            </button>
+          )}
           <button
             type="button"
             className="mkBtn mkBtnSm"
@@ -185,12 +210,12 @@ export function MarketHeader(props: MarketHeaderProps) {
   if (props.mode === "drawer") {
     return (
       <DrawerHeader
+        drawerTab={props.drawerTab}
         activeSlug={props.activeSlug}
         drawerTarget={props.drawerTarget}
         searchQuery={props.searchQuery}
         isFetching={props.isFetching}
         onSearchChange={props.onSearchChange}
-        onNavigateHome={props.onNavigateHome}
         onOpenPublish={props.onOpenPublish}
       />
     );

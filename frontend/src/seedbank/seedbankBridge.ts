@@ -4,12 +4,17 @@ import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { EffectTarget } from "../library/effectRack";
 
 export type MarketSurface = "studio" | "drawer" | "full";
+export type DrawerTab = "studio" | "seedbank";
+export type StudioUtilityModal = "none" | "pin" | "import";
 
 export interface DrawerTargetContext {
   kind?: ShareDocumentKind;
   label?: string;
   fxTarget?: EffectTarget | null;
   slot?: number | null;
+  padIndex?: number | null;
+  instrumentIndex?: number | null;
+  tab?: DrawerTab;
 }
 
 export interface StudioOpenRequest {
@@ -17,10 +22,14 @@ export interface StudioOpenRequest {
   componentSha256?: string;
   targetKind?: string;
   fxTarget?: EffectTarget | null;
+  padIndex?: number | null;
+  instrumentIndex?: number | null;
 }
 
 export interface MarketBridgeState {
   surface: MarketSurface;
+  drawerTab: DrawerTab;
+  activeModal: StudioUtilityModal;
   studioBooted: boolean;
   drawerTarget: DrawerTargetContext | null;
   targetVersion: number;
@@ -30,6 +39,8 @@ const listeners = new Set<() => void>();
 let marketMounted = false;
 let state: MarketBridgeState = {
   surface: "studio",
+  drawerTab: "seedbank",
+  activeModal: "none",
   studioBooted: false,
   drawerTarget: null,
   targetVersion: 0,
@@ -86,18 +97,37 @@ async function ensureMarketMounted(): Promise<void> {
 export function openMarketDrawer(target?: DrawerTargetContext): void {
   setState({
     surface: "drawer",
+    drawerTab: target?.tab ?? state.drawerTab,
     drawerTarget: target ?? null,
     targetVersion: state.targetVersion + 1,
   });
   void ensureMarketMounted();
 }
 
-export function toggleMarketDrawer(): void {
-  if (state.surface === "drawer") {
+export function setDrawerTab(tab: DrawerTab): void {
+  setState({ drawerTab: tab });
+}
+
+export function openPinVersionModal(): void {
+  setState({ activeModal: "pin" });
+  void ensureMarketMounted();
+}
+
+export function openImportSheet(): void {
+  setState({ activeModal: "import" });
+  void ensureMarketMounted();
+}
+
+export function closeStudioModal(): void {
+  setState({ activeModal: "none" });
+}
+
+export function toggleMarketDrawer(tab?: DrawerTab): void {
+  if (state.surface === "drawer" && (!tab || state.drawerTab === tab)) {
     setState({ surface: "studio", drawerTarget: null });
     return;
   }
-  openMarketDrawer();
+  openMarketDrawer(tab ? { tab } : undefined);
 }
 
 export function openMarketFull(slug?: string): void {
@@ -117,18 +147,23 @@ export function closeMarket(): void {
   void ensureStudioBooted();
 }
 
+function resolveOpenRequest(req: StudioOpenRequest): StudioOpenRequest {
+  const target = state.drawerTarget;
+  return {
+    ...req,
+    fxTarget: req.fxTarget ?? target?.fxTarget ?? null,
+    padIndex: req.padIndex ?? target?.padIndex ?? null,
+    instrumentIndex: req.instrumentIndex ?? target?.instrumentIndex ?? null,
+  };
+}
+
 export async function openItemInStudio(req: StudioOpenRequest): Promise<void> {
-  const activeFxTarget = req.fxTarget ?? state.drawerTarget?.fxTarget ?? null;
-  if (isMarketPath()) {
-    window.history.pushState(null, "", "/");
-  }
+  const payload = resolveOpenRequest(req);
+  if (isMarketPath()) window.history.pushState(null, "", "/");
   setState({ surface: "studio", drawerTarget: null });
   await ensureStudioBooted();
   const shareMod = await import("../editor/shareLink");
-  await shareMod.openCatalogRequestInStudio({
-    ...req,
-    fxTarget: activeFxTarget,
-  });
+  await shareMod.openCatalogRequestInStudio(payload);
 }
 
 export async function readLiveStudioDocument(

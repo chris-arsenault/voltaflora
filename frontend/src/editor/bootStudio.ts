@@ -18,6 +18,8 @@ export function bootStudioApp(): Promise<void> {
     booted = (async () => {
       mountWorkspace();
       await import("./app");
+      const { initStudioWorkspace } = await import("../storage/studioSessionBridge");
+      void initStudioWorkspace();
     })();
   }
   return booted;

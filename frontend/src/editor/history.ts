@@ -11,6 +11,7 @@ import { publisher } from "./playback";
 import { playbackSequence } from "../views/patternStrip";
 import { draw } from "./draw";
 import { recovery } from "../documents/recovery";
+import { scheduleProjectAutosave } from "../storage/studioSessionBridge";
 
 export function snapshot() {
   return JSON.stringify({
@@ -31,6 +32,7 @@ export function restore(value: any) {
 
 export function checkpoint() {
   scratchStore.schedule();
+  scheduleProjectAutosave();
   studioState.undo.push(snapshot());
   if (studioState.undo.length > 65) studioState.undo.shift();
   studioState.redo = [];
@@ -74,6 +76,7 @@ function validateAllRacks(): void {
 
 export function sync() {
   scratchStore.schedule();
+  scheduleProjectAutosave();
   clampActiveInstrument();
   warmBanks();
   validateAllRacks();

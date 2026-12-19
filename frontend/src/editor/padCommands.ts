@@ -1,4 +1,4 @@
-import { fileDesk } from "./files";
+import { openMarketDrawer } from "../seedbank/seedbankBridge";
 import { clampActiveInstrument, selectInstrument, selectRack, folded } from "./selection";
 import { studioState } from "./state";
 import { renderPad } from "./deskController";
@@ -20,15 +20,26 @@ import { isSourceChannel, sourceInstrumentIndex } from "../modules/summer";
 import type { Command } from "./installActions";
 
 function handleLoadMain() {
-  fileDesk("open", "patch", null, true);
+  const slot = clampActiveInstrument();
+  openMarketDrawer({
+    kind: "patch",
+    instrumentIndex: slot,
+    label: instrumentAt(studioState.g, slot).name || `Inst ${slot + 1}`,
+  });
 }
 
 function handleLoadPad({ index }: Command) {
-  fileDesk("open", "patch", index, true);
+  openMarketDrawer({
+    kind: "patch",
+    padIndex: index,
+    label: `Pad ${pad(index + 1)}`,
+  });
 }
 
 function handleLoadFx({ key }: Command) {
-  fileDesk("open", "fx", null, false, parseEffectTarget(key || "A"));
+  const fxTarget = parseEffectTarget(key || "A");
+  const label = fxTarget.kind === "kitBus" ? "Kit Bus FX" : `Send ${fxTarget.bus}`;
+  openMarketDrawer({ kind: "fx", fxTarget, label });
 }
 
 function handleMainRack() {

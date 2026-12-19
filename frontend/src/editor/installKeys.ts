@@ -12,7 +12,7 @@ import { clamp } from "../modules/modules";
 import { percent, routeOverlay } from "../components/modRings";
 import { inspectCable } from "./inspector";
 import { play } from "./playback";
-import { fileDesk } from "./files";
+import { openPinVersionModal } from "../seedbank/seedbankBridge";
 import { openEditor } from "./studioController";
 import { deskKeys } from "../views/desk";
 import { mods } from "./routes";
@@ -141,7 +141,7 @@ export function installKeys() {
       return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      fileDesk("save");
+      openPinVersionModal();
       return;
     }
     if (

@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import type { CatalogItemDetail } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
-import { useMarketBridge } from "./seedbankBridge";
+import { openImportSheet, openPinVersionModal, useMarketBridge } from "./seedbankBridge";
+import { MyStudioPanel } from "./MyStudioPanel";
 import { MarketCard, MarketCardSkeleton } from "./SeedbankCard";
 import { MarketDepartments, MarketSpotlight } from "./SeedbankDepartments";
 import { MarketDetail, MarketDetailSkeleton } from "./SeedbankDetail";
@@ -194,58 +195,40 @@ function MarketMainBody({
   );
 }
 
-export function MarketApp({ mode = "full" }: MarketAppProps) {
-  const bridge = useMarketBridge();
-  const audio = useMarketAudio();
-  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion);
-  const [publishOpen, setPublishOpen] = useState(false);
-
-  const handleSearch = useCallback((q: string) => cat.updateQuery({ q, offset: 0 }), [cat]);
-
-  const handleToggleModule = useCallback(
-    (slug: string) => {
-      const cur = new Set(cat.query.modules ?? []);
-      if (cur.has(slug)) cur.delete(slug);
-      else cur.add(slug);
-      cat.updateQuery({ modules: [...cur], offset: 0 });
-    },
-    [cat]
-  );
-
-  const handleDetailStar = useCallback(() => {
-    if (cat.detail) void cat.handleStarItem(cat.detail.item);
-  }, [cat]);
-
-  const handleOpenPublish = useCallback(() => setPublishOpen(true), []);
-  const handleClosePublish = useCallback(() => setPublishOpen(false), []);
-
-  const handlePublished = useCallback(
-    (created: CatalogItemDetail) => {
-      setPublishOpen(false);
-      cat.bumpReload();
-      cat.openDetail(created.item.slug);
-    },
-    [cat]
-  );
-
-  const handleDeleted = useCallback(() => {
-    cat.bumpReload();
-    cat.navigateHome();
-  }, [cat]);
-
+function DrawerOrMarketContent({
+  mode,
+  isMyStudio,
+  cat,
+  audio,
+  drawerTarget,
+  onToggleModule,
+  onDetailStar,
+  onDeleted,
+}: {
+  mode: "drawer" | "full";
+  isMyStudio: boolean;
+  cat: ReturnType<typeof useMarketCatalog>;
+  audio: MarketAudioController;
+  drawerTarget: ReturnType<typeof useMarketBridge>["drawerTarget"];
+  onToggleModule: (slug: string) => void;
+  onDetailStar: () => void;
+  onDeleted: () => void;
+}) {
+  if (isMyStudio) {
+    return (
+      <main className="mkMain">
+        <MyStudioPanel
+          searchQuery={cat.query.q ?? ""}
+          drawerTarget={drawerTarget}
+          audio={audio}
+          onOpenPin={openPinVersionModal}
+          onOpenImport={openImportSheet}
+        />
+      </main>
+    );
+  }
   return (
-    <div className={mode === "drawer" ? "mkShell mkShell-drawer" : "mkShell mkShell-full"}>
-      <MarketHeader
-        mode={mode}
-        studioBooted={bridge.studioBooted}
-        activeSlug={cat.activeSlug}
-        drawerTarget={bridge.drawerTarget}
-        searchQuery={cat.query.q ?? ""}
-        isFetching={cat.isFetchingList}
-        onSearchChange={handleSearch}
-        onNavigateHome={cat.navigateHome}
-        onOpenPublish={handleOpenPublish}
-      />
+    <>
       {!cat.activeSlug && (
         <MarketDepartments
           mode={mode}
@@ -258,6 +241,70 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
         mode={mode}
         cat={cat}
         audio={audio}
+        onToggleModule={onToggleModule}
+        onDetailStar={onDetailStar}
+        onDeleted={onDeleted}
+      />
+    </>
+  );
+}
+
+export function MarketApp({ mode = "full" }: MarketAppProps) {
+  const bridge = useMarketBridge();
+  const audio = useMarketAudio();
+  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion);
+  const [publishOpen, setPublishOpen] = useState(false);
+
+  const handleSearch = useCallback((q: string) => cat.updateQuery({ q, offset: 0 }), [cat]);
+  const handleToggleModule = useCallback(
+    (slug: string) => {
+      const cur = new Set(cat.query.modules ?? []);
+      if (cur.has(slug)) cur.delete(slug);
+      else cur.add(slug);
+      cat.updateQuery({ modules: [...cur], offset: 0 });
+    },
+    [cat]
+  );
+  const handleDetailStar = useCallback(() => {
+    if (cat.detail) void cat.handleStarItem(cat.detail.item);
+  }, [cat]);
+  const handleOpenPublish = useCallback(() => setPublishOpen(true), []);
+  const handleClosePublish = useCallback(() => setPublishOpen(false), []);
+  const handlePublished = useCallback(
+    (created: CatalogItemDetail) => {
+      setPublishOpen(false);
+      cat.bumpReload();
+      cat.openDetail(created.item.slug);
+    },
+    [cat]
+  );
+  const handleDeleted = useCallback(() => {
+    cat.bumpReload();
+    cat.navigateHome();
+  }, [cat]);
+
+  const isMyStudio = mode === "drawer" && bridge.drawerTab === "studio";
+
+  return (
+    <div className={mode === "drawer" ? "mkShell mkShell-drawer" : "mkShell mkShell-full"}>
+      <MarketHeader
+        mode={mode}
+        drawerTab={bridge.drawerTab}
+        studioBooted={bridge.studioBooted}
+        activeSlug={cat.activeSlug}
+        drawerTarget={bridge.drawerTarget}
+        searchQuery={cat.query.q ?? ""}
+        isFetching={cat.isFetchingList}
+        onSearchChange={handleSearch}
+        onNavigateHome={cat.navigateHome}
+        onOpenPublish={handleOpenPublish}
+      />
+      <DrawerOrMarketContent
+        mode={mode}
+        isMyStudio={isMyStudio}
+        cat={cat}
+        audio={audio}
+        drawerTarget={bridge.drawerTarget}
         onToggleModule={handleToggleModule}
         onDetailStar={handleDetailStar}
         onDeleted={handleDeleted}

@@ -1,6 +1,8 @@
 import { useEffect } from "react";
+import { ImportSheetModal } from "./ImportSheetModal";
+import { PinVersionModal } from "./PinVersionModal";
 import { MarketApp } from "./SeedbankApp";
-import { closeMarket, useMarketBridge } from "./seedbankBridge";
+import { closeMarket, closeStudioModal, useMarketBridge } from "./seedbankBridge";
 
 export function MarketOverlayHost() {
   const bridge = useMarketBridge();
@@ -8,22 +10,28 @@ export function MarketOverlayHost() {
   useEffect(() => {
     if (bridge.surface !== "drawer") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeMarket();
+      if (e.key === "Escape" && bridge.activeModal === "none") closeMarket();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bridge.surface]);
-
-  if (bridge.surface === "studio") return null;
+  }, [bridge.activeModal, bridge.surface]);
 
   const isDrawer = bridge.surface === "drawer";
+  const showOverlay = bridge.surface !== "studio";
+
   return (
-    <div
-      className={isDrawer ? "mkOverlay mkOverlay-drawer" : "mkOverlay mkOverlay-full"}
-      role={isDrawer ? "complementary" : undefined}
-      aria-label={isDrawer ? "Voltaflora Seedbank" : undefined}
-    >
-      <MarketApp mode={isDrawer ? "drawer" : "full"} />
-    </div>
+    <>
+      {showOverlay && (
+        <div
+          className={isDrawer ? "mkOverlay mkOverlay-drawer" : "mkOverlay mkOverlay-full"}
+          role={isDrawer ? "complementary" : undefined}
+          aria-label={isDrawer ? "Voltaflora Studio Browser" : undefined}
+        >
+          <MarketApp mode={isDrawer ? "drawer" : "full"} />
+        </div>
+      )}
+      {bridge.activeModal === "pin" && <PinVersionModal onClose={closeStudioModal} />}
+      {bridge.activeModal === "import" && <ImportSheetModal onClose={closeStudioModal} />}
+    </>
   );
 }

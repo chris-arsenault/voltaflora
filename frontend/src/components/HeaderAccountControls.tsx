@@ -5,12 +5,12 @@ import { toggleMarketDrawer, useMarketBridge } from "../seedbank/seedbankBridge"
 export function HeaderAccountControls() {
   const auth = useCatalogAuth();
   const bridge = useMarketBridge();
-  const drawerOpen = bridge.surface === "drawer";
+  const drawerOpen = bridge.surface === "drawer" && bridge.drawerTab === "seedbank";
 
   const handleMarketClick = useCallback((e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
-    toggleMarketDrawer();
+    toggleMarketDrawer("seedbank");
   }, []);
 
   return (

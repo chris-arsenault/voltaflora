@@ -2307,3 +2307,264 @@ a.mkBtnLg {
     justify-content: flex-end;
   }
 }
+
+/* ============================================================================
+   Unified Browser Switcher, My Studio Panel, Versions & Import Sheet
+   ============================================================================ */
+
+.mkDrawerTabGroup {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--mk-border-strong);
+  background: rgba(7, 10, 11, 0.8);
+  gap: 2px;
+}
+
+.mkDrawerTab {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mk-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mkDrawerTab[aria-selected="true"] {
+  background: rgba(137, 223, 191, 0.18);
+  color: #e6fff4;
+}
+
+.mkStudioPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.mkStudioToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mkStudioSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mkStudioSectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mkStudioSectionHead h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--mk-text);
+}
+
+.mkCutFilterRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mkLocalList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mkLocalCard {
+  border-radius: 11px;
+  border: 1px solid var(--mk-border);
+  background: rgba(20, 26, 27, 0.88);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mkLocalCard.is-active {
+  border-color: rgba(137, 223, 191, 0.45);
+  background: rgba(22, 33, 30, 0.9);
+}
+
+.mkLocalRow,
+.mkVerRow,
+.mkPartRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mkLocalInfo,
+.mkVerMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mkLocalTitleLine,
+.mkVerTop {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mkLocalTitleLine strong,
+.mkVerTop strong {
+  font-size: 13px;
+  color: var(--mk-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mkVerSummary {
+  font-size: 11.5px;
+  color: var(--mk-muted);
+}
+
+.mkActivePill,
+.mkPinCount {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.mkActivePill {
+  background: rgba(137, 223, 191, 0.18);
+  color: var(--mk-mint);
+}
+
+.mkPinCount {
+  background: rgba(255, 184, 132, 0.14);
+  color: var(--mk-amber);
+}
+
+.mkLocalActions,
+.mkVerActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mkVerPlay {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.mkVerPanel,
+.mkPartsList {
+  padding-top: 8px;
+  border-top: 1px solid var(--mk-border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mkVerSectionHead {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mk-dim);
+}
+
+.mkVerList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mkVerEmpty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mk-muted);
+}
+
+.mkAutoSection {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.mkPinModal {
+  max-width: 440px;
+}
+
+.mkPinSub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mk-muted);
+}
+
+.mkImportModal {
+  max-width: 640px;
+}
+
+.mkImportFileRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--mk-muted);
+  flex-wrap: wrap;
+}
+
+.mkImportPreviewBox {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--mk-border-strong);
+  background: rgba(11, 15, 16, 0.72);
+}
+
+.mkImportPreviewHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mkImportStage {
+  height: 196px;
+}
+
+.mkImportExtractRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mk-border);
+}
+
+.mkImportExtractRow small {
+  color: var(--mk-muted);
+  font-size: 11.5px;
+}
+
+.mkImportPartPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
