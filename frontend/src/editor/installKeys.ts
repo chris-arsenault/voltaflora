@@ -134,7 +134,11 @@ export function installKeys() {
       }
       return;
     }
-    if (dlg.open || ["INPUT", "SELECT"].includes((e.target as HTMLInputElement).tagName)) return;
+    if (
+      dlg.open ||
+      ["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLInputElement).tagName)
+    )
+      return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       fileDesk("save");

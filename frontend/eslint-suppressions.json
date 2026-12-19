@@ -897,9 +897,6 @@
     "sonarjs/cognitive-complexity": {
       "count": 1
     },
-    "sonarjs/no-nested-conditional": {
-      "count": 3
-    },
     "sonarjs/no-unused-vars": {
       "count": 55
     }
@@ -988,7 +985,7 @@
   },
   "src/modules/synthesis.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 11
+      "count": 10
     },
     "complexity": {
       "count": 3
@@ -1000,7 +997,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 4
+      "count": 1
     }
   },
   "src/modules/terrain.ts": {
@@ -1015,14 +1012,8 @@
     "complexity": {
       "count": 1
     },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
     "sonarjs/no-nested-assignment": {
       "count": 2
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 3
     }
   },
   "src/samples/sampleBanks.ts": {

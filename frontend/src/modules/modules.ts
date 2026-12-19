@@ -53,11 +53,23 @@ function selector(key: string, domain: string, accepted: any, fallback: any) {
 }
 import { bodies } from "./bodies";
 import { harmonics } from "./harmonics";
+import { patchUtilities } from "./patchUtilities";
+import { analogGlueModules } from "./analogGlue";
+import { guitarFxModules } from "./guitarFx";
+import { modFxModules } from "./modFx";
+import { studioFxModules } from "./studioFx";
+import { digitalFxModules } from "./digitalFx";
 const definitions: Record<string, any> = {
   ...bodies,
   ...harmonics,
   ...rackInstruments,
   ...percussion,
+  ...patchUtilities,
+  ...analogGlueModules,
+  ...guitarFxModules,
+  ...modFxModules,
+  ...studioFxModules,
+  ...digitalFxModules,
   pitchselect: selector("Pitch", "pitch", note, 48),
   gateselect: selector("Gate", "gate", gate, 0),
   cvselect: selector("CV", "cv", ["cv", "velocity"], 1),
@@ -134,11 +146,12 @@ const definitions: Record<string, any> = {
     ...define(
       "Filter",
       1,
-      { In: sig, CV: sig },
+      { In: sig, CV: sig, Pitch: note },
       { Out: "audio", High: "audio", Band: "audio", Notch: "audio" },
       { ...filterParams, Amount: u(0.68) },
       filterDescription
     ),
+    defaults: { Pitch: 60 },
     render: filterPlot,
   },
   delay: define(

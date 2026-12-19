@@ -57,7 +57,7 @@
  #transport .swingPop{position:fixed;top:128px;right:8px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 142px);overflow:auto}
  #transport .inlineName{max-width:132px}
  #transport .inlineName input{font-size:16px}
- body>main{min-width:0;padding-inline:5px}
+ body>main,#studioRoot>main{min-width:0;padding-inline:5px}
  #board{margin-top:2px}
  #board #rack{padding:0 9px 8px 0;min-width:0}
  #jumpTo{display:block;flex:1;max-width:none;min-width:0;font:13px system-ui;color:#a9ebce;background:#182421;height:34px}
@@ -206,8 +206,8 @@
  .prPatterns .seqTools>button svg{display:block}
 }
 @media(max-height:520px) and (max-width:960px){
- body>main .sketchDesk .prPatterns{position:relative;bottom:auto}
- body>main .piano .prEditor{min-height:245px}
+ body>main .sketchDesk .prPatterns,#studioRoot>main .sketchDesk .prPatterns{position:relative;bottom:auto}
+ body>main .piano .prEditor,#studioRoot>main .piano .prEditor{min-height:245px}
  .foot{min-height:30px;padding:0}
  footer:has(#scratch){max-height:47dvh}
  #scratch{max-height:none}

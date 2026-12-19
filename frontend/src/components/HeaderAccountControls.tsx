@@ -1,19 +1,28 @@
+import { useCallback, type MouseEvent } from "react";
 import { useCatalogAuth } from "../catalog/auth";
-import { getCatalogConfig } from "../catalog/config";
+import { toggleMarketDrawer, useMarketBridge } from "../market/marketBridge";
 
 export function HeaderAccountControls() {
   const auth = useCatalogAuth();
-  const marketUrl = getCatalogConfig().marketBaseUrl || "https://market.voltaflora.ahara.io";
+  const bridge = useMarketBridge();
+  const drawerOpen = bridge.surface === "drawer";
+
+  const handleMarketClick = useCallback((e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    toggleMarketDrawer();
+  }, []);
+
   return (
     <div className="headerCatalogNav">
       <a
-        className="marketNavLink"
-        href={marketUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        title="Browse shared projects, patches, effects, kits and sequences"
+        className={drawerOpen ? "marketNavLink active" : "marketNavLink"}
+        href="/market"
+        aria-current={drawerOpen ? "page" : undefined}
+        onClick={handleMarketClick}
+        title="Open Soundware Marketplace drawer (Ctrl/⌘+Click for full tab)"
       >
-        Marketplace ↗
+        Marketplace
       </a>
       {auth.configured && (
         <span className="authChip">

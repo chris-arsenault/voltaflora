@@ -1,9 +1,14 @@
-import { useCallback, type ChangeEvent } from "react";
+import { useCallback, type ChangeEvent, type MouseEvent } from "react";
 import { startSignIn, startSignOut, useCatalogAuth } from "../catalog/auth";
-import { getCatalogConfig } from "../catalog/config";
+import { closeMarket, openMarketFull, type DrawerTargetContext } from "./marketBridge";
 
 export interface MarketHeaderProps {
+  mode: "drawer" | "full";
+  studioBooted: boolean;
+  activeSlug: string | null;
+  drawerTarget: DrawerTargetContext | null;
   searchQuery: string;
+  isFetching?: boolean;
   onSearchChange: (next: string) => void;
   onNavigateHome: () => void;
   onOpenPublish: () => void;
@@ -28,11 +33,73 @@ function MarketBrandLogo() {
   );
 }
 
-function MarketHeaderActions({ onOpenPublish }: { onOpenPublish: () => void }) {
+function SearchIcon() {
+  return (
+    <svg className="mkSearchIcon" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="6.8" />
+      <path d="M15.8 15.8L21 21" />
+    </svg>
+  );
+}
+
+function MarketSearchInput({
+  searchQuery,
+  isFetching,
+  onSearchChange,
+}: {
+  searchQuery: string;
+  isFetching: boolean;
+  onSearchChange: (next: string) => void;
+}) {
+  const handleInput = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => onSearchChange(e.target.value),
+    [onSearchChange]
+  );
+  const handleClear = useCallback(() => onSearchChange(""), [onSearchChange]);
+
+  return (
+    <div className="mkSearchWrap">
+      <SearchIcon />
+      <input
+        type="search"
+        className="mkSearchInput"
+        aria-label="Search catalog"
+        placeholder="Search patches, sessions, effects, kits, modules, or tags…"
+        value={searchQuery}
+        onChange={handleInput}
+      />
+      <span className="mkSearchTail">
+        {isFetching && <span className="mkInlineSpinner" aria-hidden="true" />}
+        {searchQuery && (
+          <button
+            type="button"
+            className="mkSearchClear"
+            aria-label="Clear search"
+            onClick={handleClear}
+          >
+            ×
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function FullHeaderActions({
+  studioBooted,
+  onOpenPublish,
+}: {
+  studioBooted: boolean;
+  onOpenPublish: () => void;
+}) {
   const auth = useCatalogAuth();
-  const synthUrl = getCatalogConfig().synthBaseUrl || "https://voltaflora.ahara.io";
   const handleSignIn = useCallback(() => void startSignIn(), []);
   const handleSignOut = useCallback(() => void startSignOut(), []);
+  const handleOpenStudio = useCallback((e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    closeMarket();
+  }, []);
 
   return (
     <div className="mkHeaderRight">
@@ -41,8 +108,8 @@ function MarketHeaderActions({ onOpenPublish }: { onOpenPublish: () => void }) {
           + Publish
         </button>
       )}
-      <a className="mkBtn" href={synthUrl}>
-        Open Voltaflora ↗
+      <a className="mkBtn mkBtnGhost" href="/" onClick={handleOpenStudio}>
+        {studioBooted ? "← Back to Studio" : "Open Voltaflora ↗"}
       </a>
       {auth.configured && !auth.authenticated && (
         <button type="button" className="mkBtn mkBtnPrimary" onClick={handleSignIn}>
@@ -50,48 +117,103 @@ function MarketHeaderActions({ onOpenPublish }: { onOpenPublish: () => void }) {
         </button>
       )}
       {auth.configured && auth.authenticated && (
-        <>
+        <div className="mkAccountCluster">
           <span className="mkUserHandle">@{auth.handle}</span>
-          <button type="button" className="mkBtn" onClick={handleSignOut}>
+          <button type="button" className="mkBtn mkBtnSm" onClick={handleSignOut}>
             Sign out
           </button>
-        </>
+        </div>
       )}
     </div>
   );
 }
 
-export function MarketHeader({
+function DrawerHeader({
+  activeSlug,
+  drawerTarget,
   searchQuery,
+  isFetching,
   onSearchChange,
   onNavigateHome,
   onOpenPublish,
-}: MarketHeaderProps) {
-  const handleInput = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => onSearchChange(e.target.value),
-    [onSearchChange]
+}: Omit<MarketHeaderProps, "mode" | "studioBooted">) {
+  const auth = useCatalogAuth();
+  const handleExpand = useCallback(() => openMarketFull(activeSlug ?? undefined), [activeSlug]);
+
+  return (
+    <header className="mkHeader mkDrawerHeader">
+      <div className="mkDrawerTopRow">
+        <button type="button" className="mkBrand" onClick={onNavigateHome}>
+          <MarketBrandLogo />
+          <span className="mkBrandWordmark">Marketplace</span>
+        </button>
+        {drawerTarget?.label && <span className="mkTargetPill">Target: {drawerTarget.label}</span>}
+        <div className="mkHeaderRight">
+          {auth.authenticated && (
+            <button type="button" className="mkBtn mkBtnSm mkBtnPrimary" onClick={onOpenPublish}>
+              + Publish
+            </button>
+          )}
+          <button
+            type="button"
+            className="mkBtn mkBtnSm mkBtnGhost"
+            onClick={handleExpand}
+            title="Expand to full-screen Marketplace"
+          >
+            ⤢ Full Screen
+          </button>
+          <button
+            type="button"
+            className="mkBtn mkBtnSm"
+            aria-label="Close Marketplace drawer"
+            onClick={closeMarket}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      <MarketSearchInput
+        searchQuery={searchQuery}
+        isFetching={Boolean(isFetching)}
+        onSearchChange={onSearchChange}
+      />
+    </header>
   );
+}
+
+export function MarketHeader(props: MarketHeaderProps) {
+  if (props.mode === "drawer") {
+    return (
+      <DrawerHeader
+        activeSlug={props.activeSlug}
+        drawerTarget={props.drawerTarget}
+        searchQuery={props.searchQuery}
+        isFetching={props.isFetching}
+        onSearchChange={props.onSearchChange}
+        onNavigateHome={props.onNavigateHome}
+        onOpenPublish={props.onOpenPublish}
+      />
+    );
+  }
 
   return (
     <header className="mkHeader">
-      <button type="button" className="mkBrand" onClick={onNavigateHome}>
-        <MarketBrandLogo />
-        <span>Voltaflora</span>
-        <span className="mkBrandBadge">Catalog</span>
-      </button>
+      <div className="mkHeaderInner">
+        <button type="button" className="mkBrand" onClick={props.onNavigateHome}>
+          <MarketBrandLogo />
+          <span className="mkBrandWordmark">Voltaflora</span>
+          <span className="mkBrandDivider" aria-hidden="true" />
+          <span className="mkBrandSub">Marketplace</span>
+        </button>
 
-      <div className="mkSearchWrap">
-        <input
-          type="search"
-          className="mkSearchInput"
-          aria-label="Search catalog"
-          placeholder="Search patches, projects, effects, kits, modules, or tags…"
-          value={searchQuery}
-          onChange={handleInput}
+        <MarketSearchInput
+          searchQuery={props.searchQuery}
+          isFetching={Boolean(props.isFetching)}
+          onSearchChange={props.onSearchChange}
         />
-      </div>
 
-      <MarketHeaderActions onOpenPublish={onOpenPublish} />
+        <FullHeaderActions studioBooted={props.studioBooted} onOpenPublish={props.onOpenPublish} />
+      </div>
     </header>
   );
 }

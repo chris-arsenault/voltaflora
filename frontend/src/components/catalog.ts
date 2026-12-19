@@ -3,14 +3,15 @@ export const categories = {
   "Sound sources": "osc complex noise terrain mycelium excite distortion vector additive formant",
   Resonators: "string cavity membrane exciter resonator",
   "Samples & drums": "sampler kick snare metal",
-  "Tone & dynamics": "filter stereofilter fold vca",
-  Effects: "reverb chorus phaser syncdelay echo delay",
+  "Tone & dynamics": "filter stereofilter lpg fold drive amp eq compressor vca",
+  Effects:
+    "reverb convolver chorus ensemble flanger phaser tremolo rotary wah pitchshift ringmod tape bitcrush trancegate stutter syncdelay echo delay",
   Modulation: "env slope lfo mseg macro chaos stochastic hold slew map",
   Sequencing: "stepseq cvseq cartesian arp seqswitch allocator",
   "Timing & gates": "busclock divider eu turing bernoulli edge triggermerge cmp gateselect",
   "Notes & pitch": "clip quant pitchselect p2cv freq hzpitch event eventmap unpack chordread",
   Voices: "spread voicecount collect stereosum voicesum voiceselect voicereduce gatereduce",
-  "Mix & routing": "mix stereo split out cvselect unitdelay",
+  "Mix & routing": "bus mix stereo split out cvselect unitdelay notes",
   Analysis: "scope buffer spectrum band",
 };
 export function picker(

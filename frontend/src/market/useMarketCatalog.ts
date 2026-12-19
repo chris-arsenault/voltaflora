@@ -7,7 +7,19 @@ import type {
   CatalogItemSummary,
   CatalogQuery,
 } from "../catalog/types";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import {
+  defaultCatalogQuery,
+  isUnfilteredRootQuery,
+  pickSpotlightItems,
+  readCatalogQueryFromLocation,
+  syncCatalogBrowseUrl,
+} from "./format";
+import {
+  marketItemPath,
+  marketRootPath,
+  readMarketRouteSlug,
+  type DrawerTargetContext,
+} from "./marketBridge";
 import type { MarketAudioController } from "./useMarketAudio";
 
 const EMPTY_FACETS: CatalogFacets = {
@@ -17,94 +29,96 @@ const EMPTY_FACETS: CatalogFacets = {
   tags: [],
 };
 
-function readRouteSlug(pathname = window.location.pathname): string | null {
-  const prefix = "/items/";
-  if (!pathname.startsWith(prefix)) return null;
-  let slug = decodeURIComponent(pathname.slice(prefix.length));
-  while (slug.endsWith("/")) slug = slug.slice(0, -1);
-  return slug || null;
-}
-
-function readQueryFromLocation(): CatalogQuery {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    q: params.get("q") ?? "",
-    kind: (params.get("kind") as ShareDocumentKind | "all" | null) ?? "all",
-    category: params.get("category") ?? undefined,
-    tag: params.get("tag") ?? undefined,
-    modules: params.getAll("module").filter(Boolean),
-    scope: (params.get("scope") as CatalogQuery["scope"]) ?? "all",
-    sort: (params.get("sort") as CatalogQuery["sort"]) ?? "featured",
-    limit: 60,
-    offset: 0,
-  };
-}
-
-function putOptionalParam(params: URLSearchParams, key: string, value?: string): void {
-  const clean = value?.trim();
-  if (clean) params.set(key, clean);
-}
-
-function syncBrowseUrl(query: CatalogQuery): void {
-  const params = new URLSearchParams();
-  putOptionalParam(params, "q", query.q);
-  if (query.kind && query.kind !== "all") params.set("kind", query.kind);
-  putOptionalParam(params, "category", query.category);
-  putOptionalParam(params, "tag", query.tag);
-  for (const m of query.modules ?? []) params.append("module", m);
-  if (query.scope && query.scope !== "all") params.set("scope", query.scope);
-  if (query.sort && query.sort !== "featured") params.set("sort", query.sort);
-  const qs = params.toString();
-  window.history.replaceState(null, "", qs ? `/?${qs}` : "/");
-}
-
-function useCatalogDataEffects(params: {
+interface BrowseEffectState {
+  mode: "drawer" | "full";
   activeSlug: string | null;
   query: CatalogQuery;
   authenticated: boolean;
   reloadNonce: number;
   setItems: (items: CatalogItemSummary[]) => void;
+  setSpotlight: React.Dispatch<React.SetStateAction<CatalogItemSummary[]>>;
   setTotal: (total: number) => void;
   setFacets: (facets: CatalogFacets) => void;
-  setDetail: (detail: CatalogItemDetail | null) => void;
+  setIsInitialLoading: (v: boolean) => void;
+  setIsFetchingList: (v: boolean) => void;
   setErrorText: (msg: string) => void;
-}) {
+}
+
+function useBrowseListEffect(s: BrowseEffectState) {
   const {
+    mode,
     activeSlug,
     query,
     authenticated,
     reloadNonce,
     setItems,
+    setSpotlight,
     setTotal,
     setFacets,
-    setDetail,
+    setIsInitialLoading,
+    setIsFetchingList,
     setErrorText,
-  } = params;
+  } = s;
 
   useEffect(() => {
     if (activeSlug) return;
     let cancelled = false;
-    syncBrowseUrl(query);
+    if (mode === "full") syncCatalogBrowseUrl(query);
+    setIsFetchingList(true);
     void listCatalogItems(query)
       .then((res) => {
         if (cancelled) return;
         setItems(res.items);
         setTotal(res.total);
         setFacets(res.facets);
+        if (isUnfilteredRootQuery(query)) {
+          setSpotlight(pickSpotlightItems(res.items));
+        }
         setErrorText("");
       })
       .catch((err: unknown) => {
         if (!cancelled)
           setErrorText(err instanceof Error ? err.message : "Could not load catalog.");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsFetchingList(false);
+          setIsInitialLoading(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [activeSlug, authenticated, query, reloadNonce, setErrorText, setFacets, setItems, setTotal]);
+  }, [
+    activeSlug,
+    authenticated,
+    mode,
+    query,
+    reloadNonce,
+    setErrorText,
+    setFacets,
+    setIsFetchingList,
+    setIsInitialLoading,
+    setItems,
+    setSpotlight,
+    setTotal,
+  ]);
+}
 
+function useDetailLoadEffect(
+  activeSlug: string | null,
+  authenticated: boolean,
+  setDetail: (detail: CatalogItemDetail | null) => void,
+  setIsDetailLoading: (v: boolean) => void,
+  setErrorText: (msg: string) => void
+) {
   useEffect(() => {
-    if (!activeSlug) return;
+    if (!activeSlug) {
+      setIsDetailLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsDetailLoading(true);
     void getCatalogItemDetail(activeSlug)
       .then((res) => {
         if (!cancelled) {
@@ -115,34 +129,60 @@ function useCatalogDataEffects(params: {
       .catch((err: unknown) => {
         if (!cancelled)
           setErrorText(err instanceof Error ? err.message : "Catalog item not found.");
+      })
+      .finally(() => {
+        if (!cancelled) setIsDetailLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [activeSlug, authenticated, setDetail, setErrorText]);
+  }, [activeSlug, authenticated, setDetail, setErrorText, setIsDetailLoading]);
 }
 
 function usePopStateSync(
+  mode: "drawer" | "full",
   setActiveSlug: (slug: string | null) => void,
   setDetail: (detail: CatalogItemDetail | null) => void,
   setQuery: (q: CatalogQuery) => void
 ) {
   useEffect(() => {
+    if (mode !== "full") return;
     const onPop = () => {
-      const nextSlug = readRouteSlug();
+      const nextSlug = readMarketRouteSlug();
       setActiveSlug(nextSlug);
       if (!nextSlug) setDetail(null);
-      setQuery(readQueryFromLocation());
+      setQuery(readCatalogQueryFromLocation());
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [setActiveSlug, setDetail, setQuery]);
+  }, [mode, setActiveSlug, setDetail, setQuery]);
+}
+
+function useDrawerTargetEffect(
+  drawerTarget: DrawerTargetContext | null,
+  targetVersion: number,
+  setActiveSlug: (slug: string | null) => void,
+  setDetail: (detail: CatalogItemDetail | null) => void,
+  setQuery: React.Dispatch<React.SetStateAction<CatalogQuery>>
+) {
+  useEffect(() => {
+    if (!drawerTarget?.kind) return;
+    setActiveSlug(null);
+    setDetail(null);
+    setQuery((prev) => ({
+      ...prev,
+      kind: drawerTarget.kind,
+      category: undefined,
+      offset: 0,
+    }));
+  }, [drawerTarget?.kind, setActiveSlug, setDetail, setQuery, targetVersion]);
 }
 
 function useStarCatalogItem(
   authenticated: boolean,
   configured: boolean,
   setItems: React.Dispatch<React.SetStateAction<CatalogItemSummary[]>>,
+  setSpotlight: React.Dispatch<React.SetStateAction<CatalogItemSummary[]>>,
   setDetail: React.Dispatch<React.SetStateAction<CatalogItemDetail | null>>
 ) {
   return useCallback(
@@ -152,95 +192,167 @@ function useStarCatalogItem(
         return;
       }
       const res = await setCatalogItemStar(target.id, !target.starred);
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === target.id ? { ...i, starred: res.starred, starCount: res.starCount } : i
-        )
-      );
+      const patchItem = (i: CatalogItemSummary) =>
+        i.id === target.id ? { ...i, starred: res.starred, starCount: res.starCount } : i;
+      setItems((prev) => prev.map(patchItem));
+      setSpotlight((prev) => prev.map(patchItem));
       setDetail((prev) =>
-        prev && prev.item.id === target.id
-          ? { ...prev, item: { ...prev.item, starred: res.starred, starCount: res.starCount } }
-          : prev
+        prev && prev.item.id === target.id ? { ...prev, item: patchItem(prev.item) } : prev
       );
     },
-    [authenticated, configured, setDetail, setItems]
+    [authenticated, configured, setDetail, setItems, setSpotlight]
   );
 }
 
-export function useMarketCatalog(audio: MarketAudioController) {
-  const auth = useCatalogAuth();
-  const [activeSlug, setActiveSlug] = useState<string | null>(() => readRouteSlug());
-  const [query, setQuery] = useState<CatalogQuery>(() => readQueryFromLocation());
-  const [items, setItems] = useState<CatalogItemSummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [facets, setFacets] = useState<CatalogFacets>(EMPTY_FACETS);
-  const [detail, setDetail] = useState<CatalogItemDetail | null>(null);
-  const [errorText, setErrorText] = useState("");
-  const [reloadNonce, setReloadNonce] = useState(0);
-
-  usePopStateSync(setActiveSlug, setDetail, setQuery);
-  useCatalogDataEffects({
+function useCatalogNavActions(params: {
+  mode: "drawer" | "full";
+  audio: MarketAudioController;
+  activeSlug: string | null;
+  setActiveSlug: (slug: string | null) => void;
+  setDetail: (detail: CatalogItemDetail | null) => void;
+  setIsDetailLoading: (v: boolean) => void;
+  setErrorText: (msg: string) => void;
+  setQuery: React.Dispatch<React.SetStateAction<CatalogQuery>>;
+}) {
+  const {
+    mode,
+    audio,
     activeSlug,
-    query,
-    authenticated: auth.authenticated,
-    reloadNonce,
-    setItems,
-    setTotal,
-    setFacets,
+    setActiveSlug,
     setDetail,
+    setIsDetailLoading,
     setErrorText,
-  });
+    setQuery,
+  } = params;
 
   const navigateHome = useCallback(() => {
     audio.stop();
-    window.history.pushState(null, "", "/");
+    if (mode === "full") window.history.pushState(null, "", marketRootPath());
+    setErrorText("");
     setActiveSlug(null);
     setDetail(null);
-  }, [audio]);
+  }, [audio, mode, setActiveSlug, setDetail, setErrorText]);
 
   const openDetail = useCallback(
     (slug: string) => {
       audio.stop();
-      window.history.pushState(null, "", `/items/${encodeURIComponent(slug)}`);
+      if (mode === "full") window.history.pushState(null, "", marketItemPath(slug));
+      setErrorText("");
       setDetail(null);
+      setIsDetailLoading(true);
       setActiveSlug(slug);
-      window.scrollTo(0, 0);
     },
-    [audio]
+    [audio, mode, setActiveSlug, setDetail, setErrorText, setIsDetailLoading]
   );
 
   const updateQuery = useCallback(
     (patch: Partial<CatalogQuery>) => {
       if (activeSlug) {
-        window.history.pushState(null, "", "/");
+        if (mode === "full") window.history.pushState(null, "", marketRootPath());
+        setErrorText("");
         setActiveSlug(null);
         setDetail(null);
       }
       setQuery((prev) => ({ ...prev, ...patch }));
     },
-    [activeSlug]
+    [activeSlug, mode, setActiveSlug, setDetail, setErrorText, setQuery]
   );
 
+  return { navigateHome, openDetail, updateQuery };
+}
+
+function useCatalogState(isFull: boolean) {
+  const [activeSlug, setActiveSlug] = useState<string | null>(() =>
+    isFull ? readMarketRouteSlug() : null
+  );
+  const [query, setQuery] = useState<CatalogQuery>(() =>
+    isFull ? readCatalogQueryFromLocation() : defaultCatalogQuery()
+  );
+  const [items, setItems] = useState<CatalogItemSummary[]>([]);
+  const [spotlight, setSpotlight] = useState<CatalogItemSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [facets, setFacets] = useState<CatalogFacets>(EMPTY_FACETS);
+  const [detail, setDetail] = useState<CatalogItemDetail | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState(() => !activeSlug);
+  const [isFetchingList, setIsFetchingList] = useState(false);
+  const [isDetailLoading, setIsDetailLoading] = useState(() => Boolean(activeSlug));
+  const [errorText, setErrorText] = useState("");
+  const [reloadNonce, setReloadNonce] = useState(0);
+  return {
+    activeSlug,
+    setActiveSlug,
+    query,
+    setQuery,
+    items,
+    setItems,
+    spotlight,
+    setSpotlight,
+    total,
+    setTotal,
+    facets,
+    setFacets,
+    detail,
+    setDetail,
+    isInitialLoading,
+    setIsInitialLoading,
+    isFetchingList,
+    setIsFetchingList,
+    isDetailLoading,
+    setIsDetailLoading,
+    errorText,
+    setErrorText,
+    reloadNonce,
+    setReloadNonce,
+  };
+}
+
+export function useMarketCatalog(
+  audio: MarketAudioController,
+  mode: "drawer" | "full",
+  drawerTarget: DrawerTargetContext | null,
+  targetVersion: number
+) {
+  const auth = useCatalogAuth();
+  const isFull = mode === "full";
+  const st = useCatalogState(isFull);
+
+  usePopStateSync(mode, st.setActiveSlug, st.setDetail, st.setQuery);
+  useDrawerTargetEffect(drawerTarget, targetVersion, st.setActiveSlug, st.setDetail, st.setQuery);
+  useBrowseListEffect({ mode, authenticated: auth.authenticated, ...st });
+  useDetailLoadEffect(
+    st.activeSlug,
+    auth.authenticated,
+    st.setDetail,
+    st.setIsDetailLoading,
+    st.setErrorText
+  );
+  const nav = useCatalogNavActions({ mode, audio, ...st });
   const handleStarItem = useStarCatalogItem(
     auth.authenticated,
     auth.configured,
-    setItems,
-    setDetail
+    st.setItems,
+    st.setSpotlight,
+    st.setDetail
   );
-  const bumpReload = useCallback(() => setReloadNonce((n) => n + 1), []);
+  const bumpReload = useCallback(() => st.setReloadNonce((n) => n + 1), [st]);
+  const showSpotlight =
+    isFull && !st.activeSlug && isUnfilteredRootQuery(st.query) && st.spotlight.length > 0;
 
   return {
-    activeSlug,
-    query,
-    items,
-    total,
-    facets,
-    detail,
-    errorText,
-    setDetail,
-    navigateHome,
-    openDetail,
-    updateQuery,
+    activeSlug: st.activeSlug,
+    query: st.query,
+    items: st.items,
+    spotlight: st.spotlight,
+    showSpotlight,
+    total: st.total,
+    facets: st.facets,
+    detail: st.detail,
+    isInitialLoading: st.isInitialLoading,
+    isFetchingList: st.isFetchingList,
+    isDetailLoading: st.isDetailLoading,
+    errorText: st.errorText,
+    setDetail: st.setDetail,
+    ...nav,
     handleStarItem,
     bumpReload,
   };

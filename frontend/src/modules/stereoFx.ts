@@ -48,12 +48,12 @@ function effect(
     tailGap,
     inputs: { In: ["audio", "stereo"] },
     outputs: { Out: "stereo" },
-    prepare({ s, r, o, p, sr, host }: KernelContext) {
+    prepare({ s, r, o, p, sr, host, n }: KernelContext) {
       const stereo = r.In.contract?.domain === "stereo",
         input = r.In,
         out = o.Out;
       const wet = { l: 0, r: 0 };
-      const process = build(s, p, sr, host, wet);
+      const process = build(s, p, sr, host, wet, n);
       return () => {
         const l = stereo ? (input.l ?? 0) : input.v,
           r = stereo ? (input.r ?? 0) : input.v;

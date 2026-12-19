@@ -27,14 +27,15 @@ export function getCatalogConfig() {
   const runtime = typeof window === "undefined" ? undefined : window.__APP_CONFIG__;
   const env = import.meta.env as Record<string, string | undefined>;
   const origin = typeof window === "undefined" ? "http://localhost:5173" : window.location.origin;
+  const synthBaseUrl = pickStr(runtime?.synthBaseUrl, env.VITE_SYNTH_BASE_URL, clean(origin));
 
   return {
     apiBaseUrl: pickStr(runtime?.apiBaseUrl, env.VITE_API_BASE_URL),
-    synthBaseUrl: pickStr(runtime?.synthBaseUrl, env.VITE_SYNTH_BASE_URL, clean(origin)),
+    synthBaseUrl,
     marketBaseUrl: pickStr(
       runtime?.marketBaseUrl,
       env.VITE_MARKET_BASE_URL,
-      "https://market.voltaflora.ahara.io"
+      `${synthBaseUrl}/market`
     ),
     authIssuer: pickStr(runtime?.authIssuer, env.VITE_AUTH_ISSUER),
     authDomain: pickStr(runtime?.authDomain, env.VITE_AUTH_DOMAIN),

@@ -9,6 +9,7 @@ import { btn, main, bevel, pad, $ } from "./dom";
 import { writing } from "../views/automationUi";
 import { signalRow, kitRack } from "./kitPanel";
 import { bindSequences } from "../views/sequencingUi";
+import { bindNoteAndBusInputs } from "./rackCards";
 import { update, checkpoint, sync } from "./history";
 import { xy } from "./patchActions";
 import { paint } from "./animation";
@@ -189,6 +190,7 @@ export function rack() {
   $("#board").prepend(nav);
   $("#rack").classList.toggle("scrollOnly", studioState.rackScroll);
   bindSequences(main, node, update, checkpoint, sync);
+  bindNoteAndBusInputs(main);
   for (const el of main.querySelectorAll(".bodySource canvas[data-display]")) {
     const n = node(el.dataset.display!);
     if (!["additive", "vector", "string", "membrane", "cavity"].includes(n.t)) continue;

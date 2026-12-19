@@ -156,6 +156,8 @@ function toneDefaults(n: ModuleNode) {
   for (const k of extra) if (!Object.hasOwn(n.p, k)) n.p[k] = defaults[k];
 }
 import { validateSequence } from "../sequencing/sequencing";
+import { validAnalogConfig } from "../modules/analog";
+import { syncBusParams, validBusLanes, validNotesNode } from "../modules/patchUtilities";
 function checkModule(n: ModuleNode) {
   toneDefaults(n);
   const assert = (v: any) => {
@@ -164,7 +166,13 @@ function checkModule(n: ModuleNode) {
   if (n.rackSlot !== undefined)
     assert(Number.isInteger(n.rackSlot) && n.rackSlot >= 0 && n.rackSlot <= 128);
   if (n.bypass !== undefined) assert(canBypass(n.t) && typeof n.bypass === "boolean");
+  if (n.analog !== undefined) assert(validAnalogConfig(n.analog, n.t));
   for (const [k, v] of Object.entries<any>(initial(n.t))) n[k] ??= v;
+  if (n.t === "notes") assert(validNotesNode(n));
+  if (n.t === "bus") {
+    assert(validBusLanes(n.lanes));
+    syncBusParams(n);
+  }
   validateSequence(n);
   if (n.t === "additive")
     assert(

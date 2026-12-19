@@ -112,6 +112,25 @@ export const MODULE_TYPES = [
   "instout",
   "fxin",
   "fxout",
+  "notes",
+  "bus",
+  "lpg",
+  "ensemble",
+  "tape",
+  "drive",
+  "amp",
+  "wah",
+  "flanger",
+  "tremolo",
+  "rotary",
+  "convolver",
+  "compressor",
+  "eq",
+  "pitchshift",
+  "ringmod",
+  "bitcrush",
+  "trancegate",
+  "stutter",
 ] as const;
 
 // Append-only v1 bundled sample bank table.
@@ -234,6 +253,10 @@ export const NODE_OPTION_KEYS = [
   "tune",
   "tuning",
   "west",
+  "analog",
+  "text",
+  "wide",
+  "lanes",
 ] as const;
 
 export const PAD_PRESETS = ["kick", "snare", "metal", "empty", "osc"] as const;

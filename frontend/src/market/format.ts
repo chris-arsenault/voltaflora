@@ -1,4 +1,4 @@
-import type { CatalogItemSummary, SubComponentSummary } from "../catalog/types";
+import type { CatalogItemSummary, CatalogQuery, SubComponentSummary } from "../catalog/types";
 import { labels, prepare } from "../documents/documents";
 import { describe, readDocument } from "../documents/recipe";
 import { decodeShareHash, isShareHash } from "../documents/shareCodec";
@@ -21,6 +21,98 @@ export function kindSingularLabel(kind: ShareDocumentKind): string {
   return labels[kind] ?? kind;
 }
 
+function hasTextOrFacet(q: CatalogQuery): boolean {
+  return Boolean(q.q?.trim() || q.category || q.tag || q.author);
+}
+
+import { marketRootPath } from "./marketBridge";
+
+export function defaultCatalogQuery(): CatalogQuery {
+  return {
+    q: "",
+    kind: "all",
+    category: undefined,
+    tag: undefined,
+    modules: [],
+    scope: "all",
+    sort: "featured",
+    limit: 60,
+    offset: 0,
+  };
+}
+
+export function readCatalogQueryFromLocation(): CatalogQuery {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    q: params.get("q") ?? "",
+    kind: (params.get("kind") as ShareDocumentKind | "all" | null) ?? "all",
+    category: params.get("category") ?? undefined,
+    tag: params.get("tag") ?? undefined,
+    modules: params.getAll("module").filter(Boolean),
+    scope: (params.get("scope") as CatalogQuery["scope"]) ?? "all",
+    sort: (params.get("sort") as CatalogQuery["sort"]) ?? "featured",
+    limit: 60,
+    offset: 0,
+  };
+}
+
+function putOptionalParam(params: URLSearchParams, key: string, value?: string): void {
+  const clean = value?.trim();
+  if (clean) params.set(key, clean);
+}
+
+export function syncCatalogBrowseUrl(query: CatalogQuery): void {
+  const params = new URLSearchParams();
+  putOptionalParam(params, "q", query.q);
+  if (query.kind && query.kind !== "all") params.set("kind", query.kind);
+  putOptionalParam(params, "category", query.category);
+  putOptionalParam(params, "tag", query.tag);
+  for (const m of query.modules ?? []) params.append("module", m);
+  if (query.scope && query.scope !== "all") params.set("scope", query.scope);
+  if (query.sort && query.sort !== "featured") params.set("sort", query.sort);
+  const qs = params.toString();
+  const base = marketRootPath();
+  window.history.replaceState(null, "", qs ? `${base}?${qs}` : base);
+}
+
+export function pickSpotlightItems(items: CatalogItemSummary[]): CatalogItemSummary[] {
+  const picked: CatalogItemSummary[] = [];
+  const usedIds = new Set<string>();
+  const preferredKinds: ShareDocumentKind[] = ["project", "kit", "fx", "patch"];
+  for (const targetKind of preferredKinds) {
+    const match = items.find((item) => item.kind === targetKind && !usedIds.has(item.id));
+    if (match) {
+      picked.push(match);
+      usedIds.add(match.id);
+    }
+    if (picked.length === 3) return picked;
+  }
+  for (const item of items) {
+    if (picked.length === 3) break;
+    if (!usedIds.has(item.id)) {
+      picked.push(item);
+      usedIds.add(item.id);
+    }
+  }
+  return picked;
+}
+
+export function hasAnyFilter(q: CatalogQuery): boolean {
+  if (hasTextOrFacet(q)) return true;
+  const nonDefaultKind = Boolean(q.kind && q.kind !== "all");
+  const nonDefaultScope = Boolean(q.scope && q.scope !== "all");
+  return nonDefaultKind || nonDefaultScope || Boolean(q.modules?.length);
+}
+
+export function hasRefinementTokens(q: CatalogQuery): boolean {
+  if (hasTextOrFacet(q)) return true;
+  return Boolean(q.modules?.length);
+}
+
+export function isUnfilteredRootQuery(q: CatalogQuery): boolean {
+  return !hasAnyFilter(q);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   return `${(bytes / 1024).toFixed(1)} KB`;
@@ -28,7 +120,9 @@ export function formatBytes(bytes: number): string {
 
 function pushCountPills(pills: string[], item: CatalogItemSummary): void {
   if (item.instrumentCount > 1) pills.push(`${item.instrumentCount} inst`);
-  if (item.moduleCount > 0) pills.push(`${item.moduleCount} modules`);
+  if (item.moduleCount > 0) {
+    pills.push(`${item.moduleCount} ${item.moduleCount === 1 ? "module" : "modules"}`);
+  }
   if (item.voiceCount > 1) pills.push(`${item.voiceCount} voices`);
   if (item.padCount > 0) pills.push(`${item.padCount} pads`);
 }

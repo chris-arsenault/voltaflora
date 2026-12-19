@@ -2,7 +2,11 @@ import { useCallback, type MouseEvent } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemSummary, ModuleBadge } from "../catalog/types";
+import { buildHeadlineMetric } from "./artworkData";
 import { buildItemStatPills, kindSingularLabel } from "./format";
+import { MarketArtwork } from "./MarketArtwork";
+import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./MarketIcons";
+import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useMarketAudio";
 
 export interface MarketCardProps {
@@ -13,26 +17,52 @@ export interface MarketCardProps {
   onFilterModule: (slug: string) => void;
 }
 
-function CardHeaderRow({ item, onStar }: { item: CatalogItemSummary; onStar: () => void }) {
+function CardMediaStage({
+  item,
+  isPlaying,
+  isLoading,
+  onPlay,
+  onStar,
+}: {
+  item: CatalogItemSummary;
+  isPlaying: boolean;
+  isLoading: boolean;
+  onPlay: () => void;
+  onStar: () => void;
+}) {
   return (
-    <div className="mkCardTop">
-      <div className="mkBadgeRow">
-        <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
-        <span className="mkAuthorText">
-          {item.isOfficial ? "Voltaflora" : `@${item.authorHandle}`}
-        </span>
-        {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
+    <div className="mkCardMedia">
+      <MarketArtwork item={item} isPlaying={isPlaying} variant="card" />
+
+      <div className="mkCardMediaTop">
+        <div className="mkBadgeRow">
+          <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
+          {item.category && <span className="mkCategoryOverlay">{item.category}</span>}
+          {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
+        </div>
+        <button
+          type="button"
+          className="mkStarBtn"
+          aria-pressed={item.starred}
+          aria-label={`Star ${item.title}`}
+          onClick={onStar}
+        >
+          <StarIcon filled={item.starred} />
+          <span>{item.starCount}</span>
+        </button>
       </div>
-      <button
-        type="button"
-        className="mkStarBtn"
-        aria-pressed={item.starred}
-        aria-label={`Star ${item.title}`}
-        onClick={onStar}
-      >
-        <span>★</span>
-        <span>{item.starCount}</span>
-      </button>
+
+      <div className="mkCardMediaBottom">
+        <button
+          type="button"
+          className={`mkPlayBtn mkMediaPlay ${isPlaying ? "playing" : ""} ${isLoading ? "loading" : ""}`}
+          aria-label={isPlaying ? `Stop ${item.title}` : `Preview ${item.title}`}
+          onClick={onPlay}
+        >
+          {isPlaying ? <StopIcon /> : <PlayIcon />}
+        </button>
+        <span className="mkMediaMetric">{buildHeadlineMetric(item)}</span>
+      </div>
     </div>
   );
 }
@@ -52,9 +82,12 @@ function CardModuleRow({
     [onFilterModule]
   );
   if (modules.length === 0) return null;
+  const shown = modules.slice(0, 4);
+  const extra = modules.length - shown.length;
+
   return (
     <div className="mkModuleChips">
-      {modules.slice(0, 5).map((mod) => (
+      {shown.map((mod) => (
         <button
           key={mod.slug}
           type="button"
@@ -66,8 +99,83 @@ function CardModuleRow({
           {mod.name}
         </button>
       ))}
+      {extra > 0 && <span className="mkModuleOverflow">+{extra}</span>}
     </div>
   );
+}
+
+function CardEditorialBody({
+  item,
+  onTitleClick,
+  onFilterModule,
+}: {
+  item: CatalogItemSummary;
+  onTitleClick: () => void;
+  onFilterModule: (slug: string) => void;
+}) {
+  const stats = buildItemStatPills(item);
+  return (
+    <div className="mkCardBody">
+      <div className="mkCardHeading">
+        <button type="button" className="mkTitleLink" onClick={onTitleClick}>
+          {item.title}
+        </button>
+        <span className={item.isOfficial ? "mkAuthorBadge official" : "mkAuthorBadge"}>
+          {item.isOfficial && <VerifiedIcon />}
+          <span>{item.isOfficial ? "Voltaflora" : `@${item.authorHandle}`}</span>
+        </span>
+      </div>
+
+      <p className="mkSummary">{item.summary || item.playHint || item.category}</p>
+
+      <div className="mkStatsRow">
+        {stats.slice(0, 3).map((pill) => (
+          <span key={pill} className="mkStatPill">
+            {pill}
+          </span>
+        ))}
+      </div>
+
+      <CardModuleRow modules={item.modules} onFilterModule={onFilterModule} />
+    </div>
+  );
+}
+
+function useCardPlayCallback(
+  audio: MarketAudioController,
+  item: CatalogItemSummary,
+  previewKey: string,
+  useHref: string
+) {
+  const authorLabel = item.isOfficial ? "Voltaflora Studio" : `@${item.authorHandle}`;
+  return useCallback(() => {
+    audio.toggle(
+      previewKey,
+      item.title,
+      () =>
+        fetchCatalogItemDocument(item.slug, {
+          expectedSha256: item.rootSha256,
+          titleOverride: item.title,
+        }),
+      item.auditionStyle || "Keys",
+      {
+        kindLabel: kindSingularLabel(item.kind),
+        authorLabel,
+        slug: item.slug,
+        useHref,
+      }
+    );
+  }, [
+    audio,
+    authorLabel,
+    item.auditionStyle,
+    item.kind,
+    item.rootSha256,
+    item.slug,
+    item.title,
+    previewKey,
+    useHref,
+  ]);
 }
 
 export function MarketCard({
@@ -79,63 +187,54 @@ export function MarketCard({
 }: MarketCardProps) {
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
-  const stats = buildItemStatPills(item);
+  const isLoading = audio.loadingKey === previewKey;
   const useHref = buildUseInVoltafloraUrl(item.slug);
 
-  const handlePlay = useCallback(() => {
-    audio.toggle(
-      previewKey,
-      item.title,
-      () =>
-        fetchCatalogItemDocument(item.slug, {
-          expectedSha256: item.rootSha256,
-          titleOverride: item.title,
-        }),
-      item.auditionStyle || "Keys"
-    );
-  }, [audio, item.auditionStyle, item.rootSha256, item.slug, item.title, previewKey]);
-
+  const handlePlay = useCardPlayCallback(audio, item, previewKey, useHref);
   const handleTitleClick = useCallback(() => onOpenDetail(item.slug), [item.slug, onOpenDetail]);
   const handleStarClick = useCallback(() => onToggleStar(item), [item, onToggleStar]);
 
   return (
-    <article className="mkCard" data-slug={item.slug}>
-      <CardHeaderRow item={item} onStar={handleStarClick} />
+    <article className={`mkCard ${isPlaying ? "is-playing" : ""}`} data-slug={item.slug}>
+      <CardMediaStage
+        item={item}
+        isPlaying={isPlaying}
+        isLoading={isLoading}
+        onPlay={handlePlay}
+        onStar={handleStarClick}
+      />
 
-      <div className="mkCardTitleRow">
-        <button
-          type="button"
-          className={isPlaying ? "mkPlayBtn playing" : "mkPlayBtn"}
-          aria-label={isPlaying ? `Stop ${item.title}` : `Preview ${item.title}`}
-          onClick={handlePlay}
-        >
-          {isPlaying ? "■" : "▶"}
-        </button>
-        <button type="button" className="mkTitleLink" onClick={handleTitleClick}>
-          {item.title}
-        </button>
-      </div>
-
-      <p className="mkSummary">{item.summary || item.playHint || item.category}</p>
-
-      <div className="mkStatsRow">
-        {stats.slice(0, 4).map((pill) => (
-          <span key={pill} className="mkStatPill">
-            {pill}
-          </span>
-        ))}
-      </div>
-
-      <CardModuleRow modules={item.modules} onFilterModule={onFilterModule} />
+      <CardEditorialBody
+        item={item}
+        onTitleClick={handleTitleClick}
+        onFilterModule={onFilterModule}
+      />
 
       <div className="mkCardFooter">
         <button type="button" className="mkBtn mkBtnSm" onClick={handleTitleClick}>
           Inspect
         </button>
-        <a className="mkBtn mkBtnSm mkBtnPrimary" href={useHref}>
-          Use in Voltaflora
-        </a>
+        <UseStudioLink slug={item.slug} className="mkBtn mkBtnSm mkBtnPrimary">
+          Use in Voltaflora ↗
+        </UseStudioLink>
       </div>
     </article>
+  );
+}
+
+export function MarketCardSkeleton() {
+  return (
+    <div className="mkSkeletonCard" aria-hidden="true">
+      <div className="mkSkelMedia" />
+      <div className="mkCardBody">
+        <div className="mkSkelLine w70" />
+        <div className="mkSkelLine w95" />
+        <div className="mkSkelLine w55" />
+      </div>
+      <div className="mkCardFooter">
+        <div className="mkSkelBtn" />
+        <div className="mkSkelBtn wide" />
+      </div>
+    </div>
   );
 }

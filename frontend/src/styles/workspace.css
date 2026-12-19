@@ -1,9 +1,11 @@
 html{scrollbar-gutter:auto}
 body{height:100dvh;overflow:hidden;display:flex;flex-direction:column}
-body>main,body>main:has(.sketchDesk){flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-color:#434f4d transparent;scrollbar-width:thin}
-body>#top,body>#transport,body>footer{flex:none;z-index:12}
-body>footer{margin:0;position:relative}
-body>#tracks{max-height:25dvh;overflow:auto}
+#studioRoot{height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+#studioRoot:empty{display:none}
+body>main,body>main:has(.sketchDesk),#studioRoot>main,#studioRoot>main:has(.sketchDesk){flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-color:#434f4d transparent;scrollbar-width:thin}
+body>#top,body>#transport,body>footer,#studioRoot>#top,#studioRoot>#transport,#studioRoot>footer{flex:none;z-index:12}
+body>footer,#studioRoot>footer{margin:0;position:relative}
+body>#tracks,#studioRoot>#tracks{max-height:25dvh;overflow:auto}
 .usageGroup,.usage{display:flex;align-items:center;gap:7px}
 .usageGroup{gap:14px;border-right:1px solid #3c4545;padding-right:13px;margin-right:4px}
 .usageGroup button.usage{background:none;border:0;box-shadow:none;padding:0;min-height:0;height:auto;font:10px monospace;color:#98aaa5;cursor:help}

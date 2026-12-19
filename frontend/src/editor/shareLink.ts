@@ -10,7 +10,7 @@ import {
   prepare,
 } from "../documents/documents";
 import { decodeShareHash, encodeShareUrl, isShareHash } from "../documents/shareCodec";
-import { defaultEffectTarget } from "../library/effectRack";
+import { defaultEffectTarget, type EffectTarget } from "../library/effectRack";
 import { loadTarget } from "../views/fileDesk";
 import { safe } from "../views/studio";
 import { modal, toast } from "./dom";
@@ -118,7 +118,11 @@ function clearOpenQueryParams(): void {
 
 export function stageSharedDocument(
   doc: Record<string, unknown>,
-  options?: { initialTarget?: string; clearQueryOpen?: boolean }
+  options?: {
+    initialTarget?: string;
+    clearQueryOpen?: boolean;
+    fxTargetOverride?: EffectTarget | null;
+  }
 ): void {
   const existing = document.querySelector<HTMLDialogElement>(".loadConfirm[open]");
   if (existing) existing.close();
@@ -128,7 +132,7 @@ export function stageSharedDocument(
   const alternate = studioState.alternate as Patch | null;
   const bank = studioState.bank;
   const activeSlot = clampActiveInstrument();
-  const fxTarget = defaultEffectTarget(current, studioState.focusPad);
+  const fxTarget = options?.fxTargetOverride ?? defaultEffectTarget(current, studioState.focusPad);
 
   function stage(target: string) {
     const slot = target === "patch" || target === "notes" ? activeSlot : null;
@@ -221,23 +225,40 @@ export async function openShareHashFromLocation(): Promise<void> {
   }
 }
 
+export async function openCatalogRequestInStudio(req: {
+  slug: string;
+  componentSha256?: string;
+  targetKind?: string;
+  fxTarget?: EffectTarget | null;
+  clearQueryOpen?: boolean;
+}): Promise<void> {
+  try {
+    toast("Loading " + req.slug + "…");
+    const doc = req.componentSha256
+      ? await fetchSubComponentDocument(req.componentSha256)
+      : await fetchCatalogItemDocument(req.slug);
+    stageSharedDocument(doc, {
+      initialTarget: req.targetKind,
+      clearQueryOpen: req.clearQueryOpen,
+      fxTargetOverride: req.fxTarget,
+    });
+  } catch (error) {
+    if (req.clearQueryOpen) clearOpenQueryParams();
+    toast(error instanceof Error ? error.message : "Could not open catalog item.");
+  }
+}
+
 export async function openCatalogParamFromLocation(): Promise<void> {
   if (isOidcCallbackUrl()) return;
   const params = new URLSearchParams(window.location.search);
   const openSlug = params.get("open")?.trim();
   if (!openSlug) return;
-  const componentSha = params.get("component")?.trim();
-  const target = params.get("target")?.trim() || undefined;
-  try {
-    toast("Loading " + openSlug + "…");
-    const doc = componentSha
-      ? await fetchSubComponentDocument(componentSha)
-      : await fetchCatalogItemDocument(openSlug);
-    stageSharedDocument(doc, { initialTarget: target, clearQueryOpen: true });
-  } catch (error) {
-    clearOpenQueryParams();
-    toast(error instanceof Error ? error.message : "Could not open catalog item.");
-  }
+  await openCatalogRequestInStudio({
+    slug: openSlug,
+    componentSha256: params.get("component")?.trim() || undefined,
+    targetKind: params.get("target")?.trim() || undefined,
+    clearQueryOpen: true,
+  });
 }
 
 export function installShareHashRouter(): void {

@@ -14,6 +14,7 @@ pub struct ParsedNode {
     pub builtin: bool,
     pub channels: Vec<String>,
     pub sources: Option<Vec<String>>,
+    pub bus_lanes: Option<Vec<usize>>,
     pub bank_code: Option<usize>,
 }
 
@@ -90,11 +91,35 @@ fn summer_ports(node: &ParsedNode, side: SocketSide) -> Vec<String> {
     }
 }
 
+fn bus_ports(node: &ParsedNode, side: SocketSide) -> Vec<String> {
+    let counts = node.bus_lanes.as_deref().unwrap_or(&[2, 2]);
+    let mut out = Vec::new();
+    for (i, &ins) in counts.iter().enumerate() {
+        let idx = i + 1;
+        match side {
+            SocketSide::Inputs => {
+                for j in 1..=ins.clamp(1, 8) {
+                    out.push(format!("L{idx}In{j}"));
+                }
+            }
+            SocketSide::Outputs => {
+                out.push(format!("L{idx}Out"));
+                out.push(format!("L{idx}Pair"));
+            }
+            SocketSide::Params => {
+                out.push(format!("L{idx}Level"));
+            }
+        }
+    }
+    out
+}
+
 pub fn node_port_table(node: &ParsedNode, side: SocketSide) -> Vec<String> {
     let entry = &registry().raw.modules[node.module_code];
     match entry.dynamic_signature.as_deref() {
         Some("strips") => strips_ports(node, side),
         Some("summer") => summer_ports(node, side),
+        Some("bus") => bus_ports(node, side),
         Some("sendin") => match side {
             SocketSide::Inputs => active_sources(node),
             SocketSide::Outputs => entry.outputs.clone(),
@@ -238,6 +263,21 @@ fn parse_sources_value(val: &Value) -> Option<Vec<String>> {
     (!list.is_empty()).then_some(list)
 }
 
+fn parse_bus_lanes_value(val: &Value) -> Option<Vec<usize>> {
+    let arr = val.as_array()?;
+    let mut out = Vec::with_capacity(arr.len().min(8));
+    for item in arr.iter().take(8) {
+        let ins = item
+            .get("inputs")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(2)
+            .clamp(1, 8);
+        out.push(ins);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 fn read_extra_option(r: &mut ByteReader<'_>, node: &mut ParsedNode) -> Result<bool> {
     match r.u8()? {
         0 => Ok(false),
@@ -255,6 +295,8 @@ fn read_extra_option(r: &mut ByteReader<'_>, node: &mut ParsedNode) -> Result<bo
             let val = r.value(0)?;
             if key == "sources" {
                 node.sources = parse_sources_value(&val);
+            } else if key == "lanes" {
+                node.bus_lanes = parse_bus_lanes_value(&val);
             }
             Ok(true)
         }
@@ -317,6 +359,7 @@ pub fn read_module_node(
         builtin: entry.builtin,
         channels,
         sources: None,
+        bus_lanes: None,
         bank_code: None,
     };
     if (flags & 128) != 0 {

@@ -1,9 +1,9 @@
 import type { KernelContext } from "../engine/model";
 import { monoFilter, monoDelay } from "./tone";
+import { bandlimitedOscWave, createAnalogTracker, shapeAnalogOsc } from "./analog";
 // Each prepare function owns its private state and returns a sample processor.
 // The host supplies typed input/output cells, evaluated controls and transport.
 import { clamp, scales } from "../engine/values";
-const tau = Math.PI * 2;
 export const kernels: Record<string, any> = {
   eu({ r, o, p, s, sr, n, host }: KernelContext) {
     return () => {
@@ -58,26 +58,24 @@ export const kernels: Record<string, any> = {
       o.Hat.v = +(host.dr[2] < 0.002);
     };
   },
-  osc({ r, o, p, s, sr }: KernelContext) {
+  osc({ r, o, p, s, sr, n, host }: KernelContext) {
+    const tracker = createAnalogTracker(n.id, host, sr, false);
     let lastA = NaN,
       step = 0;
     return () => {
-      const a = r.Pitch.v + p.Tune + p.Fine / 100 + 12 * r.FM.v;
+      const cfg = tracker.step(n.analog);
+      if (cfg.on && !s.analogInit) {
+        s.analogInit = 1;
+        s.a = (s.a + tracker.freePhase) % 1;
+      }
+      const a = r.Pitch.v + p.Tune + p.Fine / 100 + 12 * r.FM.v + tracker.pitchSemitones();
       if (a !== lastA) {
         lastA = a;
         step = Math.min(0.46, (440 * 2 ** ((a - 69) / 12)) / sr);
       }
       s.a = (s.a + step) % 1;
-      o.Out.v =
-        p.Wave === 0
-          ? Math.sin(s.a * tau)
-          : p.Wave === 1
-            ? s.a * 2 - 1
-            : p.Wave === 2
-              ? s.a < 0.5
-                ? 1
-                : -1
-              : 1 - 4 * Math.abs(s.a - 0.5);
+      const raw = bandlimitedOscWave(p.Wave, s.a, step);
+      o.Out.v = cfg.on ? shapeAnalogOsc(raw, cfg.warmth) : raw;
     };
   },
   env({ r, o, p, s, sr, n, host }: KernelContext) {

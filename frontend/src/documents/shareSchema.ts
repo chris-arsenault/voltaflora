@@ -69,7 +69,7 @@ export interface ModuleSchemaEntry {
   inputs: string[];
   outputs: string[];
   params: string[];
-  dynamicSignature: "strips" | "summer" | "sendin" | "voiceselect" | null;
+  dynamicSignature: "strips" | "summer" | "sendin" | "voiceselect" | "bus" | null;
   seq: SeqFieldSchema[] | null;
 }
 
@@ -116,7 +116,13 @@ function buildSeqSchema(slug: string): SeqFieldSchema[] | null {
 }
 
 function resolveDynamicKind(slug: string): ModuleSchemaEntry["dynamicSignature"] {
-  if (slug === "strips" || slug === "summer" || slug === "sendin" || slug === "voiceselect") {
+  if (
+    slug === "strips" ||
+    slug === "summer" ||
+    slug === "sendin" ||
+    slug === "voiceselect" ||
+    slug === "bus"
+  ) {
     return slug;
   }
   return null;

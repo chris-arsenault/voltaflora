@@ -229,7 +229,7 @@ impl<'a> ByteReader<'a> {
             3 => Ok(Value::Bool(true)),
             4 => Ok(Value::from(self.zigzag()?)),
             5 => Ok(Value::from(self.f64()?)),
-            6 => Ok(Value::String(self.str(4096)?)),
+            6 => Ok(Value::String(self.str(16384)?)),
             7 => self.read_array_value(depth),
             8 => self.read_object_value(depth),
             _ => Err(Error::BadRequest(

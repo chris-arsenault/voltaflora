@@ -1,4 +1,5 @@
 import type { KernelContext } from "../engine/model";
+import { createAnalogTracker, shapeAnalogOsc } from "./analog";
 // Closed elliptical scan on a corrugated surface. The coordinate outputs
 // are bipolar control signals, while the height is the audio waveform.
 const tau = Math.PI * 2;
@@ -16,9 +17,15 @@ export const terrain = {
   defaults: { Pitch: 48 },
   description:
     "Wave-terrain oscillator. Scan a contour with a pitched ellipse. X and Y offset its center. Relief warps the surface.",
-  prepare({ r, o, p, s, sr }: KernelContext) {
+  prepare({ r, o, p, s, sr, n, host }: KernelContext) {
+    const tracker = createAnalogTracker(n.id, host, sr, false);
     return () => {
-      const hz = 440 * 2 ** ((r.Pitch.v - 69) / 12);
+      const cfg = tracker.step(n.analog);
+      if (cfg.on && !s.analogInit) {
+        s.analogInit = 1;
+        s.a = (s.a + tracker.freePhase) % 1;
+      }
+      const hz = 440 * 2 ** ((r.Pitch.v + tracker.pitchSemitones() - 69) / 12);
       s.a = (s.a + Math.min(0.42, hz / sr)) % 1;
       s.cx = 0.55 * r.X.v;
       s.cy = 0.55 * r.Y.v;
@@ -29,7 +36,8 @@ export const terrain = {
       const z = height(x, y, p.Relief);
       // Reject DC from asymmetric paths.
       s.b += ((z - s.b) * 80) / sr;
-      o.Out.v = (z - s.b) * 0.8;
+      const raw = (z - s.b) * 0.8;
+      o.Out.v = cfg.on ? shapeAnalogOsc(raw, cfg.warmth) : raw;
     };
   },
 };

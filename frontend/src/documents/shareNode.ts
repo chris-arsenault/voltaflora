@@ -162,6 +162,7 @@ function readSeq(r: ByteReader, type: string): Record<string, unknown> {
 
 function defaultParamValue(base: ModuleNode, key: string): number {
   if (Object.hasOwn(base.p, key)) return base.p[key];
+  if (base.t === "bus" && key.endsWith("Level")) return 0.5;
   if (key.endsWith("Pan")) return 0.5;
   if (key.includes("Send")) return 0;
   if (key.endsWith("Vol")) return faderPosition(1);

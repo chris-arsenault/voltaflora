@@ -1,5 +1,6 @@
 import type { Patch, ModuleNode, KernelContext } from "../engine/model";
 import { clamp } from "../engine/values";
+import { prepareTranceGate } from "../modules/digitalFx";
 export const times: Record<string, number> = {
   Bar: 0,
   Beat: 0,
@@ -50,36 +51,87 @@ export const lanes: Record<string, string> = {
   cartesian: "pitch gate a",
   cvseq: "cv curve",
   arp: "mask",
+  trancegate: "velocity gate",
 };
-export const lengths: Record<string, number> = { stepseq: 32, cartesian: 64, cvseq: 64, arp: 32 };
+export const lengths: Record<string, number> = {
+  stepseq: 32,
+  cartesian: 64,
+  cvseq: 64,
+  arp: 32,
+  trancegate: 32,
+};
+const TRANCE_PATTERN = [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1];
+const SIMPLE_SEQ_DEFAULTS: Record<string, () => Record<string, unknown>> = {
+  busclock: () => ({ rate: "Bar", swing: true, loop: false }),
+  divider: () => ({
+    rate: "1/16",
+    swing: true,
+    loop: false,
+    ratio: [4, 2, 1, -2, -3, -4, -8, -16],
+    offset: Array(8).fill(0),
+  }),
+  allocator: () => ({ steal: "Oldest" }),
+  seqswitch: () => ({
+    rate: "1/16",
+    swing: true,
+    loop: false,
+    direction: "Forward",
+    count: 4,
+    kind: "audio",
+    reverse: false,
+  }),
+  trancegate: () => ({
+    rate: "1/16",
+    swing: true,
+    loop: false,
+    direction: "Forward",
+    length: 16,
+    velocity: Array(32).fill(0.85),
+    gate: Array.from({ length: 32 }, (_, i) => TRANCE_PATTERN[i % 16]),
+  }),
+};
+const LANE_SEQ_BASES: Record<string, () => Record<string, unknown>> = {
+  stepseq: () => ({
+    rate: "1/16",
+    swing: true,
+    loop: false,
+    direction: "Forward",
+    length: 8,
+    mode: "Free",
+    relative: true,
+  }),
+  cartesian: () => ({
+    rate: "1/16",
+    swing: true,
+    loop: false,
+    direction: "Forward",
+    size: 4,
+    yRate: "1/4",
+    yDirection: "Forward",
+    relative: true,
+  }),
+  cvseq: () => ({
+    rate: "1/16",
+    swing: true,
+    loop: false,
+    direction: "Forward",
+    length: 8,
+    bipolar: true,
+  }),
+  arp: () => ({
+    rate: "1/16",
+    swing: true,
+    loop: false,
+    length: 8,
+    order: "Up",
+    latch: false,
+    retrigger: true,
+  }),
+};
 export function sequenceDefaults(t: any) {
-  const clock = { rate: "1/16", swing: true, loop: false },
-    base = { ...clock, direction: "Forward" };
-  let q: Record<string, any>;
-  switch (t) {
-    case "busclock":
-      return { ...clock, rate: "Bar" };
-    case "divider":
-      return { ...clock, ratio: [4, 2, 1, -2, -3, -4, -8, -16], offset: Array(8).fill(0) };
-    case "allocator":
-      return { steal: "Oldest" };
-    case "seqswitch":
-      return { ...base, count: 4, kind: "audio", reverse: false };
-    case "stepseq":
-      q = { ...base, length: 8, mode: "Free", relative: true };
-      break;
-    case "cartesian":
-      q = { ...base, size: 4, yRate: "1/4", yDirection: "Forward", relative: true };
-      break;
-    case "cvseq":
-      q = { ...base, length: 8, bipolar: true };
-      break;
-    case "arp":
-      q = { ...clock, length: 8, order: "Up", latch: false, retrigger: true };
-      break;
-    default:
-      return;
-  }
+  if (Object.hasOwn(SIMPLE_SEQ_DEFAULTS, t)) return SIMPLE_SEQ_DEFAULTS[t]();
+  if (!Object.hasOwn(LANE_SEQ_BASES, t)) return;
+  const q: Record<string, any> = LANE_SEQ_BASES[t]();
   for (const key of lanes[t].split(" ")) q[key] = Array(lengths[t]).fill(ranges[key][2]);
   return q;
 }
@@ -254,6 +306,23 @@ export const sequencing = {
     perVoice: true,
     sharedInputs: ["In"],
   },
+  trancegate: {
+    ...def(
+      "Trance Gate",
+      "Tempo-synced 16-step rhythmic gate and stereo chopper. Draw step accents and cycle play, rest, tie, and skip.",
+      { In: ["audio", "stereo"], ...clock },
+      { Out: "stereo", Mono: "audio", Index: "integer" },
+      {
+        Attack: [1, 80, 6, "ms", 0, "log"],
+        Release: [5, 300, 42, "ms", 0, "log"],
+        Width: [0.05, 1, 0.72, "%"],
+        Bounce: [0, 1, 0.35, "%"],
+        Mix: [0, 1, 1, "%"],
+      },
+      (ctx: KernelContext) => prepareTranceGate(ctx, tranceGateClock)
+    ),
+    color: "#80e8ff",
+  },
 };
 const mod = (x: number, n: number) => ((x % n) + n) % n;
 function transportClock({ host, family, sr }: any) {
@@ -318,6 +387,33 @@ function timer(ctx: any, key = "Clock", reset = "Reset", rate = "rate") {
     return a;
   };
 }
+function tranceGateClock(ctx: KernelContext) {
+  const read = transportClock(ctx);
+  const tick = timer(ctx);
+  const q = ctx.n.seq;
+  const xState = (ctx.s.tg ??= { step: -1, i: 0 });
+  const result = { index: 0, phase: 0, active: false, level: 0 };
+  return () => {
+    const c = read();
+    const a = tick(c);
+    if (c.running && (a.tick || a.restart)) {
+      let tries = q.length;
+      do {
+        axis(xState, q.length, q.direction, null, a.tick, a.restart);
+        tries--;
+      } while (q.gate[xState.i] === 3 && tries > 0);
+    }
+    const idx = xState.i % q.length;
+    const g = q.gate[idx];
+    const tied = g === 2;
+    result.index = idx;
+    result.phase = tied ? 0 : a.phase;
+    result.active = Boolean(c.running && (g === 1 || tied));
+    result.level = q.velocity[idx] ?? 0.85;
+    return result;
+  };
+}
+
 function projectClock(ctx: any) {
   const { s, o } = ctx,
     read = transportClock(ctx),

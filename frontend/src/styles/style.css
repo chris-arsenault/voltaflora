@@ -593,3 +593,52 @@ main{min-height:calc(100vh - 246px)}
 .scratchRoll { position: relative }
 .scratchRoll canvas { height: 182px }
 .scratchRoll .cursor { position:absolute; top:0; bottom:0; width:1px; background:#fff9; pointer-events:none }
+
+/* Analog emulation box & on-card ANA toggle */
+#rack .title .analogPill{font:700 10px/1 monospace;letter-spacing:.06em;min-height:20px;padding:2px 5px;border-radius:4px;border:1px solid #ffffff24;color:#a8b4b5}
+#rack .title .analogPill.active{color:#211408;background:#ffbf87;border-color:#ffbf87;box-shadow:0 0 8px #ffbf8755}
+.analogBox{margin:12px 0;padding:12px 14px;border-radius:8px;border:1px solid #41484a;background:#161b1c}
+.analogBox.on{border-color:#ffbf877a;background:linear-gradient(125deg,#271f19,#181c1d 70%)}
+.analogToggle{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;color:#f3ece4}
+.analogToggle input{width:16px;height:16px;accent-color:#ffbf87;margin:0}
+.analogNote{margin:6px 0 0;font-size:12px;color:#aeb9b7}
+.analogGrid{margin:12px 0 2px}
+
+/* Full-row rack cards: Patch Notes & Horizontal Bus Separator */
+#rack .modules .module.fullRow:not(.narrow){flex:1 0 100%;max-width:none;min-height:auto}
+#rack .modules .module.notesCard:not(.narrow){min-height:210px;justify-content:flex-start}
+#rack .modules .module.notesCard.fullRow:not(.narrow){min-height:152px}
+.notesBody{flex:1;overflow:auto;max-height:320px;padding:8px 10px;border-radius:5px;background:#111517;border:1px solid #2b3236;font:13px/1.52 system-ui,sans-serif;color:#dbe4e6;user-select:text}
+.notesBody h1,.notesBody h2,.notesBody h3,.notesBody h4{margin:0 0 6px;color:#f1f7f5;font-weight:600;line-height:1.25}
+.notesBody h1{font-size:17px}.notesBody h2{font-size:15px}.notesBody h3{font-size:13.5px;color:#b8e8d2}
+.notesBody p{margin:0 0 8px;color:#cfd9db}.notesBody p:last-child{margin-bottom:0}
+.notesBody ul,.notesBody ol{margin:0 0 8px;padding-left:20px}.notesBody li{margin:2px 0}
+.notesBody code{font:12px/1.4 monospace;background:#1e2528;color:#a5f1cc;padding:1px 4px;border-radius:3px}
+.notesBody pre{margin:0 0 8px;padding:8px;border-radius:4px;background:#0c1011;border:1px solid #262e31;overflow:auto}
+.notesBody pre code{background:none;padding:0;color:#d8f0e4}
+.notesBody blockquote{margin:0 0 8px;padding:3px 10px;border-left:3px solid var(--c);color:#b2c0c2;background:#161c1e}
+.notesBody hr{border:0;border-top:1px solid #333b3f;margin:8px 0}
+.notesBody table{border-collapse:collapse;width:100%;margin:4px 0 8px;font-size:12px}
+.notesBody th,.notesBody td{border:1px solid #2e363a;padding:4px 7px;text-align:left}
+.notesBody th{background:#182022;color:#e7f2ef}
+.mdPlaceholder{color:#7c8c8e;font-style:italic}
+.notesEditor{flex:1;width:100%;min-height:146px;resize:vertical;padding:9px 10px;border-radius:5px;border:1px solid #486157;background:#0d1112;color:#e8f1ee;font:12.5px/1.48 'SFMono-Regular',Consolas,monospace;outline:none}
+.notesEditor:focus{border-color:var(--mint);box-shadow:0 0 0 2px #9df4bb30}
+
+/* Multi-lane horizontal patch bus separator */
+#rack .modules .module.busBar{background:linear-gradient(95deg,#192425,#1c2124 45%,#182023);border:1px solid #3c5952;box-shadow:0 4px 12px #000a,inset 0 1px #8fe3cf22;padding:4px 10px 8px}
+.busTitle{height:30px;gap:8px}
+.busRule{flex:1;height:1px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 55%,transparent),#ffffff14,color-mix(in srgb,var(--c) 55%,transparent))}
+.busLanes{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px}
+.busLane{flex:1 1 230px;min-width:210px;display:flex;flex-direction:column;gap:5px;padding:6px 8px;border-radius:6px;background:#111618;border:1px solid #2c383a}
+.busLaneHead{display:flex;align-items:center;gap:5px;border-bottom:1px solid #ffffff12;padding-bottom:4px}
+.busLaneName{flex:1;min-width:60px;min-height:22px;height:22px;padding:1px 6px;font:600 12px system-ui;color:#dbf3ec;background:#182022;border:1px solid #2f3c3e;border-radius:4px}
+.busInControls{display:inline-flex;align-items:center;gap:3px}
+.busInControls small{font:10px monospace;color:#93a5a2;min-width:26px;text-align:center}
+#rack .busStep{min-height:20px;min-width:20px;padding:0 5px;font:600 12px/1 monospace}
+.busLaneJacks{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.busInputs,.busOutputs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.busTrim .control{min-width:44px;max-width:52px}
+.busTrim .control svg{width:38px}
+.busTrim .control span{display:none}
+.busMini .jacks{border-top:0;padding-top:4px}

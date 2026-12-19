@@ -14,39 +14,36 @@ import { createServer, preview, type PreviewServer, type ViteDevServer } from "v
 import { startCatalogTestServer, type CatalogTestServer } from "./catalogTestServer";
 
 let catalog: CatalogTestServer;
-let synthServer: ViteDevServer | PreviewServer;
-let marketServer: ViteDevServer | PreviewServer;
+let appServer: ViteDevServer | PreviewServer;
 let browser: Browser;
-let synthUrl: string;
+let appUrl: string;
 let marketUrl: string;
 
 const engines = { chromium, firefox, webkit };
 const engine = process.env.BROWSER || "chromium";
 const here = fileURLToPath(new URL(".", import.meta.url));
-const marketConfigPath = resolve(here, "../../vite.market.config.ts");
 const errors: string[] = [];
 
-async function startViteApp(configFile?: string): Promise<ViteDevServer | PreviewServer> {
+async function startViteApp(): Promise<ViteDevServer | PreviewServer> {
   const options = { host: "127.0.0.1", port: 0, strictPort: false };
   if (process.env.VF_STAGE === "release") {
-    return preview({ configFile, preview: options });
+    return preview({ preview: options });
   }
-  const dev = await createServer({ configFile, server: { ...options, watch: null } });
+  const dev = await createServer({ server: { ...options, watch: null } });
   return dev.listen();
 }
 
 beforeAll(async () => {
   catalog = await startCatalogTestServer();
-  [synthServer, marketServer] = await Promise.all([startViteApp(), startViteApp(marketConfigPath)]);
-  synthUrl = synthServer.resolvedUrls!.local[0].replace(/\/$/, "");
-  marketUrl = marketServer.resolvedUrls!.local[0].replace(/\/$/, "");
+  appServer = await startViteApp();
+  appUrl = appServer.resolvedUrls!.local[0].replace(/\/$/, "");
+  marketUrl = `${appUrl}/market`;
   browser = await engines[engine as keyof typeof engines].launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  await marketServer?.close();
-  await synthServer?.close();
+  await appServer?.close();
   await catalog?.stop();
 });
 
@@ -61,7 +58,7 @@ async function createConfiguredContext(): Promise<{ context: BrowserContext; pag
       window.__APP_CONFIG__ = cfg;
       localStorage.setItem("voltaflora-orientation-1", "done");
     },
-    catalog.runtimeConfig(synthUrl, marketUrl)
+    catalog.runtimeConfig(appUrl, marketUrl)
   );
   const page = await context.newPage();
   page.setDefaultTimeout(25000);
@@ -69,7 +66,7 @@ async function createConfiguredContext(): Promise<{ context: BrowserContext; pag
   return { context, page };
 }
 
-test("browses all 7 document kinds, filters by search and module facets, and auditions live audio", async () => {
+test("browses all 7 document kinds on /market, filters by search and module facets, and auditions with zero layout shift", async () => {
   const { context, page } = await createConfiguredContext();
   try {
     await page.goto(marketUrl);
@@ -90,30 +87,57 @@ test("browses all 7 document kinds, filters by search and module facets, and aud
     await page.click('.mkSidebar .mkChip[data-val="resonator"]');
     await expect.poll(() => page.locator('.mkCard[data-slug="copper-bells"]').count()).toBe(1);
 
+    await page.mouse.move(0, 0);
+    const deptBefore = await page
+      .locator('.mkKindTab[data-kind="all"]')
+      .evaluate((el) => (el as HTMLElement).offsetTop);
+    const cardBefore = await page
+      .locator('.mkCard[data-slug="copper-bells"]')
+      .evaluate((el) => (el as HTMLElement).offsetTop);
+
     await page.getByRole("button", { name: "Preview Copper Bells" }).first().click();
     const banner = page.locator(".mkAudioBanner");
     await expect.poll(() => banner.textContent()).toContain('Playing "Copper Bells"');
     expect(await banner.evaluate((el) => el.classList.contains("error"))).toBe(false);
+
+    const deptDuring = await page
+      .locator('.mkKindTab[data-kind="all"]')
+      .evaluate((el) => (el as HTMLElement).offsetTop);
+    const cardDuring = await page
+      .locator('.mkCard[data-slug="copper-bells"]')
+      .evaluate((el) => (el as HTMLElement).offsetTop);
+    expect(deptDuring).toBe(deptBefore);
+    expect(cardDuring).toBe(cardBefore);
+
     await banner.getByRole("button", { name: "Stop Audio" }).click();
     await expect.poll(() => banner.count()).toBe(0);
+
+    const cardAfter = await page
+      .locator('.mkCard[data-slug="copper-bells"]')
+      .evaluate((el) => (el as HTMLElement).offsetTop);
+    expect(cardAfter).toBe(cardBefore);
   } finally {
     await context.close();
   }
 });
 
-test("inspects normalized kit DAG sub-components and hands off to Voltaflora non-destructively", async () => {
+test("opens right-hand Studio drawer, expands to /market, inspects kit DAG, and loads directly in the same tab", async () => {
   const { context, page } = await createConfiguredContext();
   try {
-    await page.goto(synthUrl);
+    await page.goto(appUrl);
     await page.locator("#projectName").fill("Untouched Studio Session");
     await page.locator("#projectName").press("Tab");
-    await page.waitForFunction(
-      () =>
-        JSON.parse(localStorage.getItem("voltaflora-scratch-1") || "{}").name ===
-        "Untouched Studio Session"
-    );
 
-    await page.goto(`${marketUrl}/items/hybrid-modular-kit`);
+    await page.locator(".marketNavLink").click();
+    await page.locator(".mkOverlay-drawer .mkCard").first().waitFor();
+    expect(await page.locator("#rack").isVisible()).toBe(true);
+
+    await page.getByRole("button", { name: /Full Screen/ }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/market");
+    await page.locator(".mkOverlay-full .mkCard").first().waitFor();
+
+    await page.click('.mkKindTab[data-kind="kit"]');
+    await page.locator('.mkCard[data-slug="hybrid-modular-kit"] .mkTitleLink').click();
     await page.getByRole("heading", { name: "Hybrid Modular Kit" }).waitFor();
     await page.getByText(/Normalized Component Graph/).waitFor();
     expect(await page.getByText("Pad 05 Synth Patch").isVisible()).toBe(true);
@@ -133,10 +157,10 @@ test("inspects normalized kit DAG sub-components and hands off to Voltaflora non
     expect(await page.locator("#loadHeading").textContent()).toBe("Load effect?");
     expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
     await page.click("dialog.loadConfirm [data-cancel]");
-    await expect.poll(() => page.evaluate(() => window.location.search)).toBe("");
+    expect(new URL(page.url()).pathname).toBe("/");
     expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
 
-    await page.goto(`${synthUrl}/?open=copper-tape-echo`);
+    await page.goto(`${appUrl}/?open=copper-tape-echo`);
     await page.locator("dialog.loadConfirm[open]").waitFor();
     expect(await page.locator("#loadSummary").textContent()).toContain("Copper Tape Echo");
     await page.click("dialog.loadConfirm [data-apply]");
@@ -156,7 +180,7 @@ const FX_RECIPE = [
   "Connect dly.Out to fxout.In",
 ].join("\n");
 
-test("signs in via OIDC PKCE on Marketplace, publishes private then shared effect, stars, and deletes", async () => {
+test("signs in via OIDC PKCE on /market, publishes private then shared effect, stars, and deletes", async () => {
   const { context, page } = await createConfiguredContext();
   const anon = await createConfiguredContext();
   try {
@@ -176,7 +200,7 @@ test("signs in via OIDC PKCE on Marketplace, publishes private then shared effec
     expect(await page.locator(".mkPrivatePill").isVisible()).toBe(true);
     const itemPath = new URL(page.url()).pathname;
 
-    await anon.page.goto(`${marketUrl}${itemPath}`);
+    await anon.page.goto(`${appUrl}${itemPath}`);
     await anon.page.locator(".mkEmptyState").waitFor();
 
     await page.getByLabel("Item visibility").selectOption("public");
@@ -188,11 +212,11 @@ test("signs in via OIDC PKCE on Marketplace, publishes private then shared effec
     await starBtn.click();
     await expect.poll(() => starBtn.textContent()).toContain("(1)");
 
-    await anon.page.goto(`${marketUrl}${itemPath}`);
+    await anon.page.goto(`${appUrl}${itemPath}`);
     await anon.page.getByRole("heading", { name: "Velvet Echo" }).waitFor();
 
     await page.getByRole("button", { name: "Delete item" }).click();
-    await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/market");
   } finally {
     await anon.context.close();
     await context.close();
@@ -202,7 +226,7 @@ test("signs in via OIDC PKCE on Marketplace, publishes private then shared effec
 test("preserves synth project across PKCE sign-in, loads Send A effect, and saves/deletes cloud item", async () => {
   const { context, page } = await createConfiguredContext();
   try {
-    await page.goto(synthUrl);
+    await page.goto(appUrl);
     await page.locator("#projectName").fill("Cloud Session");
     await page.locator("#projectName").press("Tab");
 
@@ -241,14 +265,14 @@ test("preserves synth project across PKCE sign-in, loads Send A effect, and save
 });
 
 test.runIf(process.env.VF_STAGE === "release")(
-  "emits single index-*.js and index-*.css assets for both synth and marketplace sites",
+  "emits code-split studio and marketplace assets for the unified app",
   async () => {
-    for (const dir of ["dist", "dist-market"]) {
-      const assets = await readdir(resolve(here, `../../${dir}/assets`));
-      expect(assets.filter((f) => /^index-.*\.js$/.test(f))).toHaveLength(1);
-      expect(assets.filter((f) => /^index-.*\.css$/.test(f))).toHaveLength(1);
-    }
-    const marketRoot = await readdir(resolve(here, "../../dist-market"));
-    expect(marketRoot).toContain("index.html");
+    const assets = await readdir(resolve(here, "../../dist/assets"));
+    expect(assets.filter((f) => /^bootStudio-.*\.js$/.test(f))).toHaveLength(1);
+    expect(assets.filter((f) => /^bootStudio-.*\.css$/.test(f))).toHaveLength(1);
+    expect(assets.filter((f) => /^mountMarket-.*\.js$/.test(f))).toHaveLength(1);
+    expect(assets.filter((f) => /^mountMarket-.*\.css$/.test(f))).toHaveLength(1);
+    const rootFiles = await readdir(resolve(here, "../../dist"));
+    expect(rootFiles).toContain("index.html");
   }
 );

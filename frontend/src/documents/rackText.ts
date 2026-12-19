@@ -12,6 +12,7 @@ import { mixer, strips, addSend, addChannel, boundary } from "../library/sketch"
 import { syncConsoleChannels } from "../library/instrumentRack";
 import { isExtraChannel, isSourceChannel } from "../modules/summer";
 import { blankRack, parseJSON, fields } from "./documents";
+import { syncBusParams } from "../modules/patchUtilities";
 import { roots } from "../engine/values";
 import { checkRoute } from "../engine/bindings";
 
@@ -96,6 +97,10 @@ export const nodeOptions = [
   "back",
   "tune",
   "modTune",
+  "analog",
+  "text",
+  "wide",
+  "lanes",
 ];
 const modOptions = [
   "curve",
@@ -266,7 +271,10 @@ export function rackReader(g: Patch) {
           else n.seq[k] = v;
         }
         validateSequence(n);
-      } else n[m[2]] = value;
+      } else {
+        n[m[2]] = value;
+        if (n.t === "bus" && m[2] === "lanes") syncBusParams(n);
+      }
     } else if (/^Clear connections$/i.test(line)) g.wires = [];
     else if ((m = /^Connect (\S+) to (\S+)$/i.exec(line))) {
       const a = socket(m[1], "outputs"),
@@ -414,13 +422,13 @@ export function writeRack(g: Patch, keepIds = false) {
       out.push(
         "Add " + n.t + (n.t === alias ? "" : " as " + alias) + (n.section ? " in " + n.section : "")
       );
+    for (const key of nodeOptions)
+      if (key !== "section" && n[key] !== undefined && !same(n[key], base[key]))
+        out.push("Configure " + alias + "." + key + " " + json(n[key]));
     const param = signature(n, types[n.t]).params;
     for (const [key, v] of Object.entries<any>(n.p))
       if (v !== base.p[key])
         out.push("Set " + alias + "." + key + " to " + valueText(param[key], v));
-    for (const key of nodeOptions)
-      if (key !== "section" && n[key] !== undefined && !same(n[key], base[key]))
-        out.push("Configure " + alias + "." + key + " " + json(n[key]));
   }
   out.push("");
   const wired = ref.wires.every(([a, b]) => g.wires.some(([x, y]) => x === a && y === b));

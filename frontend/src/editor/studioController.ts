@@ -32,6 +32,7 @@ import {
   setVariationSlot,
 } from "../library/multiInstrument";
 import { initial } from "../modules/synthesis";
+import { isAnalogFilter, resolveAnalog, type AnalogConfig } from "../modules/analog";
 import { publisher, play } from "./playback";
 import { refreshDepths } from "./modulation";
 import { renderControls } from "./transport";
@@ -344,6 +345,39 @@ export function setStudio(el: any) {
   paint();
 }
 
+function buildNextAnalog(n: ModuleNode, subKey: string, t: HTMLInputElement): AnalogConfig {
+  const base = resolveAnalog(n.analog, isAnalogFilter(n.t));
+  const next: AnalogConfig = {
+    on: base.on,
+    tol: base.tol,
+    drift: base.drift,
+    warmth: base.warmth,
+  };
+  if (isAnalogFilter(n.t)) next.circuit = base.circuit;
+  if (n.t === "filter") next.track = base.track;
+  if (subKey === "on") next.on = Boolean(t.checked);
+  else if (subKey === "circuit") next.circuit = t.value as AnalogConfig["circuit"];
+  else {
+    const unit = clamp(Math.round(+t.value), 0, 100) / 100;
+    if (subKey === "tol") next.tol = unit;
+    else if (subKey === "drift") next.drift = unit;
+    else if (subKey === "warmth") next.warmth = unit;
+    else if (subKey === "track") next.track = unit;
+  }
+  return next;
+}
+
+function applyScopeAnalog(t: HTMLInputElement): boolean {
+  const n = node(studioState.scopeId);
+  const subKey = t.dataset.setting!.slice("scope.analog_".length);
+  const nextAnalog = buildNextAnalog(n, subKey, t);
+  update(() => {
+    n.analog = nextAnalog;
+  });
+  openScope(studioState.scopeId);
+  return true;
+}
+
 export function studioChange(t: any) {
   if (t.dataset.setting === "distribution") {
     const inst = instrumentAt(studioState.g, clampActiveInstrument());
@@ -358,6 +392,7 @@ export function studioChange(t: any) {
     t.value = a[j] = clamp(+t.value, j ? a[0] : 0, j ? 100 : a[1]);
     return true;
   }
+  if (t.dataset.setting?.startsWith("scope.analog_")) return applyScopeAnalog(t);
   if (t.dataset.setting?.startsWith("scope.")) {
     const key = t.dataset.setting.split(".")[1];
     const value = ["scope", "domain"].includes(key)

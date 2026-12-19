@@ -85,7 +85,7 @@ function editor(n: ModuleNode) {
     `<div class="sqRow ${cls}" data-draw="${key}" style="--cols:${grid || count}">${list(count, (i: any) => cell(n, key, i))}</div>`;
   return grid
     ? row(k, "matrix")
-    : (q.gate && k !== "pitch" ? row("pitch", "bars compact") : "") +
+    : (q.pitch && q.gate && k !== "pitch" ? row("pitch", "bars compact") : "") +
         row(k, "bars") +
         (q.gate ? row("gate", "gates") : "");
 }

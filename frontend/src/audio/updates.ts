@@ -22,7 +22,7 @@ function instrument(t: any) {
     ...a
   } = t;
   a.nodes = t.nodes
-    .map(({ bundle, bundleName, closed, names, alias, section, mini, ...n }: any) => n)
+    .map(({ bundle, bundleName, closed, names, alias, section, mini, text, wide, ...n }: any) => n)
     .sort((a: any, b: any) => a.id.localeCompare(b.id));
   return a;
 }
@@ -113,7 +113,10 @@ function noDepth({ depth, ...rest }: any) {
 export function signature(t: any) {
   return JSON.stringify([
     t.nodes
-      .map(({ p, curve, bypass, names, bundle, bundleName, closed, ...n }: any) => n)
+      .map(
+        ({ p, curve, bypass, analog, text, wide, names, bundle, bundleName, closed, ...n }: any) =>
+          n
+      )
       .sort((a: any, b: any) => a.id.localeCompare(b.id)),
     t.wires,
     t.mods.map(noDepth),
@@ -141,7 +144,7 @@ export function apply(
       part.bound.mods[k].depth = v;
     } else if (op === "node") {
       track.nodes[k][v] = x;
-      if (v === "curve" || v === "bypass")
+      if (v === "curve" || v === "bypass" || v === "analog")
         part.bound.nodes.find((n: ModuleNode) => n.id === track.nodes[k].id)[v] = x;
       else refresh = true;
     } else {

@@ -1,21 +1,74 @@
 import { useCallback, useState } from "react";
 import type { CatalogItemDetail } from "../catalog/types";
-import { MarketCard } from "./MarketCard";
-import { MarketDetail } from "./MarketDetail";
-import { MarketKindBar, MarketSidebar } from "./MarketFacets";
+import type { ShareDocumentKind } from "../documents/shareRegistry";
+import { useMarketBridge } from "./marketBridge";
+import { MarketCard, MarketCardSkeleton } from "./MarketCard";
+import { MarketDepartments, MarketSpotlight } from "./MarketDepartments";
+import { MarketDetail, MarketDetailSkeleton } from "./MarketDetail";
+import { MarketResultsToolbar, MarketSidebar } from "./MarketFacets";
 import { MarketHeader } from "./MarketHeader";
+import { MarketPlayerDock } from "./MarketPlayerDock";
 import { MarketPublishModal } from "./MarketPublishModal";
 import { useMarketAudio, type MarketAudioController } from "./useMarketAudio";
 import { useMarketCatalog } from "./useMarketCatalog";
 
+const SKELETON_KEYS = ["sk-1", "sk-2", "sk-3", "sk-4", "sk-5", "sk-6"];
+
+export interface MarketAppProps {
+  mode?: "drawer" | "full";
+}
+
 interface BrowseContentProps {
+  mode: "drawer" | "full";
   cat: ReturnType<typeof useMarketCatalog>;
   audio: MarketAudioController;
   onToggleModule: (slug: string) => void;
 }
 
-function BrowseContent({ cat, audio, onToggleModule }: BrowseContentProps) {
-  const { query, items, total, facets, updateQuery, openDetail, handleStarItem } = cat;
+function BrowseResultsGrid({
+  cat,
+  audio,
+  onToggleModule,
+  onClear,
+}: Omit<BrowseContentProps, "mode"> & { onClear: () => void }) {
+  if (cat.isInitialLoading && cat.items.length === 0) {
+    return (
+      <div className="mkGrid">
+        {SKELETON_KEYS.map((key) => (
+          <MarketCardSkeleton key={key} />
+        ))}
+      </div>
+    );
+  }
+  if (cat.items.length === 0) {
+    return (
+      <div className="mkEmptyState">
+        <strong>No matching soundware found</strong>
+        <p>Try clearing a module, tag, or search filter to explore more of the catalog.</p>
+        <button type="button" className="mkBtn mkBtnPrimary" onClick={onClear}>
+          Reset all filters
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="mkGrid">
+      {cat.items.map((item) => (
+        <MarketCard
+          key={item.id}
+          item={item}
+          audio={audio}
+          onOpenDetail={cat.openDetail}
+          onToggleStar={cat.handleStarItem}
+          onFilterModule={onToggleModule}
+        />
+      ))}
+    </div>
+  );
+}
+
+function BrowseContent({ mode, cat, audio, onToggleModule }: BrowseContentProps) {
+  const { query, total, facets, showSpotlight, spotlight, updateQuery, openDetail } = cat;
 
   const handleSelectCat = useCallback(
     (c: string) => {
@@ -38,6 +91,7 @@ function BrowseContent({ cat, audio, onToggleModule }: BrowseContentProps) {
         category: undefined,
         tag: undefined,
         modules: [],
+        scope: "all",
         author: undefined,
         offset: 0,
       }),
@@ -45,98 +99,105 @@ function BrowseContent({ cat, audio, onToggleModule }: BrowseContentProps) {
   );
 
   return (
-    <div className="mkBrowseLayout">
-      <MarketSidebar
-        query={query}
-        facets={facets}
-        onToggleModule={onToggleModule}
-        onSelectCategory={handleSelectCat}
-        onSelectTag={handleSelectTag}
-        onClearFilters={handleClear}
-      />
-
-      <section aria-label="Catalog items">
-        <div className="mkResultsHeader">
-          <span>
-            {total} {total === 1 ? "item" : "items"}
-          </span>
-        </div>
-
-        {items.length > 0 ? (
-          <div className="mkGrid">
-            {items.map((item) => (
-              <MarketCard
-                key={item.id}
-                item={item}
-                audio={audio}
-                onOpenDetail={openDetail}
-                onToggleStar={handleStarItem}
-                onFilterModule={onToggleModule}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="mkEmptyState">
-            No matching items found. Try clearing a module or search filter.
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function AudioStatusBanner({ audio }: { audio: MarketAudioController }) {
-  if (!audio.statusMessage) return null;
-  return (
-    <div className={audio.isError ? "mkAudioBanner error" : "mkAudioBanner"} role="status">
-      <span>{audio.statusMessage}</span>
-      {audio.playingKey && (
-        <button type="button" className="mkBtn mkBtnSm" onClick={audio.stop}>
-          Stop Audio
-        </button>
+    <>
+      {showSpotlight && (
+        <MarketSpotlight items={spotlight} audio={audio} onOpenDetail={openDetail} />
       )}
-    </div>
+
+      <div
+        className={mode === "drawer" ? "mkBrowseLayout mkBrowseLayout-drawer" : "mkBrowseLayout"}
+      >
+        {mode === "full" && (
+          <MarketSidebar
+            query={query}
+            facets={facets}
+            onUpdateQuery={updateQuery}
+            onToggleModule={onToggleModule}
+            onSelectCategory={handleSelectCat}
+            onSelectTag={handleSelectTag}
+            onClearFilters={handleClear}
+          />
+        )}
+
+        <section className="mkResultsColumn" aria-label="Catalog items">
+          <MarketResultsToolbar
+            query={query}
+            total={total}
+            onUpdateQuery={updateQuery}
+            onToggleModule={onToggleModule}
+            onClearFilters={handleClear}
+          />
+          <BrowseResultsGrid
+            cat={cat}
+            audio={audio}
+            onToggleModule={onToggleModule}
+            onClear={handleClear}
+          />
+        </section>
+      </div>
+    </>
   );
 }
 
 function MarketMainBody({
+  mode,
   cat,
   audio,
   onToggleModule,
   onDetailStar,
   onDeleted,
 }: {
+  mode: "drawer" | "full";
   cat: ReturnType<typeof useMarketCatalog>;
   audio: MarketAudioController;
   onToggleModule: (slug: string) => void;
   onDetailStar: () => void;
   onDeleted: () => void;
 }) {
+  const handleBackToKind = useCallback(
+    (kind: ShareDocumentKind) => cat.updateQuery({ kind, category: undefined, offset: 0 }),
+    [cat]
+  );
+
+  if (cat.errorText) {
+    return (
+      <main className="mkMain">
+        <div className="mkEmptyState">{cat.errorText}</div>
+      </main>
+    );
+  }
+  if (cat.activeSlug) {
+    return (
+      <main className="mkMain">
+        {cat.detail ? (
+          <MarketDetail
+            detail={cat.detail}
+            audio={audio}
+            onBack={cat.navigateHome}
+            onBackToKind={handleBackToKind}
+            onOpenDetail={cat.openDetail}
+            onFilterModule={onToggleModule}
+            onToggleStar={onDetailStar}
+            onUpdated={cat.setDetail}
+            onDeleted={onDeleted}
+          />
+        ) : (
+          <MarketDetailSkeleton />
+        )}
+      </main>
+    );
+  }
   return (
     <main className="mkMain">
-      {cat.errorText && <div className="mkEmptyState">{cat.errorText}</div>}
-      {cat.activeSlug && cat.detail && (
-        <MarketDetail
-          detail={cat.detail}
-          audio={audio}
-          onBack={cat.navigateHome}
-          onOpenDetail={cat.openDetail}
-          onFilterModule={onToggleModule}
-          onToggleStar={onDetailStar}
-          onUpdated={cat.setDetail}
-          onDeleted={onDeleted}
-        />
-      )}
-      {!cat.activeSlug && !cat.errorText && (
-        <BrowseContent cat={cat} audio={audio} onToggleModule={onToggleModule} />
-      )}
+      <BrowseContent mode={mode} cat={cat} audio={audio} onToggleModule={onToggleModule} />
     </main>
   );
 }
 
-export function MarketApp() {
+export function MarketApp({ mode = "full" }: MarketAppProps) {
+  const bridge = useMarketBridge();
   const audio = useMarketAudio();
-  const cat = useMarketCatalog(audio);
+  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion);
   const [publishOpen, setPublishOpen] = useState(false);
 
   const handleSearch = useCallback((q: string) => cat.updateQuery({ q, offset: 0 }), [cat]);
@@ -173,27 +234,39 @@ export function MarketApp() {
   }, [cat]);
 
   return (
-    <div className="mkShell">
+    <div className={mode === "drawer" ? "mkShell mkShell-drawer" : "mkShell mkShell-full"}>
       <MarketHeader
+        mode={mode}
+        studioBooted={bridge.studioBooted}
+        activeSlug={cat.activeSlug}
+        drawerTarget={bridge.drawerTarget}
         searchQuery={cat.query.q ?? ""}
+        isFetching={cat.isFetchingList}
         onSearchChange={handleSearch}
         onNavigateHome={cat.navigateHome}
         onOpenPublish={handleOpenPublish}
       />
-      <AudioStatusBanner audio={audio} />
       {!cat.activeSlug && (
-        <MarketKindBar query={cat.query} facets={cat.facets} onUpdateQuery={cat.updateQuery} />
+        <MarketDepartments
+          mode={mode}
+          query={cat.query}
+          facets={cat.facets}
+          onUpdateQuery={cat.updateQuery}
+        />
       )}
       <MarketMainBody
+        mode={mode}
         cat={cat}
         audio={audio}
         onToggleModule={handleToggleModule}
         onDetailStar={handleDetailStar}
         onDeleted={handleDeleted}
       />
+      <MarketPlayerDock audio={audio} activeSlug={cat.activeSlug} onOpenDetail={cat.openDetail} />
       {publishOpen && (
         <MarketPublishModal
           audio={audio}
+          studioBooted={bridge.studioBooted}
           onClose={handleClosePublish}
           onPublished={handlePublished}
         />

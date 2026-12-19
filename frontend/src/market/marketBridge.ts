@@ -1,0 +1,196 @@
+import { useSyncExternalStore } from "react";
+import { initCatalogAuth, isOidcCallbackUrl } from "../catalog/auth";
+import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { EffectTarget } from "../library/effectRack";
+
+export type MarketSurface = "studio" | "drawer" | "full";
+
+export interface DrawerTargetContext {
+  kind?: ShareDocumentKind;
+  label?: string;
+  fxTarget?: EffectTarget | null;
+  slot?: number | null;
+}
+
+export interface StudioOpenRequest {
+  slug: string;
+  componentSha256?: string;
+  targetKind?: string;
+  fxTarget?: EffectTarget | null;
+}
+
+export interface MarketBridgeState {
+  surface: MarketSurface;
+  studioBooted: boolean;
+  drawerTarget: DrawerTargetContext | null;
+  targetVersion: number;
+}
+
+const listeners = new Set<() => void>();
+let marketMounted = false;
+let state: MarketBridgeState = {
+  surface: "studio",
+  studioBooted: false,
+  drawerTarget: null,
+  targetVersion: 0,
+};
+
+function emit(): void {
+  for (const fn of listeners) fn();
+}
+
+function setState(patch: Partial<MarketBridgeState>): void {
+  state = { ...state, ...patch };
+  emit();
+}
+
+export function isMarketPath(pathname = window.location.pathname): boolean {
+  return (
+    pathname === "/market" || pathname.startsWith("/market/") || pathname.startsWith("/items/")
+  );
+}
+
+export function readMarketRouteSlug(pathname = window.location.pathname): string | null {
+  for (const prefix of ["/market/items/", "/items/"]) {
+    if (pathname.startsWith(prefix)) {
+      let slug = decodeURIComponent(pathname.slice(prefix.length));
+      while (slug.endsWith("/")) slug = slug.slice(0, -1);
+      return slug || null;
+    }
+  }
+  return null;
+}
+
+export function marketRootPath(): string {
+  return "/market";
+}
+
+export function marketItemPath(slug: string): string {
+  return `/market/items/${encodeURIComponent(slug)}`;
+}
+
+export async function ensureStudioBooted(): Promise<void> {
+  if (state.studioBooted) return;
+  const mod = await import("../editor/bootStudio");
+  await mod.bootStudioApp();
+  setState({ studioBooted: true });
+}
+
+async function ensureMarketMounted(): Promise<void> {
+  if (marketMounted) return;
+  marketMounted = true;
+  const mod = await import("./mountMarket");
+  mod.mountMarketOverlay();
+}
+
+export function openMarketDrawer(target?: DrawerTargetContext): void {
+  setState({
+    surface: "drawer",
+    drawerTarget: target ?? null,
+    targetVersion: state.targetVersion + 1,
+  });
+  void ensureMarketMounted();
+}
+
+export function toggleMarketDrawer(): void {
+  if (state.surface === "drawer") {
+    setState({ surface: "studio", drawerTarget: null });
+    return;
+  }
+  openMarketDrawer();
+}
+
+export function openMarketFull(slug?: string): void {
+  const nextPath = slug ? marketItemPath(slug) : marketRootPath();
+  if (window.location.pathname !== nextPath) {
+    window.history.pushState(null, "", nextPath);
+  }
+  setState({ surface: "full", drawerTarget: null });
+  void ensureMarketMounted();
+}
+
+export function closeMarket(): void {
+  if (isMarketPath()) {
+    window.history.pushState(null, "", "/");
+  }
+  setState({ surface: "studio", drawerTarget: null });
+  void ensureStudioBooted();
+}
+
+export async function openItemInStudio(req: StudioOpenRequest): Promise<void> {
+  const activeFxTarget = req.fxTarget ?? state.drawerTarget?.fxTarget ?? null;
+  if (isMarketPath()) {
+    window.history.pushState(null, "", "/");
+  }
+  setState({ surface: "studio", drawerTarget: null });
+  await ensureStudioBooted();
+  const shareMod = await import("../editor/shareLink");
+  await shareMod.openCatalogRequestInStudio({
+    ...req,
+    fxTarget: activeFxTarget,
+  });
+}
+
+export async function readLiveStudioDocument(
+  kind: ShareDocumentKind
+): Promise<{ title: string; doc: Record<string, unknown> } | null> {
+  if (!state.studioBooted) return null;
+  const [{ studioState }, { documentOf }, { clampActiveInstrument }, { defaultEffectTarget }] =
+    await Promise.all([
+      import("../editor/state"),
+      import("../documents/documents"),
+      import("../editor/selection"),
+      import("../library/effectRack"),
+    ]);
+  const slot = clampActiveInstrument();
+  const fxTarget = kind === "fx" ? defaultEffectTarget(studioState.g, studioState.focusPad) : null;
+  const doc = documentOf(
+    studioState.g,
+    kind,
+    undefined,
+    studioState.alternate,
+    studioState.bank,
+    slot,
+    fxTarget
+  ) as Record<string, unknown>;
+  const title = typeof doc.name === "string" && doc.name.trim() ? doc.name : "Untitled";
+  return { title, doc };
+}
+
+export function subscribeMarketBridge(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getMarketBridgeState(): MarketBridgeState {
+  return state;
+}
+
+export function useMarketBridge(): MarketBridgeState {
+  return useSyncExternalStore(subscribeMarketBridge, getMarketBridgeState, getMarketBridgeState);
+}
+
+export async function initUnifiedApp(): Promise<void> {
+  window.addEventListener("popstate", () => {
+    if (isMarketPath()) {
+      setState({ surface: "full", drawerTarget: null });
+      void ensureMarketMounted();
+    } else if (state.surface === "full") {
+      setState({ surface: "studio", drawerTarget: null });
+      void ensureStudioBooted();
+    }
+  });
+
+  if (isOidcCallbackUrl()) {
+    await initCatalogAuth().catch(() => undefined);
+  }
+
+  if (isMarketPath()) {
+    await initCatalogAuth().catch(() => undefined);
+    setState({ surface: "full" });
+    await ensureMarketMounted();
+    return;
+  }
+
+  await ensureStudioBooted();
+}

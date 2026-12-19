@@ -21,9 +21,10 @@ a.marketNavLink {
   white-space: nowrap;
 }
 
-a.marketNavLink:hover {
-  background: rgba(137, 223, 191, 0.16);
-  border-color: rgba(137, 223, 191, 0.45);
+a.marketNavLink:hover,
+a.marketNavLink.active {
+  background: rgba(137, 223, 191, 0.2);
+  border-color: rgba(137, 223, 191, 0.55);
   color: #e6fff3;
 }
 

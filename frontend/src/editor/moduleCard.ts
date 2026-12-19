@@ -21,6 +21,7 @@ import { canBypass } from "../engine/bypass";
 import { stereoFx } from "../modules/stereoFx";
 import { sampleTools } from "./samplePanel";
 import { sequencePanel } from "../views/sequencingUi";
+import { analogHeaderButton, renderBusCard, renderNotesCard } from "./rackCards";
 
 export function knob(n: ModuleNode, k: any) {
   const graph = graphForId(n.id),
@@ -335,21 +336,12 @@ export function moduleCard(n: ModuleNode) {
     "ghost shrink",
     (n.mini ? "Restore " : "Minimize ") + cname(n.id)
   );
+  if (n.t === "notes")
+    return renderNotesCard(n, d, { jack, knob, optionsBtn: () => options, miniBtn: () => mini });
+  if (n.t === "bus")
+    return renderBusCard(n, d, { jack, knob, optionsBtn: () => options, miniBtn: () => mini });
   if (n.mini)
-    return (
-      '<article data-id="' +
-      n.id +
-      '" class="module narrow ' +
-      (n.bypass ? "bypassed" : "") +
-      '" style="--c:' +
-      d.color +
-      '">' +
-      mini +
-      '<div class="jacks">' +
-      j("inputs") +
-      j("outputs") +
-      "</div></article>"
-    );
+    return `<article data-id="${n.id}" class="module narrow ${n.bypass ? "bypassed" : ""}" style="--c:${d.color}">${mini}<div class="jacks">${j("inputs")}${j("outputs")}</div></article>`;
   return (
     '<article data-id="' +
     n.id +
@@ -359,7 +351,7 @@ export function moduleCard(n: ModuleNode) {
       ? "bodySource "
       : "") +
     (n.t === "sampler" ? "sampler " : "") +
-    (stereoFx[n.t] ? "stereoFx " : "") +
+    (stereoFx[n.t] || (!n.seq && types[n.t].outputs?.Out === "stereo") ? "stereoFx " : "") +
     (expanded ? "feature " : "") +
     (studioState.sel.includes(n.id) ? "selected" : "") +
     '" style="--c:' +
@@ -371,6 +363,7 @@ export function moduleCard(n: ModuleNode) {
     '">' +
     esc(d.name) +
     "</span>" +
+    analogHeaderButton(n) +
     power +
     options +
     btn("remove:" + n.id, "", "trash", "ghost removeModule", "Delete " + cname(n.id)) +

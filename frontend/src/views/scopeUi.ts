@@ -3,6 +3,41 @@ import { isBoundary, reductions, domains, owner } from "../engine/voices";
 import { help as hint } from "../components/hints";
 import { select, safe } from "./studio";
 import { types } from "../modules/modules";
+import { isAnalogFilter, resolveAnalog, supportsAnalog } from "../modules/analog";
+
+function analogBoxMarkup(n: ModuleNode): string {
+  if (!supportsAnalog(n.t)) return "";
+  const filter = isAnalogFilter(n.t);
+  const cfg = resolveAnalog(n.analog, filter);
+  let controls = "";
+  if (cfg.on) {
+    if (filter) {
+      controls += select("Circuit", "scope.analog_circuit", cfg.circuit, [
+        ["OTA", "OTA cascade (Roland / SSI)"],
+        ["Ladder", "Transistor ladder (Moog)"],
+        ["MS20", "Sallen-Key diode (MS-20)"],
+        ["SEM", "State-variable (Oberheim SEM)"],
+      ]);
+    }
+    controls +=
+      `<label>Voice tolerance %<input data-setting="scope.analog_tol" type="number" min="0" max="100" value="${Math.round(cfg.tol * 100)}"></label>` +
+      `<label>Thermal drift %<input data-setting="scope.analog_drift" type="number" min="0" max="100" value="${Math.round(cfg.drift * 100)}"></label>` +
+      `<label>Circuit warmth %<input data-setting="scope.analog_warmth" type="number" min="0" max="100" value="${Math.round(cfg.warmth * 100)}"></label>`;
+    if (n.t === "filter") {
+      controls += `<label>Pitch keytrack %<input data-setting="scope.analog_track" type="number" min="0" max="100" value="${Math.round(cfg.track * 100)}"></label>`;
+    }
+  }
+  const desc = filter
+    ? "2×-oversampled Zero-Delay Feedback stage saturation, resonance bass compensation, and per-voice component drift."
+    : "Free-running voice phase, capacitor-discharge waveform curvature, and per-voice calibration & thermal pitch drift.";
+  return (
+    `<div class="analogBox ${cfg.on ? "on" : ""}">` +
+    `<label class="analogToggle"><input type="checkbox" data-setting="scope.analog_on" ${cfg.on ? "checked" : ""}><strong>Analog emulation</strong></label>` +
+    `<p class="analogNote">${desc}</p>` +
+    (controls ? `<div class="formGrid analogGrid">${controls}</div>` : "") +
+    `</div>`
+  );
+}
 
 export function summary(n: ModuleNode, g: Patch, poly: any, count: number) {
   if (types[n.t].global) return "Global ×1";
@@ -13,9 +48,11 @@ export function summary(n: ModuleNode, g: Patch, poly: any, count: number) {
     );
   }
   const copies = n.local?.count ?? 1;
+  const analogTag = supportsAnalog(n.t) && n.analog?.on ? " · Analog" : "";
   return (
     (poly.has(n.id) ? "Voice ×" + count : "Shared ×1") +
     (copies > 1 ? " · " + copies + " osc" : "") +
+    analogTag +
     (n.scope === "voice" || n.scope === "shared" ? " · fixed" : "")
   );
 }
@@ -84,7 +121,7 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
     ? `<div class="scopeSummary" ${hint({ title: "Voicing", body: help })}>${safe(summary(n, g, poly, count))}</div>
  <div class="formGrid scopeSettings">${inputs}</div>`
     : "";
-  return `<p class="scopeDescription">${safe(d.description)}</p>${voice}<div id="scopeError" role="alert"></div>
+  return `<p class="scopeDescription">${safe(d.description)}</p>${analogBoxMarkup(n)}${voice}<div id="scopeError" role="alert"></div>
  <div class="voiceStrip">
  <div class="grow"></div>${n.bundle ? btn("collapse:" + n.bundle, "Fold group", "collapse") : ""}${btn("dup:" + n.id, "Duplicate", "duplicate")}${btn("unplug:" + n.id, "Disconnect", "cable")}</div>`;
 }

@@ -26,7 +26,7 @@ import {
 // The mixer and kit plumbing exist in every rack. The guide describes them.
 const builtIn = ["summer", "kit", "strips", "sendin", "sendout", "instout", "fxin", "fxout"];
 // Units a Set line may write after the number.
-const typedUnits = ["Hz", "ms", "s", "st", "ct", "oct"];
+const typedUnits = ["Hz", "ms", "s", "st", "ct", "oct", "dB"];
 // Display units with no name table in code.
 const unitNotes: Record<string, string> = {
   switch: "0 off, 1 on",
@@ -45,6 +45,16 @@ const unison: Option = [
   '`{"count":1..8,"cents":0..100}`, unison inside the module',
   "off",
 ];
+const analogOscOpt: Option = [
+  "analog",
+  '`{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation',
+  "off",
+];
+const analogFilterOpt: Option = [
+  "analog",
+  '`{"on":true|false,"circuit":"OTA"|"Ladder"|"MS20"|"SEM","tol":0..1,"drift":0..1,"warmth":0..1,"track":0..1}`, 2x ZDF analog filter emulation',
+  "off",
+];
 const code = (value: string) => "`" + value + "`";
 const syncLength = "0..11, a sync length: " + indexed(syncNames);
 
@@ -52,8 +62,22 @@ const syncLength = "0..11, a sync length: " + indexed(syncNames);
 // what each accepts is described here. A default is read from initial() where it has one.
 type Option = [name: string, accepts: string, fallback?: string];
 const options: Record<string, Option[]> = {
-  osc: [unison],
-  terrain: [unison],
+  osc: [unison, analogOscOpt],
+  terrain: [unison, analogOscOpt],
+  vector: [analogOscOpt],
+  distortion: [analogOscOpt],
+  filter: [analogFilterOpt],
+  stereofilter: [analogFilterOpt],
+  notes: [
+    ["text", "Markdown notes string up to 8192 characters"],
+    ["wide", "true or false; true spans the full rack row", code("false")],
+  ],
+  bus: [
+    [
+      "lanes",
+      'array of 1..8 `{"name":"...","inputs":1..8}` independent summing lanes on the horizontal separator',
+    ],
+  ],
   complex: [
     ["carrier", waves, code('"Sine"')],
     ["modWave", waves, code('"Sine"')],
@@ -62,6 +86,7 @@ const options: Record<string, Option[]> = {
     ["tune", "-24..24 semitones", code("0")],
     ["modTune", "-24..24 semitones", code("0")],
     unison,
+    analogOscOpt,
   ],
   additive: [["spectrum", "array of exactly 64 amplitudes 0..1, fundamental first", "1/n"]],
   sampler: [

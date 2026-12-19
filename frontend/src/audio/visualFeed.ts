@@ -169,10 +169,15 @@ function contourState(h: any, n: ModuleNode, s: any) {
   if (!s.stage && Math.abs(level) < 1e-5) return;
   return { ...common, stage: ["Slew", "Rise", "Fall"][s.stage], progress: s.progress || 0 };
 }
+const PHASE_PANELS = new Set(["phaser", "ensemble", "flanger", "tremolo", "rotary"]);
+const LIVE_PANELS = new Set(["lpg", "wah", "compressor", "stutter"]);
 function moduleState(n: ModuleNode, part: any, hosts: any, monitor: any) {
   const h = hosts.length === 1 ? hosts[0] : monitor,
-    s = h.states[n.id];
-  const info: Record<string, any> = { lane: part.family.poly.has(n.id) ? h.slot : null };
+    s = h.states[n.id],
+    info: Record<string, any> = { lane: part.family.poly.has(n.id) ? h.slot : null };
+  if (PHASE_PANELS.has(n.t)) return { ...info, phase: s.a };
+  if (LIVE_PANELS.has(n.t))
+    return { ...info, vactrol: s.vactrol, wahHz: s.wahHz, grDb: s.grDb, frozen: s.frozen };
   switch (n.t) {
     case "string":
       info.strand = Array.from(
@@ -230,14 +235,9 @@ function moduleState(n: ModuleNode, part: any, hosts: any, monitor: any) {
     case "chorus":
       info.phase = s.b;
       break;
-    case "phaser":
-      info.phase = s.a;
-      break;
     case "filter":
-      info.cut = s.cut;
-      break;
     case "stereofilter":
-      info.cut = s.leftFilter?.cut;
+      info.cut = n.t === "filter" ? s.cut : s.leftFilter?.cut;
       break;
     case "delay":
       info.ms = (s.lag * 1000) / h.sr;
@@ -246,16 +246,6 @@ function moduleState(n: ModuleNode, part: any, hosts: any, monitor: any) {
       info.cx = s.cx;
       info.cy = s.cy;
       break;
-    case "resonator":
-      info.energy = Array.from({ length: 4 }, (_, i) =>
-        Math.max(
-          ...hosts.map((v: any) => {
-            const bank = v.states[n.id];
-            return Math.hypot(bank.re?.[i] || 0, bank.im?.[i] || 0);
-          })
-        )
-      );
-      break;
     case "turing":
       info.bits = s.bits;
       break;
@@ -263,25 +253,30 @@ function moduleState(n: ModuleNode, part: any, hosts: any, monitor: any) {
       info.probability = s.z ? s.probability : s.chance;
       info.choice = s.probability == null ? null : s.choice;
       break;
-    case "sampler":
-      info.keys = [];
-      info.bounds = [];
-      for (const v of hosts) {
-        const state = v.states[n.id];
-        if (state?.playing) info.keys.push([state.note, state.zone]);
-      }
-      for (const v of hosts)
-        for (const state of [v.states[n.id], ...(v.states[n.id].copies || [])]) {
-          if (state?.playing)
-            info.bounds.push([
-              state.lo / state.buffer.left.length,
-              state.hi / state.buffer.left.length,
-            ]);
-        }
-      break;
     case "spread":
       info.values = hosts.map((v: any) => v.signals[n.id + ".Out"].v);
       break;
+    case "resonator":
+      info.energy = [0, 1, 2, 3].map((i) =>
+        Math.max(
+          ...hosts.map((v: any) =>
+            Math.hypot(v.states[n.id].re?.[i] || 0, v.states[n.id].im?.[i] || 0)
+          )
+        )
+      );
+      break;
+    case "sampler": {
+      info.keys = [];
+      info.bounds = [];
+      for (const v of hosts) {
+        const st = v.states[n.id];
+        if (st?.playing) info.keys.push([st.note, st.zone]);
+        for (const c of [st, ...(st.copies || [])])
+          if (c?.playing)
+            info.bounds.push([c.lo / c.buffer.left.length, c.hi / c.buffer.left.length]);
+      }
+      break;
+    }
   }
   if (info.controls)
     info.controls = Object.fromEntries(

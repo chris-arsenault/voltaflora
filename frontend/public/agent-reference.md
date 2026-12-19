@@ -31,14 +31,14 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
 | Sound sources | osc, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant |
 | Resonators | string, cavity, membrane, exciter, resonator |
 | Samples & drums | sampler, kick, snare, metal |
-| Tone & dynamics | filter, stereofilter, fold, vca |
-| Effects | reverb, chorus, phaser, syncdelay, echo, delay |
+| Tone & dynamics | filter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca |
+| Effects | reverb, convolver, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, ringmod, tape, bitcrush, trancegate, stutter, syncdelay, echo, delay |
 | Modulation | env, slope, lfo, mseg, macro, chaos, stochastic, hold, slew, map |
 | Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
 | Timing & gates | busclock, divider, eu, turing, bernoulli, edge, triggermerge, cmp, gateselect |
 | Notes & pitch | clip, quant, pitchselect, p2cv, freq, hzpitch, event, eventmap, unpack, chordread |
 | Voices | spread, voicecount, collect, stereosum, voicesum, voiceselect, voicereduce, gatereduce |
-| Mix & routing | mix, stereo, split, out, cvselect, unitdelay |
+| Mix & routing | bus, mix, stereo, split, out, cvselect, unitdelay, notes |
 | Analysis | scope, buffer, spectrum, band |
 
 ## Sound sources
@@ -60,6 +60,7 @@ Audio oscillator. Unpatched Pitch defaults to C3. FM spans one octave.
 | Option | Accepts | Default |
 | --- | --- | --- |
 | local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+| analog | `{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation | off |
 
 ### complex (Duplex)
 
@@ -85,6 +86,7 @@ Two oscillators. A bipolar modulator drives the carrier frequency through zero. 
 | tune | -24..24 semitones | `0` |
 | modTune | -24..24 semitones | `0` |
 | local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+| analog | `{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation | off |
 
 ### noise (Noise)
 
@@ -114,6 +116,7 @@ Wave-terrain oscillator. Scan a contour with a pitched ellipse. X and Y offset i
 | Option | Accepts | Default |
 | --- | --- | --- |
 | local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+| analog | `{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation | off |
 
 ### mycelium (Mycelium)
 
@@ -163,6 +166,10 @@ Warp the phase of a cosine through a moving breakpoint. Resonance adds a synced 
 | Resonance | 0..1 or 0%..100% | 0.2 |  |
 | Sweep | 1..16 | 4 |  |
 
+| Option | Accepts | Default |
+| --- | --- | --- |
+| analog | `{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation | off |
+
 ### vector (Vector)
 
 Four band-limited waveform choices at each corner. Drag the XY pad or patch both axes.
@@ -180,6 +187,10 @@ Four band-limited waveform choices at each corner. Drag the XY pad or patch both
 | NE | 0..3 | 1 (Triangle) | 0 Sine, 1 Triangle, 2 Saw, 3 Pulse |
 | SW | 0..3 | 2 (Saw) | 0 Sine, 1 Triangle, 2 Saw, 3 Pulse |
 | SE | 0..3 | 3 (Pulse) | 0 Sine, 1 Triangle, 2 Saw, 3 Pulse |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| analog | `{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation | off |
 
 ### additive (Additive)
 
@@ -418,8 +429,9 @@ Triggered percussion voice with pitch sweep and decay.
 
 Select low, band, high, notch, peak or four-pole ladder on Out. Drive adds saturation. Bias shifts its symmetry. CV spans five octaves.
 
-- Inputs: In (audio|cv|pitch|gate|trigger|velocity), CV (audio|cv|pitch|gate|trigger|velocity)
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity), CV (audio|cv|pitch|gate|trigger|velocity), Pitch (pitch)
 - Outputs: Out (audio), High (audio), Band (audio), Notch (audio)
+- Unpatched: Pitch 60 (C4)
 
 | Control | Range | Default | Values |
 | --- | --- | --- | --- |
@@ -432,6 +444,7 @@ Select low, band, high, notch, peak or four-pole ladder on Out. Drive adds satur
 
 | Option | Accepts | Default |
 | --- | --- | --- |
+| analog | `{"on":true|false,"circuit":"OTA"|"Ladder"|"MS20"|"SEM","tol":0..1,"drift":0..1,"warmth":0..1,"track":0..1}`, 2x ZDF analog filter emulation | off |
 | bypass | true or false | `false` |
 
 ### stereofilter (Stereo filter)
@@ -452,6 +465,26 @@ Independent filters for left and right. Choose low, band, high, notch, peak or l
 
 | Option | Accepts | Default |
 | --- | --- | --- |
+| analog | `{"on":true|false,"circuit":"OTA"|"Ladder"|"MS20"|"SEM","tol":0..1,"drift":0..1,"warmth":0..1,"track":0..1}`, 2x ZDF analog filter emulation | off |
+| bypass | true or false | `false` |
+
+### lpg (Low-Pass Gate)
+
+Buchla-style vactrol low-pass gate. Strike triggers an optical LED/LDR decay coupling amplitude and low-pass brightness.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity), CV (audio|cv|pitch|gate|trigger|velocity), Strike (trigger|gate)
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Offset | 0..1 or 0%..100% | 0.06 |  |
+| Decay | 20..2500 ms | 320 |  |
+| Res | 0..1 or 0%..100% | 0.25 |  |
+| Mode | 0..2 | 2 (Both) | 0 VCA, 1 LP, 2 Both |
+| Color | 0..1 or 0%..100% | 0.48 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
 | bypass | true or false | `false` |
 
 ### fold (Wavefolder)
@@ -465,6 +498,86 @@ Fold the signal back on itself to introduce harmonics.
 | --- | --- | --- | --- |
 | Drive | 1..12 | 2.1 |  |
 | Mix | 0..1 or 0%..100% | 0.39 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### drive (Drive)
+
+2x-oversampled analog saturation and distortion: Tube triode, Overdrive mid-hump, Hard Distortion, and Octave Fuzz.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Type | 0..3 | 0 (Tube) | 0 Tube, 1 Overdrive, 2 Distortion, 3 Fuzz |
+| Drive | 0..1 or 0%..100% | 0.42 |  |
+| Tone | 0..1 or 0%..100% | 0.65 |  |
+| Bias | -1..1 | 0 |  |
+| Level | 0..1.5 | 0.85 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### amp (Amp & Cab)
+
+Guitar preamp sag, 3-band tone stack, and resonant speaker cabinet voicing (1x12, 2x12, 4x12, Bass, DI).
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Cab | 0..4 | 2 (4x12) | 0 1x12, 1 2x12, 2 4x12, 3 Bass, 4 DI |
+| Gain | 0..1 or 0%..100% | 0.4 |  |
+| Bass | 0..1 or 0%..100% | 0.55 |  |
+| Mid | 0..1 or 0%..100% | 0.5 |  |
+| Treble | 0..1 or 0%..100% | 0.58 |  |
+| Level | 0..1.5 | 0.85 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### eq (Parametric EQ)
+
+Stereo high-pass filter, low shelf, sweepable Q mid bell, and high shelf.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| HPF | 20..400 Hz | 20 |  |
+| Low | -12..12 dB | 0 |  |
+| Mid | -12..12 dB | 0 |  |
+| Freq | 200..6000 Hz | 1000 |  |
+| Q | 0.4..6 | 1.2 |  |
+| High | -12..12 dB | 0 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### compressor (Compressor)
+
+Stereo VCA/Opto compressor and limiter with external Sidechain input, soft knee, makeup gain, and parallel Mix.
+
+- Inputs: In (audio|stereo), Side (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Thresh | -48..0 dB | -16 |  |
+| Ratio | 1..20 | 4 |  |
+| Attack | 0.3..120 ms | 10 |  |
+| Release | 15..1200 ms | 140 |  |
+| Makeup | 0..24 dB | 3 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
@@ -507,6 +620,25 @@ Stereo diffusion and eight feedback lines. Pre sets pre-delay, Decay sets the ta
 | --- | --- | --- |
 | bypass | true or false | `false` |
 
+### convolver (Convolution)
+
+Partitioned FFT stereo convolution reverb with physical procedural impulse responses: Spring, Plate, Room, Hall, Cathedral, and Gated.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Space | 0..5 | 3 (Hall) | 0 Spring, 1 Plate, 2 Room, 3 Hall, 4 Cathedral, 5 Gated |
+| Size | 0..1 or 0%..100% | 0.58 |  |
+| Pre | 0..150 ms | 14 |  |
+| Damp | 0..1 or 0%..100% | 0.38 |  |
+| Mix | 0..1 or 0%..100% | 0.34 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
 ### chorus (Chorus)
 
 Two fractional delay voices per side. Width offsets the left and right modulation.
@@ -526,6 +658,45 @@ Two fractional delay voices per side. Width offsets the left and right modulatio
 | --- | --- | --- |
 | bypass | true or false | `false` |
 
+### ensemble (BBD Ensemble)
+
+Three-phase bucket-brigade stereo ensemble chorus inspired by classic Juno and Solina strings.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..2 | 2 (I+II) | 0 I, 1 II, 2 I+II |
+| Depth | 0..1 or 0%..100% | 0.58 |  |
+| Shimmer | 0..1 or 0%..100% | 0.42 |  |
+| Warmth | 0..1 or 0%..100% | 0.45 |  |
+| Mix | 0..1 or 0%..100% | 0.55 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### flanger (Flanger)
+
+Short modulated stereo comb filter with bipolar jet or hollow tubular feedback.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Rate | 0.03..8 Hz | 0.32 |  |
+| Depth | 0..1 or 0%..100% | 0.65 |  |
+| Manual | 0..1 or 0%..100% | 0.22 |  |
+| Feedback | -0.94..0.94 or -94%..94% | 0.58 |  |
+| Width | 0..1 or 0%..100% | 0.5 |  |
+| Mix | 0..1 or 0%..100% | 0.5 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
 ### phaser (Phaser)
 
 Six swept all-pass stages per side. Blend with the dry signal for moving notches.
@@ -540,6 +711,188 @@ Six swept all-pass stages per side. Blend with the dry signal for moving notches
 | Depth | 0..1 or 0%..100% | 0.72 |  |
 | Feedback | 0..0.94 or 0%..94% | 0.35 |  |
 | Mix | 0..1 or 0%..100% | 0.5 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### tremolo (Tremolo)
+
+Classic amplitude tremolo, Fender-style harmonic crossover tremolo, and stereo auto-pan.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..2 | 0 (Classic) | 0 Classic, 1 Harmonic, 2 Auto-Pan |
+| Rate | 0.2..24 Hz | 4.5 |  |
+| Depth | 0..1 or 0%..100% | 0.68 |  |
+| Spread | 0..1 or 0%..100% | 0.25 |  |
+| Shape | 0..1 or 0%..100% | 0.25 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### rotary (Rotary)
+
+True pitch vibrato and Leslie-style horn/drum rotary speaker with Doppler sweep and cabinet swirl.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..3 | 2 (Fast) | 0 Vibrato, 1 Slow, 2 Fast, 3 Twin |
+| Speed | 0..1 or 0%..100% | 0.5 |  |
+| Depth | 0..1 or 0%..100% | 0.65 |  |
+| Drive | 0..1 or 0%..100% | 0.22 |  |
+| Mix | 0..1 or 0%..100% | 0.85 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### wah (Auto-Wah)
+
+Envelope-following and pedal-swept resonant wah filter. Patch CV to sweep manually or raise Sens for dynamic funk quack.
+
+- Inputs: In (audio|stereo), CV (cv|audio|velocity)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..2 | 0 (Up) | 0 Up, 1 Down, 2 Pedal |
+| Pedal | 0..1 or 0%..100% | 0.35 |  |
+| Sens | 0..1 or 0%..100% | 0.62 |  |
+| Q | 0..1 or 0%..100% | 0.58 |  |
+| Mix | 0..1 or 0%..100% | 0.85 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### pitchshift (Pitch Shifter)
+
+Dual-grain stereo pitch shifter and octaver. Add Sub for octave-down bass or raise Feedback for shimmer tails.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Semi | -24..24 st | 12 | whole numbers |
+| Fine | -50..50 ct | 0 |  |
+| Sub | 0..1 or 0%..100% | 0 |  |
+| Feedback | 0..0.85 or 0%..85% | 0 |  |
+| Mix | 0..1 or 0%..100% | 0.45 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### ringmod (Ring / Freq Shift)
+
+Carrier ring modulator and Hilbert single-sideband frequency shifter (Up, Down, or Dual stereo opposite shifts).
+
+- Inputs: In (audio|stereo), Carrier (audio|cv)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..3 | 0 (Ring) | 0 Ring, 1 Up, 2 Down, 3 Dual |
+| Freq | 0.5..4000 Hz | 120 |  |
+| Mix | 0..1 or 0%..100% | 0.65 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### tape (Tape & Console)
+
+Analog tape and console warmer with speed-tuned head bump, 2x-oversampled hysteresis saturation, HF self-erasure, and wow/flutter.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Drive | 0..1 or 0%..100% | 0.34 |  |
+| Bump | 0..1 or 0%..100% | 0.3 |  |
+| Speed | 0..2 | 1 (15 ips) | 0 7.5 ips, 1 15 ips, 2 30 ips |
+| Flutter | 0..1 or 0%..100% | 0.16 |  |
+| Glue | 0..1 or 0%..100% | 0.3 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### bitcrush (Bitcrusher)
+
+Digital bit-depth quantization and sample-rate decimation with clock jitter and post-crush low-pass tone.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Bits | 1..16 | 6 |  |
+| Rate | 200..44100 Hz | 6400 |  |
+| Jitter | 0..1 or 0%..100% | 0.1 |  |
+| Tone | 0..1 or 0%..100% | 0.8 |  |
+| Mix | 0..1 or 0%..100% | 0.75 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### trancegate (Trance Gate)
+
+Tempo-synced 16-step rhythmic gate and stereo chopper. Draw step accents and cycle play, rest, tie, and skip.
+
+- Inputs: In (audio|stereo), Clock (trigger|gate), Reset (trigger|gate)
+- Outputs: Out (stereo), Mono (audio), Index (integer)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Attack | 1..80 ms | 6 |  |
+| Release | 5..300 ms | 42 |  |
+| Width | 0.05..1 or 5%..100% | 0.72 |  |
+| Bounce | 0..1 or 0%..100% | 0.35 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| seq | settings object, see the table below |  |
+| bypass | true or false | `false` |
+
+| `seq` setting | Accepts | Default |
+| --- | --- | --- |
+| rate | a rate name | `"1/16"` |
+| swing | true or false | `true` |
+| loop | true or false | `false` |
+| direction | Forward, Reverse, Pendulum, Random, Walk | `"Forward"` |
+| length | 1..32 | `16` |
+| velocity | array of up to 32 values, each 0..1 | all 0.85 |
+| gate | array of up to 32 whole numbers, each 0..3 | `[1,0,1,1,0,1,1,0,1,0,1,1,0,1,0,1,1,0,1,1,0,1,1,0,1,0,1,1,0,1,0,1]` |
+
+### stutter (Beat Repeat)
+
+Tempo-synced buffer stutter and freeze looper. Enable Hold or gate Freeze to loop the latest beat slice with pitch shift and filter decay.
+
+- Inputs: In (audio|stereo), Freeze (trigger|gate)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Division | 0..17 | 4 (1/16) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
+| Hold | 0..1 | 0 | 0 off, 1 on |
+| Gate | 0.1..1 or 10%..100% | 0.78 |  |
+| Pitch | -12..12 st | 0 | whole numbers |
+| Damp | 0..1 or 0%..100% | 0.2 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
@@ -1249,6 +1602,22 @@ Open when any, all, or at least the requested number of lanes are high.
 
 ## Mix & routing
 
+### bus (Patch Bus)
+
+Full-width horizontal rack separator with independent named lanes. Each lane sums arbitrary inputs into mono/CV and stereo outputs.
+
+- Inputs: L1In1 (audio|stereo|cv|pitch|gate|trigger|velocity), L1In2 (audio|stereo|cv|pitch|gate|trigger|velocity), L2In1 (audio|stereo|cv|pitch|gate|trigger|velocity), L2In2 (audio|stereo|cv|pitch|gate|trigger|velocity)
+- Outputs: L1Out (audio), L1Pair (stereo), L2Out (audio), L2Pair (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| L1Level | 0..2 | 1 |  |
+| L2Level | 0..2 | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| lanes | array of 1..8 `{"name":"...","inputs":1..8}` independent summing lanes on the horizontal separator | `[{"name":"Lane A","inputs":2},{"name":"Lane B","inputs":2}]` |
+
 ### mix (Signal mix)
 
 Combine three audio or control signals.
@@ -1307,6 +1676,19 @@ One sample of memory. Place this on a feedback cable to choose the exact delay b
 - Inputs: In (audio|cv)
 - Outputs: Out (audio)
 - Controls: none
+
+### notes (Patch Notes)
+
+Document a patch with Markdown notes. Edit plain ASCII text, render formatted headings and tables, and toggle single-card or full-row width.
+
+- Inputs: none
+- Outputs: none
+- Controls: none
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| text | Markdown notes string up to 8192 characters |  |
+| wide | true or false; true spans the full rack row | `false` |
 
 ## Analysis
 

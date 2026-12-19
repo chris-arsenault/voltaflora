@@ -1,5 +1,6 @@
 import type { ModuleNode, KernelContext } from "../engine/model";
 import { clamp } from "../engine/values";
+import { bandlimitedNamedWave, createAnalogTracker, shapeAnalogOsc } from "./analog";
 const tau = Math.PI * 2;
 const control = ["audio", "cv", "velocity", "gate", "trigger"];
 const pitch = { Pitch: ["pitch"] };
@@ -31,7 +32,10 @@ export function shape(points: any, x: any) {
   return y + (z - y) * clamp((x - a) / (b - a)) ** c;
 }
 import { sequenceDefaults } from "../sequencing/sequencing";
+import { DEFAULT_BUS_LANES, DEFAULT_NOTES_TEXT } from "./patchUtilities";
 export function initial(t: any) {
+  if (t === "notes") return { text: DEFAULT_NOTES_TEXT, wide: false };
+  if (t === "bus") return { lanes: DEFAULT_BUS_LANES.map((l) => ({ ...l })) };
   if (t === "additive") return { spectrum: Array.from({ length: 64 }, (_, i) => 1 / (i + 1)) };
   const seq = sequenceDefaults(t);
   if (seq) return { seq };
@@ -87,16 +91,6 @@ export function lfo({ r, o, p, s, sr, n, host }: KernelContext) {
 }
 const table = Float32Array.from({ length: 8192 }, (_, i) => Math.sin((tau * i) / 8192));
 const sin = (x: number) => table[(x * 8192) & 8191];
-const wave = (mode: any, x: number) =>
-  mode === "Saw"
-    ? 2 * periodic(x) - 1
-    : mode === "Square"
-      ? periodic(x) < 0.5
-        ? 1
-        : -1
-      : mode === "Triangle"
-        ? 1 - 4 * Math.abs(periodic(x) - 0.5)
-        : Math.sin(tau * x);
 export const instruments = {
   complex: {
     ...pitched,
@@ -112,13 +106,14 @@ export const instruments = {
     },
     description:
       "Two oscillators. A bipolar modulator drives the carrier frequency through zero. Blend the folded and clean carrier.",
-    prepare({ r, o, p, s, sr, n }: KernelContext) {
+    prepare({ r, o, p, s, sr, n, host }: KernelContext) {
+      const tracker = createAnalogTracker(n.id, host, sr, false);
       let lastPitch = NaN,
         f = 0,
         lastModTune = NaN,
         modTuneScale = 1;
-      function updateRates(): void {
-        const pitch = r.Pitch.v + (n.tune || 0);
+      function updateRates(driftSt: number): void {
+        const pitch = r.Pitch.v + (n.tune || 0) + driftSt;
         if (pitch !== lastPitch) {
           lastPitch = pitch;
           f = frequency(pitch) / sr;
@@ -130,25 +125,31 @@ export const instruments = {
         }
       }
       return () => {
-        updateRates();
+        const cfg = tracker.step(n.analog);
+        if (cfg.on && !s.analogInit) {
+          s.analogInit = 1;
+          s.a = periodic(s.a + tracker.freePhase);
+        }
+        updateRates(tracker.pitchSemitones());
         if (r.Sync.v && !s.z) s.a = s.b = 0;
         s.z = r.Sync.v;
-        s.b = periodic(
-          s.b + clamp(f * p.Ratio * modTuneScale * (1 + (n.back || 0) * s.c), -0.46, 0.46)
-        );
-        const mod = (o.Mod.v = wave(n.modWave, s.b));
+        const modStep = clamp(f * p.Ratio * modTuneScale * (1 + (n.back || 0) * s.c), -0.46, 0.46);
+        s.b = periodic(s.b + modStep);
+        const mod = (o.Mod.v = bandlimitedNamedWave(n.modWave, s.b, modStep));
         const pm = n.topology === "Phase",
           amount = p.Index * mod + 4 * r.FM.v;
-        s.a = periodic(
-          s.a +
-            clamp(
-              f * (pm ? 1 : n.topology === "Exponential" ? 2 ** amount : 1 + amount),
-              -0.46,
-              0.46
-            )
+        const carStep = clamp(
+          f * (pm ? 1 : n.topology === "Exponential" ? 2 ** amount : 1 + amount),
+          -0.46,
+          0.46
         );
-        const raw = (s.c = o.Raw.v = wave(n.carrier, s.a + (pm ? amount / tau : 0)));
-        o.Out.v = raw + p.Blend * (1 - Math.abs(((raw * p.Fold + 13) % 4) - 2) - raw);
+        s.a = periodic(s.a + carStep);
+        const raw =
+          (s.c =
+          o.Raw.v =
+            bandlimitedNamedWave(n.carrier, s.a + (pm ? amount / tau : 0), carStep));
+        const folded = raw + p.Blend * (1 - Math.abs(((raw * p.Fold + 13) % 4) - 2) - raw);
+        o.Out.v = cfg.on ? shapeAnalogOsc(folded, cfg.warmth) : folded;
       };
     },
   },

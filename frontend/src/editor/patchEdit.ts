@@ -34,6 +34,7 @@ const paths: Record<string, any> = {
   chordread: ["Notes", "Pitch"],
   band: ["Bins", "Level"],
   out: ["In", "Pair"],
+  bus: ["L1In1", "L1Out"],
 };
 function endpoints(n: ModuleNode) {
   const d = signature(n, types[n.t]);

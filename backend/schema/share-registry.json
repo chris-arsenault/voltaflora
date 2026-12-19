@@ -1038,7 +1038,8 @@
       "builtin": false,
       "inputs": [
         "In",
-        "CV"
+        "CV",
+        "Pitch"
       ],
       "outputs": [
         "Out",
@@ -2530,6 +2531,505 @@
       "params": [],
       "dynamicSignature": null,
       "seq": null
+    },
+    {
+      "code": 93,
+      "slug": "notes",
+      "name": "Patch Notes",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": [],
+      "outputs": [],
+      "params": [],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 94,
+      "slug": "bus",
+      "name": "Patch Bus",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": [
+        "L1In1",
+        "L1In2",
+        "L2In1",
+        "L2In2"
+      ],
+      "outputs": [
+        "L1Out",
+        "L1Pair",
+        "L2Out",
+        "L2Pair"
+      ],
+      "params": [
+        "L1Level",
+        "L2Level"
+      ],
+      "dynamicSignature": "bus",
+      "seq": null
+    },
+    {
+      "code": 95,
+      "slug": "lpg",
+      "name": "Low-Pass Gate",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": [
+        "In",
+        "CV",
+        "Strike"
+      ],
+      "outputs": [
+        "Out"
+      ],
+      "params": [
+        "Offset",
+        "Decay",
+        "Res",
+        "Mode",
+        "Color"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 96,
+      "slug": "ensemble",
+      "name": "BBD Ensemble",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out"
+      ],
+      "params": [
+        "Mode",
+        "Depth",
+        "Shimmer",
+        "Warmth",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 97,
+      "slug": "tape",
+      "name": "Tape & Console",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Drive",
+        "Bump",
+        "Speed",
+        "Flutter",
+        "Glue",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 98,
+      "slug": "drive",
+      "name": "Drive",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Type",
+        "Drive",
+        "Tone",
+        "Bias",
+        "Level",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 99,
+      "slug": "amp",
+      "name": "Amp & Cab",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Cab",
+        "Gain",
+        "Bass",
+        "Mid",
+        "Treble",
+        "Level"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 100,
+      "slug": "wah",
+      "name": "Auto-Wah",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In",
+        "CV"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Mode",
+        "Pedal",
+        "Sens",
+        "Q",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 101,
+      "slug": "flanger",
+      "name": "Flanger",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out"
+      ],
+      "params": [
+        "Rate",
+        "Depth",
+        "Manual",
+        "Feedback",
+        "Width",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 102,
+      "slug": "tremolo",
+      "name": "Tremolo",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Mode",
+        "Rate",
+        "Depth",
+        "Spread",
+        "Shape"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 103,
+      "slug": "rotary",
+      "name": "Rotary",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out"
+      ],
+      "params": [
+        "Mode",
+        "Speed",
+        "Depth",
+        "Drive",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 104,
+      "slug": "convolver",
+      "name": "Convolution",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out"
+      ],
+      "params": [
+        "Space",
+        "Size",
+        "Pre",
+        "Damp",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 105,
+      "slug": "compressor",
+      "name": "Compressor",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": [
+        "In",
+        "Side"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Thresh",
+        "Ratio",
+        "Attack",
+        "Release",
+        "Makeup",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 106,
+      "slug": "eq",
+      "name": "Parametric EQ",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "HPF",
+        "Low",
+        "Mid",
+        "Freq",
+        "Q",
+        "High"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 107,
+      "slug": "pitchshift",
+      "name": "Pitch Shifter",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out"
+      ],
+      "params": [
+        "Semi",
+        "Fine",
+        "Sub",
+        "Feedback",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 108,
+      "slug": "ringmod",
+      "name": "Ring / Freq Shift",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In",
+        "Carrier"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Mode",
+        "Freq",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 109,
+      "slug": "bitcrush",
+      "name": "Bitcrusher",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Bits",
+        "Rate",
+        "Jitter",
+        "Tone",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
+    },
+    {
+      "code": 110,
+      "slug": "trancegate",
+      "name": "Trance Gate",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In",
+        "Clock",
+        "Reset"
+      ],
+      "outputs": [
+        "Out",
+        "Mono",
+        "Index"
+      ],
+      "params": [
+        "Attack",
+        "Release",
+        "Width",
+        "Bounce",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": [
+        {
+          "key": "rate",
+          "kind": "enum",
+          "enumValues": [
+            "Bar",
+            "Beat",
+            "1/1",
+            "1/2",
+            "1/4",
+            "1/8",
+            "1/16",
+            "1/32",
+            "1/64",
+            "1/1.",
+            "1/1T",
+            "1/2.",
+            "1/2T",
+            "1/4.",
+            "1/4T",
+            "1/8.",
+            "1/8T",
+            "1/16.",
+            "1/16T",
+            "1/32.",
+            "1/32T",
+            "1/64.",
+            "1/64T"
+          ]
+        },
+        {
+          "key": "swing",
+          "kind": "bool"
+        },
+        {
+          "key": "loop",
+          "kind": "bool"
+        },
+        {
+          "key": "direction",
+          "kind": "enum",
+          "enumValues": [
+            "Forward",
+            "Reverse",
+            "Pendulum",
+            "Random",
+            "Walk"
+          ]
+        },
+        {
+          "key": "length",
+          "kind": "varint"
+        },
+        {
+          "key": "velocity",
+          "kind": "norm_array",
+          "maxLen": 32
+        },
+        {
+          "key": "gate",
+          "kind": "int_array",
+          "maxLen": 32
+        }
+      ]
+    },
+    {
+      "code": 111,
+      "slug": "stutter",
+      "name": "Beat Repeat",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": [
+        "In",
+        "Freeze"
+      ],
+      "outputs": [
+        "Out",
+        "Mono"
+      ],
+      "params": [
+        "Division",
+        "Hold",
+        "Gate",
+        "Pitch",
+        "Damp",
+        "Mix"
+      ],
+      "dynamicSignature": null,
+      "seq": null
     }
   ],
   "sampleBanks": [
@@ -2828,7 +3328,11 @@
     "topology",
     "tune",
     "tuning",
-    "west"
+    "west",
+    "analog",
+    "text",
+    "wide",
+    "lanes"
   ],
   "padPresets": [
     "kick",

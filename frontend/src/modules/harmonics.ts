@@ -1,4 +1,5 @@
 import { clamp } from "../engine/values";
+import { createAnalogTracker, shapeAnalogOsc } from "./analog";
 const tau = 2 * Math.PI,
   u = (v = 0.5) => [0, 1, v, "%"];
 const vowel = [
@@ -42,15 +43,27 @@ function source(name: string, description: string, params: any, jacks: any, prep
     defaults: { Pitch: 60 },
     params: { Tune: [-36, 36, 0, "st"], ...params },
     prepare(ctx: any) {
-      const { s, p, r, o, sr } = ctx,
-        tick = prepare(ctx);
+      const { s, p, r, o, sr, n, host } = ctx,
+        tick = prepare(ctx),
+        useAnalog = n?.t === "vector" || n?.t === "distortion",
+        tracker = useAnalog ? createAnalogTracker(n.id, host, sr, false) : null;
       let lastPitch = NaN,
         hz = 0,
         step = 0;
+      const stepAnalog = () => {
+        if (!tracker) return 0;
+        const cfg = tracker.step(n.analog);
+        if (cfg.on && !s.analogInit) {
+          s.analogInit = 1;
+          s.a = (s.a + tracker.freePhase) % 1;
+        }
+        return cfg.on ? cfg.warmth : 0;
+      };
       return () => {
+        const warmth = stepAnalog();
         const high = r.Sync.v > 0;
         if (high && !s.high) s.a = 0;
-        const pitch = r.Pitch.v + p.Tune;
+        const pitch = r.Pitch.v + p.Tune + (tracker ? tracker.pitchSemitones() : 0);
         if (pitch !== lastPitch) {
           lastPitch = pitch;
           hz = clamp(440 * 2 ** ((pitch - 69) / 12), 5, sr * 0.45);
@@ -58,7 +71,8 @@ function source(name: string, description: string, params: any, jacks: any, prep
         }
         s.sync = high && !s.high;
         s.high = high;
-        o.Out.v = tick(s.a, step, hz);
+        const raw = tick(s.a, step, hz);
+        o.Out.v = warmth > 0 ? shapeAnalogOsc(raw, warmth) : raw;
         s.a = (s.a + step) % 1;
       };
     },

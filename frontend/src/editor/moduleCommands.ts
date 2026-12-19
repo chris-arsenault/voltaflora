@@ -7,6 +7,7 @@ import { active, consoleRack, graphForId, cname, node, nice } from "./selection"
 import { lockDefaults } from "../documents/validation";
 import { $, pad, modal, icon, esc, btn, dlg } from "./dom";
 import { openScope } from "./moduleCard";
+import { rackCardCommands } from "./rackCards";
 import type { Mapping, Lane, ModuleNode, Patch } from "../engine/model";
 import type { Command } from "./installActions";
 
@@ -122,4 +123,5 @@ export const moduleCommands = {
   remove: handleRemove,
   deleteModule: handleDeleteModule,
   unplug: handleDeleteModule,
+  ...rackCardCommands,
 };

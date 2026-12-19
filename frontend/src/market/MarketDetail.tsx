@@ -1,85 +1,27 @@
-import { useCallback, useState, type MouseEvent } from "react";
-import { fetchCatalogItemDocument, fetchSubComponentDocument } from "../catalog/client";
+import { useCallback, useState } from "react";
+import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildMarketplaceItemUrl, buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemDetail, CatalogItemSummary, SubComponentSummary } from "../catalog/types";
-import {
-  buildItemStatPills,
-  exportDocumentJson,
-  exportDocumentRecipeText,
-  formatBytes,
-  formatSubComponentRole,
-  kindSingularLabel,
-} from "./format";
+import type { CatalogItemDetail, CatalogItemSummary } from "../catalog/types";
+import type { ShareDocumentKind } from "../documents/shareRegistry";
+import { DEPARTMENTS } from "./artworkData";
+import { exportDocumentJson, exportDocumentRecipeText, kindSingularLabel } from "./format";
+import { MarketArtwork } from "./MarketArtwork";
+import { DetailModulesSection, DetailSpecMatrix, SubComponentRow } from "./MarketDetailParts";
+import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./MarketIcons";
 import { MarketOwnerPanel } from "./MarketOwnerPanel";
+import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useMarketAudio";
 
 export interface MarketDetailProps {
   detail: CatalogItemDetail;
   audio: MarketAudioController;
   onBack: () => void;
+  onBackToKind: (kind: ShareDocumentKind) => void;
   onOpenDetail: (slug: string) => void;
   onFilterModule: (slug: string) => void;
   onToggleStar: () => void;
   onUpdated: (next: CatalogItemDetail) => void;
   onDeleted: () => void;
-}
-
-interface SubComponentRowProps {
-  parentSlug: string;
-  sub: SubComponentSummary;
-  audio: MarketAudioController;
-  onOpenDetail: (slug: string) => void;
-}
-
-function SubComponentRow({ parentSlug, sub, audio, onOpenDetail }: SubComponentRowProps) {
-  const roleTitle = formatSubComponentRole(sub);
-  const key = `sub:${sub.sha256}:${sub.role}:${sub.slot}`;
-  const isPlaying = audio.playingKey === key;
-  const useUrl = buildUseInVoltafloraUrl(parentSlug, {
-    componentSha256: sub.sha256,
-    targetKind: sub.kind,
-  });
-
-  const handlePlay = useCallback(() => {
-    audio.toggle(key, roleTitle, () => fetchSubComponentDocument(sub.sha256, roleTitle));
-  }, [audio, key, roleTitle, sub.sha256]);
-
-  const handleOpenLinked = useCallback(() => {
-    if (sub.linkedItemSlug) onOpenDetail(sub.linkedItemSlug);
-  }, [onOpenDetail, sub.linkedItemSlug]);
-
-  return (
-    <div className={`mkSubRow depth-${sub.depth}`} data-component-sha={sub.sha256}>
-      <div className="mkSubInfo">
-        <button
-          type="button"
-          className={isPlaying ? "mkPlayBtn playing" : "mkPlayBtn"}
-          aria-label={isPlaying ? `Stop ${roleTitle}` : `Preview ${roleTitle}`}
-          onClick={handlePlay}
-        >
-          {isPlaying ? "■" : "▶"}
-        </button>
-        <strong>{roleTitle}</strong>
-        <span className={`mkKindBadge kind-${sub.kind}`}>{kindSingularLabel(sub.kind)}</span>
-        <span className="mkAuthorText">{formatBytes(sub.packedSize)} packed</span>
-        {sub.linkedItemSlug && (
-          <button type="button" className="mkChip" onClick={handleOpenLinked}>
-            Catalog: {sub.linkedItemTitle} ↗
-          </button>
-        )}
-        {sub.modules.slice(0, 4).map((m) => (
-          <span key={m.slug} className="mkStatPill">
-            {m.name}
-          </span>
-        ))}
-      </div>
-      <div className="mkDetailActions">
-        <a className="mkBtn mkBtnSm mkBtnPrimary" href={useUrl}>
-          Use {kindSingularLabel(sub.kind)} in Voltaflora
-        </a>
-      </div>
-    </div>
-  );
 }
 
 function DetailExportBar({
@@ -94,7 +36,6 @@ function DetailExportBar({
   loadRootDoc: () => Promise<Record<string, unknown>>;
 }) {
   const [copiedMsg, setCopiedMsg] = useState("");
-  const useUrl = buildUseInVoltafloraUrl(item.slug);
 
   const handleCopyLink = useCallback(async () => {
     const shareUrl = buildMarketplaceItemUrl(item.slug);
@@ -115,23 +56,66 @@ function DetailExportBar({
   }, [item.title, loadRootDoc]);
 
   return (
-    <div className="mkDetailActions">
-      <a className="mkBtn mkBtnPrimary" href={useUrl}>
-        Use in Voltaflora ↗
-      </a>
-      <button type="button" className="mkBtn" onClick={onPlay}>
-        {isPlaying ? "Stop Preview" : "▶ Live Audio Preview"}
-      </button>
-      <button type="button" className="mkBtn" onClick={handleCopyLink}>
-        Copy Link
-      </button>
-      <button type="button" className="mkBtn" onClick={handleTxt}>
-        Download .txt
-      </button>
-      <button type="button" className="mkBtn" onClick={handleJson}>
-        Download .json
-      </button>
-      {copiedMsg && <span className="mkAuthorText">{copiedMsg}</span>}
+    <div className="mkDetailCtaStack">
+      <div className="mkDetailPrimaryActions">
+        <UseStudioLink slug={item.slug} className="mkBtn mkBtnLg mkBtnPrimary">
+          Use in Voltaflora ↗
+        </UseStudioLink>
+        <button type="button" className="mkBtn mkBtnLg" onClick={onPlay}>
+          {isPlaying ? <StopIcon /> : <PlayIcon />}
+          <span>{isPlaying ? "Stop Preview" : "Live Audio Preview"}</span>
+        </button>
+      </div>
+      <div className="mkDetailSecondaryActions">
+        <button type="button" className="mkBtn mkBtnSm" onClick={handleCopyLink}>
+          Copy Link
+        </button>
+        <button type="button" className="mkBtn mkBtnSm" onClick={handleTxt}>
+          Download .txt
+        </button>
+        <button type="button" className="mkBtn mkBtnSm" onClick={handleJson}>
+          Download .json
+        </button>
+        {copiedMsg && <span className="mkCopiedBadge">{copiedMsg}</span>}
+      </div>
+    </div>
+  );
+}
+
+function DetailVisualStage({
+  item,
+  isPlaying,
+  isLoading,
+  onPlay,
+}: {
+  item: CatalogItemSummary;
+  isPlaying: boolean;
+  isLoading: boolean;
+  onPlay: () => void;
+}) {
+  const playClass = `mkPlayBtn mkHeroPlay ${isPlaying ? "playing" : ""} ${isLoading ? "loading" : ""}`;
+  return (
+    <div className="mkDetailStage">
+      <div className="mkDetailStageMedia">
+        <MarketArtwork item={item} isPlaying={isPlaying} variant="hero" />
+        <button
+          type="button"
+          className={playClass}
+          aria-label={isPlaying ? `Stop ${item.title}` : `Preview ${item.title}`}
+          onClick={onPlay}
+        >
+          {isPlaying ? <StopIcon /> : <PlayIcon />}
+        </button>
+        {item.auditionStyle && (
+          <span className="mkMediaMetric">Audition · {item.auditionStyle}</span>
+        )}
+      </div>
+      {item.playHint && (
+        <div className="mkPlayHintBox">
+          <span className="mkEyebrow">Playing Notes</span>
+          <p>{item.playHint}</p>
+        </div>
+      )}
     </div>
   );
 }
@@ -139,128 +123,113 @@ function DetailExportBar({
 function DetailHeroSection({
   item,
   isPlaying,
+  isLoading,
   onPlay,
   onToggleStar,
   loadRootDoc,
 }: {
   item: CatalogItemSummary;
   isPlaying: boolean;
+  isLoading: boolean;
   onPlay: () => void;
   onToggleStar: () => void;
   loadRootDoc: () => Promise<Record<string, unknown>>;
 }) {
-  const stats = buildItemStatPills(item);
+  const authorClass = item.isOfficial ? "mkAuthorBadge official" : "mkAuthorBadge";
+  const authorText = item.isOfficial ? "Voltaflora Studio" : `@${item.authorHandle}`;
+
   return (
     <section className="mkDetailHero">
-      <div className="mkDetailHead">
-        <div className="mkBadgeRow">
-          <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
-          <span className="mkStatPill">{item.category}</span>
-          <span className="mkAuthorText">
-            by {item.isOfficial ? "Voltaflora" : `@${item.authorHandle}`}
-          </span>
-          {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
-        </div>
-        <button
-          type="button"
-          className="mkStarBtn"
-          aria-pressed={item.starred}
-          onClick={onToggleStar}
-        >
-          <span>★ Star</span>
-          <span>({item.starCount})</span>
-        </button>
-      </div>
-      <div className="mkDetailTitleGroup">
-        <button
-          type="button"
-          className={isPlaying ? "mkPlayBtn playing" : "mkPlayBtn"}
-          aria-label={isPlaying ? `Stop ${item.title}` : `Preview ${item.title}`}
-          onClick={onPlay}
-        >
-          {isPlaying ? "■" : "▶"}
-        </button>
-        <h1>{item.title}</h1>
-      </div>
-      <p className="mkSummary">{item.summary || item.playHint}</p>
-      <div className="mkStatsRow">
-        {stats.map((s) => (
-          <span key={s} className="mkStatPill">
-            {s}
-          </span>
-        ))}
-        {item.tags.map((t) => (
-          <span key={t} className="mkStatPill">
-            #{t}
-          </span>
-        ))}
-      </div>
-      <DetailExportBar
-        item={item}
-        isPlaying={isPlaying}
-        onPlay={onPlay}
-        loadRootDoc={loadRootDoc}
-      />
-    </section>
-  );
-}
+      <DetailVisualStage item={item} isPlaying={isPlaying} isLoading={isLoading} onPlay={onPlay} />
 
-function DetailModulesSection({
-  item,
-  onFilterModule,
-}: {
-  item: CatalogItemSummary;
-  onFilterModule: (slug: string) => void;
-}) {
-  const handleModClick = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      const slug = e.currentTarget.dataset.mod;
-      if (slug) onFilterModule(slug);
-    },
-    [onFilterModule]
-  );
-  if (item.modules.length === 0 && item.sampleBanks.length === 0) return null;
-  return (
-    <section className="mkDetailSection">
-      <h2>Modules &amp; Sound Sources ({item.modules.length})</h2>
-      <div className="mkFacetList">
-        {item.modules.map((m) => (
+      <div className="mkDetailInfoCol">
+        <div className="mkDetailHead">
+          <div className="mkBadgeRow">
+            <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
+            <span className="mkStatPill">{item.category}</span>
+            <span className={authorClass}>
+              {item.isOfficial && <VerifiedIcon />}
+              <span>{authorText}</span>
+            </span>
+            {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
+          </div>
           <button
-            key={m.slug}
             type="button"
-            className="mkChip"
-            data-mod={m.slug}
-            onClick={handleModClick}
+            className="mkStarBtn"
+            aria-pressed={item.starred}
+            onClick={onToggleStar}
           >
-            <span>{m.name}</span>
-            <small>{m.family}</small>
+            <StarIcon filled={item.starred} />
+            <span>Star</span>
+            <span>({item.starCount})</span>
           </button>
-        ))}
-        {item.sampleBanks.map((b) => (
-          <span key={b.slug} className="mkStatPill">
-            Sample bank: {b.name}
-          </span>
-        ))}
+        </div>
+
+        <h1 className="mkDetailTitle">{item.title}</h1>
+        <p className="mkDetailSummary">{item.summary || item.playHint}</p>
+
+        {item.tags.length > 0 && (
+          <div className="mkStatsRow">
+            {item.tags.map((t) => (
+              <span key={t} className="mkTagBadge">
+                #{t}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <DetailExportBar
+          item={item}
+          isPlaying={isPlaying}
+          onPlay={onPlay}
+          loadRootDoc={loadRootDoc}
+        />
+
+        <DetailSpecMatrix item={item} />
       </div>
     </section>
   );
 }
 
-export function MarketDetail(props: MarketDetailProps) {
-  const {
-    detail,
-    audio,
-    onBack,
-    onOpenDetail,
-    onFilterModule,
-    onToggleStar,
-    onUpdated,
-    onDeleted,
-  } = props;
-  const { item, subComponents } = detail;
-  const previewKey = `item:${item.slug}`;
-  const isPlaying = audio.playingKey === previewKey;
+function DetailBreadcrumb({
+  title,
+  kind,
+  onBack,
+  onBackToKind,
+}: {
+  title: string;
+  kind: ShareDocumentKind;
+  onBack: () => void;
+  onBackToKind: (kind: ShareDocumentKind) => void;
+}) {
+  const deptLabel = DEPARTMENTS.find((d) => d.value === kind)?.label ?? kindSingularLabel(kind);
+  const handleGoKind = useCallback(() => onBackToKind(kind), [kind, onBackToKind]);
 
+  return (
+    <nav className="mkBreadcrumb" aria-label="Breadcrumb">
+      <button type="button" className="mkBtn mkBtnSm" onClick={onBack}>
+        ← Back to catalog
+      </button>
+      <span className="mkCrumbTrail">
+        <button type="button" className="mkCrumbLink" onClick={onBack}>
+          Marketplace
+        </button>
+        <span aria-hidden="true">/</span>
+        <button type="button" className="mkCrumbLink" onClick={handleGoKind}>
+          {deptLabel}
+        </button>
+        <span aria-hidden="true">/</span>
+        <span className="mkCrumbCurrent">{title}</span>
+      </span>
+    </nav>
+  );
+}
+
+function useRootPreview(
+  item: CatalogItemSummary,
+  audio: MarketAudioController,
+  previewKey: string
+) {
   const loadRootDoc = useCallback(
     () =>
       fetchCatalogItemDocument(item.slug, {
@@ -271,24 +240,65 @@ export function MarketDetail(props: MarketDetailProps) {
   );
 
   const handlePlayRoot = useCallback(() => {
-    audio.toggle(previewKey, item.title, loadRootDoc, item.auditionStyle || "Keys");
-  }, [audio, item.auditionStyle, item.title, loadRootDoc, previewKey]);
+    audio.toggle(previewKey, item.title, loadRootDoc, item.auditionStyle || "Keys", {
+      kindLabel: kindSingularLabel(item.kind),
+      authorLabel: item.isOfficial ? "Voltaflora Studio" : `@${item.authorHandle}`,
+      slug: item.slug,
+      useHref: buildUseInVoltafloraUrl(item.slug),
+    });
+  }, [
+    audio,
+    item.auditionStyle,
+    item.authorHandle,
+    item.isOfficial,
+    item.kind,
+    item.slug,
+    item.title,
+    loadRootDoc,
+    previewKey,
+  ]);
+
+  return { loadRootDoc, handlePlayRoot };
+}
+
+export function MarketDetail(props: MarketDetailProps) {
+  const {
+    detail,
+    audio,
+    onBack,
+    onBackToKind,
+    onOpenDetail,
+    onFilterModule,
+    onToggleStar,
+    onUpdated,
+    onDeleted,
+  } = props;
+  const { item, subComponents } = detail;
+  const previewKey = `item:${item.slug}`;
+  const isPlaying = audio.playingKey === previewKey;
+  const isLoading = audio.loadingKey === previewKey;
+  const { loadRootDoc, handlePlayRoot } = useRootPreview(item, audio, previewKey);
 
   return (
     <div className="mkDetail">
-      <div>
-        <button type="button" className="mkBtn mkBtnSm" onClick={onBack}>
-          ← Back to catalog
-        </button>
-      </div>
+      <DetailBreadcrumb
+        title={item.title}
+        kind={item.kind}
+        onBack={onBack}
+        onBackToKind={onBackToKind}
+      />
+
       <DetailHeroSection
         item={item}
         isPlaying={isPlaying}
+        isLoading={isLoading}
         onPlay={handlePlayRoot}
         onToggleStar={onToggleStar}
         loadRootDoc={loadRootDoc}
       />
+
       <DetailModulesSection item={item} onFilterModule={onFilterModule} />
+
       {subComponents.length > 0 && (
         <section className="mkDetailSection">
           <h2>Normalized Component Graph ({subComponents.length} reusable components)</h2>
@@ -305,9 +315,26 @@ export function MarketDetail(props: MarketDetailProps) {
           </div>
         </section>
       )}
+
       {item.isOwner && (
         <MarketOwnerPanel detail={detail} onUpdated={onUpdated} onDeleted={onDeleted} />
       )}
+    </div>
+  );
+}
+
+export function MarketDetailSkeleton() {
+  return (
+    <div className="mkDetail" aria-hidden="true">
+      <div className="mkSkelBtn wide" />
+      <div className="mkDetailHero">
+        <div className="mkSkelMedia hero" />
+        <div className="mkDetailInfoCol">
+          <div className="mkSkelLine w55" />
+          <div className="mkSkelLine w95 tall" />
+          <div className="mkSkelLine w70" />
+        </div>
+      </div>
     </div>
   );
 }

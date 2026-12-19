@@ -334,7 +334,7 @@ export class ByteReader {
     if (tag <= 3) return [null, undefined, false, true][tag];
     if (tag === 4) return this.zigzag();
     if (tag === 5) return this.f64();
-    if (tag === 6) return this.str();
+    if (tag === 6) return this.str(16384);
     if (tag === 7) return this.readArray(depth);
     if (tag === 8) return this.readObject(depth);
     throw Error("Unknown value tag in share link");

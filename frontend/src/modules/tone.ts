@@ -1,14 +1,23 @@
-import type { KernelContext } from "../engine/model";
+import type { KernelContext, ModuleNode } from "../engine/model";
 // Lightweight analog-inspired processors. The filter uses trapezoidal
 // integrators. The delay models share a fractional read head and retain
 // history when the character changes.
 import { clamp } from "../engine/values";
+import { createAnalogTracker } from "./analog";
+import {
+  analogPlotMeta,
+  applyAnalogFilterStep,
+  computeKeytrackedCv,
+  createAnalogZdfCell,
+} from "./analogZdf";
 const tau = Math.PI * 2;
 import { labels as acoustic } from "./bodies";
 import { labels as waves } from "./harmonics";
+import { fxLabels } from "./fxShared";
 export const labels: Record<string, string[]> = {
   ...acoustic,
   ...waves,
+  ...fxLabels,
   filterMode: ["LP12", "BP12", "HP12", "Notch", "Peak", "Ladder"],
   echoMode: ["Clean", "Tape", "BBD"],
 };
@@ -171,60 +180,98 @@ function usedFilterAux(host: KernelContext["host"], nodeId: string) {
   };
 }
 
-export function filterCell(state: any, p: any, sr: number, aux?: FilterAuxFlags) {
+function pickSvfMode(
+  mode: number,
+  state: Record<string, number>,
+  stages: Float64Array,
+  x: number,
+  cut: number,
+  res: number,
+  sr: number,
+  cache: FilterCache,
+  b: number,
+  hi: number
+): number {
+  if (mode === 1) return state.band;
+  if (mode === 2) return state.high;
+  if (mode === 3) return state.notch;
+  if (mode === 4) return Math.tanh(b - hi);
+  if (mode === 5) return evalLadderMode(stages, x, state.prev, cut, res, sr, cache);
+  return Math.tanh(b);
+}
+
+function hasAnyAux(aux: FilterAuxFlags | undefined): boolean {
+  if (!aux) return false;
+  return Boolean(
+    aux.high ||
+    aux.band ||
+    aux.notch ||
+    aux.outHigh?.tapped ||
+    aux.outBand?.tapped ||
+    aux.outNotch?.tapped
+  );
+}
+
+function evalSvfStep(
+  state: Record<string, number>,
+  x: number,
+  cut: number,
+  res: number,
+  mode: number,
+  sr: number,
+  cache: FilterCache,
+  stages: Float64Array,
+  aux?: FilterAuxFlags
+): number {
+  if (mode === 5 && !hasAnyAux(aux)) {
+    return evalLadderMode(stages, x, state.prev, cut, res, sr, cache);
+  }
+  if (cut !== cache.svfCut) {
+    cache.svfCut = cut;
+    cache.svfG = Math.tan((Math.PI * cut) / sr);
+  }
+  const g = cache.svfG,
+    q = 2 - 1.94 * res;
+  const a = (state.ic1 + g * (x - state.ic2)) / (1 + g * (g + q)),
+    b = state.ic2 + g * a;
+  state.ic1 = 2 * a - state.ic1;
+  state.ic2 = 2 * b - state.ic2;
+  const hi = x - q * a - b;
+  state.high = Math.tanh(hi);
+  state.band = Math.tanh(a);
+  state.notch = Math.tanh(hi + b);
+  return pickSvfMode(mode, state, stages, x, cut, res, sr, cache, b, hi);
+}
+
+export function filterCell(
+  state: any,
+  p: any,
+  sr: number,
+  aux?: FilterAuxFlags,
+  node?: ModuleNode,
+  host?: { slot?: number; copy?: number }
+) {
   const stages: Float64Array = (state.ladder ??= new Float64Array(4));
   const slew = 1 - Math.exp(-480 / sr);
   const cache = createFilterCache();
+  const tracker = node ? createAnalogTracker(node.id, host, sr, true) : null;
+  const zdfCell = node ? createAnalogZdfCell(sr) : null;
   state.cut ??= p.Cutoff;
   state.prev ??= 0;
   state.ic1 ??= 0;
   state.ic2 ??= 0;
-  return (input: any, cv = 0) => {
-    const cut = stepFilterCutoff(state, p.Cutoff, cv, p.Amount ?? 0, slew, sr, cache);
+  return (input: any, cv = 0, pitch = 60) => {
+    const cfg = tracker ? tracker.step(node?.analog) : null;
+    const { effCv, effAmount } = computeKeytrackedCv(cv, p.Amount ?? 0, pitch, cfg?.track ?? 1);
+    const baseCut = stepFilterCutoff(state, p.Cutoff, effCv, effAmount, slew, sr, cache);
     const x = saturateFilterInput(input, p.Drive ?? 0, (p.Bias ?? 0) * 0.65, cache);
-    const mode = p.Mode;
-    const needHigh = Boolean(mode === 2 || aux?.high || aux?.outHigh?.tapped);
-    const needBand = Boolean(mode === 1 || aux?.band || aux?.outBand?.tapped);
-    const needNotch = Boolean(mode === 3 || aux?.notch || aux?.outNotch?.tapped);
-    if (mode === 5 && !needHigh && !needBand && !needNotch) {
-      const out = evalLadderMode(stages, x, state.prev, cut, p.Res, sr, cache);
-      state.prev = x;
-      return out;
+    const analogReady = Boolean(cfg?.on && tracker && zdfCell);
+    if (analogReady) {
+      const cut = clamp(baseCut * tracker!.cutoffFactor(), 20, sr * 0.45);
+      const res = clamp(p.Res + tracker!.resOffset(), 0, 1);
+      return applyAnalogFilterStep(state, zdfCell!, x, cut, res, p.Mode, cfg!.warmth, cfg!.circuit);
     }
-    if (cut !== cache.svfCut) {
-      cache.svfCut = cut;
-      cache.svfG = Math.tan((Math.PI * cut) / sr);
-    }
-    const g = cache.svfG,
-      q = 2 - 1.94 * p.Res;
-    const a = (state.ic1 + g * (x - state.ic2)) / (1 + g * (g + q)),
-      b = state.ic2 + g * a;
-    state.ic1 = 2 * a - state.ic1;
-    state.ic2 = 2 * b - state.ic2;
-    const hi = x - q * a - b;
-    if (needHigh) state.high = Math.tanh(hi);
-    if (needBand) state.band = Math.tanh(a);
-    if (needNotch) state.notch = Math.tanh(hi + b);
-    let out: number;
-    switch (mode) {
-      case 1:
-        out = state.band;
-        break;
-      case 2:
-        out = state.high;
-        break;
-      case 3:
-        out = state.notch;
-        break;
-      case 4:
-        out = Math.tanh(b - hi);
-        break;
-      case 5:
-        out = evalLadderMode(stages, x, state.prev, cut, p.Res, sr, cache);
-        break;
-      default:
-        out = Math.tanh(b);
-    }
+    const out = evalSvfStep(state, x, baseCut, p.Res, p.Mode, sr, cache, stages, aux);
     state.prev = x;
     return out;
   };
@@ -237,56 +284,60 @@ export function monoFilter({ s, p, sr, o, r, n, host }: KernelContext) {
     outBand: o.Band,
     outNotch: o.Notch,
   };
-  const process = filterCell(s, p, sr, aux);
+  const process = filterCell(s, p, sr, aux, n, host);
   return () => {
-    o.Out.v = process(r.In.v, r.CV.v);
+    o.Out.v = process(r.In.v, r.CV.v, r.Pitch ? r.Pitch.v : 60);
     if (aux.high || o.High.tapped) o.High.v = s.high;
     if (aux.band || o.Band.tapped) o.Band.v = s.band;
     if (aux.notch || o.Notch.tapped) o.Notch.v = s.notch;
   };
 }
-export function stereoFilter(s: any, p: any, sr: number, host: any, out: any) {
-  const left = filterCell((s.leftFilter ??= {}), p, sr),
-    right = filterCell((s.rightFilter ??= {}), p, sr);
+export function stereoFilter(s: any, p: any, sr: number, host: any, out: any, n?: ModuleNode) {
+  const left = filterCell((s.leftFilter ??= {}), p, sr, undefined, n, {
+      slot: host?.slot ?? 0,
+      copy: 0,
+    }),
+    right = filterCell((s.rightFilter ??= {}), p, sr, undefined, n, {
+      slot: host?.slot ?? 0,
+      copy: 1,
+    });
   return (l: any, r: any) => {
     out.l = left(l);
     out.r = right(r);
   };
 }
-export function filterPlot({ p, c, w, h, line, live }: any) {
+function svfNumerator(mode: number, ratio: number, u: number): number {
+  if (mode === 1) return ratio;
+  if (mode === 2) return u;
+  if (mode === 3) return Math.abs(1 - u);
+  if (mode === 4) return 1 + u;
+  return 1;
+}
+
+export function filterPlot({ n, p, c, h, line, live }: any) {
   if (Number.isFinite(live?.cut)) p = { ...p, Cutoff: live.cut };
-  // Small-signal magnitudes. The measured level depends on drive and input.
+  const style = analogPlotMeta(n?.analog, p.Mode);
   const q = 2 - 1.94 * p.Res;
   line(
     (x: number) => {
       const ratio = (35 * (16000 / 35) ** x) / p.Cutoff,
         u = ratio ** 2;
-      let level;
-      if (p.Mode === 5)
-        level =
-          (1 + 2.46 * p.Res) / Math.hypot(1 - 6 * u + u * u + 3.98 * p.Res, 4 * ratio * (1 - u));
-      else {
-        const num =
-          p.Mode === 1
-            ? ratio
-            : p.Mode === 2
-              ? u
-              : p.Mode === 3
-                ? Math.abs(1 - u)
-                : p.Mode === 4
-                  ? 1 + u
-                  : 1;
-        level = num / Math.hypot(1 - u, q * ratio);
-      }
+      const level = style.fourPole
+        ? (1 + 2.46 * p.Res) / Math.hypot(1 - 6 * u + u * u + 3.98 * p.Res, 4 * ratio * (1 - u))
+        : svfNumerator(p.Mode, ratio, u) / Math.hypot(1 - u, q * ratio);
       return clamp(0.36 - 0.36 * Math.log10(level + 1e-6), 0.06, 0.96);
     },
-    "#c3a1ff",
+    style.stroke,
     1.7,
     true
   );
   c.font = "11px monospace";
-  c.fillStyle = "#ddd2ff";
-  c.fillText(labels.filterMode[p.Mode] + "   " + Math.round(p.Cutoff) + " Hz", 9, h - 8);
+  c.fillStyle = style.text;
+  c.fillText(
+    style.prefix + labels.filterMode[p.Mode] + "   " + Math.round(p.Cutoff) + " Hz",
+    9,
+    h - 8
+  );
 }
 export function delayHead(s: any, p: any, sr: number, offset = 0) {
   s.wow ??= offset;
