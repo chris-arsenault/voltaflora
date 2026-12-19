@@ -1159,9 +1159,10 @@ fn merge_compatible_segments(segments: Vec<Segment>, num_groups: usize) -> Vec<S
             && prev.tick16 == seg.tick16
             && prev.guard_s1 == seg.guard_s1
             && prev.guard_v4 == seg.guard_v4
-            && (prev.poly == seg.poly || (!seg.tick16 && num_groups == 1))
+            && ((prev.poly == seg.poly && prev.unified == seg.unified)
+                || (!seg.tick16 && num_groups == 1))
         {
-            if prev.poly != seg.poly {
+            if prev.poly != seg.poly || prev.unified || seg.unified {
                 prev.unified = true;
                 prev.poly = false;
             }

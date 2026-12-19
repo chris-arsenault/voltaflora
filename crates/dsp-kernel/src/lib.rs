@@ -753,4 +753,93 @@ mod tests {
         );
         assert!((mean_held - 20.0).abs() < 1e-12);
     }
+
+    #[test]
+    fn unified_segment_flag_survives_second_merge_after_tick16_hoist() {
+        let mut inst = KernelInstance::new(48_000.0);
+        let consts = vec![0.0_f64, 1.0, 0.25];
+        let words = vec![
+            PROGRAM_MAGIC,
+            1, // num_params
+            0, // num_mods
+            2, // num_v4
+            4, // num_s1
+            3, // active_lanes (1 SIMD group, 3 voices)
+            3, // out_l_reg = S1[3]
+            3, // out_r_reg = S1[3]
+            2, // 2 state slots (6 words each: key_lo, key_hi, is_poly, stride, init_off, init_len)
+            0x0000_0001,
+            0x0000_1111,
+            0,
+            1,
+            0,
+            0,
+            0x0000_0001,
+            0x0000_2222,
+            0,
+            1,
+            0,
+            0,
+            // param 0 (5 words: flags, min_idx, max_idx, base_idx, out_reg=S1[0])
+            TAPER_LINEAR,
+            0,
+            1,
+            2,
+            0,
+            // mod_routes group_count = 0
+            0,
+            // 4 segments: shared-sample, shared-tick16, shared-sample, poly-sample
+            4,
+            SEG_SHARED_SAMPLE,
+            0,
+            0,
+            2,
+            OP_STATE_READ_S1,
+            0,
+            0,
+            1,
+            OP_STATE_WRITE_S1,
+            0,
+            0,
+            1,
+            SEG_SHARED_TICK16,
+            0,
+            0,
+            1,
+            OP_STATE_WRITE_S1,
+            1,
+            0,
+            0,
+            SEG_SHARED_SAMPLE,
+            0,
+            0,
+            1,
+            S1_BINARY_BASE + BINARY_ADD,
+            0,
+            1,
+            2,
+            SEG_POLY_SAMPLE,
+            0,
+            0,
+            2,
+            OP_SPLAT_S1_TO_V4,
+            2,
+            0,
+            OP_REDUCE_V4_TO_S1,
+            0,
+            REDUCE_SUM,
+            3,
+        ];
+        assert!(inst.load_program(&words, &consts));
+        assert!(
+            inst.segments.iter().any(|s| !s.tick16 && s.unified),
+            "expected post-hoist merged sample segment to retain unified=true"
+        );
+        inst.render(64);
+        assert!(
+            (inst.out_l_f64[0] - 0.75).abs() < 1e-12,
+            "expected 3 * 0.25 = 0.75, got {}",
+            inst.out_l_f64[0]
+        );
+    }
 }
