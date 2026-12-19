@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { ImportSheetModal } from "./ImportSheetModal";
 import { PinVersionModal } from "./PinVersionModal";
 import { MarketApp } from "./SeedbankApp";
@@ -7,7 +7,7 @@ import { closeMarket, closeStudioModal, useMarketBridge } from "./seedbankBridge
 export function MarketOverlayHost() {
   const bridge = useMarketBridge();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (bridge.surface !== "drawer") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && bridge.activeModal === "none") closeMarket();
