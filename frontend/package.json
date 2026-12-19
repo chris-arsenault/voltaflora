@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:browser": "cargo build --manifest-path ../backend/Cargo.toml --bin voltaflora-dev && vite optimize && vitest run --config vitest.browser.ts",
+    "test:browser": "cargo build --manifest-path ../backend/Cargo.toml --bin voltaflora-dev && vitest run --config vitest.browser.ts",
     "test:release": "cargo build --manifest-path ../backend/Cargo.toml --bin voltaflora-dev && vitest run --config vitest.release.ts"
   },
   "dependencies": {
