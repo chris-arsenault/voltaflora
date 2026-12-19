@@ -158,6 +158,17 @@
   color: #c9d6d2;
   font-size: 13.5px;
 }
+.helpArticle section {
+  display: block;
+  height: auto;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  gap: 0;
+  position: static;
+}
 .helpArticle h3 {
   margin: 18px 0 6px;
   font-size: 14px;

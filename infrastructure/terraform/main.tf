@@ -74,7 +74,7 @@ locals {
   runtime_config = {
     apiBaseUrl      = "https://${local.api_hostname}"
     synthBaseUrl    = "https://${local.synth_hostname}"
-    marketBaseUrl   = "https://${local.synth_hostname}/market"
+    marketBaseUrl   = "https://${local.synth_hostname}/seedbank"
     authIssuer      = module.ctx.cognito.issuer
     authDomain      = module.ctx.cognito.domain
     cognitoClientId = module.cognito_app.client_id
@@ -146,7 +146,7 @@ module "api" {
   }
 }
 
-# ── Unified Synthesizer, Sequencer & Marketplace Workspace ──────────────────
+# ── Unified Synthesizer, Sequencer & Seedbank Workspace ─────────────────────
 
 module "frontend" {
   source         = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/website"
@@ -172,7 +172,7 @@ module "frontend" {
     }
     routes = [
       {
-        pattern     = "/market/items/:slug"
+        pattern     = "/seedbank/items/:slug"
         query       = "SELECT title, kind_label, og_description FROM public_catalog_og WHERE slug = $1"
         title       = "{{title}} — {{kind_label}}"
         description = "{{og_description}}"
@@ -187,8 +187,8 @@ output "url" {
   value = module.frontend.url
 }
 
-output "marketplace_url" {
-  value = "https://${local.synth_hostname}/market"
+output "seedbank_url" {
+  value = "https://${local.synth_hostname}/seedbank"
 }
 
 output "api_url" {

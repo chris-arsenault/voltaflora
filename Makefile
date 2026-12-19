@@ -2,7 +2,7 @@
 
 FRONTEND := pnpm --dir frontend
 CARGO_MANIFEST := --manifest-path backend/Cargo.toml
-SOURCES := 'src/**/*.{ts,tsx}' 'tests/**/*.ts' '*.ts' index.html market.html .prettierrc package.json tsconfig.json eslint.config.js
+SOURCES := 'src/**/*.{ts,tsx}' 'tests/**/*.ts' '*.ts' index.html .prettierrc package.json tsconfig.json eslint.config.js
 
 install:
 	$(FRONTEND) install --frozen-lockfile

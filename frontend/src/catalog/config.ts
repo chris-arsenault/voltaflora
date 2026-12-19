@@ -35,7 +35,7 @@ export function getCatalogConfig() {
     marketBaseUrl: pickStr(
       runtime?.marketBaseUrl,
       env.VITE_MARKET_BASE_URL,
-      `${synthBaseUrl}/market`
+      `${synthBaseUrl}/seedbank`
     ),
     authIssuer: pickStr(runtime?.authIssuer, env.VITE_AUTH_ISSUER),
     authDomain: pickStr(runtime?.authDomain, env.VITE_AUTH_DOMAIN),
@@ -67,6 +67,6 @@ export function buildUseInVoltafloraUrl(
 
 export function buildMarketplaceItemUrl(slug: string): string {
   const cfg = getCatalogConfig();
-  const base = cfg.marketBaseUrl || "https://market.voltaflora.ahara.io";
+  const base = cfg.marketBaseUrl || "https://voltaflora.ahara.io/seedbank";
   return `${base}/items/${encodeURIComponent(slug)}`;
 }

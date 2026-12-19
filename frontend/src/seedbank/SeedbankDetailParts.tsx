@@ -3,9 +3,9 @@ import { fetchSubComponentDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemSummary, SubComponentSummary } from "../catalog/types";
 import { formatBytes, formatSubComponentRole, kindSingularLabel } from "./format";
-import { PlayIcon, StopIcon } from "./MarketIcons";
+import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
-import type { MarketAudioController } from "./useMarketAudio";
+import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface SubComponentRowProps {
   parentSlug: string;
@@ -50,7 +50,7 @@ export function SubComponentRow({ parentSlug, sub, audio, onOpenDetail }: SubCom
           <div className="mkSubTitleRow">
             <strong>{roleTitle}</strong>
             <span className={`mkKindBadge kind-${sub.kind}`}>{kindSingularLabel(sub.kind)}</span>
-            <span className="mkAuthorText">{formatBytes(sub.packedSize)} packed</span>
+            <span className="mkAuthorText">{formatBytes(sub.packedSize)} gzip</span>
           </div>
           {sub.modules.length > 0 && (
             <div className="mkSubModules">
@@ -117,7 +117,7 @@ export function DetailSpecMatrix({ item }: { item: CatalogItemSummary }) {
         <strong>{timing.value}</strong>
       </div>
       <div className="mkSpecTile">
-        <span className="mkSpecLabel">Bit-Packed Size</span>
+        <span className="mkSpecLabel">Compressed Size</span>
         <strong>
           {formatBytes(item.packedSize)} <small>/ {formatBytes(item.rawSize)} raw</small>
         </strong>

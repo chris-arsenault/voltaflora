@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import "../styles/market.css";
-import { MarketOverlayHost } from "./MarketOverlayHost";
+import "../styles/seedbank.css";
+import { MarketOverlayHost } from "./SeedbankOverlayHost";
 
 let marketRoot: Root | null = null;
 

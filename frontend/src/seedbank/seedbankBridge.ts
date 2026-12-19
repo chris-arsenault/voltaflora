@@ -46,12 +46,12 @@ function setState(patch: Partial<MarketBridgeState>): void {
 
 export function isMarketPath(pathname = window.location.pathname): boolean {
   return (
-    pathname === "/market" || pathname.startsWith("/market/") || pathname.startsWith("/items/")
+    pathname === "/seedbank" || pathname.startsWith("/seedbank/") || pathname.startsWith("/items/")
   );
 }
 
 export function readMarketRouteSlug(pathname = window.location.pathname): string | null {
-  for (const prefix of ["/market/items/", "/items/"]) {
+  for (const prefix of ["/seedbank/items/", "/items/"]) {
     if (pathname.startsWith(prefix)) {
       let slug = decodeURIComponent(pathname.slice(prefix.length));
       while (slug.endsWith("/")) slug = slug.slice(0, -1);
@@ -62,11 +62,11 @@ export function readMarketRouteSlug(pathname = window.location.pathname): string
 }
 
 export function marketRootPath(): string {
-  return "/market";
+  return "/seedbank";
 }
 
 export function marketItemPath(slug: string): string {
-  return `/market/items/${encodeURIComponent(slug)}`;
+  return `/seedbank/items/${encodeURIComponent(slug)}`;
 }
 
 export async function ensureStudioBooted(): Promise<void> {
@@ -79,7 +79,7 @@ export async function ensureStudioBooted(): Promise<void> {
 async function ensureMarketMounted(): Promise<void> {
   if (marketMounted) return;
   marketMounted = true;
-  const mod = await import("./mountMarket");
+  const mod = await import("./mountSeedbank");
   mod.mountMarketOverlay();
 }
 

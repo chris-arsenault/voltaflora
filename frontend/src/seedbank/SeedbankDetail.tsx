@@ -1,16 +1,17 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildMarketplaceItemUrl, buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemDetail, CatalogItemSummary } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { DEPARTMENTS } from "./artworkData";
 import { exportDocumentJson, exportDocumentRecipeText, kindSingularLabel } from "./format";
-import { MarketArtwork } from "./MarketArtwork";
-import { DetailModulesSection, DetailSpecMatrix, SubComponentRow } from "./MarketDetailParts";
-import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./MarketIcons";
-import { MarketOwnerPanel } from "./MarketOwnerPanel";
+import { MarketArtwork } from "./SeedbankArtwork";
+import { DetailModulesSection, DetailSpecMatrix, SubComponentRow } from "./SeedbankDetailParts";
+import { MarketDocumentPreview } from "./SeedbankDocumentPreview";
+import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
+import { MarketOwnerPanel } from "./SeedbankOwnerPanel";
 import { UseStudioLink } from "./UseStudioLink";
-import type { MarketAudioController } from "./useMarketAudio";
+import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketDetailProps {
   detail: CatalogItemDetail;
@@ -87,17 +88,44 @@ function DetailVisualStage({
   isPlaying,
   isLoading,
   onPlay,
+  loadRootDoc,
 }: {
   item: CatalogItemSummary;
   isPlaying: boolean;
   isLoading: boolean;
   onPlay: () => void;
+  loadRootDoc: () => Promise<Record<string, unknown>>;
 }) {
+  const docKey = `${item.slug}:${item.rootSha256}`;
+  const [loadedDoc, setLoadedDoc] = useState<{
+    key: string;
+    doc: Record<string, unknown>;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadRootDoc()
+      .then((doc) => {
+        if (!cancelled) setLoadedDoc({ key: docKey, doc });
+      })
+      .catch(() => {
+        /* Fallback to decorative MarketArtwork if document fetch fails */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [docKey, loadRootDoc]);
+
+  const doc = loadedDoc?.key === docKey ? loadedDoc.doc : null;
   const playClass = `mkPlayBtn mkHeroPlay ${isPlaying ? "playing" : ""} ${isLoading ? "loading" : ""}`;
   return (
     <div className="mkDetailStage">
       <div className="mkDetailStageMedia">
-        <MarketArtwork item={item} isPlaying={isPlaying} variant="hero" />
+        {doc ? (
+          <MarketDocumentPreview kind={item.kind} doc={doc} />
+        ) : (
+          <MarketArtwork item={item} isPlaying={isPlaying} variant="hero" />
+        )}
         <button
           type="button"
           className={playClass}
@@ -140,7 +168,13 @@ function DetailHeroSection({
 
   return (
     <section className="mkDetailHero">
-      <DetailVisualStage item={item} isPlaying={isPlaying} isLoading={isLoading} onPlay={onPlay} />
+      <DetailVisualStage
+        item={item}
+        isPlaying={isPlaying}
+        isLoading={isLoading}
+        onPlay={onPlay}
+        loadRootDoc={loadRootDoc}
+      />
 
       <div className="mkDetailInfoCol">
         <div className="mkDetailHead">
@@ -212,7 +246,7 @@ function DetailBreadcrumb({
       </button>
       <span className="mkCrumbTrail">
         <button type="button" className="mkCrumbLink" onClick={onBack}>
-          Marketplace
+          Seedbank
         </button>
         <span aria-hidden="true">/</span>
         <button type="button" className="mkCrumbLink" onClick={handleGoKind}>

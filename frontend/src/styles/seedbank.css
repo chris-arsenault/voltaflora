@@ -71,12 +71,14 @@ body {
   box-shadow: -18px 0 54px rgba(0, 0, 0, 0.65);
 }
 
+html:has(.mkOverlay-full),
+body:has(.mkOverlay-full) {
+  overflow: hidden;
+  height: 100dvh;
+}
+
 /* Isolate Marketplace layout from global Studio element selectors in style.css */
-.mkOverlay header,
-.mkOverlay section,
-.mkOverlay main,
-.mkOverlay nav,
-.mkOverlay footer {
+.mkOverlay :where(header, section, main, nav, footer) {
   height: auto;
   min-height: 0;
   background: transparent;
@@ -88,10 +90,7 @@ body {
   box-shadow: none;
 }
 
-.mkOverlay button,
-.mkOverlay input,
-.mkOverlay select,
-.mkOverlay textarea {
+.mkOverlay :where(button, input, select, textarea) {
   font: inherit;
   color: inherit;
   min-height: 0;
@@ -104,12 +103,13 @@ body {
   flex-direction: column;
 }
 
-.mkContainer,
-.mkHeaderInner,
-.mkMain {
+.mkOverlay .mkContainer,
+.mkOverlay .mkHeaderInner,
+.mkOverlay .mkMain {
   width: 100%;
   max-width: 1480px;
-  margin: 0 auto;
+  margin-left: auto;
+  margin-right: auto;
   padding-left: 28px;
   padding-right: 28px;
 }
@@ -151,71 +151,6 @@ body {
   background: rgba(137, 223, 191, 0.14);
   border: 1px solid rgba(137, 223, 191, 0.35);
   color: var(--mk-mint);
-}
-
-.mkShell-drawer .mkSearchWrap {
-  max-width: none;
-  width: 100%;
-}
-
-.mkShell-drawer .mkContainer,
-.mkShell-drawer .mkMain {
-  padding-left: 16px;
-  padding-right: 16px;
-}
-
-.mkOverlay .mkDeptSection-drawer {
-  padding: 12px 0;
-}
-
-.mkDeptSection-drawer .mkDeptGrid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.mkDeptSection-drawer .mkDeptCard {
-  min-height: 66px;
-  padding: 8px 10px;
-  gap: 6px;
-  border-radius: 10px;
-}
-
-.mkDeptSection-drawer .mkDeptIcon {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-}
-
-.mkDeptSection-drawer .mkDeptIcon svg {
-  width: 14px;
-  height: 14px;
-}
-
-.mkDeptSection-drawer .mkDeptLabel {
-  font-size: 12px;
-}
-
-.mkOverlay .mkBrowseLayout-drawer {
-  grid-template-columns: 1fr;
-}
-
-.mkShell-drawer .mkGrid {
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
-  gap: 14px;
-}
-
-.mkShell-drawer .mkDetailHero {
-  grid-template-columns: 1fr;
-  padding: 16px;
-  gap: 16px;
-}
-
-.mkShell-drawer .mkPlayerDock {
-  left: auto;
-  right: 14px;
-  transform: none;
-  width: min(628px, calc(49vw - 28px));
-  padding: 9px 12px;
 }
 
 .mkPublishTabs {
@@ -517,6 +452,7 @@ a.mkBtnLg {
 
 .mkOverlay .mkDeptCard {
   --dept-accent: var(--mk-mint);
+  min-width: 0;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1629,10 +1565,219 @@ a.mkBtnLg {
 
 .mkDetailStageMedia {
   position: relative;
-  height: 224px;
+  height: 244px;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--mk-border-strong);
+  background: radial-gradient(circle at 22% 18%, rgba(30, 48, 44, 0.52), #0d1213 78%);
+}
+
+/* ============================================================================
+   Read-Only Inspect Content Previews
+   ============================================================================ */
+
+.mkDocPreview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.mkPreviewTag {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-family: var(--mk-mono);
+  font-size: 10.5px;
+  color: var(--mk-muted);
+  background: rgba(9, 13, 14, 0.82);
+  border: 1px solid var(--mk-border);
+}
+
+.mkDocPreviewSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mkPrevDrumGrid {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 34px 14px 58px;
+}
+
+.mkPrevDrumRow {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.mkPrevDrumLabel {
+  font-family: var(--mk-mono);
+  font-size: 10px;
+  color: var(--mk-muted);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mkPrevDrumSteps {
+  display: grid;
+  gap: 3px;
+}
+
+.mkPrevDrumCell {
+  height: 14px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.mkPrevDrumCell.beat {
+  background: rgba(255, 255, 255, 0.085);
+}
+
+.mkPrevDrumCell.hit {
+  background: var(--mk-coral);
+  border-color: rgba(242, 164, 142, 0.72);
+}
+
+.mkPrevKitGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  height: 100%;
+  padding: 34px 14px 56px;
+}
+
+.mkPrevKitPad {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+  min-width: 0;
+}
+
+.mkPrevKitPad.mode-sample {
+  border-color: rgba(227, 155, 195, 0.42);
+  background: rgba(227, 155, 195, 0.13);
+}
+
+.mkPrevKitPad.mode-synth {
+  border-color: rgba(137, 223, 191, 0.48);
+  background: rgba(137, 223, 191, 0.14);
+}
+
+.mkPrevPadName {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--mk-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mkPrevKitPad.mode-empty .mkPrevPadName {
+  color: var(--mk-dim);
+  opacity: 0.4;
+}
+
+.mkPrevPadChoke {
+  font-family: var(--mk-mono);
+  font-size: 9px;
+  color: var(--mk-amber);
+  flex-shrink: 0;
+}
+
+.mkPrevArrBody {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  padding: 34px 14px 58px;
+}
+
+.mkPrevArrLane {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+
+.mkPrevArrName {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mk-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mkPrevArrTrack {
+  position: relative;
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.mkPrevArrClip {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 3px;
+}
+
+.mkPrevArrMeter {
+  width: 34px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.mkPrevArrMeterFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.mkPrevArrFoot {
+  position: absolute;
+  left: 78px;
+  bottom: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mkPrevArrPill {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--mk-mono);
+  font-size: 10px;
+  color: var(--mk-mint);
+  background: rgba(137, 223, 191, 0.1);
+  border: 1px solid rgba(137, 223, 191, 0.25);
 }
 
 .mkHeroPlay {
@@ -1723,6 +1868,7 @@ a.mkBtnLg {
 }
 
 .mkSpecTile {
+  min-width: 0;
   padding: 10px 12px;
   border-radius: 9px;
   border: 1px solid var(--mk-border);
@@ -2009,6 +2155,79 @@ a.mkBtnLg {
 }
 
 /* ============================================================================
+   Studio Right-Hand Drawer Overrides (must follow base layout rules)
+   ============================================================================ */
+
+.mkOverlay-drawer .mkSearchWrap {
+  max-width: none;
+  width: 100%;
+}
+
+.mkOverlay-drawer .mkContainer,
+.mkOverlay-drawer .mkMain {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.mkOverlay-drawer .mkDeptSection-drawer {
+  padding: 12px 0;
+}
+
+.mkOverlay-drawer .mkDeptGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.mkOverlay-drawer .mkDeptCard {
+  min-height: 66px;
+  padding: 8px 10px;
+  gap: 6px;
+  border-radius: 10px;
+}
+
+.mkOverlay-drawer .mkDeptIcon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+
+.mkOverlay-drawer .mkDeptIcon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mkOverlay-drawer .mkDeptLabel {
+  font-size: 12px;
+}
+
+.mkOverlay-drawer .mkBrowseLayout-drawer {
+  grid-template-columns: 1fr;
+}
+
+.mkOverlay-drawer .mkGrid {
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 14px;
+}
+
+.mkOverlay-drawer .mkDetailHero {
+  grid-template-columns: 1fr;
+  padding: 16px;
+  gap: 16px;
+}
+
+.mkOverlay-drawer .mkDetailSection {
+  padding: 16px;
+}
+
+.mkOverlay-drawer .mkPlayerDock {
+  left: auto;
+  right: 14px;
+  transform: none;
+  width: min(628px, calc(49vw - 28px));
+  padding: 9px 12px;
+}
+
+/* ============================================================================
    Responsive Breakpoints
    ============================================================================ */
 
@@ -2025,9 +2244,9 @@ a.mkBtnLg {
 }
 
 @media (max-width: 960px) {
-  .mkContainer,
-  .mkHeaderInner,
-  .mkMain {
+  .mkOverlay .mkContainer,
+  .mkOverlay .mkHeaderInner,
+  .mkOverlay .mkMain {
     padding-left: 16px;
     padding-right: 16px;
   }

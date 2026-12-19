@@ -1,7 +1,7 @@
 import { useCallback } from "react";
-import { StopIcon } from "./MarketIcons";
+import { StopIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
-import type { ActiveAudioMeta, MarketAudioController } from "./useMarketAudio";
+import type { ActiveAudioMeta, MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketPlayerDockProps {
   audio: MarketAudioController;

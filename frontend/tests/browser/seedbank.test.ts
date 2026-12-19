@@ -37,7 +37,7 @@ beforeAll(async () => {
   catalog = await startCatalogTestServer();
   appServer = await startViteApp();
   appUrl = appServer.resolvedUrls!.local[0].replace(/\/$/, "");
-  marketUrl = `${appUrl}/market`;
+  marketUrl = `${appUrl}/seedbank`;
   browser = await engines[engine as keyof typeof engines].launch();
 });
 
@@ -51,8 +51,10 @@ afterEach(() => {
   expect(errors.splice(0)).toEqual([]);
 });
 
-async function createConfiguredContext(): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 920 } });
+async function createConfiguredContext(
+  viewport = { width: 1440, height: 920 }
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport });
   await context.addInitScript(
     (cfg) => {
       window.__APP_CONFIG__ = cfg;
@@ -133,7 +135,7 @@ test("opens right-hand Studio drawer, expands to /market, inspects kit DAG, and 
     expect(await page.locator("#rack").isVisible()).toBe(true);
 
     await page.getByRole("button", { name: /Full Screen/ }).click();
-    await expect.poll(() => new URL(page.url()).pathname).toBe("/market");
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/seedbank");
     await page.locator(".mkOverlay-full .mkCard").first().waitFor();
 
     await page.click('.mkKindTab[data-kind="kit"]');
@@ -216,7 +218,7 @@ test("signs in via OIDC PKCE on /market, publishes private then shared effect, s
     await anon.page.getByRole("heading", { name: "Velvet Echo" }).waitFor();
 
     await page.getByRole("button", { name: "Delete item" }).click();
-    await expect.poll(() => new URL(page.url()).pathname).toBe("/market");
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/seedbank");
   } finally {
     await anon.context.close();
     await context.close();
@@ -252,7 +254,7 @@ test("preserves synth project across PKCE sign-in, loads Send A effect, and save
     await desk.locator("[data-f=cloudSave]").click();
     await expect
       .poll(() => desk.locator(".fileStatus").textContent())
-      .toContain("Published to Marketplace:");
+      .toContain("Published to Seedbank:");
     await expect
       .poll(() => desk.locator(".cloudOwnedRow b", { hasText: "Studio Send Hall" }).count())
       .toBe(1);
@@ -270,9 +272,113 @@ test.runIf(process.env.VF_STAGE === "release")(
     const assets = await readdir(resolve(here, "../../dist/assets"));
     expect(assets.filter((f) => /^bootStudio-.*\.js$/.test(f))).toHaveLength(1);
     expect(assets.filter((f) => /^bootStudio-.*\.css$/.test(f))).toHaveLength(1);
-    expect(assets.filter((f) => /^mountMarket-.*\.js$/.test(f))).toHaveLength(1);
-    expect(assets.filter((f) => /^mountMarket-.*\.css$/.test(f))).toHaveLength(1);
+    expect(assets.filter((f) => /^mountSeedbank-.*\.js$/.test(f))).toHaveLength(1);
+    expect(assets.filter((f) => /^mountSeedbank-.*\.css$/.test(f))).toHaveLength(1);
     const rootFiles = await readdir(resolve(here, "../../dist"));
     expect(rootFiles).toContain("index.html");
   }
 );
+
+test("aligns header, departments, and main content with zero overflow or overlap at 1920px and 1280px", async () => {
+  const shotDir = process.env.CAPTURE_MARKET_SHOTS;
+  for (const vp of [
+    { width: 1920, height: 1080, tag: "1920" },
+    { width: 1280, height: 800, tag: "1280" },
+  ]) {
+    const { context, page } = await createConfiguredContext({ width: vp.width, height: vp.height });
+    try {
+      await page.goto(marketUrl);
+      await page.locator(".mkOverlay-full .mkCard").first().waitFor();
+
+      const metrics = await page.evaluate(() => {
+        const overlay = document.querySelector(".mkOverlay-full") as HTMLElement;
+        const headerInner = document.querySelector(".mkHeaderInner") as HTMLElement;
+        const deptContainer = document.querySelector(".mkDeptSection .mkContainer") as HTMLElement;
+        const main = document.querySelector(".mkMain") as HTMLElement;
+        const deptCards = Array.from(document.querySelectorAll(".mkDeptCard")).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        });
+        const spotCards = Array.from(document.querySelectorAll(".mkSpotCard")).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        });
+        return {
+          overlayScrollW: overlay.scrollWidth,
+          overlayClientW: overlay.clientWidth,
+          docScrollW: document.documentElement.scrollWidth,
+          docClientW: document.documentElement.clientWidth,
+          bodyOverflowY: getComputedStyle(document.body).overflowY,
+          headerRect: headerInner.getBoundingClientRect(),
+          deptRect: deptContainer.getBoundingClientRect(),
+          mainRect: main.getBoundingClientRect(),
+          deptCards,
+          spotCards,
+        };
+      });
+
+      if (shotDir) {
+        await page.screenshot({ path: `${shotDir}/market-${vp.tag}.png` });
+      }
+
+      expect(metrics.overlayScrollW).toBeLessThanOrEqual(metrics.overlayClientW + 1);
+      expect(metrics.docScrollW).toBeLessThanOrEqual(metrics.docClientW + 1);
+      expect(metrics.bodyOverflowY).toBe("hidden");
+
+      expect(Math.abs(metrics.headerRect.left - metrics.mainRect.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(metrics.deptRect.left - metrics.mainRect.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(metrics.deptRect.right - metrics.mainRect.right)).toBeLessThanOrEqual(1);
+
+      for (const card of metrics.deptCards) {
+        expect(card.right).toBeLessThanOrEqual(metrics.deptRect.right + 1);
+        expect(card.left).toBeGreaterThanOrEqual(metrics.deptRect.left - 1);
+      }
+      for (let i = 1; i < metrics.spotCards.length; i++) {
+        const prev = metrics.spotCards[i - 1];
+        const curr = metrics.spotCards[i];
+        if (Math.abs(prev.top - curr.top) < 5) {
+          expect(curr.left).toBeGreaterThanOrEqual(prev.right - 1);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("stacks drawer detail view single-column with read-only document preview and zero overflow", async () => {
+  const shotDir = process.env.CAPTURE_MARKET_SHOTS;
+  const { context, page } = await createConfiguredContext({ width: 1920, height: 1080 });
+  try {
+    await page.goto(appUrl);
+    await page.locator(".marketNavLink").click();
+    await page.locator(".mkOverlay-drawer .mkCard").first().waitFor();
+    if (shotDir) {
+      await page.screenshot({ path: `${shotDir}/drawer-1920.png` });
+    }
+    await page.locator(".mkOverlay-drawer .mkCard .mkTitleLink").first().click();
+    await page.locator(".mkOverlay-drawer .mkDocPreview").waitFor();
+    if (shotDir) {
+      await page.screenshot({ path: `${shotDir}/drawer-detail-1920.png` });
+    }
+    const drawerDetail = await page.evaluate(() => {
+      const drawer = document.querySelector(".mkOverlay-drawer") as HTMLElement;
+      const stage = document.querySelector(".mkOverlay-drawer .mkDetailStage") as HTMLElement;
+      const info = document.querySelector(".mkOverlay-drawer .mkDetailInfoCol") as HTMLElement;
+      const title = document.querySelector(".mkOverlay-drawer .mkDetailTitle") as HTMLElement;
+      return {
+        scrollW: drawer.scrollWidth,
+        clientW: drawer.clientWidth,
+        drawerRight: drawer.getBoundingClientRect().right,
+        stageRect: stage.getBoundingClientRect(),
+        infoRect: info.getBoundingClientRect(),
+        titleRight: title.getBoundingClientRect().right,
+      };
+    });
+    expect(drawerDetail.scrollW).toBeLessThanOrEqual(drawerDetail.clientW + 1);
+    expect(drawerDetail.infoRect.top).toBeGreaterThanOrEqual(drawerDetail.stageRect.bottom - 1);
+    expect(drawerDetail.titleRight).toBeLessThanOrEqual(drawerDetail.drawerRight + 1);
+  } finally {
+    await context.close();
+  }
+});

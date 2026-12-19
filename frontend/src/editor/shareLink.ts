@@ -196,10 +196,10 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 function marketActionMarkup(canPublish: boolean, configured: boolean): string {
   if (canPublish) {
-    return `<button type="button" class="primary" id="sharePublishBtn">Publish &amp; copy Marketplace link</button>`;
+    return `<button type="button" class="primary" id="sharePublishBtn">Publish &amp; copy Seedbank link</button>`;
   }
   if (configured) {
-    return `<button type="button" class="primary" id="shareSignInBtn">Sign in to share via Marketplace link</button>`;
+    return `<button type="button" class="primary" id="shareSignInBtn">Sign in to share via Seedbank link</button>`;
   }
   return `<p class="fileWarn">Sign-in is not configured in this environment. Use offline gzipped agent text below.</p>`;
 }
@@ -208,7 +208,7 @@ function shareDialogMarkup(defaultTitle: string, canPublish: boolean, configured
   const marketAction = marketActionMarkup(canPublish, configured);
   return `
     <div class="cloudSaveCard">
-      <div class="cloudSaveHead"><strong>Share via Marketplace Link</strong></div>
+      <div class="cloudSaveHead"><strong>Share via Seedbank Link</strong></div>
       <div class="cloudSaveGrid">
         <label>What to share
           <select id="shareKind">
@@ -266,7 +266,7 @@ export async function shareCurrentProject(): Promise<void> {
     .querySelector<HTMLButtonElement>("#sharePublishBtn")
     ?.addEventListener("click", async () => {
       try {
-        setStatus("Publishing to Marketplace…");
+        setStatus("Publishing to Seedbank…");
         const kind = kindEl.value as DocumentKind;
         const doc = snapshotStudioDoc(kind, titleEl.value);
         const created = await saveCatalogItem({
@@ -280,7 +280,7 @@ export async function shareCurrentProject(): Promise<void> {
         const url = buildMarketplaceItemUrl(created.item.slug);
         await navigator.clipboard.writeText(url).catch(() => undefined);
         setStatus("Published & link copied: " + url);
-        toast("Marketplace link copied");
+        toast("Seedbank link copied");
       } catch (err) {
         setStatus(err instanceof Error ? err.message : "Could not publish.", true);
       }

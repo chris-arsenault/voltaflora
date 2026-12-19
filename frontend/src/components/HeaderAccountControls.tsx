@@ -1,6 +1,6 @@
 import { useCallback, type MouseEvent } from "react";
 import { useCatalogAuth } from "../catalog/auth";
-import { toggleMarketDrawer, useMarketBridge } from "../market/marketBridge";
+import { toggleMarketDrawer, useMarketBridge } from "../seedbank/seedbankBridge";
 
 export function HeaderAccountControls() {
   const auth = useCatalogAuth();
@@ -17,12 +17,12 @@ export function HeaderAccountControls() {
     <div className="headerCatalogNav">
       <a
         className={drawerOpen ? "marketNavLink active" : "marketNavLink"}
-        href="/market"
+        href="/seedbank"
         aria-current={drawerOpen ? "page" : undefined}
         onClick={handleMarketClick}
-        title="Open Soundware Marketplace drawer (Ctrl/⌘+Click for full tab)"
+        title="Open Voltaflora Seedbank drawer (Ctrl/⌘+Click for full tab)"
       >
-        Marketplace
+        Seedbank
       </a>
       {auth.configured && (
         <span className="authChip">

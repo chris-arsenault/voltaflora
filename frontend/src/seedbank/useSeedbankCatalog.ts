@@ -19,8 +19,8 @@ import {
   marketRootPath,
   readMarketRouteSlug,
   type DrawerTargetContext,
-} from "./marketBridge";
-import type { MarketAudioController } from "./useMarketAudio";
+} from "./seedbankBridge";
+import type { MarketAudioController } from "./useSeedbankAudio";
 
 const EMPTY_FACETS: CatalogFacets = {
   kinds: [],

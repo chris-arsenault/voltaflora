@@ -67,7 +67,7 @@ The unit suites exercise the engine outside the browser. For an editor or workle
 
 ## Migration status
 
-The TypeScript compiler runs with strict checking. React renders the workspace, transport, scratchpad controls, swing selector, sound browsers, and Marketplace. Existing rack, sequencer, dialog and canvas interactions retain their imperative implementations.
+The TypeScript compiler runs with strict checking. React renders the workspace, transport, scratchpad controls, swing selector, sound browsers, and Seedbank. Existing rack, sequencer, dialog and canvas interactions retain their imperative implementations.
 
 Outstanding lint violations are tracked by file and rule in [the ESLint baseline](../frontend/eslint-suppressions.json). ESLint fails if a count increases or becomes stale. Run `pnpm --dir frontend exec eslint . --prune-suppressions` after removing violations.
 

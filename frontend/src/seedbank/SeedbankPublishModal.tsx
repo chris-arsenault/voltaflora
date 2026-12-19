@@ -3,9 +3,9 @@ import { saveCatalogItem } from "../catalog/client";
 import type { CatalogItemDetail } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { parseUploadedInputToDocument } from "./format";
-import { readLiveStudioDocument } from "./marketBridge";
-import { PlayIcon } from "./MarketIcons";
-import type { MarketAudioController } from "./useMarketAudio";
+import { readLiveStudioDocument } from "./seedbankBridge";
+import { PlayIcon } from "./SeedbankIcons";
+import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketPublishModalProps {
   audio: MarketAudioController;
@@ -53,7 +53,7 @@ function PublishMetaFields(p: PublishMetaFieldsProps) {
         <label>
           Visibility
           <select value={p.visibility} onChange={hVis}>
-            <option value="public">Shared (public Marketplace &amp; library)</option>
+            <option value="public">Shared (public Seedbank &amp; library)</option>
             <option value="private">Private (only visible to me)</option>
           </select>
         </label>

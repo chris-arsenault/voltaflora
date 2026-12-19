@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { MarketApp } from "./MarketApp";
-import { closeMarket, useMarketBridge } from "./marketBridge";
+import { MarketApp } from "./SeedbankApp";
+import { closeMarket, useMarketBridge } from "./seedbankBridge";
 
 export function MarketOverlayHost() {
   const bridge = useMarketBridge();
@@ -21,7 +21,7 @@ export function MarketOverlayHost() {
     <div
       className={isDrawer ? "mkOverlay mkOverlay-drawer" : "mkOverlay mkOverlay-full"}
       role={isDrawer ? "complementary" : undefined}
-      aria-label={isDrawer ? "Voltaflora Soundware Browser" : undefined}
+      aria-label={isDrawer ? "Voltaflora Seedbank" : undefined}
     >
       <MarketApp mode={isDrawer ? "drawer" : "full"} />
     </div>

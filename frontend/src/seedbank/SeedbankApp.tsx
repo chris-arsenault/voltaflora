@@ -1,16 +1,16 @@
 import { useCallback, useState } from "react";
 import type { CatalogItemDetail } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
-import { useMarketBridge } from "./marketBridge";
-import { MarketCard, MarketCardSkeleton } from "./MarketCard";
-import { MarketDepartments, MarketSpotlight } from "./MarketDepartments";
-import { MarketDetail, MarketDetailSkeleton } from "./MarketDetail";
-import { MarketResultsToolbar, MarketSidebar } from "./MarketFacets";
-import { MarketHeader } from "./MarketHeader";
-import { MarketPlayerDock } from "./MarketPlayerDock";
-import { MarketPublishModal } from "./MarketPublishModal";
-import { useMarketAudio, type MarketAudioController } from "./useMarketAudio";
-import { useMarketCatalog } from "./useMarketCatalog";
+import { useMarketBridge } from "./seedbankBridge";
+import { MarketCard, MarketCardSkeleton } from "./SeedbankCard";
+import { MarketDepartments, MarketSpotlight } from "./SeedbankDepartments";
+import { MarketDetail, MarketDetailSkeleton } from "./SeedbankDetail";
+import { MarketResultsToolbar, MarketSidebar } from "./SeedbankFacets";
+import { MarketHeader } from "./SeedbankHeader";
+import { MarketPlayerDock } from "./SeedbankPlayerDock";
+import { MarketPublishModal } from "./SeedbankPublishModal";
+import { useMarketAudio, type MarketAudioController } from "./useSeedbankAudio";
+import { useMarketCatalog } from "./useSeedbankCatalog";
 
 const SKELETON_KEYS = ["sk-1", "sk-2", "sk-3", "sk-4", "sk-5", "sk-6"];
 

@@ -69,7 +69,7 @@ const fileHelp = JSON.stringify({
 });
 const shareHelp = JSON.stringify({
   title: "Share",
-  body: "Publish to get a Marketplace link or copy/download gzipped agent text.",
+  body: "Publish to get a Seedbank link or copy/download gzipped agent text.",
 });
 export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
   return (

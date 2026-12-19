@@ -25,7 +25,7 @@ function hasTextOrFacet(q: CatalogQuery): boolean {
   return Boolean(q.q?.trim() || q.category || q.tag || q.author);
 }
 
-import { marketRootPath } from "./marketBridge";
+import { marketRootPath } from "./seedbankBridge";
 
 export function defaultCatalogQuery(): CatalogQuery {
   return {
@@ -138,7 +138,7 @@ export function buildItemStatPills(item: CatalogItemSummary): string[] {
   const pills: string[] = [];
   pushCountPills(pills, item);
   pushTimingPills(pills, item);
-  pills.push(`${formatBytes(item.packedSize)} packed`);
+  pills.push(`${formatBytes(item.packedSize)} gzip`);
   return pills;
 }
 

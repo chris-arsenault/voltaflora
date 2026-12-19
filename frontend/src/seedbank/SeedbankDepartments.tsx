@@ -5,10 +5,10 @@ import type { CatalogFacets, CatalogItemSummary, CatalogQuery } from "../catalog
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { buildHeadlineMetric, DEPARTMENTS, type DepartmentSpec } from "./artworkData";
 import { kindSingularLabel } from "./format";
-import { MarketArtwork } from "./MarketArtwork";
-import { PlayIcon, StopIcon } from "./MarketIcons";
+import { MarketArtwork } from "./SeedbankArtwork";
+import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
-import type { MarketAudioController } from "./useMarketAudio";
+import type { MarketAudioController } from "./useSeedbankAudio";
 
 function DeptIcon({ kind }: { kind: ShareDocumentKind | "all" }) {
   if (kind === "project") {
@@ -110,20 +110,20 @@ export function MarketDepartments({
   return (
     <section
       className={mode === "drawer" ? "mkDeptSection mkDeptSection-drawer" : "mkDeptSection"}
-      aria-label="Marketplace departments"
+      aria-label="Seedbank departments"
     >
       <div className="mkContainer">
         {mode === "full" && (
           <div className="mkDeptHeader">
             <div>
-              <span className="mkEyebrow">Voltaflora Soundware Exchange</span>
+              <span className="mkEyebrow">Voltaflora Seedbank</span>
               <h1 className="mkStoreTitle">
                 Modular instruments, studio sessions, effect racks &amp; kits
               </h1>
             </div>
             <p className="mkStoreLead">
-              Normalized, bit-packed soundware synthesized live in your browser. Audition any
-              creation instantly or open it directly in Voltaflora.
+              Normalized modular soundware synthesized live in your browser. Audition any creation
+              instantly or open it directly in Voltaflora.
             </p>
           </div>
         )}

@@ -31,7 +31,7 @@ function OwnerFields(p: OwnerFieldsProps) {
       <label>
         Visibility
         <select value={p.visibility} onChange={p.onVis} aria-label="Item visibility">
-          <option value="public">Shared (Marketplace &amp; library)</option>
+          <option value="public">Shared (Seedbank &amp; library)</option>
           <option value="private">Private (only me)</option>
         </select>
       </label>

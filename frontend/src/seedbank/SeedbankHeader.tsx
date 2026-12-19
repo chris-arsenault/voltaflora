@@ -1,6 +1,6 @@
 import { useCallback, type ChangeEvent, type MouseEvent } from "react";
 import { startSignIn, startSignOut, useCatalogAuth } from "../catalog/auth";
-import { closeMarket, openMarketFull, type DrawerTargetContext } from "./marketBridge";
+import { closeMarket, openMarketFull, type DrawerTargetContext } from "./seedbankBridge";
 
 export interface MarketHeaderProps {
   mode: "drawer" | "full";
@@ -145,7 +145,7 @@ function DrawerHeader({
       <div className="mkDrawerTopRow">
         <button type="button" className="mkBrand" onClick={onNavigateHome}>
           <MarketBrandLogo />
-          <span className="mkBrandWordmark">Marketplace</span>
+          <span className="mkBrandWordmark">Seedbank</span>
         </button>
         {drawerTarget?.label && <span className="mkTargetPill">Target: {drawerTarget.label}</span>}
         <div className="mkHeaderRight">
@@ -158,14 +158,14 @@ function DrawerHeader({
             type="button"
             className="mkBtn mkBtnSm mkBtnGhost"
             onClick={handleExpand}
-            title="Expand to full-screen Marketplace"
+            title="Expand to full-screen Seedbank"
           >
             ⤢ Full Screen
           </button>
           <button
             type="button"
             className="mkBtn mkBtnSm"
-            aria-label="Close Marketplace drawer"
+            aria-label="Close Seedbank drawer"
             onClick={closeMarket}
           >
             ×
@@ -203,7 +203,7 @@ export function MarketHeader(props: MarketHeaderProps) {
           <MarketBrandLogo />
           <span className="mkBrandWordmark">Voltaflora</span>
           <span className="mkBrandDivider" aria-hidden="true" />
-          <span className="mkBrandSub">Marketplace</span>
+          <span className="mkBrandSub">Seedbank</span>
         </button>
 
         <MarketSearchInput

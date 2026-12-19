@@ -151,10 +151,10 @@ export function renderCloudSaveSection(kind: string, ownedItems: CatalogItemSumm
     if (!hasCognitoAuth()) return "";
     return `<div class="cloudSaveCard">
       <div class="cloudSaveHead">
-        <strong>Voltaflora Cloud &amp; Marketplace</strong>
+        <strong>Voltaflora Cloud &amp; Seedbank</strong>
         <button data-f="cloudSignIn" class="soft">Sign in to save &amp; share</button>
       </div>
-      <small>Save private ${safe(labels[kind].toLowerCase())}s to your account or share them to the public Marketplace.</small>
+      <small>Save private ${safe(labels[kind].toLowerCase())}s to your account or share them to the public Seedbank.</small>
     </div>`;
   }
 
@@ -176,7 +176,7 @@ export function renderCloudSaveSection(kind: string, ownedItems: CatalogItemSumm
       <label>Visibility
         <select id="cloudVisibility">
           <option value="private">Private (only me)</option>
-          <option value="public">Shared (Marketplace &amp; library)</option>
+          <option value="public">Shared (Seedbank &amp; library)</option>
         </select>
       </label>
     </div>
@@ -214,7 +214,7 @@ function formatCloudSaveNotice(
   updated: boolean
 ): string {
   if (visibility === "public") {
-    const prefix = updated ? "Updated & shared: " : "Published to Marketplace: ";
+    const prefix = updated ? "Updated & shared: " : "Published to Seedbank: ";
     return prefix + buildMarketplaceItemUrl(slug);
   }
   return updated
@@ -267,7 +267,7 @@ export async function runCloudDeskCommand(
     const url = buildMarketplaceItemUrl(rest[0]);
     try {
       await navigator.clipboard.writeText(url);
-      ctx.report("Marketplace link copied · " + url);
+      ctx.report("Seedbank link copied · " + url);
     } catch {
       ctx.report(url);
     }

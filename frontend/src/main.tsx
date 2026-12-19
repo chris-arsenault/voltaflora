@@ -1,5 +1,5 @@
 import { syncFavicons } from "./favicons";
-import { initUnifiedApp } from "./market/marketBridge";
+import { initUnifiedApp } from "./seedbank/seedbankBridge";
 
 syncFavicons();
 void initUnifiedApp();

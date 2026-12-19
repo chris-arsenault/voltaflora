@@ -369,7 +369,7 @@ export function mountAutomation(api: any, container: any) {
     if (!canvas) return;
     const x = clamp(api.playPosition()),
       v = l.on ? laneValue(l, x, total) : 0;
-    line.style.left = X(x) + "px";
+    line.style.left = X(x * total) + "px";
     line.hidden = !api.isPlaying();
     read.textContent = l.on ? value(v) : "Muted";
     container.querySelectorAll(".auLane i").forEach((el: any, i: any) => {

@@ -4,10 +4,10 @@ import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemSummary, ModuleBadge } from "../catalog/types";
 import { buildHeadlineMetric } from "./artworkData";
 import { buildItemStatPills, kindSingularLabel } from "./format";
-import { MarketArtwork } from "./MarketArtwork";
-import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./MarketIcons";
+import { MarketArtwork } from "./SeedbankArtwork";
+import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
-import type { MarketAudioController } from "./useMarketAudio";
+import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketCardProps {
   item: CatalogItemSummary;
