@@ -2031,8 +2031,8 @@ impl KernelInstance {
                 } else {
                     raw
                 };
-                for f in 0..BLK {
-                    self.v4_blk[dst][f] = xorshift64_bipolar_s(&mut seed);
+                for out in &mut self.v4_blk[dst] {
+                    *out = xorshift64_bipolar_s(&mut seed);
                 }
                 self.v4_uni[dst] = 0;
                 self.state_slots[slot].data[off] = f64::from_bits(seed);
@@ -2040,8 +2040,8 @@ impl KernelInstance {
             DecodedOp::NoiseBipolarS1 { slot, offset, dst } => {
                 let raw = self.state_slots[slot].data[offset].to_bits();
                 let mut seed = if raw == 0 { 0x9E37_79B9_7F4A_7C15 } else { raw };
-                for f in 0..BLK {
-                    self.s1_blk[dst][f] = xorshift64_bipolar_s(&mut seed);
+                for out in &mut self.s1_blk[dst] {
+                    *out = xorshift64_bipolar_s(&mut seed);
                 }
                 self.s1_uni[dst] = 0;
                 self.state_slots[slot].data[offset] = f64::from_bits(seed);

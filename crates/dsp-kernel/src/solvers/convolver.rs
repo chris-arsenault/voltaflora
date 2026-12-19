@@ -46,8 +46,8 @@ impl FftTables {
     }
 
     fn fft_in_place(&self, re: &mut [f32; FFT_N], im: &mut [f32; FFT_N], inverse: bool) {
-        for i in 0..FFT_N {
-            let j = self.bit_rev[i] as usize;
+        for (i, &br) in self.bit_rev.iter().enumerate() {
+            let j = br as usize;
             if i < j {
                 re.swap(i, j);
                 im.swap(i, j);

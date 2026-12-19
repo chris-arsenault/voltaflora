@@ -9,12 +9,13 @@ import {
   getSharedExports,
   hasWasmModule,
   type ProgramCounts,
+  registerWasmBase64Fallback,
   registerWasmModule,
   resolveProgramCounts,
   sliceStreamView,
 } from "./wasmModuleStore";
 
-export { canInstantiateWasmSync, hasWasmModule, registerWasmModule };
+export { canInstantiateWasmSync, hasWasmModule, registerWasmBase64Fallback, registerWasmModule };
 
 const cleanupRegistry =
   typeof FinalizationRegistry !== "undefined"

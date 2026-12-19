@@ -220,7 +220,7 @@ export function startOrientation(onEnd?: () => void): Driver {
     popoverClass: "voltaflora-tour",
     stagePadding: 4,
     stageRadius: 8,
-    allowKeyboardControl: true,
+    allowKeyboardControl: false,
     overlayClickBehavior: "none",
     disableActiveInteraction: true,
     onPopoverRender: decoratePopover,
@@ -245,20 +245,41 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-function handleActiveTourKey(e: KeyboardEvent): boolean {
-  const target = e.target instanceof Element ? e.target : null;
-  if (target?.closest(".driver-popover")) return true;
+function advanceTourByArrow(key: string): void {
+  if (key === "ArrowRight") {
+    activeTour?.moveNext();
+  } else if (activeTour?.hasPreviousStep()) {
+    activeTour.movePrevious();
+  }
+}
+
+function handleTourEscape(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented) return true;
   const cableMenu = document.querySelector<HTMLElement>("#cableMenu:popover-open");
-  if (e.key === "Escape" && cableMenu) {
+  if (cableMenu) {
     e.preventDefault();
     cableMenu.hidePopover();
     return true;
   }
-  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !isEditableTarget(e.target)) {
-    const knobOrArc = target?.matches("[data-knob], .depthArc, [data-move-module]");
-    return !knobOrArc;
+  e.preventDefault();
+  activeTour?.destroy();
+  return true;
+}
+
+function handleActiveTourKey(e: KeyboardEvent): boolean {
+  if (e.key === "Escape") return handleTourEscape(e);
+  const target = e.target instanceof Element ? e.target : null;
+  const inPopover = Boolean(target?.closest(".driver-popover"));
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const knobOrArc = Boolean(target?.matches("[data-knob], .depthArc, [data-move-module]"));
+    if (inPopover || (!isEditableTarget(e.target) && !knobOrArc)) {
+      e.preventDefault();
+      advanceTourByArrow(e.key);
+      return true;
+    }
+    return false;
   }
-  return false;
+  return inPopover;
 }
 
 function handleHelpShortcut(e: KeyboardEvent): boolean {

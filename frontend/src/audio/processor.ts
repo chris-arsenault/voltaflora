@@ -7,8 +7,9 @@ import { playheads } from "./playheads";
 import { apply } from "./updates";
 import { seconds } from "../sequencing/rhythm";
 import { Ensemble } from "../engine/ensemble";
+import wasmB64 from "virtual:dsp-kernel-wasm-b64";
 import { focusInstrumentIndex, type Focus, type RackCommand, type Preview } from "./protocol";
-import { registerWasmModule } from "./wasmInstance";
+import { registerWasmBase64Fallback, registerWasmModule } from "./wasmInstance";
 
 function mergeConsoleModActivity(
   consoleMod: Record<string, number> | undefined,
@@ -61,6 +62,7 @@ class Rack extends AudioWorkletProcessor {
     super();
     const mod = options?.processorOptions?.wasmModule;
     if (mod) registerWasmModule(mod);
+    else registerWasmBase64Fallback(wasmB64);
     this.engine = new Ensemble(sampleRate);
     this.port.onmessage = ({ data }: MessageEvent<RackCommand>) => this.receive(data);
   }
