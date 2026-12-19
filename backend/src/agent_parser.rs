@@ -1750,10 +1750,7 @@ impl DocParser {
             }
             return Ok(true);
         }
-        if !self.has_sketch && self.try_project_section_header(line)? {
-            return Ok(true);
-        }
-        Ok(false)
+        Ok(!self.has_sketch && self.try_project_section_header(line)?)
     }
 
     fn try_project_section_header(&mut self, line: &str) -> Result<bool> {
