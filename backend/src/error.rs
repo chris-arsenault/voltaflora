@@ -41,7 +41,50 @@ impl Error {
     }
 
     pub fn to_json(&self) -> Value {
-        let message = match self {
+        let message = self.public_message();
+        json!({ "error": message })
+    }
+
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => "invalid_input",
+            Self::Unauthorized(_) => "unauthorized",
+            Self::Forbidden(_) => "forbidden",
+            Self::NotFound(_) => "not_found",
+            Self::Conflict(_) => "conflict",
+            Self::PayloadTooLarge(_) => "payload_too_large",
+            Self::Database(_) | Self::Internal(_) => "internal_error",
+        }
+    }
+
+    pub fn next_action(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => {
+                "Fix the input parameters or Voltaflora agent text (call validate_document, get_guide, or get_module_reference) and retry."
+            }
+            Self::Unauthorized(_) => "Authenticate with a valid Ahara bearer token and retry.",
+            Self::Forbidden(_) => {
+                "Only the owner of a non-official item can update or delete it. Use create_item to publish your own copy."
+            }
+            Self::NotFound(_) => {
+                "Verify the item slug, ID, or component SHA-256 with list_items or get_item."
+            }
+            Self::Conflict(_) => "Retry with a distinct title or inspect existing items.",
+            Self::PayloadTooLarge(_) => "Reduce the request body size below 768 KiB.",
+            Self::Database(_) | Self::Internal(_) => "Retry the request.",
+        }
+    }
+
+    pub fn recovery_payload(&self) -> Value {
+        json!({
+            "code": self.code(),
+            "error": self.public_message(),
+            "next_action": self.next_action(),
+        })
+    }
+
+    fn public_message(&self) -> String {
+        match self {
             Self::Database(err) => {
                 log_internal_failure("database operation failed", err);
                 "internal database error".to_string()
@@ -51,7 +94,6 @@ impl Error {
                 "internal server error".to_string()
             }
             other => other.to_string(),
-        };
-        json!({ "error": message })
+        }
     }
 }

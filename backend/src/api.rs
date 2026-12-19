@@ -1,5 +1,6 @@
 use crate::auth::{self, UserClaims};
 use crate::error::{Error, Result};
+use crate::mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply};
 use crate::models::{CatalogListQuery, CreateItemRequest, UpdateItemRequest};
 use crate::store::CatalogStore;
 use lambda_http::{
@@ -17,6 +18,8 @@ pub struct ApiState {
     pub store: CatalogStore,
     pub allowed_origins: Vec<String>,
     pub allow_localhost: bool,
+    pub api_base_url: String,
+    pub app_base_url: String,
 }
 
 impl ApiState {
@@ -27,11 +30,27 @@ impl ApiState {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect();
+        let app_base_url = allowed_origins
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "https://voltaflora.ahara.io".to_owned());
         Self {
             store,
             allowed_origins,
             allow_localhost,
+            api_base_url: "https://api.voltaflora.ahara.io".to_owned(),
+            app_base_url,
         }
+    }
+
+    pub fn with_urls(
+        mut self,
+        api_base_url: impl Into<String>,
+        app_base_url: impl Into<String>,
+    ) -> Self {
+        self.api_base_url = api_base_url.into().trim_end_matches('/').to_owned();
+        self.app_base_url = app_base_url.into().trim_end_matches('/').to_owned();
+        self
     }
 
     pub fn resolve_cors_origin(&self, headers: &HeaderMap) -> String {
@@ -405,6 +424,72 @@ async fn handle_star_mutation(
     ))
 }
 
+fn mcp_unauthorized(err: &Error, api_base_url: &str, origin: &str) -> Response<Body> {
+    let challenge = format!(
+        "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
+        api_base_url.trim_end_matches('/')
+    );
+    let body = serde_json::to_string(&err.recovery_payload()).unwrap_or_else(|_| "{}".to_owned());
+    cors_builder(StatusCode::UNAUTHORIZED, origin)
+        .header("content-type", "application/json; charset=utf-8")
+        .header("cache-control", "no-store")
+        .header("www-authenticate", challenge)
+        .body(Body::Text(body))
+        .expect("valid MCP 401 response")
+}
+
+async fn handle_mcp(req: &Request, state: &ApiState, origin: &str) -> Response<Body> {
+    match req.method().as_str() {
+        "HEAD" => cors_builder(StatusCode::OK, origin)
+            .header("mcp-protocol-version", MCP_PROTOCOL_VERSION)
+            .body(Body::Empty)
+            .expect("valid HEAD /mcp response"),
+        "POST" => handle_mcp_post(req, state, origin).await,
+        _ => cors_builder(StatusCode::METHOD_NOT_ALLOWED, origin)
+            .header("allow", "POST, HEAD, OPTIONS")
+            .body(Body::Empty)
+            .expect("valid 405 /mcp response"),
+    }
+}
+
+async fn handle_mcp_post(req: &Request, state: &ApiState, origin: &str) -> Response<Body> {
+    let claims = match require_claims(req) {
+        Ok(c) => c,
+        Err(err) => return mcp_unauthorized(&err, &state.api_base_url, origin),
+    };
+    let payload: Value = match parse_body(req.body()) {
+        Ok(v) => v,
+        Err(err) => {
+            return json_response(
+                err.status(),
+                origin,
+                "no-store",
+                &err.recovery_payload(),
+                false,
+            );
+        }
+    };
+    match mcp::handle_request(payload, state, &claims).await {
+        McpHttpReply::Accepted => cors_builder(StatusCode::ACCEPTED, origin)
+            .header("mcp-protocol-version", MCP_PROTOCOL_VERSION)
+            .header("cache-control", "private, no-store")
+            .body(Body::Empty)
+            .expect("valid 202 /mcp response"),
+        McpHttpReply::Json {
+            body,
+            protocol_version,
+        } => {
+            let text = serde_json::to_string(&body).unwrap_or_else(|_| "{}".to_owned());
+            cors_builder(StatusCode::OK, origin)
+                .header("content-type", "application/json; charset=utf-8")
+                .header("cache-control", "private, no-store")
+                .header("mcp-protocol-version", protocol_version)
+                .body(Body::Text(text))
+                .expect("valid 200 /mcp response")
+        }
+    }
+}
+
 async fn dispatch(req: &Request, state: &ApiState, origin: &str) -> Result<Response<Body>> {
     let method = req.method().as_str();
     let path = req.uri().path();
@@ -412,6 +497,9 @@ async fn dispatch(req: &Request, state: &ApiState, origin: &str) -> Result<Respo
 
     if method == "OPTIONS" {
         return Ok(empty_response(StatusCode::NO_CONTENT, origin));
+    }
+    if path == "/mcp" || path == "/mcp/" {
+        return Ok(handle_mcp(req, state, origin).await);
     }
     if (method == "GET" || head_only) && path == "/health" {
         let payload: Value = json!({ "status": "ok" });

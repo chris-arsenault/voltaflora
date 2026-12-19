@@ -348,3 +348,64 @@ ${table(
 )}
 `;
 }
+
+export function agentRegistry(): string {
+  const familyBySlug = new Map<string, string>();
+  for (const [family, list] of Object.entries(categories)) {
+    for (const slug of list.split(" ")) familyBySlug.set(slug, family);
+  }
+  const modules: Record<string, unknown> = {};
+  for (const slug of Object.keys(types).sort()) {
+    const def: ModuleDefinition = types[slug];
+    const isBuiltin = builtIn.includes(slug);
+    const params: Record<string, unknown> = {};
+    for (const [paramName, spec] of Object.entries(def.params)) {
+      const [min, max, defVal, unit, integer] = spec;
+      params[paramName] = {
+        min,
+        max,
+        default: defVal,
+        unit: unit || "",
+        integer: Boolean(integer),
+      };
+    }
+    modules[slug] = {
+      name: ascii(def.name),
+      family: isBuiltin ? "Built-in" : (familyBySlug.get(slug) ?? "Modules"),
+      builtin: isBuiltin,
+      inputs: def.inputs,
+      outputs: def.outputs,
+      params,
+      canBypass: canBypass(slug),
+      hasSeq: Boolean(sequenceDefaults(slug)),
+    };
+  }
+  const choiceMap: Record<string, string[]> = {};
+  for (const key of Object.keys(choices).sort()) {
+    choiceMap[key] = (choices[key] as string[]).map((label) => String(label));
+  }
+  const sampleBanks: Record<string, { name: string; group: string }> = {};
+  for (const id of Object.keys(banks).sort()) {
+    const bank = banks[id];
+    sampleBanks[id] = { name: ascii(bank.name), group: bank.group };
+  }
+  return (
+    JSON.stringify(
+      {
+        modules,
+        choices: choiceMap,
+        typedUnits,
+        nodeOptions: [...nodeOptions].sort(),
+        rates: Object.keys(times),
+        swingFeels: Object.keys(feels),
+        drumSounds: sounds,
+        drumGrids: Object.keys(divisions),
+        phraseSteps: Object.keys(grids),
+        scales: Object.keys(scales),
+        sampleBanks,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}

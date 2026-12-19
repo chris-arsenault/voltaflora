@@ -1,10 +1,76 @@
 use crate::error::{Error, Result};
 use crate::models::{ComponentBundle, ComponentRecord, ModuleBadge, SampleBankBadge};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use flate2::read::GzDecoder;
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::io::Read;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::{Read, Write};
+use std::sync::OnceLock;
+
+const AGENT_REGISTRY_JSON: &str = include_str!("../schema/agent_registry.json");
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamSchema {
+    pub min: f64,
+    pub max: f64,
+    pub default: f64,
+    pub unit: String,
+    pub integer: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleSchema {
+    pub name: String,
+    pub family: String,
+    pub builtin: bool,
+    pub inputs: BTreeMap<String, Vec<String>>,
+    pub outputs: BTreeMap<String, String>,
+    pub params: BTreeMap<String, ParamSchema>,
+    pub can_bypass: bool,
+    pub has_seq: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SampleBankSchema {
+    pub name: String,
+    pub group: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRegistry {
+    pub modules: BTreeMap<String, ModuleSchema>,
+    pub choices: BTreeMap<String, Vec<String>>,
+    pub typed_units: Vec<String>,
+    pub node_options: Vec<String>,
+    pub rates: Vec<String>,
+    pub swing_feels: Vec<String>,
+    pub drum_sounds: Vec<String>,
+    pub drum_grids: Vec<String>,
+    pub phrase_steps: Vec<String>,
+    pub scales: Vec<String>,
+    pub sample_banks: BTreeMap<String, SampleBankSchema>,
+}
+
+pub fn agent_registry() -> &'static AgentRegistry {
+    static REGISTRY: OnceLock<AgentRegistry> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        serde_json::from_str(AGENT_REGISTRY_JSON).expect("valid embedded agent_registry.json")
+    })
+}
+
+pub fn gzip_text(text: &str) -> Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(text.as_bytes())
+        .map_err(|e| Error::Internal(format!("gzip encode failed: {e}")))?;
+    encoder
+        .finish()
+        .map_err(|e| Error::Internal(format!("gzip finish failed: {e}")))
+}
 
 const MAX_GZIP_BYTES: usize = 262_144;
 const MAX_RAW_TEXT_BYTES: usize = 1_048_576;
@@ -88,64 +154,28 @@ fn title_case_slug(slug: &str) -> String {
 }
 
 pub fn module_badge(slug: &str) -> ModuleBadge {
-    let (name, family) = match slug {
-        "osc" => ("Oscillator", "Oscillators"),
-        "duplex" => ("Duplex", "Oscillators"),
-        "fm" => ("FM Operator", "Oscillators"),
-        "noise" => ("Noise", "Oscillators"),
-        "filter" => ("Filter", "Tone & dynamics"),
-        "stereofilter" => ("Stereo filter", "Tone & dynamics"),
-        "lpg" => ("Low-Pass Gate", "Tone & dynamics"),
-        "env" => ("Envelope", "Modulation"),
-        "slope" => ("Slope", "Modulation"),
-        "lfo" => ("LFO", "Modulation"),
-        "orbit" => ("Orbit LFO", "Modulation"),
-        "vca" => ("VCA", "Tone & dynamics"),
-        "fold" => ("Wavefolder", "Tone & dynamics"),
-        "resonator" => ("Modal Resonator", "Resonators"),
-        "pluck" => ("Pluck", "Resonators"),
-        "syncdelay" => ("Sync delay", "Effects"),
-        "reverb" => ("Reverb", "Effects"),
-        "chorus" => ("Chorus", "Effects"),
-        "phaser" => ("Phaser", "Effects"),
-        "ensemble" => ("BBD Ensemble", "Effects"),
-        "tape" => ("Tape & Console", "Effects"),
-        "drive" => ("Drive", "Tone & dynamics"),
-        "amp" => ("Amp & Cab", "Tone & dynamics"),
-        "wah" => ("Auto-Wah", "Effects"),
-        "flanger" => ("Flanger", "Effects"),
-        "tremolo" => ("Tremolo", "Effects"),
-        "rotary" => ("Rotary", "Effects"),
-        "convolver" => ("Convolution", "Effects"),
-        "compressor" => ("Compressor", "Tone & dynamics"),
-        "eq" => ("Parametric EQ", "Tone & dynamics"),
-        "pitchshift" => ("Pitch Shifter", "Effects"),
-        "ringmod" => ("Ring / Freq Shift", "Effects"),
-        "bitcrush" => ("Bitcrusher", "Effects"),
-        "trancegate" => ("Trance Gate", "Effects"),
-        "stutter" => ("Beat Repeat", "Effects"),
-        "sampler" => ("Sampler", "Samples & drums"),
-        "bernoulli" => ("Bernoulli gate", "Logic & timing"),
-        "turing" => ("Turing register", "Logic & timing"),
-        "function" => ("Function", "Modulation"),
-        "notes" => ("Patch Notes", "Mix & routing"),
-        "bus" => ("Patch Bus", "Mix & routing"),
-        _ => {
-            return ModuleBadge {
-                slug: slug.to_owned(),
-                name: title_case_slug(slug),
-                family: "Modules".to_owned(),
-            };
-        }
-    };
+    if let Some(schema) = agent_registry().modules.get(slug) {
+        return ModuleBadge {
+            slug: slug.to_owned(),
+            name: schema.name.clone(),
+            family: schema.family.clone(),
+        };
+    }
     ModuleBadge {
         slug: slug.to_owned(),
-        name: name.to_owned(),
-        family: family.to_owned(),
+        name: title_case_slug(slug),
+        family: "Modules".to_owned(),
     }
 }
 
 pub fn bank_badge(slug: &str) -> SampleBankBadge {
+    if let Some(bank) = agent_registry().sample_banks.get(slug) {
+        return SampleBankBadge {
+            slug: slug.to_owned(),
+            name: bank.name.clone(),
+            group: bank.group.clone(),
+        };
+    }
     SampleBankBadge {
         slug: slug.to_owned(),
         name: title_case_slug(slug),
@@ -182,7 +212,7 @@ pub struct InspectedBundle {
     pub components: Vec<InspectedComponent>,
 }
 
-fn gunzip_bounded(gz_bytes: &[u8]) -> Result<String> {
+pub fn gunzip_bounded(gz_bytes: &[u8]) -> Result<String> {
     if gz_bytes.is_empty() || gz_bytes.len() > MAX_GZIP_BYTES {
         return Err(Error::BadRequest("invalid gzipped payload size".into()));
     }

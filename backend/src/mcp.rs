@@ -1,0 +1,865 @@
+use crate::agent_decompose::build_bundle_from_agent_text;
+use crate::agent_text::{bank_badge, decode_base64url, gunzip_bounded, kind_name, module_badge};
+use crate::api::ApiState;
+use crate::auth::UserClaims;
+use crate::error::{Error, Result};
+use crate::mcp_docs::{read_guide, read_module_reference};
+use crate::models::{
+    CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CreateItemRequest, UpdateItemRequest,
+};
+use serde_json::{Map, Value, json};
+
+pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
+
+const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25"];
+
+const SERVER_INSTRUCTIONS: &str = "\
+Voltaflora Seedbank MCP server (CRUD over the Voltaflora modular synth & sequencer marketplace). \
+All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are authored in Voltaflora 1 plain agent text. \
+Before creating or editing content, call get_guide (for syntax/examples) and get_module_reference (by module code or family) \
+for exact module codes, sockets, and control ranges. Use validate_document to check agent text before saving, \
+get_item to read existing plain agent text before updating, and create_item / update_item / delete_item / set_star to manage Seedbank entries. \
+New items default to visibility='private' unless visibility='public' is explicitly specified.";
+
+const READ_ONLY_TOOLS: &[&str] = &[
+    "get_guide",
+    "get_module_reference",
+    "validate_document",
+    "get_me",
+    "list_items",
+    "get_item",
+    "get_component",
+];
+
+const DELETE_TOOLS: &[&str] = &["delete_item"];
+
+pub enum McpHttpReply {
+    Accepted,
+    Json {
+        body: Value,
+        protocol_version: &'static str,
+    },
+}
+
+fn schema(properties: Value, required: &[&str]) -> Value {
+    let mut obj = Map::new();
+    obj.insert("type".into(), json!("object"));
+    obj.insert("properties".into(), properties);
+    obj.insert("additionalProperties".into(), json!(false));
+    if !required.is_empty() {
+        obj.insert("required".into(), json!(required));
+    }
+    Value::Object(obj)
+}
+
+fn tool(name: &str, description: &str, input_schema: Value) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": input_schema,
+        "annotations": {
+            "readOnlyHint": READ_ONLY_TOOLS.contains(&name),
+            "destructiveHint": DELETE_TOOLS.contains(&name),
+            "openWorldHint": false,
+        }
+    })
+}
+
+pub fn tools() -> Vec<Value> {
+    let mut list = doc_and_validation_tools();
+    list.extend(read_tools());
+    list.extend(write_tools());
+    list
+}
+
+fn doc_and_validation_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "get_guide",
+            "Read the Voltaflora 1 plain-text authoring guide or complete commented examples.",
+            schema(
+                json!({
+                    "topic": {
+                        "type": "string",
+                        "enum": [
+                            "overview", "kinds", "voice", "rack", "signals",
+                            "sources", "sequencers", "music", "kits", "errors",
+                            "example_patch", "example_project", "all"
+                        ],
+                        "description": "Guide section or example to read (default: overview)."
+                    }
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            "get_module_reference",
+            "Look up exact Voltaflora module codes, sockets, signal types, control ranges, options, rates, music names, or sample banks.",
+            schema(
+                json!({
+                    "modules": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Module codes to fetch (e.g. ['osc', 'filter', 'env', 'vca'])."
+                    },
+                    "family": {
+                        "type": "string",
+                        "description": "Module family heading to fetch (e.g. 'Sound sources', 'Effects', 'Tone & dynamics')."
+                    },
+                    "section": {
+                        "type": "string",
+                        "enum": ["index", "rates", "music", "samples"],
+                        "description": "Reference table to fetch when modules/family are omitted (default: index)."
+                    }
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            "validate_document",
+            "Validate Voltaflora 1 plain agent text without saving. Returns parsed kind, metrics, modules, and decomposed sub-components, or line-numbered diagnostics.",
+            schema(
+                json!({
+                    "agent_text": {
+                        "type": "string",
+                        "description": "Full Voltaflora 1 plain-text document starting with 'Voltaflora <kind> 1 \"<Name>\"'."
+                    }
+                }),
+                &["agent_text"],
+            ),
+        ),
+    ]
+}
+
+fn read_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "get_me",
+            "Return the signed-in user's Voltaflora profile (sub, handle, displayName).",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "list_items",
+            "Search and browse Seedbank catalog items visible to the signed-in user (public items plus the user's private items). Advance offset until fewer than limit items return.",
+            schema(
+                json!({
+                    "scope": {
+                        "type": "string",
+                        "enum": ["all_accessible", "mine", "starred", "official", "community"],
+                        "description": "Catalog slice to browse (default: all_accessible)."
+                    },
+                    "q": { "type": "string", "description": "Full-text search query." },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["project", "patch", "fx", "kit", "sketch", "notes", "drums"],
+                        "description": "Filter by document kind."
+                    },
+                    "category": { "type": "string", "description": "Filter by category name." },
+                    "tag": { "type": "string", "description": "Filter by tag slug." },
+                    "modules": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Require items containing all specified module codes."
+                    },
+                    "bank": { "type": "string", "description": "Filter by sample bank ID." },
+                    "author": { "type": "string", "description": "Filter by author handle (or 'voltaflora' for official)." },
+                    "sort": {
+                        "type": "string",
+                        "enum": ["featured", "newest", "popular", "title"],
+                        "description": "Sort order (default: featured)."
+                    },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Page size (default: 24)." },
+                    "offset": { "type": "integer", "minimum": 0, "description": "Pagination offset (default: 0)." }
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            "get_item",
+            "Fetch a Seedbank item by slug or UUID, including metadata, sub-components, clickable URLs, and plain UTF-8 agent text.",
+            schema(
+                json!({
+                    "id_or_slug": { "type": "string", "description": "Item slug or UUID." },
+                    "include_text": {
+                        "type": "boolean",
+                        "description": "Include decompressed plain agent_text in the response (default: true)."
+                    }
+                }),
+                &["id_or_slug"],
+            ),
+        ),
+        tool(
+            "get_component",
+            "Fetch a normalized sub-component (e.g. a patch, fx, kit, sketch, notes, or drums part of a composite item) by SHA-256 hex digest as plain agent text.",
+            schema(
+                json!({
+                    "sha256": { "type": "string", "description": "64-character lowercase SHA-256 hex digest of the component." }
+                }),
+                &["sha256"],
+            ),
+        ),
+    ]
+}
+
+fn write_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "create_item",
+            "Create a new Seedbank catalog item from Voltaflora 1 plain agent text. Validates syntax/wiring, decomposes composite kinds into normalized sub-components, and saves under the signed-in user.",
+            schema(
+                json!({
+                    "title": { "type": "string", "minLength": 1, "maxLength": 96, "description": "Display title (1-96 characters)." },
+                    "agent_text": { "type": "string", "description": "Complete Voltaflora 1 plain-text document." },
+                    "summary": { "type": "string", "maxLength": 500, "description": "Short description (up to 500 characters)." },
+                    "category": { "type": "string", "maxLength": 48, "description": "Category label (default: 'General')." },
+                    "visibility": {
+                        "type": "string",
+                        "enum": ["private", "public"],
+                        "description": "Visibility (default: 'private')."
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Up to 12 tags."
+                    },
+                    "audition_style": { "type": "string", "maxLength": 32, "description": "Optional audition hint style." },
+                    "play_hint": { "type": "string", "maxLength": 120, "description": "Optional short playing cue." }
+                }),
+                &["title", "agent_text"],
+            ),
+        ),
+        tool(
+            "update_item",
+            "Partially update an owned, non-official Seedbank item. Omitted fields are preserved; providing agent_text validates, re-decomposes, and replaces the item's document.",
+            schema(
+                json!({
+                    "id_or_slug": { "type": "string", "description": "Owned item slug or UUID." },
+                    "title": { "type": "string", "minLength": 1, "maxLength": 96 },
+                    "agent_text": { "type": "string", "description": "Replacement Voltaflora 1 plain-text document." },
+                    "summary": { "type": "string", "maxLength": 500 },
+                    "category": { "type": "string", "maxLength": 48 },
+                    "visibility": { "type": "string", "enum": ["private", "public"] },
+                    "tags": { "type": "array", "items": { "type": "string" } },
+                    "audition_style": { "type": "string", "maxLength": 32 },
+                    "play_hint": { "type": "string", "maxLength": 120 }
+                }),
+                &["id_or_slug"],
+            ),
+        ),
+        tool(
+            "delete_item",
+            "Permanently delete an owned, non-official Seedbank item and garbage-collect any orphaned components.",
+            schema(
+                json!({
+                    "id_or_slug": { "type": "string", "description": "Owned item slug or UUID." }
+                }),
+                &["id_or_slug"],
+            ),
+        ),
+        tool(
+            "set_star",
+            "Star or unstar any accessible Seedbank item for the signed-in user.",
+            schema(
+                json!({
+                    "id_or_slug": { "type": "string", "description": "Item slug or UUID." },
+                    "starred": { "type": "boolean", "description": "True to star, false to unstar." }
+                }),
+                &["id_or_slug", "starred"],
+            ),
+        ),
+    ]
+}
+
+fn negotiate_protocol_version(params: &Value) -> &'static str {
+    let requested = params
+        .get("protocolVersion")
+        .and_then(Value::as_str)
+        .unwrap_or(MCP_PROTOCOL_VERSION);
+    SUPPORTED_PROTOCOL_VERSIONS
+        .iter()
+        .copied()
+        .find(|&v| v == requested)
+        .unwrap_or(MCP_PROTOCOL_VERSION)
+}
+
+fn initialize_result(protocol_version: &'static str) -> Value {
+    json!({
+        "protocolVersion": protocol_version,
+        "capabilities": {
+            "tools": {
+                "listChanged": false
+            }
+        },
+        "serverInfo": {
+            "name": "voltaflora",
+            "version": env!("CARGO_PKG_VERSION"),
+        },
+        "instructions": SERVER_INSTRUCTIONS,
+    })
+}
+
+fn rpc_result(id: Value, result: Value, protocol_version: &'static str) -> McpHttpReply {
+    McpHttpReply::Json {
+        body: json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": result,
+        }),
+        protocol_version,
+    }
+}
+
+fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> McpHttpReply {
+    McpHttpReply::Json {
+        body: json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": code,
+                "message": message.into(),
+            }
+        }),
+        protocol_version: MCP_PROTOCOL_VERSION,
+    }
+}
+
+fn tool_ok(value: Value) -> Value {
+    let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_owned());
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": { "result": value },
+        "isError": false,
+    })
+}
+
+fn tool_err(err: &Error) -> Value {
+    let recovery = err.recovery_payload();
+    let text = serde_json::to_string_pretty(&recovery).unwrap_or_else(|_| "{}".to_owned());
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": recovery,
+        "isError": true,
+    })
+}
+
+pub async fn handle_request(payload: Value, state: &ApiState, claims: &UserClaims) -> McpHttpReply {
+    let Some(obj) = payload.as_object() else {
+        return rpc_error(Value::Null, -32600, "Invalid request: expected JSON object");
+    };
+    if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        let id = obj.get("id").cloned().unwrap_or(Value::Null);
+        return rpc_error(id, -32600, "Invalid request: jsonrpc must be '2.0'");
+    }
+    let Some(method) = obj
+        .get("method")
+        .and_then(Value::as_str)
+        .filter(|m| !m.is_empty())
+    else {
+        let id = obj.get("id").cloned().unwrap_or(Value::Null);
+        return rpc_error(id, -32600, "Invalid request: missing method");
+    };
+
+    // Notifications omit `id` and receive HTTP 202 Accepted with an empty body.
+    let Some(id) = obj.get("id").cloned() else {
+        return McpHttpReply::Accepted;
+    };
+
+    let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
+    match method {
+        "initialize" => {
+            let version = negotiate_protocol_version(&params);
+            rpc_result(id, initialize_result(version), version)
+        }
+        "ping" => rpc_result(id, json!({}), MCP_PROTOCOL_VERSION),
+        "tools/list" => rpc_result(id, json!({ "tools": tools() }), MCP_PROTOCOL_VERSION),
+        "tools/call" => handle_tool_call(id, &params, state, claims).await,
+        other => rpc_error(id, -32601, format!("Method not found: {other}")),
+    }
+}
+
+async fn handle_tool_call(
+    id: Value,
+    params: &Value,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> McpHttpReply {
+    let Some(name) = params.get("name").and_then(Value::as_str) else {
+        return rpc_error(id, -32602, "tools/call requires a string 'name'");
+    };
+    let args = match params.get("arguments") {
+        Some(Value::Object(map)) => map.clone(),
+        Some(Value::Null) | None => Map::new(),
+        Some(_) => {
+            return rpc_error(id, -32602, "tools/call 'arguments' must be an object");
+        }
+    };
+    let is_known = tools()
+        .iter()
+        .any(|t| t.get("name").and_then(Value::as_str) == Some(name));
+    if !is_known {
+        return rpc_error(id, -32602, format!("Unknown tool: {name}"));
+    }
+
+    let result = match dispatch_tool(name, &args, state, claims).await {
+        Ok(val) => tool_ok(val),
+        Err(err) => tool_err(&err),
+    };
+    rpc_result(id, result, MCP_PROTOCOL_VERSION)
+}
+
+async fn dispatch_tool(
+    name: &str,
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    match name {
+        "get_guide" => call_get_guide(args),
+        "get_module_reference" => call_get_module_reference(args),
+        "validate_document" => call_validate_document(args),
+        "get_me" => call_get_me(state, claims).await,
+        "list_items" => call_list_items(args, state, claims).await,
+        "get_item" => call_get_item(args, state, claims).await,
+        "get_component" => call_get_component(args, state, claims).await,
+        "create_item" => call_create_item(args, state, claims).await,
+        "update_item" => call_update_item(args, state, claims).await,
+        "delete_item" => call_delete_item(args, state, claims).await,
+        "set_star" => call_set_star(args, state, claims).await,
+        other => Err(Error::BadRequest(format!("Unknown tool: {other}"))),
+    }
+}
+
+// ── Tool handlers ───────────────────────────────────────────────────────────
+
+fn call_get_guide(args: &Map<String, Value>) -> Result<Value> {
+    let topic = opt_str(args, "topic")?;
+    read_guide(topic)
+}
+
+fn call_get_module_reference(args: &Map<String, Value>) -> Result<Value> {
+    let modules = opt_string_vec(args, "modules")?.unwrap_or_default();
+    let family = opt_str(args, "family")?;
+    let section = opt_str(args, "section")?;
+    read_module_reference(&modules, family, section)
+}
+
+fn call_validate_document(args: &Map<String, Value>) -> Result<Value> {
+    let text = req_str(args, "agent_text")?;
+    let built = build_bundle_from_agent_text(text)?;
+    let root = built
+        .inspected
+        .components
+        .iter()
+        .find(|c| c.sha256 == built.inspected.root_sha256)
+        .expect("root component validated");
+    let sub_components: Vec<Value> = built
+        .bundle
+        .components
+        .iter()
+        .filter(|c| c.sha256 != built.bundle.root_sha256)
+        .map(|c| {
+            json!({
+                "sha256": c.sha256,
+                "kind": c.kind,
+                "rawSize": c.raw_size,
+            })
+        })
+        .collect();
+    let modules: Vec<_> = root.module_slugs.iter().map(|s| module_badge(s)).collect();
+    let sample_banks: Vec<_> = root.bank_slugs.iter().map(|s| bank_badge(s)).collect();
+
+    Ok(json!({
+        "valid": true,
+        "kind": kind_name(root.kind_code),
+        "name": built.parsed.name,
+        "rootSha256": root.sha256_hex,
+        "rawSize": root.raw_size,
+        "packedSize": root.own_bytes.len(),
+        "modules": modules,
+        "sampleBanks": sample_banks,
+        "metrics": {
+            "instrumentCount": root.instrument_count,
+            "voiceCount": root.voice_count,
+            "moduleCount": root.module_count,
+            "wireCount": root.wire_count,
+            "modCount": root.mod_count,
+            "padCount": root.pad_count,
+            "bars": root.bars,
+            "bpm": f64::from(root.bpm_x100) / 100.0,
+            "noteCount": root.note_count,
+        },
+        "subComponents": sub_components,
+    }))
+}
+
+async fn call_get_me(state: &ApiState, claims: &UserClaims) -> Result<Value> {
+    let user = state.store.upsert_user(claims).await?;
+    Ok(json!({ "user": user }))
+}
+
+async fn call_list_items(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let scope = opt_str(args, "scope")?.unwrap_or("all_accessible");
+    let sort = opt_str(args, "sort")?.unwrap_or("featured");
+    let limit = opt_i64(args, "limit")?.unwrap_or(24).clamp(1, 100);
+    let offset = opt_i64(args, "offset")?.unwrap_or(0).max(0);
+    let query = CatalogListQuery {
+        q: opt_str(args, "q")?.map(str::to_owned),
+        kind: opt_str(args, "kind")?.map(str::to_owned),
+        category: opt_str(args, "category")?.map(str::to_owned),
+        tag: opt_str(args, "tag")?.map(str::to_owned),
+        modules: opt_string_vec(args, "modules")?.unwrap_or_default(),
+        bank: opt_str(args, "bank")?.map(str::to_owned),
+        author: opt_str(args, "author")?.map(str::to_owned),
+        scope: Some(scope.to_owned()),
+        sort: sort.to_owned(),
+        limit,
+        offset,
+    };
+    let resp = state.store.list_items(&query, Some(&claims.sub)).await?;
+    let next_offset = if offset + (resp.items.len() as i64) < resp.total {
+        Some(offset + (resp.items.len() as i64))
+    } else {
+        None
+    };
+    let items: Vec<Value> = resp
+        .items
+        .iter()
+        .map(|item| item_summary_with_urls(item, &state.app_base_url))
+        .collect();
+    Ok(json!({
+        "items": items,
+        "total": resp.total,
+        "limit": limit,
+        "offset": offset,
+        "nextOffset": next_offset,
+        "facets": resp.facets,
+    }))
+}
+
+async fn call_get_item(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let id_or_slug = req_str(args, "id_or_slug")?;
+    let include_text = opt_bool(args, "include_text")?.unwrap_or(true);
+    let detail = state
+        .store
+        .get_item_detail(id_or_slug, Some(&claims.sub))
+        .await?;
+    let mut payload = item_detail_with_urls(&detail, &state.app_base_url);
+    if include_text {
+        let bundle = state
+            .store
+            .get_item_bundle(id_or_slug, Some(&claims.sub))
+            .await?;
+        let text = extract_component_text(&bundle, &bundle.root_sha256)?;
+        payload
+            .as_object_mut()
+            .expect("detail object")
+            .insert("agentText".into(), json!(text));
+    }
+    Ok(payload)
+}
+
+async fn call_get_component(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let sha = req_str(args, "sha256")?;
+    let bundle = state
+        .store
+        .get_component_bundle(sha, Some(&claims.sub))
+        .await?;
+    let rec = bundle
+        .components
+        .iter()
+        .find(|c| c.sha256 == bundle.root_sha256)
+        .ok_or_else(|| Error::NotFound(format!("component not found: {sha}")))?;
+    let text = extract_component_text(&bundle, &bundle.root_sha256)?;
+    Ok(json!({
+        "sha256": rec.sha256,
+        "kind": rec.kind,
+        "name": bundle.name,
+        "rawSize": rec.raw_size,
+        "agentText": text,
+    }))
+}
+
+async fn call_create_item(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let title = req_str(args, "title")?.to_owned();
+    let agent_text = req_str(args, "agent_text")?;
+    let built = build_bundle_from_agent_text(agent_text)?;
+    let req = CreateItemRequest {
+        title,
+        summary: opt_str(args, "summary")?.unwrap_or("").to_owned(),
+        category: opt_str(args, "category")?.unwrap_or("General").to_owned(),
+        audition_style: opt_str(args, "audition_style")?.unwrap_or("").to_owned(),
+        play_hint: opt_str(args, "play_hint")?.unwrap_or("").to_owned(),
+        visibility: opt_str(args, "visibility")?.unwrap_or("private").to_owned(),
+        tags: opt_string_vec(args, "tags")?.unwrap_or_default(),
+        bundle: built.bundle,
+    };
+    let created = state.store.create_item(claims, req).await?;
+    Ok(item_detail_with_urls(&created, &state.app_base_url))
+}
+
+async fn call_update_item(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let id_or_slug = req_str(args, "id_or_slug")?;
+    let bundle = match opt_str(args, "agent_text")? {
+        Some(text) => Some(build_bundle_from_agent_text(text)?.bundle),
+        None => None,
+    };
+    let req = UpdateItemRequest {
+        title: opt_str(args, "title")?.map(str::to_owned),
+        summary: opt_str(args, "summary")?.map(str::to_owned),
+        category: opt_str(args, "category")?.map(str::to_owned),
+        audition_style: opt_str(args, "audition_style")?.map(str::to_owned),
+        play_hint: opt_str(args, "play_hint")?.map(str::to_owned),
+        visibility: opt_str(args, "visibility")?.map(str::to_owned),
+        tags: opt_string_vec(args, "tags")?,
+        bundle,
+    };
+    let updated = state.store.update_item(claims, id_or_slug, req).await?;
+    Ok(item_detail_with_urls(&updated, &state.app_base_url))
+}
+
+async fn call_delete_item(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let id_or_slug = req_str(args, "id_or_slug")?;
+    let existing = state
+        .store
+        .get_item_detail(id_or_slug, Some(&claims.sub))
+        .await?;
+    state.store.delete_item(claims, id_or_slug).await?;
+    Ok(json!({
+        "deleted": true,
+        "id": existing.item.id,
+        "slug": existing.item.slug,
+        "title": existing.item.title,
+    }))
+}
+
+async fn call_set_star(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let id_or_slug = req_str(args, "id_or_slug")?;
+    let starred = req_bool(args, "starred")?;
+    let res = state.store.set_star(claims, id_or_slug, starred).await?;
+    Ok(serde_json::to_value(res).unwrap_or_else(|_| json!({})))
+}
+
+// ── Response & argument helpers ─────────────────────────────────────────────
+
+fn item_urls(slug: &str, app_base_url: &str) -> (String, String) {
+    let base = app_base_url.trim_end_matches('/');
+    let seedbank = format!("{base}/seedbank/items/{slug}");
+    let studio = format!("{base}/?open={slug}");
+    (seedbank, studio)
+}
+
+fn item_summary_with_urls(item: &CatalogItemSummary, app_base_url: &str) -> Value {
+    let mut val = serde_json::to_value(item).unwrap_or_else(|_| json!({}));
+    let (seedbank_url, studio_url) = item_urls(&item.slug, app_base_url);
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("seedbankUrl".into(), json!(seedbank_url));
+        obj.insert("studioUrl".into(), json!(studio_url));
+    }
+    val
+}
+
+fn item_detail_with_urls(detail: &CatalogItemDetail, app_base_url: &str) -> Value {
+    let (seedbank_url, studio_url) = item_urls(&detail.item.slug, app_base_url);
+    json!({
+        "item": detail.item,
+        "seedbankUrl": seedbank_url,
+        "studioUrl": studio_url,
+        "subComponents": detail.sub_components,
+    })
+}
+
+fn extract_component_text(bundle: &crate::models::ComponentBundle, sha: &str) -> Result<String> {
+    let rec = bundle
+        .components
+        .iter()
+        .find(|c| c.sha256 == sha)
+        .ok_or_else(|| Error::NotFound(format!("component {sha} missing from bundle")))?;
+    let gz = decode_base64url(&rec.own_bytes_b64)?;
+    gunzip_bounded(&gz)
+}
+
+fn req_str<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::BadRequest(format!("missing required string parameter '{key}'")))
+}
+
+fn opt_str<'a>(args: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(Error::BadRequest(format!(
+            "parameter '{key}' must be a string"
+        ))),
+    }
+}
+
+fn req_bool(args: &Map<String, Value>, key: &str) -> Result<bool> {
+    args.get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| Error::BadRequest(format!("missing required boolean parameter '{key}'")))
+}
+
+fn opt_bool(args: &Map<String, Value>, key: &str) -> Result<Option<bool>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(Error::BadRequest(format!(
+            "parameter '{key}' must be a boolean"
+        ))),
+    }
+}
+
+fn opt_i64(args: &Map<String, Value>, key: &str) -> Result<Option<i64>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| Error::BadRequest(format!("parameter '{key}' must be an integer"))),
+    }
+}
+
+fn opt_string_vec(args: &Map<String, Value>, key: &str) -> Result<Option<Vec<String>>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                let s = item.as_str().ok_or_else(|| {
+                    Error::BadRequest(format!("parameter '{key}' must be an array of strings"))
+                })?;
+                out.push(s.to_owned());
+            }
+            Ok(Some(out))
+        }
+        Some(_) => Err(Error::BadRequest(format!(
+            "parameter '{key}' must be an array of strings"
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn tool_definitions_satisfy_schema_and_annotation_invariants() {
+        let list = tools();
+        assert_eq!(list.len(), 11);
+
+        let mut names = HashSet::new();
+        for item in &list {
+            let name = item["name"].as_str().expect("tool name");
+            assert!(names.insert(name), "duplicate tool name {name}");
+            assert!(!item["description"].as_str().unwrap_or("").is_empty());
+
+            let schema = &item["inputSchema"];
+            assert_eq!(schema["type"], "object");
+            assert_eq!(schema["additionalProperties"], false);
+
+            let ann = &item["annotations"];
+            assert_eq!(ann["openWorldHint"], false);
+            assert_eq!(
+                ann["readOnlyHint"].as_bool(),
+                Some(READ_ONLY_TOOLS.contains(&name))
+            );
+            assert_eq!(
+                ann["destructiveHint"].as_bool(),
+                Some(DELETE_TOOLS.contains(&name))
+            );
+        }
+    }
+
+    #[test]
+    fn guide_and_module_reference_tools_return_markdown_and_reject_unknowns() {
+        let overview = read_guide(None).expect("overview");
+        assert_eq!(overview["topic"], "overview");
+        assert!(
+            overview["markdown"]
+                .as_str()
+                .unwrap()
+                .contains("Voltaflora <kind> 1")
+        );
+
+        let example = read_guide(Some("example_patch")).expect("example_patch");
+        assert!(
+            example["markdown"]
+                .as_str()
+                .unwrap()
+                .contains("Copper Rain")
+        );
+        assert!(read_guide(Some("nonexistent")).is_err());
+
+        let index = read_module_reference(&[], None, None).expect("index");
+        assert!(
+            index["markdown"]
+                .as_str()
+                .unwrap()
+                .contains("Modules by purpose")
+        );
+
+        let mods =
+            read_module_reference(&["osc".into(), "filter".into()], None, None).expect("mods");
+        let md = mods["markdown"].as_str().unwrap();
+        assert!(md.contains("### osc (Oscillator)"));
+        assert!(md.contains("### filter (Filter)"));
+
+        let fam = read_module_reference(&[], Some("Effects"), None).expect("family");
+        assert_eq!(fam["family"], "Effects");
+        assert!(fam["markdown"].as_str().unwrap().contains("### reverb"));
+
+        assert!(read_module_reference(&["notamodule".into()], None, None).is_err());
+        assert!(read_module_reference(&[], Some("NoSuchFamily"), None).is_err());
+    }
+
+    #[test]
+    fn validate_document_returns_metrics_or_line_numbered_error() {
+        let mut ok_args = Map::new();
+        ok_args.insert(
+            "agent_text".into(),
+            json!("Voltaflora patch 1 \"Test\"\nVoices 4\nAdd osc\nAdd env\nAdd vca\nConnect note.Pitch to osc.Pitch\nConnect note.Gate to env.Gate\nConnect osc.Out to vca.In\nConnect env.Env to vca.CV\nConnect vca.Out to instrument\n"),
+        );
+        let res = call_validate_document(&ok_args).expect("valid patch");
+        assert_eq!(res["valid"], true);
+        assert_eq!(res["kind"], "patch");
+        assert_eq!(res["metrics"]["moduleCount"], 3);
+
+        let mut bad_args = Map::new();
+        bad_args.insert(
+            "agent_text".into(),
+            json!("Voltaflora patch 1 \"Broken\"\nAdd bogus\n"),
+        );
+        let err = call_validate_document(&bad_args).expect_err("invalid patch");
+        assert!(err.to_string().contains("Line 2"));
+    }
+}

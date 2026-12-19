@@ -1,0 +1,5352 @@
+{
+  "modules": {
+    "additive": {
+      "name": "Additive",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "Sync": [
+          "trigger",
+          "gate"
+        ],
+        "Even": [
+          "cv"
+        ],
+        "Stretch": [
+          "cv"
+        ],
+        "Scan": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -36,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Partials": {
+          "min": 1,
+          "max": 64,
+          "default": 32,
+          "unit": "",
+          "integer": true
+        },
+        "Tilt": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Even": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Stretch": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Scan": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "allocator": {
+      "name": "Voice Allocator",
+      "family": "Sequencing",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "event"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch",
+        "Gate": "gate",
+        "Trigger": "trigger",
+        "Velocity": "velocity"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "amp": {
+      "name": "Amp & Cab",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Cab": {
+          "min": 0,
+          "max": 4,
+          "default": 2,
+          "unit": "ampCab",
+          "integer": true
+        },
+        "Gain": {
+          "min": 0,
+          "max": 1,
+          "default": 0.4,
+          "unit": "%",
+          "integer": false
+        },
+        "Bass": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Mid": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Treble": {
+          "min": 0,
+          "max": 1,
+          "default": 0.58,
+          "unit": "%",
+          "integer": false
+        },
+        "Level": {
+          "min": 0,
+          "max": 1.5,
+          "default": 0.85,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "arp": {
+      "name": "Arpeggiator",
+      "family": "Sequencing",
+      "builtin": false,
+      "inputs": {
+        "Notes": [
+          "notes"
+        ],
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ],
+        "Run": [
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch",
+        "Gate": "gate",
+        "Trigger": "trigger",
+        "Velocity": "velocity",
+        "Index": "integer",
+        "End": "trigger",
+        "Event": "event"
+      },
+      "params": {
+        "Octaves": {
+          "min": 1,
+          "max": 4,
+          "default": 1,
+          "unit": "",
+          "integer": true
+        },
+        "Repeats": {
+          "min": 1,
+          "max": 8,
+          "default": 1,
+          "unit": "",
+          "integer": true
+        },
+        "Width": {
+          "min": 0.01,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Inherit": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "band": {
+      "name": "Bin Level",
+      "family": "Analysis",
+      "builtin": false,
+      "inputs": {
+        "Bins": [
+          "spectrum"
+        ]
+      },
+      "outputs": {
+        "Level": "cv"
+      },
+      "params": {
+        "Bin": {
+          "min": 1,
+          "max": 32,
+          "default": 3,
+          "unit": "",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "bernoulli": {
+      "name": "Bernoulli gate",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "gate",
+          "trigger"
+        ],
+        "CV": [
+          "cv",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "A": "gate",
+        "B": "gate"
+      },
+      "params": {
+        "Chance": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Toggle": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "switch",
+          "integer": true
+        },
+        "Seed": {
+          "min": 1,
+          "max": 65535,
+          "default": 137,
+          "unit": "",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "bitcrush": {
+      "name": "Bitcrusher",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Bits": {
+          "min": 1,
+          "max": 16,
+          "default": 6,
+          "unit": "",
+          "integer": false
+        },
+        "Rate": {
+          "min": 200,
+          "max": 44100,
+          "default": 6400,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Jitter": {
+          "min": 0,
+          "max": 1,
+          "default": 0.1,
+          "unit": "%",
+          "integer": false
+        },
+        "Tone": {
+          "min": 0,
+          "max": 1,
+          "default": 0.8,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.75,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "buffer": {
+      "name": "Frame",
+      "family": "Analysis",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Frame": "buffer"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "bus": {
+      "name": "Patch Bus",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "L1In1": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "L1In2": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "L2In1": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "L2In2": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "L1Out": "audio",
+        "L1Pair": "stereo",
+        "L2Out": "audio",
+        "L2Pair": "stereo"
+      },
+      "params": {
+        "L1Level": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "L2Level": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "busclock": {
+      "name": "Project Clock",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "Pulse": "trigger",
+        "Phase": "cv",
+        "Beat": "trigger",
+        "Bar": "trigger",
+        "Ramp": "cv",
+        "Running": "gate",
+        "Reset": "trigger",
+        "Position": "integer"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "busin": {
+      "name": "Bus Input",
+      "family": "Modules",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "Out": "audio",
+        "L": "audio",
+        "R": "audio",
+        "Pair": "stereo"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "cartesian": {
+      "name": "Cartesian",
+      "family": "Sequencing",
+      "builtin": false,
+      "inputs": {
+        "XClock": [
+          "trigger",
+          "gate"
+        ],
+        "YClock": [
+          "trigger",
+          "gate"
+        ],
+        "XReset": [
+          "trigger",
+          "gate"
+        ],
+        "YReset": [
+          "trigger",
+          "gate"
+        ],
+        "XAddr": [
+          "integer",
+          "cv"
+        ],
+        "YAddr": [
+          "integer",
+          "cv"
+        ],
+        "Run": [
+          "gate"
+        ],
+        "Root": [
+          "pitch"
+        ],
+        "Offset": [
+          "cv",
+          "integer"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch",
+        "Gate": "gate",
+        "Trigger": "trigger",
+        "Velocity": "velocity",
+        "A": "cv",
+        "X": "integer",
+        "Y": "integer",
+        "Index": "integer",
+        "End": "trigger",
+        "Event": "event"
+      },
+      "params": {
+        "Base": {
+          "min": 0,
+          "max": 127,
+          "default": 60,
+          "unit": "",
+          "integer": true
+        },
+        "Transpose": {
+          "min": -48,
+          "max": 48,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Width": {
+          "min": 0.01,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "cavity": {
+      "name": "Cavity",
+      "family": "Resonators",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Strike": [
+          "gate",
+          "trigger"
+        ],
+        "Gate": [
+          "gate"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ],
+        "Length": [
+          "cv"
+        ],
+        "Diameter": [
+          "cv"
+        ],
+        "Volume": [
+          "cv"
+        ],
+        "Aperture": [
+          "cv"
+        ],
+        "Absorption": [
+          "cv"
+        ],
+        "Position": [
+          "cv"
+        ],
+        "Turbulence": [
+          "cv"
+        ],
+        "Damping": [
+          "cv"
+        ],
+        "Hardness": [
+          "cv"
+        ],
+        "Pressure": [
+          "cv"
+        ],
+        "Decay": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Bridge": "audio",
+        "Energy": "cv"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Tuning": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "tuning",
+          "integer": true
+        },
+        "Drive": {
+          "min": 0,
+          "max": 6,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "Decay": {
+          "min": 0.04,
+          "max": 16,
+          "default": 2.8,
+          "unit": "s",
+          "integer": false
+        },
+        "Damping": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Geometry": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "geometry",
+          "integer": true
+        },
+        "Length": {
+          "min": 0,
+          "max": 1,
+          "default": 0.3,
+          "unit": "%",
+          "integer": false
+        },
+        "Diameter": {
+          "min": 0,
+          "max": 1,
+          "default": 0.24,
+          "unit": "%",
+          "integer": false
+        },
+        "Volume": {
+          "min": 0,
+          "max": 1,
+          "default": 0.27,
+          "unit": "%",
+          "integer": false
+        },
+        "Aperture": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Absorption": {
+          "min": 0,
+          "max": 1,
+          "default": 0.32,
+          "unit": "%",
+          "integer": false
+        },
+        "Position": {
+          "min": 0,
+          "max": 1,
+          "default": 0.29,
+          "unit": "%",
+          "integer": false
+        },
+        "Turbulence": {
+          "min": 0,
+          "max": 1,
+          "default": 0.08,
+          "unit": "%",
+          "integer": false
+        },
+        "Hardness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "unit": "%",
+          "integer": false
+        },
+        "Pressure": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Type": {
+          "min": 0,
+          "max": 6,
+          "default": 2,
+          "unit": "excitation",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "chaos": {
+      "name": "Chaos",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "X": "cv",
+        "Y": "cv"
+      },
+      "params": {
+        "Rate": {
+          "min": 0.1,
+          "max": 12,
+          "default": 2.8,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Orbit": {
+          "min": 23,
+          "max": 48,
+          "default": 29,
+          "unit": "",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "chordread": {
+      "name": "Chord Reader",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "Notes": [
+          "notes"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch",
+        "Count": "integer"
+      },
+      "params": {
+        "Index": {
+          "min": 1,
+          "max": 32,
+          "default": 1,
+          "unit": "",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "chorus": {
+      "name": "Chorus",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Rate": {
+          "min": 0.03,
+          "max": 8,
+          "default": 0.65,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.46,
+          "unit": "%",
+          "integer": false
+        },
+        "Width": {
+          "min": 0,
+          "max": 1,
+          "default": 0.78,
+          "unit": "%",
+          "integer": false
+        },
+        "Feedback": {
+          "min": 0,
+          "max": 0.94,
+          "default": 0.1,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.45,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "clip": {
+      "name": "Clip",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "Pitch": "pitch",
+        "Gate": "gate",
+        "Velocity": "velocity",
+        "Kick": "trigger",
+        "Snare": "trigger",
+        "Hat": "trigger"
+      },
+      "params": {
+        "Transpose": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "cmp": {
+      "name": "Comparator",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Gate": "gate"
+      },
+      "params": {
+        "Threshold": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "collect": {
+      "name": "Chord Collector",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Out": "notes"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "complex": {
+      "name": "Duplex",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "FM": [
+          "audio",
+          "cv",
+          "velocity",
+          "gate",
+          "trigger"
+        ],
+        "Sync": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Mod": "audio",
+        "Raw": "audio"
+      },
+      "params": {
+        "Ratio": {
+          "min": 0.125,
+          "max": 8,
+          "default": 2,
+          "unit": "×",
+          "integer": false
+        },
+        "Index": {
+          "min": 0,
+          "max": 5,
+          "default": 0.68,
+          "unit": "",
+          "integer": false
+        },
+        "Fold": {
+          "min": 1,
+          "max": 8,
+          "default": 1.45,
+          "unit": "×",
+          "integer": false
+        },
+        "Blend": {
+          "min": 0,
+          "max": 1,
+          "default": 0.72,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "compressor": {
+      "name": "Compressor",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Side": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Thresh": {
+          "min": -48,
+          "max": 0,
+          "default": -16,
+          "unit": "dB",
+          "integer": false
+        },
+        "Ratio": {
+          "min": 1,
+          "max": 20,
+          "default": 4,
+          "unit": "×",
+          "integer": false
+        },
+        "Attack": {
+          "min": 0.3,
+          "max": 120,
+          "default": 10,
+          "unit": "ms",
+          "integer": false
+        },
+        "Release": {
+          "min": 15,
+          "max": 1200,
+          "default": 140,
+          "unit": "ms",
+          "integer": false
+        },
+        "Makeup": {
+          "min": 0,
+          "max": 24,
+          "default": 3,
+          "unit": "dB",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "convolver": {
+      "name": "Convolution",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Space": {
+          "min": 0,
+          "max": 5,
+          "default": 3,
+          "unit": "irSpace",
+          "integer": true
+        },
+        "Size": {
+          "min": 0,
+          "max": 1,
+          "default": 0.58,
+          "unit": "%",
+          "integer": false
+        },
+        "Pre": {
+          "min": 0,
+          "max": 150,
+          "default": 14,
+          "unit": "ms",
+          "integer": false
+        },
+        "Damp": {
+          "min": 0,
+          "max": 1,
+          "default": 0.38,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.34,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "cvselect": {
+      "name": "CV Select",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "Clip": [
+          "cv",
+          "velocity"
+        ],
+        "Gen": [
+          "cv",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "cvseq": {
+      "name": "CV Sequencer",
+      "family": "Sequencing",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ],
+        "Run": [
+          "gate"
+        ],
+        "Address": [
+          "integer",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "cv",
+        "Index": "integer",
+        "End": "trigger"
+      },
+      "params": {
+        "Smooth": {
+          "min": 0,
+          "max": 1000,
+          "default": 0,
+          "unit": "ms",
+          "integer": false
+        },
+        "Gain": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "delay": {
+      "name": "Delay",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Time": {
+          "min": 10,
+          "max": 900,
+          "default": 345,
+          "unit": "ms",
+          "integer": false
+        },
+        "Feedback": {
+          "min": 0,
+          "max": 1,
+          "default": 0.39,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.24,
+          "unit": "%",
+          "integer": false
+        },
+        "Type": {
+          "min": 0,
+          "max": 2,
+          "default": 0,
+          "unit": "echoMode",
+          "integer": true
+        },
+        "Age": {
+          "min": 0,
+          "max": 1,
+          "default": 0.42,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "distortion": {
+      "name": "Phase Distortion",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "Sync": [
+          "trigger",
+          "gate"
+        ],
+        "Bend": [
+          "cv"
+        ],
+        "Resonance": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -36,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Bend": {
+          "min": 0,
+          "max": 1,
+          "default": 0.32,
+          "unit": "%",
+          "integer": false
+        },
+        "Resonance": {
+          "min": 0,
+          "max": 1,
+          "default": 0.2,
+          "unit": "%",
+          "integer": false
+        },
+        "Sweep": {
+          "min": 1,
+          "max": 16,
+          "default": 4,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "divider": {
+      "name": "Clock Divider",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "P1": "trigger",
+        "P2": "trigger",
+        "P3": "trigger",
+        "P4": "trigger",
+        "P5": "trigger",
+        "P6": "trigger",
+        "P7": "trigger",
+        "P8": "trigger"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "drive": {
+      "name": "Drive",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Type": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "driveType",
+          "integer": true
+        },
+        "Drive": {
+          "min": 0,
+          "max": 1,
+          "default": 0.42,
+          "unit": "%",
+          "integer": false
+        },
+        "Tone": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        },
+        "Bias": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Level": {
+          "min": 0,
+          "max": 1.5,
+          "default": 0.85,
+          "unit": "×",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "echo": {
+      "name": "Ping pong",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Wet": "stereo"
+      },
+      "params": {
+        "Time": {
+          "min": 20,
+          "max": 950,
+          "default": 300,
+          "unit": "ms",
+          "integer": false
+        },
+        "Feedback": {
+          "min": 0,
+          "max": 0.94,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Tone": {
+          "min": 150,
+          "max": 18000,
+          "default": 7200,
+          "unit": "Hz",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "edge": {
+      "name": "Gate Edge",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Rise": "trigger",
+        "Fall": "trigger"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "ensemble": {
+      "name": "BBD Ensemble",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 2,
+          "default": 2,
+          "unit": "ensMode",
+          "integer": true
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.58,
+          "unit": "%",
+          "integer": false
+        },
+        "Shimmer": {
+          "min": 0,
+          "max": 1,
+          "default": 0.42,
+          "unit": "%",
+          "integer": false
+        },
+        "Warmth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.45,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "env": {
+      "name": "Envelope",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "Gate": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Env": "cv"
+      },
+      "params": {
+        "Attack": {
+          "min": 1,
+          "max": 400,
+          "default": 4,
+          "unit": "ms",
+          "integer": false
+        },
+        "Decay": {
+          "min": 10,
+          "max": 1000,
+          "default": 175,
+          "unit": "ms",
+          "integer": false
+        },
+        "Sustain": {
+          "min": 0,
+          "max": 1,
+          "default": 0.34,
+          "unit": "%",
+          "integer": false
+        },
+        "Release": {
+          "min": 5,
+          "max": 1000,
+          "default": 100,
+          "unit": "ms",
+          "integer": false
+        },
+        "Gain": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "eq": {
+      "name": "Parametric EQ",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "HPF": {
+          "min": 20,
+          "max": 400,
+          "default": 20,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Low": {
+          "min": -12,
+          "max": 12,
+          "default": 0,
+          "unit": "dB",
+          "integer": false
+        },
+        "Mid": {
+          "min": -12,
+          "max": 12,
+          "default": 0,
+          "unit": "dB",
+          "integer": false
+        },
+        "Freq": {
+          "min": 200,
+          "max": 6000,
+          "default": 1000,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Q": {
+          "min": 0.4,
+          "max": 6,
+          "default": 1.2,
+          "unit": "",
+          "integer": false
+        },
+        "High": {
+          "min": -12,
+          "max": 12,
+          "default": 0,
+          "unit": "dB",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "eu": {
+      "name": "Euclidean",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "Pulse": "trigger",
+        "Gate": "gate"
+      },
+      "params": {
+        "Steps": {
+          "min": 1,
+          "max": 16,
+          "default": 16,
+          "unit": "",
+          "integer": true
+        },
+        "Hits": {
+          "min": 1,
+          "max": 16,
+          "default": 9,
+          "unit": "",
+          "integer": true
+        },
+        "Shift": {
+          "min": 0,
+          "max": 15,
+          "default": 0,
+          "unit": "",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "event": {
+      "name": "Event Encoder",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "On": [
+          "trigger",
+          "gate"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Vel": [
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Event": "event"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "eventmap": {
+      "name": "Note Transform",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "event"
+        ]
+      },
+      "outputs": {
+        "Event": "event"
+      },
+      "params": {
+        "Transpose": {
+          "min": -36,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Gain": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "Minimum": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "excite": {
+      "name": "Voice Exciter",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Out": "excitation"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "exciter": {
+      "name": "Exciter",
+      "family": "Resonators",
+      "builtin": false,
+      "inputs": {
+        "Strike": [
+          "gate",
+          "trigger"
+        ],
+        "Gate": [
+          "gate"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ],
+        "Hardness": [
+          "cv"
+        ],
+        "Pressure": [
+          "cv"
+        ],
+        "Roughness": [
+          "cv"
+        ],
+        "Feedback": [
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Type": {
+          "min": 0,
+          "max": 6,
+          "default": 1,
+          "unit": "excitation",
+          "integer": true
+        },
+        "Hardness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "unit": "%",
+          "integer": false
+        },
+        "Pressure": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Duration": {
+          "min": 1,
+          "max": 700,
+          "default": 20,
+          "unit": "ms",
+          "integer": false
+        },
+        "Roughness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.3,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "filter": {
+      "name": "Filter",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "CV": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Pitch": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "High": "audio",
+        "Band": "audio",
+        "Notch": "audio"
+      },
+      "params": {
+        "Cutoff": {
+          "min": 35,
+          "max": 16000,
+          "default": 730,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Res": {
+          "min": 0,
+          "max": 1,
+          "default": 0.59,
+          "unit": "%",
+          "integer": false
+        },
+        "Mode": {
+          "min": 0,
+          "max": 5,
+          "default": 0,
+          "unit": "filterMode",
+          "integer": true
+        },
+        "Drive": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Bias": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Amount": {
+          "min": 0,
+          "max": 1,
+          "default": 0.68,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "flanger": {
+      "name": "Flanger",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Rate": {
+          "min": 0.03,
+          "max": 8,
+          "default": 0.32,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        },
+        "Manual": {
+          "min": 0,
+          "max": 1,
+          "default": 0.22,
+          "unit": "%",
+          "integer": false
+        },
+        "Feedback": {
+          "min": -0.94,
+          "max": 0.94,
+          "default": 0.58,
+          "unit": "%",
+          "integer": false
+        },
+        "Width": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "fold": {
+      "name": "Wavefolder",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Drive": {
+          "min": 1,
+          "max": 12,
+          "default": 2.1,
+          "unit": "×",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.39,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "formant": {
+      "name": "Formant",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "Sync": [
+          "trigger",
+          "gate"
+        ],
+        "Vowel": [
+          "cv"
+        ],
+        "Width": [
+          "cv"
+        ],
+        "Brightness": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -36,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Vowel": {
+          "min": 0,
+          "max": 1,
+          "default": 0.2,
+          "unit": "%",
+          "integer": false
+        },
+        "Width": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Brightness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "F1": {
+          "min": -250,
+          "max": 600,
+          "default": 0,
+          "unit": "Hz",
+          "integer": false
+        },
+        "F2": {
+          "min": -600,
+          "max": 1000,
+          "default": 0,
+          "unit": "Hz",
+          "integer": false
+        },
+        "F3": {
+          "min": -1000,
+          "max": 2500,
+          "default": 0,
+          "unit": "Hz",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "freq": {
+      "name": "Pitch to Hz",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Hz": "hz"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "fxin": {
+      "name": "Effect input",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {},
+      "outputs": {
+        "Stereo": "stereo",
+        "Mono": "audio"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "fxout": {
+      "name": "Effect output",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {},
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "gatereduce": {
+      "name": "Gate Reduce",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "gate"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "gateselect": {
+      "name": "Gate Select",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "Clip": [
+          "trigger",
+          "gate"
+        ],
+        "Gen": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "gate"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "hold": {
+      "name": "Sample & Hold",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "Signal": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Trig": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {
+        "Scale": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        },
+        "Glide": {
+          "min": 0,
+          "max": 500,
+          "default": 12,
+          "unit": "ms",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "hzpitch": {
+      "name": "Hz to Pitch",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "Hz": [
+          "hz"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "instout": {
+      "name": "Instrument output",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {},
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "kick": {
+      "name": "Kick",
+      "family": "Samples & drums",
+      "builtin": false,
+      "inputs": {
+        "Trigger": [
+          "trigger",
+          "gate"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Decay": {
+          "min": 10,
+          "max": 1500,
+          "default": 450,
+          "unit": "ms",
+          "integer": false
+        },
+        "Sweep": {
+          "min": 0,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Drive": {
+          "min": 1,
+          "max": 8,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "kit": {
+      "name": "Drums",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {},
+      "outputs": {
+        "Pair": "stereo",
+        "Mono": "audio"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "lfo": {
+      "name": "Orbit LFO",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "Reset": [
+          "trigger",
+          "gate"
+        ],
+        "Sync": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {
+        "Rate": {
+          "min": 0.02,
+          "max": 20,
+          "default": 1,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "lpg": {
+      "name": "Low-Pass Gate",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "CV": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Strike": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Offset": {
+          "min": 0,
+          "max": 1,
+          "default": 0.06,
+          "unit": "%",
+          "integer": false
+        },
+        "Decay": {
+          "min": 20,
+          "max": 2500,
+          "default": 320,
+          "unit": "ms",
+          "integer": false
+        },
+        "Res": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Mode": {
+          "min": 0,
+          "max": 2,
+          "default": 2,
+          "unit": "lpgMode",
+          "integer": true
+        },
+        "Color": {
+          "min": 0,
+          "max": 1,
+          "default": 0.48,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "macro": {
+      "name": "Macros",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "A": "cv",
+        "B": "cv",
+        "C": "cv",
+        "D": "cv"
+      },
+      "params": {
+        "A": {
+          "min": 0,
+          "max": 1,
+          "default": 0.3,
+          "unit": "%",
+          "integer": false
+        },
+        "B": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "C": {
+          "min": 0,
+          "max": 1,
+          "default": 0.4,
+          "unit": "%",
+          "integer": false
+        },
+        "D": {
+          "min": 0,
+          "max": 1,
+          "default": 0.27,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "map": {
+      "name": "Scale & Bias",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {
+        "Scale": {
+          "min": -4,
+          "max": 4,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "Bias": {
+          "min": -2,
+          "max": 2,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "membrane": {
+      "name": "Membrane",
+      "family": "Resonators",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Strike": [
+          "gate",
+          "trigger"
+        ],
+        "Gate": [
+          "gate"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ],
+        "Aspect": [
+          "cv"
+        ],
+        "Tension": [
+          "cv"
+        ],
+        "Mass": [
+          "cv"
+        ],
+        "Rim": [
+          "cv"
+        ],
+        "Spread": [
+          "cv"
+        ],
+        "Position": [
+          "cv"
+        ],
+        "Damping": [
+          "cv"
+        ],
+        "Hardness": [
+          "cv"
+        ],
+        "Pressure": [
+          "cv"
+        ],
+        "Decay": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Bridge": "audio",
+        "Energy": "cv"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Tuning": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "tuning",
+          "integer": true
+        },
+        "Drive": {
+          "min": 0,
+          "max": 6,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "Decay": {
+          "min": 0.04,
+          "max": 16,
+          "default": 2.8,
+          "unit": "s",
+          "integer": false
+        },
+        "Damping": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Shape": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "shape2",
+          "integer": true
+        },
+        "Aspect": {
+          "min": 0,
+          "max": 1,
+          "default": 0.38,
+          "unit": "%",
+          "integer": false
+        },
+        "Tension": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Mass": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Rim": {
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "unit": "%",
+          "integer": false
+        },
+        "Spread": {
+          "min": 0,
+          "max": 1,
+          "default": 0.18,
+          "unit": "%",
+          "integer": false
+        },
+        "Position": {
+          "min": 0,
+          "max": 1,
+          "default": 0.31,
+          "unit": "%",
+          "integer": false
+        },
+        "Hardness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "unit": "%",
+          "integer": false
+        },
+        "Pressure": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Type": {
+          "min": 0,
+          "max": 6,
+          "default": 2,
+          "unit": "excitation",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "metal": {
+      "name": "Metal",
+      "family": "Samples & drums",
+      "builtin": false,
+      "inputs": {
+        "Trigger": [
+          "trigger",
+          "gate"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Decay": {
+          "min": 10,
+          "max": 1500,
+          "default": 150,
+          "unit": "ms",
+          "integer": false
+        },
+        "Sweep": {
+          "min": 0,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Drive": {
+          "min": 1,
+          "max": 8,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "mix": {
+      "name": "Signal mix",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "A": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "B": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "C": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "A": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "B": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "C": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "mseg": {
+      "name": "MSEG",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "Gate": [
+          "gate",
+          "trigger"
+        ]
+      },
+      "outputs": {
+        "Env": "cv",
+        "End": "trigger"
+      },
+      "params": {
+        "Time": {
+          "min": 0.04,
+          "max": 8,
+          "default": 1.25,
+          "unit": "s",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "mycelium": {
+      "name": "Mycelium",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "Disturb": [
+          "audio",
+          "cv",
+          "velocity",
+          "gate",
+          "trigger"
+        ],
+        "Inject": [
+          "audio",
+          "cv",
+          "velocity",
+          "gate",
+          "trigger"
+        ],
+        "Voices": [
+          "excitation"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Tap": "audio",
+        "East": "audio",
+        "West": "audio",
+        "Order": "cv"
+      },
+      "params": {
+        "Scatter": {
+          "min": 0,
+          "max": 2,
+          "default": 0.61,
+          "unit": "oct",
+          "integer": false
+        },
+        "Couple": {
+          "min": 0,
+          "max": 140,
+          "default": 23,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Pull": {
+          "min": 0,
+          "max": 1,
+          "default": 0.32,
+          "unit": "%",
+          "integer": false
+        },
+        "Focus": {
+          "min": 0,
+          "max": 1,
+          "default": 0.23,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "noise": {
+      "name": "Noise",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Level": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "notes": {
+      "name": "Patch Notes",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {},
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "osc": {
+      "name": "Oscillator",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "FM": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Wave": {
+          "min": 0,
+          "max": 3,
+          "default": 1,
+          "unit": "wave",
+          "integer": true
+        },
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Fine": {
+          "min": -100,
+          "max": 100,
+          "default": 3,
+          "unit": "ct",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "out": {
+      "name": "Stereo tap",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Gain": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Pair": "stereo"
+      },
+      "params": {
+        "Level": {
+          "min": 0,
+          "max": 1,
+          "default": 0.67,
+          "unit": "%",
+          "integer": false
+        },
+        "Pan": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "pan",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "p2cv": {
+      "name": "Pitch to CV",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {
+        "Center": {
+          "min": 0,
+          "max": 127,
+          "default": 60,
+          "unit": "",
+          "integer": true
+        },
+        "Span": {
+          "min": 1,
+          "max": 120,
+          "default": 24,
+          "unit": "st",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "phaser": {
+      "name": "Phaser",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Rate": {
+          "min": 0.03,
+          "max": 8,
+          "default": 0.34,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Center": {
+          "min": 100,
+          "max": 3200,
+          "default": 720,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.72,
+          "unit": "%",
+          "integer": false
+        },
+        "Feedback": {
+          "min": 0,
+          "max": 0.94,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "pitchselect": {
+      "name": "Pitch Select",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "Clip": [
+          "pitch"
+        ],
+        "Gen": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Out": "pitch"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "pitchshift": {
+      "name": "Pitch Shifter",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Semi": {
+          "min": -24,
+          "max": 24,
+          "default": 12,
+          "unit": "st",
+          "integer": true
+        },
+        "Fine": {
+          "min": -50,
+          "max": 50,
+          "default": 0,
+          "unit": "ct",
+          "integer": false
+        },
+        "Sub": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Feedback": {
+          "min": 0,
+          "max": 0.85,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.45,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "quant": {
+      "name": "Quantizer",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "CV": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch"
+      },
+      "params": {
+        "Root": {
+          "min": 0,
+          "max": 11,
+          "default": 0,
+          "unit": "root",
+          "integer": true
+        },
+        "Octave": {
+          "min": 1,
+          "max": 6,
+          "default": 2,
+          "unit": "",
+          "integer": true
+        },
+        "Scale": {
+          "min": 0,
+          "max": 3,
+          "default": 1,
+          "unit": "scale",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "resonator": {
+      "name": "Modal Resonator",
+      "family": "Resonators",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Strike": [
+          "gate",
+          "trigger"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Shape": {
+          "min": 0,
+          "max": 1,
+          "default": 0.33,
+          "unit": "%",
+          "integer": false
+        },
+        "Ring": {
+          "min": 0.045,
+          "max": 9,
+          "default": 1.45,
+          "unit": "s",
+          "integer": false
+        },
+        "Damp": {
+          "min": 0,
+          "max": 1,
+          "default": 0.32,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.72,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "reverb": {
+      "name": "Reverb",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Pre": {
+          "min": 0,
+          "max": 150,
+          "default": 18,
+          "unit": "ms",
+          "integer": false
+        },
+        "Decay": {
+          "min": 0.25,
+          "max": 16,
+          "default": 2.8,
+          "unit": "s",
+          "integer": false
+        },
+        "Damp": {
+          "min": 0,
+          "max": 1,
+          "default": 0.42,
+          "unit": "%",
+          "integer": false
+        },
+        "Width": {
+          "min": 0,
+          "max": 1,
+          "default": 0.94,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.28,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "ringmod": {
+      "name": "Ring / Freq Shift",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Carrier": [
+          "audio",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "ringMode",
+          "integer": true
+        },
+        "Freq": {
+          "min": 0.5,
+          "max": 4000,
+          "default": 120,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "rotary": {
+      "name": "Rotary",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 3,
+          "default": 2,
+          "unit": "rotaryMode",
+          "integer": true
+        },
+        "Speed": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        },
+        "Drive": {
+          "min": 0,
+          "max": 1,
+          "default": 0.22,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.85,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "sampler": {
+      "name": "Sampler",
+      "family": "Samples & drums",
+      "builtin": false,
+      "inputs": {
+        "Trigger": [
+          "trigger",
+          "gate"
+        ],
+        "Gate": [
+          "gate"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ],
+        "Start": [
+          "cv"
+        ],
+        "Rate": [
+          "cv"
+        ],
+        "Select": [
+          "integer",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Stereo": "stereo",
+        "Mono": "audio",
+        "Position": "cv",
+        "End": "trigger"
+      },
+      "params": {
+        "Start": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "End": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        },
+        "Root": {
+          "min": 0,
+          "max": 127,
+          "default": 36,
+          "unit": "",
+          "integer": true
+        },
+        "Fine": {
+          "min": -100,
+          "max": 100,
+          "default": 0,
+          "unit": "ct",
+          "integer": false
+        },
+        "Attack": {
+          "min": 0,
+          "max": 500,
+          "default": 0,
+          "unit": "ms",
+          "integer": false
+        },
+        "Release": {
+          "min": 1,
+          "max": 2000,
+          "default": 45,
+          "unit": "ms",
+          "integer": false
+        },
+        "Gain": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "Pan": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "pan",
+          "integer": false
+        },
+        "Mode": {
+          "min": 0,
+          "max": 2,
+          "default": 0,
+          "unit": "playback",
+          "integer": true
+        },
+        "Reverse": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "switch",
+          "integer": true
+        },
+        "Tracking": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        },
+        "Dynamics": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        },
+        "Blend": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Crossfade": {
+          "min": 0,
+          "max": 200,
+          "default": 0,
+          "unit": "ms",
+          "integer": false
+        },
+        "Damper": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "scope": {
+      "name": "Oscilloscope",
+      "family": "Analysis",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Thru": "audio"
+      },
+      "params": {
+        "Zoom": {
+          "min": 0.1,
+          "max": 8,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "sendin": {
+      "name": "Send input",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {
+        "Main": [
+          "audio",
+          "stereo"
+        ],
+        "Drums": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Stereo": "stereo",
+        "Mono": "audio"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "sendout": {
+      "name": "Send output",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "seqswitch": {
+      "name": "Sequential Switch",
+      "family": "Sequencing",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ],
+        "Run": [
+          "gate"
+        ],
+        "Address": [
+          "integer",
+          "cv"
+        ],
+        "In1": [
+          "audio"
+        ],
+        "In2": [
+          "audio"
+        ],
+        "In3": [
+          "audio"
+        ],
+        "In4": [
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Index": "integer",
+        "End": "trigger",
+        "Out": "audio"
+      },
+      "params": {
+        "Fade": {
+          "min": 0,
+          "max": 250,
+          "default": 5,
+          "unit": "ms",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "sidechain": {
+      "name": "Sidechain",
+      "family": "Modules",
+      "builtin": false,
+      "inputs": {},
+      "outputs": {
+        "Out": "audio",
+        "Env": "cv",
+        "Mod": "cv"
+      },
+      "params": {
+        "Release": {
+          "min": 5,
+          "max": 900,
+          "default": 120,
+          "unit": "ms",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "slew": {
+      "name": "Slew",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "cv",
+          "velocity",
+          "gate",
+          "trigger"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {
+        "Rise": {
+          "min": 0.1,
+          "max": 2000,
+          "default": 45,
+          "unit": "ms",
+          "integer": false
+        },
+        "Fall": {
+          "min": 0.1,
+          "max": 2000,
+          "default": 180,
+          "unit": "ms",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "slope": {
+      "name": "Function",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "Trig": [
+          "gate",
+          "trigger"
+        ],
+        "In": [
+          "cv",
+          "velocity",
+          "gate",
+          "trigger",
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Out": "cv",
+        "Inv": "cv",
+        "EOR": "trigger",
+        "EOC": "trigger"
+      },
+      "params": {
+        "Rise": {
+          "min": 0.5,
+          "max": 8000,
+          "default": 35,
+          "unit": "ms",
+          "integer": false
+        },
+        "Fall": {
+          "min": 0.5,
+          "max": 8000,
+          "default": 375,
+          "unit": "ms",
+          "integer": false
+        },
+        "Bend": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Cycle": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "switch",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "snare": {
+      "name": "Snare",
+      "family": "Samples & drums",
+      "builtin": false,
+      "inputs": {
+        "Trigger": [
+          "trigger",
+          "gate"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Decay": {
+          "min": 10,
+          "max": 1500,
+          "default": 270,
+          "unit": "ms",
+          "integer": false
+        },
+        "Sweep": {
+          "min": 0,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Drive": {
+          "min": 1,
+          "max": 8,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "spectrum": {
+      "name": "Spectrum",
+      "family": "Analysis",
+      "builtin": false,
+      "inputs": {
+        "Frame": [
+          "buffer"
+        ]
+      },
+      "outputs": {
+        "Bins": "spectrum"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "split": {
+      "name": "Stereo Split",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "L": "audio",
+        "R": "audio"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "spread": {
+      "name": "Voice Spread",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "cv",
+        "Thru": "cv"
+      },
+      "params": {
+        "Amount": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "stepseq": {
+      "name": "Step Sequencer",
+      "family": "Sequencing",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ],
+        "Run": [
+          "gate"
+        ],
+        "Address": [
+          "integer",
+          "cv"
+        ],
+        "Root": [
+          "pitch"
+        ],
+        "Offset": [
+          "cv",
+          "integer"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch",
+        "Gate": "gate",
+        "Trigger": "trigger",
+        "Velocity": "velocity",
+        "Accent": "cv",
+        "Slide": "gate",
+        "A": "cv",
+        "B": "cv",
+        "Index": "integer",
+        "End": "trigger",
+        "Event": "event"
+      },
+      "params": {
+        "Base": {
+          "min": 0,
+          "max": 127,
+          "default": 60,
+          "unit": "",
+          "integer": true
+        },
+        "Transpose": {
+          "min": -48,
+          "max": 48,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Width": {
+          "min": 0.01,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Glide": {
+          "min": 0,
+          "max": 1000,
+          "default": 85,
+          "unit": "ms",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": true
+    },
+    "stereo": {
+      "name": "Stereo Pair",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "L": [
+          "audio"
+        ],
+        "R": [
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Pair": "stereo"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "stereofilter": {
+      "name": "Stereo filter",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Cutoff": {
+          "min": 35,
+          "max": 16000,
+          "default": 730,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Res": {
+          "min": 0,
+          "max": 1,
+          "default": 0.59,
+          "unit": "%",
+          "integer": false
+        },
+        "Mode": {
+          "min": 0,
+          "max": 5,
+          "default": 0,
+          "unit": "filterMode",
+          "integer": true
+        },
+        "Drive": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Bias": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "stereoout": {
+      "name": "Stereo Output",
+      "family": "Modules",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "stereo"
+        ]
+      },
+      "outputs": {},
+      "params": {
+        "Level": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "stereosum": {
+      "name": "Stereo Sum",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "stochastic": {
+      "name": "Drift",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {
+        "Rate": {
+          "min": 0.01,
+          "max": 60,
+          "default": 2,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Mode": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "",
+          "integer": true
+        },
+        "Step": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "",
+          "integer": false
+        },
+        "Smooth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.2,
+          "unit": "",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "string": {
+      "name": "String",
+      "family": "Resonators",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Strike": [
+          "gate",
+          "trigger"
+        ],
+        "Gate": [
+          "gate"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ],
+        "Tension": [
+          "cv"
+        ],
+        "Density": [
+          "cv"
+        ],
+        "Stiffness": [
+          "cv"
+        ],
+        "Brightness": [
+          "cv"
+        ],
+        "Pluck": [
+          "cv"
+        ],
+        "Pickup": [
+          "cv"
+        ],
+        "Damping": [
+          "cv"
+        ],
+        "Hardness": [
+          "cv"
+        ],
+        "Pressure": [
+          "cv"
+        ],
+        "Decay": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Bridge": "audio",
+        "Energy": "cv"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Tuning": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "tuning",
+          "integer": true
+        },
+        "Drive": {
+          "min": 0,
+          "max": 6,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "Decay": {
+          "min": 0.04,
+          "max": 16,
+          "default": 2.8,
+          "unit": "s",
+          "integer": false
+        },
+        "Damping": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Tension": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Density": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Stiffness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.24,
+          "unit": "%",
+          "integer": false
+        },
+        "Brightness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
+          "integer": false
+        },
+        "Pluck": {
+          "min": 0,
+          "max": 1,
+          "default": 0.22,
+          "unit": "%",
+          "integer": false
+        },
+        "Pickup": {
+          "min": 0,
+          "max": 1,
+          "default": 0.76,
+          "unit": "%",
+          "integer": false
+        },
+        "Hardness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "unit": "%",
+          "integer": false
+        },
+        "Pressure": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Type": {
+          "min": 0,
+          "max": 6,
+          "default": 1,
+          "unit": "excitation",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "strips": {
+      "name": "Channels",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {
+        "Main": [
+          "audio",
+          "stereo"
+        ],
+        "Drums": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {},
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "stutter": {
+      "name": "Beat Repeat",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Freeze": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Division": {
+          "min": 0,
+          "max": 17,
+          "default": 4,
+          "unit": "division",
+          "integer": true
+        },
+        "Hold": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "switch",
+          "integer": true
+        },
+        "Gate": {
+          "min": 0.1,
+          "max": 1,
+          "default": 0.78,
+          "unit": "%",
+          "integer": false
+        },
+        "Pitch": {
+          "min": -12,
+          "max": 12,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Damp": {
+          "min": 0,
+          "max": 1,
+          "default": 0.2,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "summer": {
+      "name": "Mixer",
+      "family": "Built-in",
+      "builtin": true,
+      "inputs": {},
+      "outputs": {},
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "syncdelay": {
+      "name": "Sync delay",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo"
+      },
+      "params": {
+        "Left": {
+          "min": 0,
+          "max": 17,
+          "default": 8,
+          "unit": "division",
+          "integer": true
+        },
+        "Right": {
+          "min": 0,
+          "max": 17,
+          "default": 10,
+          "unit": "division",
+          "integer": true
+        },
+        "Feedback": {
+          "min": 0,
+          "max": 0.94,
+          "default": 0.4,
+          "unit": "%",
+          "integer": false
+        },
+        "Cross": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.32,
+          "unit": "%",
+          "integer": false
+        },
+        "Type": {
+          "min": 0,
+          "max": 2,
+          "default": 0,
+          "unit": "echoMode",
+          "integer": true
+        },
+        "Age": {
+          "min": 0,
+          "max": 1,
+          "default": 0.42,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "tape": {
+      "name": "Tape & Console",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Drive": {
+          "min": 0,
+          "max": 1,
+          "default": 0.34,
+          "unit": "%",
+          "integer": false
+        },
+        "Bump": {
+          "min": 0,
+          "max": 1,
+          "default": 0.3,
+          "unit": "%",
+          "integer": false
+        },
+        "Speed": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "tapeSpeed",
+          "integer": true
+        },
+        "Flutter": {
+          "min": 0,
+          "max": 1,
+          "default": 0.16,
+          "unit": "%",
+          "integer": false
+        },
+        "Glue": {
+          "min": 0,
+          "max": 1,
+          "default": 0.3,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "terrain": {
+      "name": "Canopy",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "X": [
+          "cv",
+          "audio"
+        ],
+        "Y": [
+          "cv",
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Xpos": "cv",
+        "Ypos": "cv"
+      },
+      "params": {
+        "Radius": {
+          "min": 0.02,
+          "max": 0.96,
+          "default": 0.42,
+          "unit": "",
+          "integer": false
+        },
+        "Tilt": {
+          "min": 0.05,
+          "max": 1,
+          "default": 0.57,
+          "unit": "",
+          "integer": false
+        },
+        "Relief": {
+          "min": 0,
+          "max": 6,
+          "default": 1.4,
+          "unit": "",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "trancegate": {
+      "name": "Trance Gate",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio",
+        "Index": "integer"
+      },
+      "params": {
+        "Attack": {
+          "min": 1,
+          "max": 80,
+          "default": 6,
+          "unit": "ms",
+          "integer": false
+        },
+        "Release": {
+          "min": 5,
+          "max": 300,
+          "default": 42,
+          "unit": "ms",
+          "integer": false
+        },
+        "Width": {
+          "min": 0.05,
+          "max": 1,
+          "default": 0.72,
+          "unit": "%",
+          "integer": false
+        },
+        "Bounce": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": true
+    },
+    "tremolo": {
+      "name": "Tremolo",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 2,
+          "default": 0,
+          "unit": "tremMode",
+          "integer": true
+        },
+        "Rate": {
+          "min": 0.2,
+          "max": 24,
+          "default": 4.5,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.68,
+          "unit": "%",
+          "integer": false
+        },
+        "Spread": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Shape": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "triggermerge": {
+      "name": "Trigger Merge",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "trigger"
+        ]
+      },
+      "outputs": {
+        "Out": "trigger"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "turing": {
+      "name": "Shift register",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "gate",
+          "trigger"
+        ],
+        "Reset": [
+          "gate",
+          "trigger"
+        ]
+      },
+      "outputs": {
+        "CV": "cv",
+        "Gate": "gate",
+        "Step": "trigger",
+        "Word": "integer"
+      },
+      "params": {
+        "Length": {
+          "min": 2,
+          "max": 16,
+          "default": 8,
+          "unit": "",
+          "integer": true
+        },
+        "Change": {
+          "min": 0,
+          "max": 1,
+          "default": 0.16,
+          "unit": "%",
+          "integer": false
+        },
+        "Rate": {
+          "min": 0.05,
+          "max": 40,
+          "default": 4,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Range": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        },
+        "Seed": {
+          "min": 1,
+          "max": 65535,
+          "default": 137,
+          "unit": "",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "unitdelay": {
+      "name": "Unit Delay",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "unpack": {
+      "name": "Event Decoder",
+      "family": "Notes & pitch",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "event"
+        ]
+      },
+      "outputs": {
+        "On": "trigger",
+        "Pitch": "pitch",
+        "Vel": "velocity"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "vca": {
+      "name": "VCA",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "CV": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Level": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "vector": {
+      "name": "Vector",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "Sync": [
+          "trigger",
+          "gate"
+        ],
+        "X": [
+          "cv"
+        ],
+        "Y": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -36,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "X": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Y": {
+          "min": 0,
+          "max": 1,
+          "default": 0.28,
+          "unit": "%",
+          "integer": false
+        },
+        "NW": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "vwave",
+          "integer": true
+        },
+        "NE": {
+          "min": 0,
+          "max": 3,
+          "default": 1,
+          "unit": "vwave",
+          "integer": true
+        },
+        "SW": {
+          "min": 0,
+          "max": 3,
+          "default": 2,
+          "unit": "vwave",
+          "integer": true
+        },
+        "SE": {
+          "min": 0,
+          "max": 3,
+          "default": 3,
+          "unit": "vwave",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "voicecount": {
+      "name": "Voice Count",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "integer"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "voicereduce": {
+      "name": "Voice Reduce",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "cv",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "voiceselect": {
+      "name": "Voice Select",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Out": "pitch"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "voicesum": {
+      "name": "Voice Sum",
+      "family": "Voices",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "wah": {
+      "name": "Auto-Wah",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "CV": [
+          "cv",
+          "audio",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 2,
+          "default": 0,
+          "unit": "wahDir",
+          "integer": true
+        },
+        "Pedal": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Sens": {
+          "min": 0,
+          "max": 1,
+          "default": 0.62,
+          "unit": "%",
+          "integer": false
+        },
+        "Q": {
+          "min": 0,
+          "max": 1,
+          "default": 0.58,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.85,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    }
+  },
+  "choices": {
+    "ampCab": [
+      "1x12",
+      "2x12",
+      "4x12",
+      "Bass",
+      "DI"
+    ],
+    "division": [
+      "1/32T",
+      "1/32",
+      "1/32.",
+      "1/16T",
+      "1/16",
+      "1/16.",
+      "1/8T",
+      "1/8",
+      "1/8.",
+      "1/4T",
+      "1/4",
+      "1/4.",
+      "1/2T",
+      "1/2",
+      "1/2.",
+      "1/1T",
+      "1/1",
+      "1/1."
+    ],
+    "driveType": [
+      "Tube",
+      "Overdrive",
+      "Distortion",
+      "Fuzz"
+    ],
+    "echoMode": [
+      "Clean",
+      "Tape",
+      "BBD"
+    ],
+    "ensMode": [
+      "I",
+      "II",
+      "I+II"
+    ],
+    "excitation": [
+      "Impulse",
+      "Pick",
+      "Hammer",
+      "Noise",
+      "Friction",
+      "Breath",
+      "Bow"
+    ],
+    "filterMode": [
+      "LP12",
+      "BP12",
+      "HP12",
+      "Notch",
+      "Peak",
+      "Ladder"
+    ],
+    "geometry": [
+      "Closed",
+      "Open",
+      "Bottle",
+      "Box"
+    ],
+    "irSpace": [
+      "Spring",
+      "Plate",
+      "Room",
+      "Hall",
+      "Cathedral",
+      "Gated"
+    ],
+    "lpgMode": [
+      "VCA",
+      "LP",
+      "Both"
+    ],
+    "ringMode": [
+      "Ring",
+      "Up",
+      "Down",
+      "Dual"
+    ],
+    "root": [
+      "C",
+      "C♯",
+      "D",
+      "D♯",
+      "E",
+      "F",
+      "F♯",
+      "G",
+      "G♯",
+      "A",
+      "A♯",
+      "B"
+    ],
+    "rotaryMode": [
+      "Vibrato",
+      "Slow",
+      "Fast",
+      "Twin"
+    ],
+    "scale": [
+      "Major",
+      "Minor",
+      "Pent.",
+      "Chrom."
+    ],
+    "shape2": [
+      "Round",
+      "Rectangle"
+    ],
+    "tapeSpeed": [
+      "7.5 ips",
+      "15 ips",
+      "30 ips"
+    ],
+    "tremMode": [
+      "Classic",
+      "Harmonic",
+      "Auto-Pan"
+    ],
+    "tuning": [
+      "Musical",
+      "Physical"
+    ],
+    "vwave": [
+      "Sine",
+      "Triangle",
+      "Saw",
+      "Pulse"
+    ],
+    "wahDir": [
+      "Up",
+      "Down",
+      "Pedal"
+    ],
+    "wave": [
+      "Sine",
+      "Saw",
+      "Square",
+      "Tri"
+    ]
+  },
+  "typedUnits": [
+    "Hz",
+    "ms",
+    "s",
+    "st",
+    "ct",
+    "oct",
+    "dB"
+  ],
+  "nodeOptions": [
+    "all",
+    "analog",
+    "back",
+    "behavior",
+    "bend",
+    "bundle",
+    "bundleName",
+    "bypass",
+    "carrier",
+    "closed",
+    "contour",
+    "curve",
+    "distribute",
+    "division",
+    "domain",
+    "east",
+    "edges",
+    "evolve",
+    "index",
+    "lanes",
+    "local",
+    "loop",
+    "method",
+    "mini",
+    "modTune",
+    "modWave",
+    "mode",
+    "names",
+    "phase",
+    "pickup",
+    "points",
+    "rackSlot",
+    "sample",
+    "scope",
+    "section",
+    "seq",
+    "spectrum",
+    "sustain",
+    "sync",
+    "text",
+    "topology",
+    "tune",
+    "tuning",
+    "west",
+    "wide"
+  ],
+  "rates": [
+    "Bar",
+    "Beat",
+    "1/1",
+    "1/2",
+    "1/4",
+    "1/8",
+    "1/16",
+    "1/32",
+    "1/64",
+    "1/1.",
+    "1/1T",
+    "1/2.",
+    "1/2T",
+    "1/4.",
+    "1/4T",
+    "1/8.",
+    "1/8T",
+    "1/16.",
+    "1/16T",
+    "1/32.",
+    "1/32T",
+    "1/64.",
+    "1/64T"
+  ],
+  "swingFeels": [
+    "16th swing",
+    "8th swing",
+    "32nd swing",
+    "Lilt",
+    "Broken",
+    "Push"
+  ],
+  "drumSounds": [
+    "kick",
+    "snare",
+    "hat",
+    "openhat",
+    "tom",
+    "clap",
+    "rim",
+    "trigger"
+  ],
+  "drumGrids": [
+    "1/4",
+    "1/8",
+    "1/16",
+    "1/32",
+    "1/4T",
+    "1/8T",
+    "1/16T",
+    "1/32T"
+  ],
+  "phraseSteps": [
+    "1/4",
+    "1/8",
+    "1/16",
+    "1/32",
+    "1/4T",
+    "1/8T",
+    "1/16T",
+    "1/32T",
+    "1/1",
+    "1/2",
+    "1/2.",
+    "1/4.",
+    "1/8.",
+    "1/16.",
+    "1/64",
+    "1/16 quint"
+  ],
+  "scales": [
+    "Major",
+    "Minor",
+    "Harmonic minor",
+    "Melodic minor",
+    "Dorian",
+    "Phrygian",
+    "Phrygian dominant",
+    "Double harmonic",
+    "Lydian",
+    "Mixolydian",
+    "Locrian",
+    "Pentatonic",
+    "Major pentatonic",
+    "Blues",
+    "Hirajoshi",
+    "In Sen",
+    "Whole tone",
+    "Diminished",
+    "Chromatic",
+    "Hijaz",
+    "Hijaz Kar",
+    "Hijaz Rast",
+    "Bayati",
+    "Rast",
+    "Saba",
+    "Sikah",
+    "Quarter-tone"
+  ],
+  "sampleBanks": {
+    "Agogo_High": {
+      "name": "Agogo",
+      "group": "Hand percussion"
+    },
+    "BongoH_Hit1": {
+      "name": "High bongo",
+      "group": "Hand percussion"
+    },
+    "BongoL_Hit1": {
+      "name": "Low bongo",
+      "group": "Hand percussion"
+    },
+    "Claves1_Hit": {
+      "name": "Claves",
+      "group": "Hand percussion"
+    },
+    "Concert": {
+      "name": "Concert bass drum",
+      "group": "Orchestral"
+    },
+    "Conga_22_HitN": {
+      "name": "Conga",
+      "group": "Hand percussion"
+    },
+    "Cowbell1_Normal": {
+      "name": "Cowbell",
+      "group": "Hand percussion"
+    },
+    "LShaker_Shake1D": {
+      "name": "Shaker",
+      "group": "Hand percussion"
+    },
+    "Suspended": {
+      "name": "Suspended cymbal",
+      "group": "Orchestral"
+    },
+    "Tamb1_Shake": {
+      "name": "Tambourine",
+      "group": "Hand percussion"
+    },
+    "Timpani": {
+      "name": "Timpani",
+      "group": "Orchestral"
+    },
+    "Triangle1_Hit": {
+      "name": "Triangle",
+      "group": "Hand percussion"
+    },
+    "Woodblock": {
+      "name": "Woodblock",
+      "group": "Orchestral"
+    },
+    "cp80": {
+      "name": "Electric grand - CP80",
+      "group": "Keys"
+    },
+    "crash_crash": {
+      "name": "Crash",
+      "group": "Studio kit"
+    },
+    "fm": {
+      "name": "FM piano",
+      "group": "Keys"
+    },
+    "grand": {
+      "name": "Concert grand",
+      "group": "Keys"
+    },
+    "hh_closed": {
+      "name": "Closed hat",
+      "group": "Studio kit"
+    },
+    "hh_open": {
+      "name": "Open hat",
+      "group": "Studio kit"
+    },
+    "hh_pedal": {
+      "name": "Pedal hat",
+      "group": "Studio kit"
+    },
+    "htom_center": {
+      "name": "High tom",
+      "group": "Studio kit"
+    },
+    "kick_snon": {
+      "name": "Kick",
+      "group": "Studio kit"
+    },
+    "ltom_center": {
+      "name": "Floor tom",
+      "group": "Studio kit"
+    },
+    "pianet": {
+      "name": "Pianet T",
+      "group": "Keys"
+    },
+    "release": {
+      "name": "Damper",
+      "group": "Release"
+    },
+    "ride_bell": {
+      "name": "Ride bell",
+      "group": "Studio kit"
+    },
+    "ride_ride": {
+      "name": "Ride",
+      "group": "Studio kit"
+    },
+    "snare_center": {
+      "name": "Snare",
+      "group": "Studio kit"
+    },
+    "snare_crossstick": {
+      "name": "Cross stick",
+      "group": "Studio kit"
+    },
+    "snare_rimshot": {
+      "name": "Rimshot",
+      "group": "Studio kit"
+    },
+    "wurlitzer": {
+      "name": "Wurlitzer EP200",
+      "group": "Keys"
+    }
+  }
+}

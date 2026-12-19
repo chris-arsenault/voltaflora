@@ -39,12 +39,12 @@ All seven Voltaflora document kinds—**Project**, **Patch**, **Effect** (`fx`),
 - **Sign in, save & share**: Click **Share** or **+ Publish** to sign in with your Ahara account, save or update items as **Private** or **Shared** (public), and share clean Marketplace links (`https://voltaflora.ahara.io/market/items/<slug>`). Without signing in, copy or download gzipped agent text (`vfgz:...` / `.vf.gz` / `.txt`) to send over chat or email.
 - **Local browser saves & backups**: Use **Files → Save** to store items in browser storage or download `.json` / `.txt` / `.vf.gz` / `.wav` files offline. Use **Back up library** and **Import file → Merge library** to migrate local browser storage across origins.
 
-To ask an agent to design a sound or effect rack, give it `/agent-guide.md` and `/agent-reference.md` (linked from **Files → Agent text**) as files or URLs.
+To ask an agent to design a sound or effect rack, give it `/agent-guide.md` and `/agent-reference.md` (linked from **Files → Agent text**) as files or URLs, or connect a signed-in agent directly to the Seedbank MCP server at `https://api.voltaflora.ahara.io/mcp` (stateless Streamable HTTP with Ahara CIMD sign-in for chat agents or Ahara API keys for CLI/scripts). Over MCP, agents can browse, inspect, validate, create, update, star, and delete Seedbank items in plain Voltaflora 1 agent text.
 
 ## Checks and deployment
 
 Run `make ci` with Rust, Docker, and Terraform installed, and `BROWSER=chromium make browser release` for end-to-end Playwright verification across both apps. See [engine checks](docs/architecture.md#run-the-checks) for browser dependencies and individual suites.
 
-Ahara's shared workflow checks pull requests and builds, migrates (`db/migrations`), and deploys `main` across `https://voltaflora.ahara.io` (Studio + `/market`) and `https://api.voltaflora.ahara.io`. Deploy cross-repo registrations via CI in dependency order: `ahara-auth` → `ahara-infra` → `voltaflora` (followed by an `ahara-infra` apply to fold `/ahara/auth-trigger/clients/voltaflora` into the Cognito client map).
+Ahara's shared workflow checks pull requests and builds, migrates (`db/migrations`), and deploys `main` across `https://voltaflora.ahara.io` (Studio + `/seedbank`), `https://api.voltaflora.ahara.io`, and `https://api.voltaflora.ahara.io/mcp`. Deploy cross-repo registrations via CI in dependency order: `ahara-auth` → `ahara-infra` → `voltaflora` (followed by an `ahara-infra` apply to fold `/ahara/auth-trigger/clients/voltaflora` into the Cognito client map).
 
 The bundled recordings have their own credits and licenses. Keep [credits.txt](frontend/public/audio/credits.txt) with redistributed recordings.

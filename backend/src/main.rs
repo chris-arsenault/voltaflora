@@ -73,7 +73,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let origins = env::var("ALLOWED_ORIGINS").unwrap_or_else(|_| {
         "https://voltaflora.ahara.io,https://market.voltaflora.ahara.io".into()
     });
-    let state = Arc::new(ApiState::new(CatalogStore::new(pool), &origins, true));
+    let api_base = env::var("API_BASE_URL").unwrap_or_else(|_| format!("http://127.0.0.1:{port}"));
+    let app_base = env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:8000".into());
+    let state = Arc::new(
+        ApiState::new(CatalogStore::new(pool), &origins, true).with_urls(api_base, app_base),
+    );
 
     let app = Router::new()
         .fallback(proxy_to_lambda_handler)

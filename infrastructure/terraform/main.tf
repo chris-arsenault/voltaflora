@@ -50,6 +50,24 @@ data "aws_ssm_parameter" "db_reader_password" {
   name = "/ahara/db/voltaflora/reader/password"
 }
 
+# ── Shared Ahara MCP auth endpoints (published by ahara-auth) ───────────────
+
+data "aws_ssm_parameter" "agent_issuer" {
+  name = "/ahara-auth/agent-issuer"
+}
+
+data "aws_ssm_parameter" "key_issuer" {
+  name = "/ahara-auth/key-issuer"
+}
+
+data "aws_ssm_parameter" "key_jwks" {
+  name = "/ahara-auth/key-jwks"
+}
+
+data "aws_ssm_parameter" "web_client_id" {
+  name = "/ahara-auth/web-client-id"
+}
+
 locals {
   prefix         = "voltaflora"
   synth_hostname = "voltaflora.ahara.io"
@@ -71,35 +89,20 @@ locals {
     DB_PASSWORD = nonsensitive(data.aws_ssm_parameter.db_reader_password.value)
   }
 
+  web_client_id = nonsensitive(data.aws_ssm_parameter.web_client_id.value)
+
   runtime_config = {
     apiBaseUrl      = "https://${local.api_hostname}"
+    mcpUrl          = "https://${local.api_hostname}/mcp"
     synthBaseUrl    = "https://${local.synth_hostname}"
     marketBaseUrl   = "https://${local.synth_hostname}/seedbank"
     authIssuer      = module.ctx.cognito.issuer
     authDomain      = module.ctx.cognito.domain
-    cognitoClientId = module.cognito_app.client_id
+    cognitoClientId = local.web_client_id
   }
 }
 
-# ── Shared Cognito public PKCE client ───────────────────────────────────────
-
-module "cognito_app" {
-  source  = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/cognito-app"
-  name    = "${local.prefix}-app"
-  cognito = module.ctx.cognito
-
-  public_oauth_client = true
-  callback_urls       = ["https://${local.synth_hostname}/"]
-  logout_urls         = ["https://${local.synth_hostname}/"]
-}
-
-resource "aws_ssm_parameter" "cognito_client" {
-  name  = "/ahara/auth-trigger/clients/${local.prefix}"
-  type  = "String"
-  value = module.cognito_app.client_id
-}
-
-# ── Catalog API (ALB + Rust Lambda) ─────────────────────────────────────────
+# ── Catalog API & MCP (ALB + Rust Lambda + CloudFront Edge) ────────────────
 
 module "api" {
   source   = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/alb-api"
@@ -110,8 +113,27 @@ module "api" {
   alb     = module.ctx.alb
   cognito = module.ctx.cognito
 
+  # The edge module below owns the api.voltaflora.ahara.io Route53 record.
+  dns_record = false
+
+  # RFC 9728 protected resource metadata read by chat agents after a 401 from /mcp.
+  protected_resource = {
+    priority             = 494
+    resource             = "https://${local.api_hostname}/mcp"
+    authorization_server = nonsensitive(data.aws_ssm_parameter.agent_issuer.value)
+  }
+
+  # Ahara API keys, swapped for JWTs by the edge module.
+  key_auth = {
+    issuer   = nonsensitive(data.aws_ssm_parameter.key_issuer.value)
+    jwks     = nonsensitive(data.aws_ssm_parameter.key_jwks.value)
+    audience = "https://${local.api_hostname}"
+  }
+
   environment = merge(local.api_db_env, {
     ALLOWED_ORIGINS = "https://${local.synth_hostname}"
+    API_BASE_URL    = "https://${local.api_hostname}"
+    APP_BASE_URL    = "https://${local.synth_hostname}"
     RUST_LOG        = "voltaflora=info"
   })
 
@@ -133,10 +155,22 @@ module "api" {
         },
         {
           priority      = 492
+          key_priority  = 488
           paths         = ["/api/*"]
           authenticated = true
           jwt_claims = [
-            { name = "client_id", values = [module.cognito_app.client_id] },
+            { name = "client_id", values = [local.web_client_id] },
+            { name = "ahara_apps", format = "string-array", values = ["voltaflora"] },
+            { name = "token_use", values = ["access"] },
+          ]
+        },
+        {
+          priority      = 493
+          key_priority  = 489
+          paths         = ["/mcp"]
+          authenticated = true
+          jwt_claims = [
+            { name = "aud", values = ["https://${local.api_hostname}/mcp"] },
             { name = "ahara_apps", format = "string-array", values = ["voltaflora"] },
             { name = "token_use", values = ["access"] },
           ]
@@ -144,6 +178,16 @@ module "api" {
       ]
     }
   }
+}
+
+# CloudFront in front of the API: swaps Ahara API keys, adds WWW-Authenticate on
+# ALB 401s for MCP OAuth discovery, and owns the api.voltaflora.ahara.io DNS record.
+module "edge" {
+  source = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/edge"
+
+  hostname        = local.api_hostname
+  certificate_arn = module.api.certificate_arn
+  alb             = module.ctx.alb
 }
 
 # ── Unified Synthesizer, Sequencer & Seedbank Workspace ─────────────────────
@@ -193,4 +237,8 @@ output "seedbank_url" {
 
 output "api_url" {
   value = "https://${local.api_hostname}"
+}
+
+output "mcp_server_url" {
+  value = "https://${local.api_hostname}/mcp"
 }

@@ -484,4 +484,384 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_rust_ts_parity_across_all_official_items(&pool, &state).await;
     verify_search_facets_lineage_and_og(&pool, &state).await;
     verify_boundary_rejections_and_user_crud(&state).await;
+    verify_mcp_protocol_and_crud(&state).await;
+}
+
+async fn send_raw(
+    state: &ApiState,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    body: Body,
+) -> lambda_http::Response<Body> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("origin", "https://voltaflora.ahara.io");
+    if let Some(tok) = token {
+        builder = builder.header("authorization", format!("Bearer {tok}"));
+    }
+    if !matches!(body, Body::Empty) {
+        builder = builder.header("content-type", "application/json");
+    }
+    let req = builder.body(body).expect("valid request");
+    handle_request(req, state).await.expect("handler ok")
+}
+
+async fn mcp_call(state: &ApiState, token: &str, payload: Value) -> (StatusCode, Value) {
+    let resp = send_raw(
+        state,
+        Method::POST,
+        "/mcp",
+        Some(token),
+        Body::Text(payload.to_string()),
+    )
+    .await;
+    let status = resp.status();
+    let val = match resp.into_body() {
+        Body::Text(t) if !t.is_empty() => serde_json::from_str(&t).expect("valid JSON"),
+        _ => Value::Null,
+    };
+    (status, val)
+}
+
+async fn mcp_tool(state: &ApiState, token: &str, name: &str, arguments: Value) -> Value {
+    let (status, val) = mcp_call(
+        state,
+        token,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": name, "arguments": arguments }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "tool {name} HTTP status");
+    assert!(val.get("error").is_none(), "unexpected rpc error: {val}");
+    val["result"].clone()
+}
+
+async fn verify_mcp_protocol_and_crud(state: &ApiState) {
+    let alice = make_jwt("sub-mcp-alice", "mcp_alice", "mcp_alice@example.com");
+    let bob = make_jwt("sub-mcp-bob", "mcp_bob", "mcp_bob@example.com");
+
+    // 1. HTTP transport contract: HEAD, 405 on GET/DELETE, 401 + WWW-Authenticate, 413, 400.
+    let head = send_raw(state, Method::HEAD, "/mcp", None, Body::Empty).await;
+    assert_eq!(head.status(), StatusCode::OK);
+    assert_eq!(
+        head.headers()
+            .get("mcp-protocol-version")
+            .and_then(|v| v.to_str().ok()),
+        Some("2025-06-18")
+    );
+
+    let get_resp = send_raw(state, Method::GET, "/mcp", Some(&alice), Body::Empty).await;
+    assert_eq!(get_resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+    let del_resp = send_raw(state, Method::DELETE, "/mcp", Some(&alice), Body::Empty).await;
+    assert_eq!(del_resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+    let unauth = send_raw(
+        state,
+        Method::POST,
+        "/mcp",
+        None,
+        Body::Text(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.into()),
+    )
+    .await;
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        unauth
+            .headers()
+            .get("www-authenticate")
+            .and_then(|v| v.to_str().ok()),
+        Some(
+            "Bearer resource_metadata=\"https://api.voltaflora.ahara.io/.well-known/oauth-protected-resource\""
+        )
+    );
+
+    let huge = send_raw(
+        state,
+        Method::POST,
+        "/mcp",
+        Some(&alice),
+        Body::Text(" ".repeat(800 * 1024)),
+    )
+    .await;
+    assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    let bad_json = send_raw(
+        state,
+        Method::POST,
+        "/mcp",
+        Some(&alice),
+        Body::Text("{not-json".into()),
+    )
+    .await;
+    assert_eq!(bad_json.status(), StatusCode::BAD_REQUEST);
+
+    // 2. JSON-RPC 2.0 handshake, version negotiation, notification 202, ping, protocol errors.
+    let (init_st, init_val) = mcp_call(
+        state,
+        &alice,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-11-25" }
+        }),
+    )
+    .await;
+    assert_eq!(init_st, StatusCode::OK);
+    assert_eq!(init_val["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(init_val["result"]["serverInfo"]["name"], "voltaflora");
+    assert!(
+        !init_val["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .is_empty()
+    );
+
+    let (notif_st, notif_val) = mcp_call(
+        state,
+        &alice,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await;
+    assert_eq!(notif_st, StatusCode::ACCEPTED);
+    assert!(notif_val.is_null());
+
+    let (ping_st, ping_val) = mcp_call(
+        state,
+        &alice,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+    )
+    .await;
+    assert_eq!(ping_st, StatusCode::OK);
+    assert_eq!(ping_val["result"], json!({}));
+
+    let (_, err_32600) = mcp_call(state, &alice, json!({ "id": 3, "method": "ping" })).await;
+    assert_eq!(err_32600["error"]["code"], -32600);
+    let (_, err_32601) = mcp_call(
+        state,
+        &alice,
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }),
+    )
+    .await;
+    assert_eq!(err_32601["error"]["code"], -32601);
+    let (_, err_32602) = mcp_call(
+        state,
+        &alice,
+        json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "no_such_tool" } }),
+    )
+    .await;
+    assert_eq!(err_32602["error"]["code"], -32602);
+
+    let (_, list_tools) = mcp_call(
+        state,
+        &alice,
+        json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/list" }),
+    )
+    .await;
+    assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 11);
+
+    // 3. End-to-end CRUD lifecycle, DAG decomposition, multi-user ACLs, HTTP parity, and GC.
+    let me = mcp_tool(state, &alice, "get_me", json!({})).await;
+    assert_eq!(me["isError"], false);
+    assert_eq!(
+        me["structuredContent"]["result"]["user"]["handle"],
+        "mcp_alice"
+    );
+
+    let project_text = r#"Voltaflora project 1 "MCP Sunset"
+Master volume 0.7
+
+Patch "MCP Lead"
+Voices 4
+Add osc as lead
+Set lead.Wave to Saw
+Add env
+Add vca
+Connect note.Pitch to lead.Pitch
+Connect note.Gate to env.Gate
+Connect lead.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+Send A
+Add reverb as tail in A
+Set tail.Mix to 100%
+Set strips.MainSendA to 30%
+Connect Ain.Stereo to tail.In
+Connect tail.Out to Aout.In
+
+Sketch "MCP Groove"
+Bars 1
+Tempo 118
+Meter 4/4
+Play C4 at 0 for 4 velocity 0.8
+Play G4 at 8 for 4 velocity 0.75
+Pad 1 plays kick on 1/16
+Hits 1 at 0 8
+"#;
+
+    let created = mcp_tool(
+        state,
+        &alice,
+        "create_item",
+        json!({
+            "title": "MCP Sunset",
+            "summary": "Authored directly via MCP",
+            "category": "Ambient",
+            "tags": ["mcp", "lead"],
+            "agent_text": project_text,
+        }),
+    )
+    .await;
+    assert_eq!(created["isError"], false, "create failed: {created}");
+    let created_res = &created["structuredContent"]["result"];
+    let slug = created_res["item"]["slug"].as_str().unwrap().to_owned();
+    assert_eq!(created_res["item"]["visibility"], "private");
+    assert_eq!(
+        created_res["seedbankUrl"],
+        format!("https://voltaflora.ahara.io/seedbank/items/{slug}")
+    );
+    assert_eq!(
+        created_res["studioUrl"],
+        format!("https://voltaflora.ahara.io/?open={slug}")
+    );
+
+    let sub_roles: Vec<&str> = created_res["subComponents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["role"].as_str().unwrap())
+        .collect();
+    assert!(sub_roles.contains(&"inst_a"), "sub_roles={sub_roles:?}");
+    assert!(sub_roles.contains(&"send_fx"), "sub_roles={sub_roles:?}");
+    assert!(sub_roles.contains(&"sketch"), "sub_roles={sub_roles:?}");
+
+    // Bob cannot see Alice's private item.
+    let bob_denied = mcp_tool(state, &bob, "get_item", json!({ "id_or_slug": slug })).await;
+    assert_eq!(bob_denied["isError"], true);
+    assert_eq!(bob_denied["structuredContent"]["code"], "not_found");
+
+    // Alice reads plain agent_text and a decomposed sub-component.
+    let alice_got = mcp_tool(state, &alice, "get_item", json!({ "id_or_slug": slug })).await;
+    assert_eq!(alice_got["isError"], false);
+    assert!(
+        alice_got["structuredContent"]["result"]["agentText"]
+            .as_str()
+            .unwrap()
+            .contains("Voltaflora project 1 \"MCP Sunset\"")
+    );
+    let send_fx_sha = created_res["subComponents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["role"] == "send_fx")
+        .unwrap()["sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let fx_comp = mcp_tool(
+        state,
+        &alice,
+        "get_component",
+        json!({ "sha256": send_fx_sha }),
+    )
+    .await;
+    assert_eq!(fx_comp["isError"], false);
+    assert_eq!(fx_comp["structuredContent"]["result"]["kind"], "fx");
+    assert!(
+        fx_comp["structuredContent"]["result"]["agentText"]
+            .as_str()
+            .unwrap()
+            .contains("fxin.Stereo")
+    );
+
+    // Alice publishes it via partial update_item (omitting agent_text preserves document).
+    let updated = mcp_tool(
+        state,
+        &alice,
+        "update_item",
+        json!({
+            "id_or_slug": slug,
+            "visibility": "public",
+            "summary": "Now public via MCP",
+        }),
+    )
+    .await;
+    assert_eq!(updated["isError"], false);
+    assert_eq!(
+        updated["structuredContent"]["result"]["item"]["visibility"],
+        "public"
+    );
+
+    // HTTP <-> MCP parity: public REST bundle endpoint serves the MCP-created project.
+    let (http_st, http_bundle) = send(
+        state,
+        Method::GET,
+        &format!("/api/public/items/{slug}/bundle"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(http_st, StatusCode::OK);
+    let parsed_bundle: ComponentBundle = serde_json::from_value(http_bundle).expect("bundle JSON");
+    assert!(inspect_and_validate_bundle(&parsed_bundle).is_ok());
+
+    // Bob can list, read, and star it, but cannot update or delete it.
+    let bob_list = mcp_tool(
+        state,
+        &bob,
+        "list_items",
+        json!({ "q": "MCP Sunset", "scope": "all_accessible" }),
+    )
+    .await;
+    assert_eq!(bob_list["isError"], false);
+    assert_eq!(bob_list["structuredContent"]["result"]["total"], 1);
+
+    let bob_star = mcp_tool(
+        state,
+        &bob,
+        "set_star",
+        json!({ "id_or_slug": slug, "starred": true }),
+    )
+    .await;
+    assert_eq!(bob_star["isError"], false);
+    assert_eq!(bob_star["structuredContent"]["result"]["starCount"], 1);
+
+    let bob_upd = mcp_tool(
+        state,
+        &bob,
+        "update_item",
+        json!({ "id_or_slug": slug, "title": "Hijacked" }),
+    )
+    .await;
+    assert_eq!(bob_upd["isError"], true);
+    assert_eq!(bob_upd["structuredContent"]["code"], "forbidden");
+
+    let bob_del = mcp_tool(state, &bob, "delete_item", json!({ "id_or_slug": slug })).await;
+    assert_eq!(bob_del["isError"], true);
+    assert_eq!(bob_del["structuredContent"]["code"], "forbidden");
+
+    // Official items cannot be modified or deleted via MCP.
+    let official_del = mcp_tool(
+        state,
+        &alice,
+        "delete_item",
+        json!({ "id_or_slug": "cathedral-hall" }),
+    )
+    .await;
+    assert_eq!(official_del["isError"], true);
+    assert_eq!(official_del["structuredContent"]["code"], "forbidden");
+
+    // Alice deletes her item; subsequent lookup returns not_found.
+    let alice_del = mcp_tool(state, &alice, "delete_item", json!({ "id_or_slug": slug })).await;
+    assert_eq!(alice_del["isError"], false);
+    assert_eq!(alice_del["structuredContent"]["result"]["deleted"], true);
+
+    let after_del = mcp_tool(state, &alice, "get_item", json!({ "id_or_slug": slug })).await;
+    assert_eq!(after_del["isError"], true);
+    assert_eq!(after_del["structuredContent"]["code"], "not_found");
 }

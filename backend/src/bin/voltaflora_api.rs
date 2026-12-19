@@ -19,7 +19,13 @@ async fn main() -> Result<(), Error> {
     let origins = env::var("ALLOWED_ORIGINS").unwrap_or_else(|_| {
         "https://voltaflora.ahara.io,https://market.voltaflora.ahara.io".into()
     });
-    let state = Arc::new(ApiState::new(CatalogStore::new(pool), &origins, false));
+    let api_base =
+        env::var("API_BASE_URL").unwrap_or_else(|_| "https://api.voltaflora.ahara.io".into());
+    let app_base =
+        env::var("APP_BASE_URL").unwrap_or_else(|_| "https://voltaflora.ahara.io".into());
+    let state = Arc::new(
+        ApiState::new(CatalogStore::new(pool), &origins, false).with_urls(api_base, app_base),
+    );
 
     run(service_fn(move |request: Request| {
         let state = Arc::clone(&state);

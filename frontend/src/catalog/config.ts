@@ -1,5 +1,6 @@
 export interface VoltafloraRuntimeConfig {
   apiBaseUrl?: string;
+  mcpUrl?: string;
   synthBaseUrl?: string;
   marketBaseUrl?: string;
   authIssuer?: string;
@@ -31,6 +32,7 @@ export function getCatalogConfig() {
 
   return {
     apiBaseUrl: pickStr(runtime?.apiBaseUrl, env.VITE_API_BASE_URL),
+    mcpUrl: pickStr(runtime?.mcpUrl, env.VITE_MCP_URL),
     synthBaseUrl,
     marketBaseUrl: pickStr(
       runtime?.marketBaseUrl,

@@ -1,8 +1,12 @@
+pub mod agent_decompose;
+pub mod agent_parser;
 pub mod agent_text;
 pub mod api;
 pub mod auth;
 pub mod db;
 pub mod error;
+pub mod mcp;
+pub mod mcp_docs;
 pub mod models;
 pub mod store;
 pub mod store_query;
