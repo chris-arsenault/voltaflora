@@ -101,7 +101,7 @@ export function kitRack(cards: any) {
   const edit = bus ? "<strong>Kit bus</strong><small>Stereo sum</small>" : padControls(p);
   const actions =
     (bus
-      ? ""
+      ? btn("loadFx:kitBus", "Load effect", "folder", "ghost loadFx", "Load effect into kit bus")
       : btn("copyPad", "", "duplicate", "ghost", "Copy pad") +
         (studioState.copiedPad ? btn("pastePad", "", "paste", "ghost", "Paste pad") : "")) +
     btn(

@@ -1,5 +1,5 @@
 import type { Session } from "../engine/model";
-import { bloom } from "../library/sketch";
+import { starterSession } from "./starter";
 
 class EditorState {
   addTo = "main";
@@ -32,7 +32,7 @@ class EditorState {
   auditions: any[] = [];
   display: Record<string, any> = {};
   requestKey = "";
-  g: Session = bloom();
+  g: Session = starterSession();
   tab = "Rack";
   run = false;
   mode = 0;

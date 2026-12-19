@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { Ensemble } from "../src/engine/ensemble";
 import { faderPosition } from "../src/engine/values";
 import { make } from "../src/modules/modules";
-import { bloom, addSend, strips, mixer, verify } from "../src/library/sketch";
+import { addSend, strips, mixer, verify } from "../src/library/sketch";
+import { bloom } from "./fixtures/presets";
 import {
   addInstrument,
   duplicateInstrument,

@@ -51,7 +51,7 @@ const groups = [
   ["sequencing", "stepseq cvseq cartesian arp seqswitch allocator divider"],
   ["body", "string membrane cavity"],
   ["wave", "distortion exciter formant vector additive", "Out"],
-  ["fixed", "kit summer strips sendin sendout instout"],
+  ["fixed", "kit summer strips sendin sendout instout fxin fxout"],
   ["terminal", "stereoout"],
 ];
 const catalog = new Map();

@@ -24,7 +24,7 @@ import {
 } from "../sequencing/sequencing";
 
 // The mixer and kit plumbing exist in every rack. The guide describes them.
-const builtIn = ["summer", "kit", "strips", "sendin", "sendout", "instout"];
+const builtIn = ["summer", "kit", "strips", "sendin", "sendout", "instout", "fxin", "fxout"];
 // Units a Set line may write after the number.
 const typedUnits = ["Hz", "ms", "s", "st", "ct", "oct"];
 // Display units with no name table in code.

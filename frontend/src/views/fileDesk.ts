@@ -1,12 +1,13 @@
 import type { Session, ModuleNode } from "../engine/model";
-import { browser } from "../components/soundBrowser";
+import { browser, type SoundBrowserHandle } from "../components/soundBrowser";
 import { stopPreview } from "../library/listen";
-import { instruments } from "../library/instruments";
+import type { Sound } from "../library/soundSearch";
 import { confirmLoad } from "../components/loadConfirm";
 import { padPatch } from "../library/kit";
 import {
   labels,
   documentOf,
+  extractEffectsFromDocument,
   fromLegacy,
   partOf,
   parseJSON,
@@ -15,11 +16,27 @@ import {
   blankRack,
   prepare,
 } from "../documents/documents";
+import {
+  defaultEffectTarget,
+  emptyEffectRack,
+  extractEffectRack,
+  parseEffectTarget,
+  type EffectTarget,
+} from "../library/effectRack";
+import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { CatalogItemSummary } from "../catalog/types";
+import {
+  buildFxTargetSelectHtml,
+  fetchCloudEntriesForKind,
+  loadTargetForFx,
+  renderCloudSaveSection,
+  renderOwnedItemsHtml,
+  runCloudDeskCommand,
+  syncCloudStar,
+  type DeskEntry,
+} from "../catalog/fileDeskCloud";
 import { readDocument, describe } from "../documents/recipe";
 import { encodeShareUrl } from "../documents/shareCodec";
-import { bloom, copperBells } from "../library/sketch";
-import { preset } from "../engine/ensemble";
-import { factory, pollen } from "../modules/modules";
 import { safe } from "./studio";
 import {
   extractInstrument,
@@ -31,6 +48,7 @@ import {
 const info: Record<string, any> = {
   patch:
     "Instrument synthesis rack, voice settings, modulation and rack automation. Keeps compositional sends, mixer, notes and drums.",
+  fx: "Effect rack modules, cables, modulation and automation. Replaces only the selected send or kit bus.",
   sketch:
     "Piano roll rows, drums, patterns, scratchpad and timing. Keeps your instruments and mixer.",
   notes:
@@ -40,17 +58,6 @@ const info: Record<string, any> = {
   project:
     "Replaces the entire session, including all instruments, variations, sequence, scratchpad and master volume.",
 };
-const presets: [string, string, () => any][] = [
-  ["Daybreak", "Duplex lead", bloom],
-  ["Copper Bells", "Resonator · tape echo", copperBells],
-  ["Glasshouse", "Duplex keys", () => preset("complex")],
-  ["Prism", "Pitch to cutoff", () => preset("prism")],
-  ["Confluence", "Voice sum", () => preset("confluence")],
-  ["Root Choir", "Mycelium", () => preset("mycelium")],
-  ["Pollen Drift", "Wave terrain", pollen],
-  ["Acid Bloom", "Euclidean bass", factory],
-  ["Empty rack", "Mixer only", () => blankRack()],
-];
 import { storageKey, soundKey, projectKey, backup, reviewBackup } from "../documents/libraryBackup";
 const saved = (k: any) => parseJSON(localStorage.getItem(k) || "[]");
 export const put = (items: any, d: any) => [
@@ -62,12 +69,20 @@ const filename = (s: string) =>
     .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
     .trim()
     .slice(0, 96) || "Voltaflora";
-const available = (d: any) =>
-  d.kind === "project"
-    ? Object.keys(labels).filter((k) => k !== "kit" || d.kit)
-    : d.kind === "sketch"
-      ? ["sketch", "notes", "drums"]
-      : [d.kind];
+function available(d: any): string[] {
+  if (d.kind === "project") {
+    return Object.keys(labels).filter((k) => {
+      if (k === "kit") return Boolean(d.kit);
+      if (k === "fx") return extractEffectsFromDocument(d).length > 0;
+      return true;
+    });
+  }
+  if (d.kind === "kit") {
+    return extractEffectsFromDocument(d).length > 0 ? ["kit", "fx"] : ["kit"];
+  }
+  if (d.kind === "sketch") return ["sketch", "notes", "drums"];
+  return [d.kind];
+}
 const button = (k: any, title: string, cls = "") =>
   '<button data-f="' + k + '" class="' + cls + '">' + title + "</button>";
 const tab = (k: any, title: string, on: any) =>
@@ -120,8 +135,21 @@ function renderDestinationBar(
   mode: string,
   where: ReturnType<typeof loadTarget>,
   pad: unknown,
-  targetInst: number
+  targetInst: number,
+  fxTarget: EffectTarget
 ): string {
+  if (kind === "fx") {
+    const dirLabel = mode === "save" ? "Source" : "Target";
+    return (
+      '<div class="patchDestination" data-accent="' +
+      where.accent +
+      '"><span>' +
+      dirLabel +
+      "</span><strong>Effect rack</strong>" +
+      buildFxTargetSelectHtml(fxTarget) +
+      "</div>"
+    );
+  }
   const showSlotSelect = !pad && instrumentCount(g) > 1 && (kind === "patch" || kind === "notes");
   if (kind !== "patch" && !showSlotSelect) return '<p class="fileInfo">' + info[kind] + "</p>";
   const slotHtml = showSlotSelect
@@ -148,19 +176,33 @@ function instrumentSlotLabel(g: Session, slot: number, bank: string, isNotes = f
   return prefix + " · Bank " + bank;
 }
 
-export function loadTarget(g: Session, k: any, padIndex: any, bank = "A", instrumentIndex = 0) {
-  const pad = k === "patch" && Number.isInteger(padIndex);
-  if (pad) {
-    const number = String(padIndex + 1).padStart(2, "0");
-    return {
-      destination: "Drum pad " + number,
-      replaces: g.kit.pads[padIndex].patch.name,
-      description:
-        "Only this pad’s patch changes. Its mix controls, beat and the instruments stay intact.",
-      accent: "drum",
-      action: "Load into pad " + number,
-    };
-  }
+function resolveAccent(k: string): string {
+  if (k === "project") return "project";
+  return ["drums", "kit"].includes(k) ? "drum" : "main";
+}
+
+function buildPadLoadTarget(g: Session, padIndex: number) {
+  const number = String(padIndex + 1).padStart(2, "0");
+  return {
+    destination: "Drum pad " + number,
+    replaces: g.kit.pads[padIndex].patch.name,
+    description:
+      "Only this pad’s patch changes. Its mix controls, beat and the instruments stay intact.",
+    accent: "drum",
+    action: "Load into pad " + number,
+  };
+}
+
+export function loadTarget(
+  g: Session,
+  k: any,
+  padIndex: any,
+  bank = "A",
+  instrumentIndex = 0,
+  fxTarget?: EffectTarget | null
+) {
+  if (k === "fx" && fxTarget) return loadTargetForFx(g, fxTarget);
+  if (k === "patch" && Number.isInteger(padIndex)) return buildPadLoadTarget(g, padIndex);
   const slot = Math.max(0, Math.min(instrumentIndex, instrumentCount(g) - 1));
   const slotBank = getVariationSlot(g, slot, { bank, alternate: null }).bank;
   const targetTrack = k === "patch" || k === "notes" ? instrumentAt(g, slot) : g;
@@ -168,6 +210,7 @@ export function loadTarget(g: Session, k: any, padIndex: any, bank = "A", instru
   const destination = (
     {
       patch: instrumentSlotLabel(g, slot, slotBank, false),
+      fx: "Effect rack",
       kit: "Drum rack",
       sketch: "Sequence",
       notes: instrumentSlotLabel(g, slot, slotBank, true),
@@ -182,18 +225,30 @@ export function loadTarget(g: Session, k: any, padIndex: any, bank = "A", instru
     replaces: nameOf(targetTrack, k),
     description: info[k],
     action,
-    accent: k === "project" ? "project" : ["drums", "kit"].includes(k) ? "drum" : "main",
+    accent: resolveAccent(k),
   };
 }
 const metric = (g: Session, k: any) => {
   const plural = (n: any, unit: string) => n + " " + unit + (n === 1 ? "" : "s");
   if (k === "kit") return plural(g.kit.pads.length, "pad");
+  if (k === "fx")
+    return plural(
+      g.nodes.filter(
+        (n: ModuleNode) =>
+          !["kit", "strips", "summer", "sendin", "sendout", "instout", "fxin", "fxout"].includes(
+            n.t
+          )
+      ).length,
+      "module"
+    );
   if (k === "patch")
     return (
       plural(
         g.nodes.filter(
           (n: ModuleNode) =>
-            !["kit", "strips", "summer", "sendin", "sendout", "instout"].includes(n.t)
+            !["kit", "strips", "summer", "sendin", "sendout", "instout", "fxin", "fxout"].includes(
+              n.t
+            )
         ).length,
         "module"
       ) +
@@ -212,24 +267,31 @@ export function files(api: any, mode = "open", kind = "patch") {
   const { g, alternate, bank, dialog, modal, download, example, commit, renamed, wav } = api;
   const { padIndex = null, patchOnly } = api;
   let targetInst = Math.max(0, Math.min(api.instrumentIndex ?? 0, instrumentCount(g) - 1));
+  let targetFx: EffectTarget = (api.fxTarget as EffectTarget | null) ?? defaultEffectTarget(g);
   const pad = Number.isInteger(padIndex) ? g.kit.pads[padIndex] : null;
   let items: any[] = [],
     draft = "",
     draftKind: any,
-    entries: any[] = [];
+    entries: any[] = [],
+    cloudEntries: DeskEntry[] = [],
+    ownedCloudItems: CatalogItemSummary[] = [],
+    cloudLoadedKind = "";
   const $ = (q: any) => dialog.querySelector(q);
   const slotForKind = (k: string) => (!pad && (k === "patch" || k === "notes") ? targetInst : null);
+  const fxForKind = (k: string) => (k === "fx" ? targetFx : null);
   const source = () => {
     if (kind === "patch") return pad ? pad.patch : extractInstrument(g, targetInst);
+    if (kind === "fx") return extractEffectRack(g, targetFx);
     if (kind === "notes") return instrumentAt(g, targetInst);
     return g;
   };
   const doc = () =>
     kind === "patch" && !pad
       ? documentOf(source() as Session, kind, chosenName())
-      : documentOf(g, kind, chosenName(), alternate, bank, targetInst);
+      : documentOf(g, kind, chosenName(), alternate, bank, targetInst, fxForKind(kind));
   function chosenName() {
-    const n = ($("#fileName")?.value ?? nameOf(source() as Session, kind)).trim();
+    const fallback = kind === "fx" ? nameOf(g, "fx", targetFx) : nameOf(source() as Session, kind);
+    const n = ($("#fileName")?.value ?? fallback).trim();
     if (!n) throw Error("Enter a name first.");
     return n;
   }
@@ -242,13 +304,29 @@ export function files(api: any, mode = "open", kind = "patch") {
   const textSource = () =>
     kind === "patch" && !pad
       ? describe(source() as Session, "patch", nameOf(source() as Session, "patch"))
-      : describe(g, kind, nameOf(source() as Session, kind), alternate, bank, targetInst);
+      : describe(
+          g,
+          kind,
+          nameOf(source() as Session, kind, fxForKind(kind)),
+          alternate,
+          bank,
+          targetInst,
+          fxForKind(kind)
+        );
   function exportText(src: any, n: any, k: any) {
     download(src, filename(n) + "." + k + ".txt", "text/plain;charset=utf-8");
   }
   async function copyLink() {
     const d = doc();
-    prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null, slotForKind(kind));
+    prepare(
+      g,
+      d,
+      alternate,
+      bank,
+      kind === "patch" ? padIndex : null,
+      slotForKind(kind),
+      fxForKind(kind)
+    );
     const url = await encodeShareUrl(d, window.location.href);
     try {
       await navigator.clipboard.writeText(url);
@@ -257,7 +335,7 @@ export function files(api: any, mode = "open", kind = "patch") {
       report(url);
     }
   }
-  function shelf() {
+  function buildEntries() {
     entries = [];
     function savedItem(group: any, name: string, desc: any, get: any) {
       entries.push({
@@ -270,10 +348,11 @@ export function files(api: any, mode = "open", kind = "patch") {
     }
     for (const d of items)
       if (d.kind === kind)
-        savedItem("My library", d.name, "Saved " + labels[kind].toLowerCase(), () => d);
+        savedItem("My browser", d.name, "Saved " + labels[kind].toLowerCase(), () => d);
+    for (const ce of cloudEntries) entries.push(ce);
     if (kind === "patch") {
       for (const p of saved(soundKey))
-        savedItem("My library", p.label || p.name, "Stored instrument", () =>
+        savedItem("My browser", p.label || p.name, "Stored instrument", () =>
           partOf(fromLegacy(p), "patch")
         );
       if (pad)
@@ -297,47 +376,44 @@ export function files(api: any, mode = "open", kind = "patch") {
             },
           });
         }
-      for (const p of instruments)
-        entries.push({
-          ...p,
-          preview: () => ({ patch: p.create(), style: p.style }),
-          pick: () => review(documentOf(p.create(), "patch", p.name)),
-        });
+      entries.push({
+        name: "Empty rack",
+        desc: "Start with an empty instrument rack",
+        group: "Blank",
+        preview: null,
+        pick: () => review(documentOf(blankRack(), "patch", "Empty rack")),
+      });
     }
-    if (kind === "patch" || kind === "project")
-      for (const [name, desc, create] of presets) {
-        if (
-          kind === "project"
-            ? name === "Empty rack"
-            : !["Confluence", "Acid Bloom", "Empty rack"].includes(name)
-        )
-          continue;
-        entries.push({
-          name,
-          desc,
-          group: kind === "patch" ? "Originals" : "Factory projects",
-          preview:
-            kind === "patch" && name !== "Empty rack"
-              ? () => ({ patch: partOf(fromLegacy(create()), "patch").patch })
-              : null,
-          pick: () => {
-            const d = partOf(fromLegacy(create()), kind);
-            d.name = name;
-            review(d);
-          },
-        });
-      }
+    if (kind === "fx") {
+      entries.push({
+        name: "Empty effect",
+        desc: "Clear the selected effect rack",
+        group: "Blank",
+        preview: null,
+        pick: () =>
+          review({
+            voltaflora: 1,
+            kind: "fx",
+            name: "Empty effect",
+            fx: emptyEffectRack("Empty effect"),
+          }),
+      });
+    }
     for (const d of items)
       if (d.kind !== kind && available(d).includes(kind))
         savedItem("From files", d.name, "From " + labels[d.kind].toLowerCase(), () => d);
     for (const v of saved(projectKey))
       savedItem("From files", v.name, "Earlier project", () => fromLegacy(v));
+  }
+  function shelf() {
+    buildEntries();
     return `<div class="fileActions">${button("import", "Import file", "primary")}${button("paste", "Paste text")}<small>.txt or .json</small></div><div class="fileLibrary"></div>`;
   }
   function savePanel() {
-    return `<label class="fileLabel">${labels[kind]} name<input id="fileName" maxlength="96" value="${safe(nameOf(source(), kind))}"></label>
+    const initialTitle = kind === "fx" ? nameOf(g, "fx", targetFx) : nameOf(source(), kind);
+    return `<label class="fileLabel">${labels[kind]} name<input id="fileName" maxlength="96" value="${safe(initialTitle)}"></label>
    <div class="fileActions">${button("store", "Save in browser", "primary")}${button("link", "Copy link")}${button("txt", "Download text")}${button("json", "Download JSON")}</div>
-   <p class="fileWarn"></p><div class="fileBottom">${button("wav", "Render loop to WAV", "ghost")}${button("backup", "Back up library")}<div class="grow"></div></div>`;
+   <p class="fileWarn"></p><div class="cloudSaveHost">${renderCloudSaveSection(kind, ownedCloudItems)}</div><div class="fileBottom">${button("wav", "Render loop to WAV", "ghost")}${button("backup", "Back up library")}<div class="grow"></div></div>`;
   }
   function textPanel() {
     if (draftKind !== kind) {
@@ -370,10 +446,19 @@ export function files(api: any, mode = "open", kind = "patch") {
       );
     function stage(target: any) {
       const slot = slotForKind(target);
+      const fxDest = fxForKind(target);
       const d = partOf(doc, target, slot ?? 0);
-      const pending = prepare(g, d, alternate, bank, target === "patch" ? padIndex : null, slot);
+      const pending = prepare(
+        g,
+        d,
+        alternate,
+        bank,
+        target === "patch" ? padIndex : null,
+        slot,
+        fxDest
+      );
       const next = pending.g;
-      const where = loadTarget(g, target, pending.padIndex, bank, slot ?? 0);
+      const where = loadTarget(g, target, pending.padIndex, bank, slot ?? 0, fxDest);
       const extra = [];
       const sliceNotice = patchOnly ? "" : projectSliceNotice(doc, target);
       if (sliceNotice) extra.push(sliceNotice);
@@ -397,11 +482,13 @@ export function files(api: any, mode = "open", kind = "patch") {
       )
         extra.push("The generator has no gate source. Switch to Clip to hear the notes.");
       const source = doc.kind === target ? "" : "From " + doc.name + " · ";
+      const metricGraph =
+        target === "fx" ? (d.fx as Session) : stageMetricTarget(next, pending.padIndex, slot);
       return {
         ...where,
         kind: labels[target],
         name: presetName && presetName !== d.name ? presetName + " / " + d.name : d.name,
-        meta: source + metric(stageMetricTarget(next, pending.padIndex, slot), target),
+        meta: source + metric(metricGraph, target),
         description: [where.description, ...extra].join(" "),
         apply: () => commit(pending, target),
       };
@@ -420,39 +507,86 @@ export function files(api: any, mode = "open", kind = "patch") {
       : "Local saves stay in this browser. Download a file to share it.";
     $("[data-f=store]").textContent = exists ? "Replace in browser" : "Save in browser";
   }
-  let disposeBrowser: (() => void) | undefined;
+  let disposeBrowser: SoundBrowserHandle<Sound> | undefined;
+  function browserOptions() {
+    return {
+      items: entries,
+      scope: "files/" + kind,
+      title: kind === "patch" ? "patches" : labels[kind].toLowerCase(),
+      initial: pad ? "Pad presets" : "All",
+      onPick: (item: Sound) => (item as DeskEntry).pick(),
+      onToggleStar: (item: Sound, starred: boolean) =>
+        syncCloudStar(item, starred, (msg) => report(msg, true)),
+    };
+  }
+  function syncCloudUiInPlace() {
+    if (mode === "open" && disposeBrowser) {
+      buildEntries();
+      disposeBrowser.update(browserOptions());
+      return;
+    }
+    if (mode === "save") {
+      const ownedHost = $(".cloudOwnedHost");
+      if (ownedHost) {
+        ownedHost.innerHTML = renderOwnedItemsHtml(ownedCloudItems);
+        return;
+      }
+      const host = $(".cloudSaveHost");
+      if (host) host.innerHTML = renderCloudSaveSection(kind, ownedCloudItems);
+    }
+  }
+  async function refreshCloudForCurrentKind() {
+    const requestedKind = kind as ShareDocumentKind;
+    try {
+      const fetched = await fetchCloudEntriesForKind(
+        requestedKind,
+        (loadedDoc, title) => review(loadedDoc, title),
+        (msg) => report(msg, true)
+      );
+      if (!dialog.open || $(".fileContent") !== container || kind !== requestedKind) return;
+      cloudEntries = fetched.entries;
+      ownedCloudItems = fetched.owned;
+      cloudLoadedKind = requestedKind;
+      syncCloudUiInPlace();
+    } catch {
+      cloudLoadedKind = requestedKind;
+    }
+  }
+  function renderHeaderHtml(): string {
+    if (patchOnly) return "";
+    const tabs = Object.entries(chapters)
+      .map(([key, title]) => tab(key, title, key === mode))
+      .join("");
+    const kindsHtml = Object.keys(labels)
+      .map((k) => tab("type:" + k, labels[k], kind === k))
+      .join("");
+    return `<div class="fileTabs">${tabs}</div><div class="fileKinds">${kindsHtml}</div>`;
+  }
+  function renderModeBodyHtml(): string {
+    if (mode === "open") return shelf();
+    if (mode === "save") return savePanel();
+    return textPanel();
+  }
+  function ensureCloudLoaded(): void {
+    if (cloudLoadedKind === kind) return;
+    cloudEntries = [];
+    ownedCloudItems = [];
+    cloudLoadedKind = kind;
+    void refreshCloudForCurrentKind();
+  }
   function render() {
     disposeBrowser?.();
     disposeBrowser = undefined;
     stopPreview();
-    const tabs = Object.entries(chapters)
-      .map(([key, title]) => tab(key, title, key === mode))
-      .join("");
-    const where = loadTarget(g, kind, padIndex, bank, targetInst);
-    const body = mode === "open" ? shelf() : mode === "save" ? savePanel() : textPanel();
-    $(".fileContent").innerHTML = `${
-      patchOnly
-        ? ""
-        : '<div class="fileTabs">' +
-          tabs +
-          '</div><div class="fileKinds">' +
-          Object.keys(labels)
-            .map((k) => tab("type:" + k, labels[k], kind === k))
-            .join("") +
-          "</div>"
-    }
-    ${renderDestinationBar(g, kind, mode, where, pad, targetInst)}
-    ${patchOnly && mode === "text" ? button("back", "Back to patches") : ""}${body}
+    ensureCloudLoaded();
+    const where = loadTarget(g, kind, padIndex, bank, targetInst, fxForKind(kind));
+    const backBtn = patchOnly && mode === "text" ? button("back", "Back to patches") : "";
+    $(".fileContent").innerHTML = `${renderHeaderHtml()}
+    ${renderDestinationBar(g, kind, mode, where, pad, targetInst, targetFx)}
+    ${backBtn}${renderModeBodyHtml()}
     <input type="file" hidden accept=".txt,.json,.vf,.voltaflora,text/plain,application/json" id="vfImport">
     <div role="status" class="fileStatus"></div>`;
-    if (mode === "open")
-      disposeBrowser = browser($(".fileLibrary"), {
-        items: entries,
-        scope: "files/" + kind,
-        title: kind === "patch" ? "patches" : labels[kind].toLowerCase(),
-        initial: pad ? "Pad presets" : "All",
-        onPick: (item: any) => item.pick(),
-      });
+    if (mode === "open") disposeBrowser = browser($(".fileLibrary"), browserOptions());
     updateWarning();
   }
   async function openFile(f: any) {
@@ -490,21 +624,91 @@ export function files(api: any, mode = "open", kind = "patch") {
       throw e;
     }
   }
+  function applySavedName(savedName: string): void {
+    if (kind === "kit") g.kit.kitName = savedName;
+    else if (kind === "fx") {
+      if (targetFx.kind === "kitBus" && g.kit?.bus) g.kit.bus.name = savedName;
+    } else if (kind === "patch" && !pad) {
+      const inst = instrumentAt(g, targetInst);
+      inst.name = inst.label = savedName;
+    } else if (kind === "notes") {
+      instrumentAt(g, targetInst).notesName = savedName;
+    } else {
+      source()[nameKey(kind)] = savedName;
+    }
+  }
   function saveToBrowserStorage() {
     const d = doc();
-    prepare(g, d, alternate, bank, kind === "patch" ? padIndex : null, slotForKind(kind));
+    prepare(
+      g,
+      d,
+      alternate,
+      bank,
+      kind === "patch" ? padIndex : null,
+      slotForKind(kind),
+      fxForKind(kind)
+    );
     localStorage.setItem(storageKey, JSON.stringify(put(saved(storageKey), d)));
-    if (kind === "kit") g.kit.kitName = d.name;
-    else if (kind === "patch" && !pad) {
-      const inst = instrumentAt(g, targetInst);
-      inst.name = inst.label = d.name;
-    } else if (kind === "notes") instrumentAt(g, targetInst).notesName = d.name;
-    else source()[nameKey(kind)] = d.name;
+    applySavedName(d.name);
     dialog.close();
     renamed(labels[kind] + " saved");
   }
+  async function copyDraftToClipboard(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(draft);
+      report("Copied.");
+    } catch {
+      $("textarea").select();
+      report("Text selected. Press Ctrl+C or ⌘C to copy.");
+    }
+  }
+  function downloadCurrentText(): void {
+    const n = chosenName();
+    const txt =
+      kind === "patch" && !pad
+        ? describe(source() as Session, "patch", n)
+        : describe(g, kind, n, alternate, bank, targetInst, fxForKind(kind));
+    exportText(txt, n, kind);
+  }
+  function exportDraftText(): void {
+    const d = readDocument(draft);
+    prepare(
+      g,
+      d,
+      alternate,
+      bank,
+      d.kind === "patch" ? padIndex : null,
+      slotForKind(d.kind),
+      fxForKind(d.kind)
+    );
+    exportText(draft, d.name, d.kind);
+  }
+  function downloadJsonDoc(): void {
+    download(
+      JSON.stringify(doc(), null, 2),
+      filename(chosenName()) + "." + kind + ".json",
+      "application/json"
+    );
+  }
+  function downloadBackup(): void {
+    download(
+      backup(localStorage, documentOf(g, "project", undefined, alternate, bank)),
+      "Voltaflora-library.json",
+      "application/json"
+    );
+  }
   async function run(key: string) {
-    const [cmd, arg] = key.split(":");
+    const parts = key.split(":");
+    const [cmd, arg] = parts;
+    const cloudCtx = {
+      dialog,
+      buildDoc: doc,
+      chosenName,
+      ownedItems: ownedCloudItems,
+      report,
+      refreshCloud: refreshCloudForCurrentKind,
+    };
+    if (await runCloudDeskCommand(cmd, parts.slice(1), cloudCtx)) return;
     if (cmd === "type") {
       kind = arg;
       return render();
@@ -531,19 +735,9 @@ export function files(api: any, mode = "open", kind = "patch") {
       case "song":
         return loadDraft(cmd === "sample" ? "patch" : "project");
       case "copy":
-        try {
-          await navigator.clipboard.writeText(draft);
-          report("Copied.");
-        } catch {
-          $("textarea").select();
-          report("Text selected. Press Ctrl+C or ⌘C to copy.");
-        }
-        return;
-      case "draft": {
-        const d = readDocument(draft);
-        prepare(g, d, alternate, bank, d.kind === "patch" ? padIndex : null, slotForKind(d.kind));
-        return exportText(draft, d.name, d.kind);
-      }
+        return copyDraftToClipboard();
+      case "draft":
+        return exportDraftText();
       case "review":
         return review(readDocument(draft), undefined, true);
       case "back":
@@ -553,26 +747,12 @@ export function files(api: any, mode = "open", kind = "patch") {
         return saveToBrowserStorage();
       case "link":
         return copyLink();
-      case "txt": {
-        const n = chosenName();
-        const txt =
-          kind === "patch" && !pad
-            ? describe(source() as Session, "patch", n)
-            : describe(g, kind, n, alternate, bank, targetInst);
-        return exportText(txt, n, kind);
-      }
+      case "txt":
+        return downloadCurrentText();
       case "json":
-        return download(
-          JSON.stringify(doc(), null, 2),
-          filename(chosenName()) + "." + kind + ".json",
-          "application/json"
-        );
+        return downloadJsonDoc();
       case "backup":
-        return download(
-          backup(localStorage, documentOf(g, "project", undefined, alternate, bank)),
-          "Voltaflora-library.json",
-          "application/json"
-        );
+        return downloadBackup();
       case "wav":
         dialog.close();
         return wav();
@@ -612,6 +792,12 @@ export function files(api: any, mode = "open", kind = "patch") {
   dialog.onchange = (e: any) => {
     if (e.target.id === "fileInstSlot") {
       targetInst = +e.target.value;
+      draftKind = null;
+      render();
+      return;
+    }
+    if (e.target.id === "fileFxTarget") {
+      targetFx = parseEffectTarget(e.target.value);
       draftKind = null;
       render();
       return;

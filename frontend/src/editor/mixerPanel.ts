@@ -77,7 +77,7 @@ export function fold(id: string, label: string, meta: any, actions: any, content
   );
 }
 
-export const fixed = ["summer", "strips", "kit", "sendin", "sendout", "instout"];
+export const fixed = ["summer", "strips", "kit", "sendin", "sendout", "instout", "fxin", "fxout"];
 
 export const busColor = (k: any) =>
   (({ A: "#86ccff", B: "#d6a7ff", C: "#ffc487" }) as Record<string, string>)[k] || "#93edc1";

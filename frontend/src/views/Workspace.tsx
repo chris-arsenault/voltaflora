@@ -1,4 +1,5 @@
 import type { Session } from "../engine/model";
+import { HeaderAccountControls } from "../components/HeaderAccountControls";
 import { count } from "../sequencing/rhythm";
 import { Icon } from "../components/Icon";
 import { Visualizer, type VisualizerSource } from "../components/Visualizer";
@@ -112,6 +113,7 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
           />
           <Action cmd="files" icon="folder" label="Files" className="soft" hint={fileHelp} />
         </div>
+        <HeaderAccountControls />
       </div>
     </>
   );

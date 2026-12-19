@@ -9,7 +9,7 @@ import {
 } from "../src/documents/libraryBackup";
 import { scratchKey } from "../src/documents/recovery";
 import { documentOf } from "../src/documents/documents";
-import { bloom } from "../src/library/sketch";
+import { bloom } from "./fixtures/presets";
 
 class StorageStub {
   values = new Map<string, string>();

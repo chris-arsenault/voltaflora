@@ -1,11 +1,13 @@
 import type { ModuleNode, Mapping } from "../src/engine/model";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { factory, make, validate } from "../src/modules/modules";
+import { make, validate } from "../src/modules/modules";
+import { factory } from "./fixtures/presets";
 
 test("scope inference, depth, feedback, typed selection, gate and CV reduction, two summation boundaries, independent unison and shared Mycelium", async () => {
   const { resolve } = await import("../src/engine/voices");
-  const { Ensemble, preset, laneCount } = await import("../src/engine/ensemble");
+  const { Ensemble, laneCount } = await import("../src/engine/ensemble");
+  const { preset } = await import("./fixtures/presets");
   const graph = preset("confluence");
   const run = (patch: any, frames = 1800, mode = 0) => {
     const engine = new Ensemble(48000);
@@ -107,7 +109,8 @@ test("v7 phrase, MIDI, notation, drum cycles, mixer, typed reductions, generatio
   const { generate, drumEvents, identity, duplicate, combineTies, unit } =
     await import("../src/sequencing/music");
   const { midi, readMidi } = await import("../src/sequencing/midi");
-  const { Ensemble, preset } = await import("../src/engine/ensemble");
+  const { Ensemble } = await import("../src/engine/ensemble");
+  const { preset } = await import("./fixtures/presets");
   const options = { step: "1/8T", voices: 3, density: 100, seed: 292 };
   const ns = generate(options, 0, 28, 14);
   assert.deepEqual(ns, generate(options, 0, 28, 14));

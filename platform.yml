@@ -1,5 +1,14 @@
 project: voltaflora
 prefix: voltaflora
+migrations: db/migrations
 stack:
+  - rust
   - typescript
   - terraform
+rust_dir: backend
+typescript_dir: frontend
+rust_artifacts:
+  lambdas:
+    - voltaflora-api
+browser_tests:
+  runtime: host

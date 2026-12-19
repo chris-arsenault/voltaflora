@@ -3,7 +3,7 @@ import { stereoFx } from "../modules/stereoFx";
 import { activeSources, isSourceChannel } from "../modules/summer";
 import { faderPosition } from "../engine/values";
 import { make, validate, types } from "../modules/modules";
-import { project, preset } from "../engine/ensemble";
+import { project } from "../engine/ensemble";
 import {
   expectedSources,
   instrumentCount,
@@ -246,77 +246,4 @@ export function verify(g: Patch) {
     if (n.section && !sends(g).includes(n.section)) throw Error("Invalid send");
   validate(g);
   if (Array.isArray(g.layers) && g.layers.length > 0) verifyExtraLayers(g as Session);
-}
-export function bloom() {
-  const g = preset("complex");
-  g.name = "Daybreak";
-  g.label = "Daybreak";
-  g.settings.voices = 3;
-  g.nodes = ["complex", "filter", "env", "vca"].map((t) => make(t));
-  g.wires = [
-    ["note.Pitch", "complex.Pitch"],
-    ["note.Gate", "env.Gate"],
-    ["complex.Out", "filter.In"],
-    ["filter.Out", "vca.In"],
-    ["env.Env", "vca.CV"],
-  ];
-  g.mods = [{ src: "note.Velocity", dest: "filter.Cutoff", depth: 0.4, curve: 1 }];
-  g.notes[0] = [
-    [0, 48, 2, 0.64],
-    [3, 55, 1, 0.8],
-    [4, 60, 2, 0.52],
-    [6, 63, 1, 0.7],
-    [8, 58, 3, 0.77],
-    [12, 55, 1, 0.69],
-    [14, 51, 1, 0.54],
-  ];
-  for (const sound of [3, 5, 4]) g.drums.push({ sound, hits: [], division: "1/16" });
-  sketch(g);
-  g.wires.push(["vca.Out", "strips.Main"]);
-  addSend(g, 0.28);
-  return g;
-}
-
-// A note-driven patch. Every note strikes the bank, the coin toss only
-// decides whether to open the filter or shorten the resonant tail.
-export function copperBells() {
-  const g = bloom();
-  g.label = g.name = "Copper Bells";
-  g.nodes = g.nodes.filter((n: ModuleNode) => !["complex", "env", "vca"].includes(n.t));
-  g.wires = g.wires.filter(
-    ([s, t]) =>
-      !["complex", "env", "vca", "filter"].some(
-        (id) => s.startsWith(id + ".") || t.startsWith(id + ".")
-      )
-  );
-  const shift = make("turing"),
-    coin = make("bernoulli"),
-    shape = make("slope"),
-    bank = make("resonator");
-  const filter = g.nodes.find((n: ModuleNode) => n.t === "filter"),
-    delay = g.nodes.find((n: ModuleNode) => n.t === "syncdelay");
-  g.nodes.unshift(shift, coin, shape, bank);
-  Object.assign(shift.p, { Change: 0.18, Range: 0.58 });
-  Object.assign(coin.p, { Chance: 0.69 });
-  Object.assign(shape.p, { Rise: 0.22, Fall: 0.63, Bend: 0.32 });
-  Object.assign(bank.p, { Ring: 0.62, Shape: 0.16, Mix: 1, Damp: 0.19 });
-  Object.assign(filter!.p, { Mode: 1, Drive: 0.36, Bias: 0.53, Cutoff: 0.58, Res: 0.24 });
-  Object.assign(delay!.p, { Type: 0.5, Age: 0.48, Feedback: 0.48, Cross: 0.81 });
-  strips(g).p.MainSendA = 0.76;
-  g.wires.push(
-    ["note.Trigger", "turing.Clock"],
-    ["note.Gate", "bernoulli.In"],
-    ["bernoulli.A", "slope.Trig"],
-    ["note.Pitch", "resonator.Pitch"],
-    ["note.Trigger", "resonator.Strike"],
-    ["resonator.Out", "filter.In"],
-    ["filter.Out", "strips.Main"]
-  );
-  g.mods = [
-    { src: "turing.CV", dest: "resonator.Shape", depth: 0.19, curve: 1, slew: 28 },
-    { src: "bernoulli.B", dest: "resonator.Damp", depth: 0.45, curve: 1, slew: 6 },
-    { src: "slope.Out", via: "note.Velocity", dest: "filter.Cutoff", depth: 0.32, curve: 1 },
-    { src: "note.Velocity", dest: "filter.Drive", depth: 0.24, curve: 1 },
-  ];
-  return g;
 }

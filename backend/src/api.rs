@@ -1,0 +1,453 @@
+use crate::auth::{self, UserClaims};
+use crate::error::{Error, Result};
+use crate::models::{CatalogListQuery, CreateItemRequest, UpdateItemRequest};
+use crate::store::CatalogStore;
+use lambda_http::{
+    Body, Request, RequestExt, Response,
+    http::{HeaderMap, StatusCode},
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+pub const MAX_REQUEST_BODY_BYTES: usize = 768 * 1024;
+
+#[derive(Clone)]
+pub struct ApiState {
+    pub store: CatalogStore,
+    pub allowed_origins: Vec<String>,
+    pub allow_localhost: bool,
+}
+
+impl ApiState {
+    pub fn new(store: CatalogStore, origins_csv: &str, allow_localhost: bool) -> Self {
+        let allowed_origins: Vec<String> = origins_csv
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Self {
+            store,
+            allowed_origins,
+            allow_localhost,
+        }
+    }
+
+    pub fn resolve_cors_origin(&self, headers: &HeaderMap) -> String {
+        if let Some(req_origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
+            if self.allowed_origins.iter().any(|o| o == req_origin) {
+                return req_origin.to_owned();
+            }
+            if self.allow_localhost && is_localhost_origin(req_origin) {
+                return req_origin.to_owned();
+            }
+        }
+        self.allowed_origins
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "https://voltaflora.ahara.io".to_owned())
+    }
+}
+
+fn is_localhost_origin(origin: &str) -> bool {
+    url::Url::parse(origin)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .is_some_and(|h| matches!(h.as_str(), "localhost" | "127.0.0.1"))
+}
+
+fn cors_builder(status: StatusCode, origin: &str) -> lambda_http::http::response::Builder {
+    Response::builder()
+        .status(status)
+        .header("access-control-allow-origin", origin)
+        .header("access-control-allow-headers", "authorization,content-type")
+        .header(
+            "access-control-allow-methods",
+            "GET,POST,PUT,DELETE,HEAD,OPTIONS",
+        )
+        .header("access-control-max-age", "86400")
+        .header("vary", "Origin")
+}
+
+fn json_response<T: Serialize>(
+    status: StatusCode,
+    origin: &str,
+    cache_control: &str,
+    payload: &T,
+    head_only: bool,
+) -> Response<Body> {
+    let body = if head_only {
+        Body::Empty
+    } else {
+        Body::Text(serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_owned()))
+    };
+    cors_builder(status, origin)
+        .header("content-type", "application/json; charset=utf-8")
+        .header("cache-control", cache_control)
+        .body(body)
+        .expect("valid HTTP JSON response")
+}
+
+fn empty_response(status: StatusCode, origin: &str) -> Response<Body> {
+    cors_builder(status, origin)
+        .body(Body::Empty)
+        .expect("valid empty HTTP response")
+}
+
+fn error_response(err: &Error, origin: &str) -> Response<Body> {
+    json_response(err.status(), origin, "no-store", &err.to_json(), false)
+}
+
+fn parse_body<T: DeserializeOwned>(body: &Body) -> Result<T> {
+    let bytes = match body {
+        Body::Empty => &[][..],
+        Body::Text(t) => t.as_bytes(),
+        Body::Binary(b) => b.as_slice(),
+    };
+    if bytes.len() > MAX_REQUEST_BODY_BYTES {
+        return Err(Error::PayloadTooLarge(format!(
+            "request body exceeds {MAX_REQUEST_BODY_BYTES} byte limit"
+        )));
+    }
+    serde_json::from_slice(bytes).map_err(|e| Error::BadRequest(format!("invalid JSON body: {e}")))
+}
+
+fn require_claims(req: &Request) -> Result<UserClaims> {
+    let header = req
+        .headers()
+        .get("authorization")
+        .and_then(|v| v.to_str().ok());
+    auth::authenticate_header(header)
+}
+
+fn decode_percent(raw: &str) -> String {
+    url::form_urlencoded::parse(format!("v={raw}").as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| raw.to_owned())
+}
+
+fn collect_query_pairs(req: &Request) -> Vec<(String, String)> {
+    if let Some(raw_q) = req.uri().query()
+        && !raw_q.is_empty()
+    {
+        return url::form_urlencoded::parse(raw_q.as_bytes())
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+    }
+    let map = req.query_string_parameters();
+    let mut pairs = Vec::new();
+    for key in [
+        "q", "kind", "category", "tag", "module", "bank", "author", "scope", "sort", "limit",
+        "offset",
+    ] {
+        if let Some(values) = map.all(key) {
+            for val in values {
+                pairs.push((key.to_owned(), decode_percent(val)));
+            }
+        }
+    }
+    pairs
+}
+
+fn parse_list_query(req: &Request, default_scope: &str) -> CatalogListQuery {
+    let mut q = CatalogListQuery {
+        sort: "featured".to_owned(),
+        limit: 48,
+        offset: 0,
+        scope: Some(default_scope.to_owned()),
+        ..Default::default()
+    };
+    for (key, val) in collect_query_pairs(req) {
+        apply_query_param(&mut q, &key, &val);
+    }
+    q
+}
+
+fn apply_query_param(q: &mut CatalogListQuery, key: &str, val: &str) {
+    match key {
+        "q" => q.q = Some(val.to_owned()),
+        "kind" => q.kind = Some(val.to_owned()),
+        "category" => q.category = Some(val.to_owned()),
+        "tag" => q.tag = Some(val.to_owned()),
+        "module" => q.modules.push(val.to_owned()),
+        "bank" => q.bank = Some(val.to_owned()),
+        "author" => q.author = Some(val.to_owned()),
+        "scope" if !val.trim().is_empty() => q.scope = Some(val.to_owned()),
+        "sort" if !val.trim().is_empty() => q.sort = val.to_owned(),
+        "limit" => {
+            if let Ok(n) = val.parse::<i64>() {
+                q.limit = n.clamp(1, 100);
+            }
+        }
+        "offset" => {
+            if let Ok(n) = val.parse::<i64>() {
+                q.offset = n.max(0);
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn route_public_api(
+    req: &Request,
+    state: &ApiState,
+    origin: &str,
+    head_only: bool,
+) -> Result<Response<Body>> {
+    let path = req.uri().path().trim_end_matches('/');
+    if path == "/api/public/items" {
+        let query = parse_list_query(req, "all");
+        let list = state.store.list_items(&query, None).await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "public, max-age=15",
+            &list,
+            head_only,
+        ));
+    }
+    if let Some(rest) = path.strip_prefix("/api/public/items/") {
+        if let Some(slug) = rest.strip_suffix("/bundle") {
+            let bundle = state
+                .store
+                .get_item_bundle(&decode_percent(slug), None)
+                .await?;
+            return Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "public, max-age=60",
+                &bundle,
+                head_only,
+            ));
+        }
+        if !rest.contains('/') {
+            let detail = state
+                .store
+                .get_item_detail(&decode_percent(rest), None)
+                .await?;
+            return Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "public, max-age=15",
+                &detail,
+                head_only,
+            ));
+        }
+    }
+    if let Some(rest) = path.strip_prefix("/api/public/components/")
+        && let Some(sha) = rest.strip_suffix("/bundle")
+        && !sha.contains('/')
+    {
+        let bundle = state.store.get_component_bundle(sha, None).await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "public, max-age=31536000, immutable",
+            &bundle,
+            head_only,
+        ));
+    }
+    Err(Error::NotFound(format!("unknown public route {path}")))
+}
+
+async fn route_authenticated_get(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    origin: &str,
+    head_only: bool,
+) -> Result<Response<Body>> {
+    let path = req.uri().path().trim_end_matches('/');
+    if path == "/api/me" {
+        let user = state.store.upsert_user(claims).await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "private, no-store",
+            &json!({ "user": user }),
+            head_only,
+        ));
+    }
+    if path == "/api/items" {
+        let mut query = parse_list_query(req, "all_accessible");
+        if query.scope.as_deref() == Some("all") {
+            query.scope = Some("all_accessible".to_owned());
+        }
+        let list = state.store.list_items(&query, Some(&claims.sub)).await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "private, no-store",
+            &list,
+            head_only,
+        ));
+    }
+    if let Some(rest) = path.strip_prefix("/api/items/") {
+        if let Some(slug) = rest.strip_suffix("/bundle") {
+            let bundle = state
+                .store
+                .get_item_bundle(&decode_percent(slug), Some(&claims.sub))
+                .await?;
+            return Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &bundle,
+                head_only,
+            ));
+        }
+        if !rest.contains('/') {
+            let detail = state
+                .store
+                .get_item_detail(&decode_percent(rest), Some(&claims.sub))
+                .await?;
+            return Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &detail,
+                head_only,
+            ));
+        }
+    }
+    if let Some(rest) = path.strip_prefix("/api/components/")
+        && let Some(sha) = rest.strip_suffix("/bundle")
+        && !sha.contains('/')
+    {
+        let bundle = state
+            .store
+            .get_component_bundle(sha, Some(&claims.sub))
+            .await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "private, no-store",
+            &bundle,
+            head_only,
+        ));
+    }
+    Err(Error::NotFound(format!("unknown route GET {path}")))
+}
+
+async fn route_authenticated_mutation(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    origin: &str,
+) -> Result<Response<Body>> {
+    let method = req.method().as_str();
+    let path = req.uri().path().trim_end_matches('/');
+
+    if method == "POST" && path == "/api/items" {
+        let body: CreateItemRequest = parse_body(req.body())?;
+        let created = state.store.create_item(claims, body).await?;
+        return Ok(json_response(
+            StatusCode::CREATED,
+            origin,
+            "private, no-store",
+            &created,
+            false,
+        ));
+    }
+    if let Some(rest) = path.strip_prefix("/api/items/") {
+        if let Some(id) = rest.strip_suffix("/star")
+            && !id.contains('/')
+        {
+            return handle_star_mutation(method, state, claims, &decode_percent(id), origin).await;
+        }
+        if !rest.contains('/') {
+            let id = decode_percent(rest);
+            if method == "PUT" {
+                let body: UpdateItemRequest = parse_body(req.body())?;
+                let updated = state.store.update_item(claims, &id, body).await?;
+                return Ok(json_response(
+                    StatusCode::OK,
+                    origin,
+                    "private, no-store",
+                    &updated,
+                    false,
+                ));
+            }
+            if method == "DELETE" {
+                state.store.delete_item(claims, &id).await?;
+                return Ok(empty_response(StatusCode::NO_CONTENT, origin));
+            }
+        }
+    }
+    Err(Error::NotFound(format!("unknown route {method} {path}")))
+}
+
+async fn handle_star_mutation(
+    method: &str,
+    state: &ApiState,
+    claims: &UserClaims,
+    id: &str,
+    origin: &str,
+) -> Result<Response<Body>> {
+    let starred = match method {
+        "PUT" | "POST" => true,
+        "DELETE" => false,
+        _ => {
+            return Err(Error::BadRequest(format!(
+                "unsupported method {method} on star"
+            )));
+        }
+    };
+    let res = state.store.set_star(claims, id, starred).await?;
+    Ok(json_response(
+        StatusCode::OK,
+        origin,
+        "private, no-store",
+        &res,
+        false,
+    ))
+}
+
+async fn dispatch(req: &Request, state: &ApiState, origin: &str) -> Result<Response<Body>> {
+    let method = req.method().as_str();
+    let path = req.uri().path();
+    let head_only = method == "HEAD";
+
+    if method == "OPTIONS" {
+        return Ok(empty_response(StatusCode::NO_CONTENT, origin));
+    }
+    if (method == "GET" || head_only) && path == "/health" {
+        let payload: Value = json!({ "status": "ok" });
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "no-store",
+            &payload,
+            head_only,
+        ));
+    }
+    if path.starts_with("/api/public/") {
+        if method != "GET" && !head_only {
+            return Err(Error::BadRequest(
+                "public catalog routes only accept GET and HEAD".into(),
+            ));
+        }
+        return route_public_api(req, state, origin, head_only).await;
+    }
+    if path.starts_with("/api/") {
+        let claims = require_claims(req)?;
+        if method == "GET" || head_only {
+            return route_authenticated_get(req, state, &claims, origin, head_only).await;
+        }
+        return route_authenticated_mutation(req, state, &claims, origin).await;
+    }
+    Err(Error::NotFound(format!("unknown path {path}")))
+}
+
+pub async fn handle_request(
+    req: Request,
+    state: &ApiState,
+) -> std::result::Result<Response<Body>, lambda_http::Error> {
+    let origin = state.resolve_cors_origin(req.headers());
+    match dispatch(&req, state, &origin).await {
+        Ok(resp) => Ok(resp),
+        Err(err) => Ok(error_response(&err, &origin)),
+    }
+}

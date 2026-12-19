@@ -18,6 +18,7 @@ import { installPointer } from "./installPointer";
 import { installDrag } from "./installDrag";
 import { installKeys } from "./installKeys";
 import { installOrientation } from "../help/orientation";
+import { initCatalogAuth, onBeforeAuthRedirect } from "../catalog/auth";
 import { installShareHashRouter } from "./shareLink";
 
 installWheel();
@@ -70,7 +71,10 @@ bindHints((tip: any, el: any) => {
 initLocks(studioState.g);
 draw();
 scratchStore.baseline();
-installShareHashRouter();
+onBeforeAuthRedirect(scratchStore.flush);
+void initCatalogAuth().then(() => {
+  installShareHashRouter();
+});
 
 window.addEventListener("pagehide", scratchStore.flush);
 

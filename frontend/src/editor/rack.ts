@@ -134,7 +134,15 @@ export function rack() {
                   k,
                   "Send " + k,
                   "Parallel",
-                  btn("rmsend:" + k, "", "trash", "ghost", "Remove send " + k) + add(k),
+                  btn(
+                    "loadFx:" + k,
+                    "Load effect",
+                    "folder",
+                    "ghost loadFx",
+                    "Load effect into send " + k
+                  ) +
+                    btn("rmsend:" + k, "", "trash", "ghost", "Remove send " + k) +
+                    add(k),
                   () => row(k)
                 )
               )

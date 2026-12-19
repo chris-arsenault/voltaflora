@@ -2,6 +2,7 @@ import type { ModuleNode } from "../src/engine/model";
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { make, types } from "../src/modules/modules";
+import { bloom } from "./fixtures/presets";
 
 test("mixer gain, silence, equal-power mono and stereo fold tests", async () => {
   const { faderSpec, faderLabel, faderPosition, actual } = await import("../src/engine/values");
@@ -69,17 +70,8 @@ test("mixer gain, silence, equal-power mono and stereo fold tests", async () => 
 });
 
 test("post-fader taps, shared send sum, dry isolation, reconnection, effect replacement and cleanup", async () => {
-  const {
-    bloom,
-    verify,
-    strips,
-    boundary,
-    sendLinks,
-    removeChannel,
-    reconnect,
-    insertEffect,
-    addSend,
-  } = await import("../src/library/sketch");
+  const { verify, strips, boundary, sendLinks, removeChannel, reconnect, insertEffect, addSend } =
+    await import("../src/library/sketch");
   const { Ensemble } = await import("../src/engine/ensemble");
   const { layout } = await import("../src/engine/graph");
   const g = bloom(),
@@ -155,7 +147,8 @@ test("post-fader taps, shared send sum, dry isolation, reconnection, effect repl
 
 test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cross-feedback and live tempo changes", async () => {
   const { stereoFx, divisions, secondsFor } = await import("../src/modules/stereoFx");
-  const { bloom, addSend, insertEffect, verify, boundary } = await import("../src/library/sketch");
+  const { addSend, insertEffect, verify, boundary } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { Ensemble } = await import("../src/engine/ensemble");
   const { resolve } = await import("../src/engine/voices");
   const index = (label: string) => divisions.findIndex((d) => d.label === label);

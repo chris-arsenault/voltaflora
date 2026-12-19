@@ -4,6 +4,7 @@ import { rackInstruments } from "./rackInstruments";
 import { percussion } from "./percussion";
 import { stereoFx } from "./stereoFx";
 import { busTypes } from "./summer";
+import { effectTerminals } from "./effectTerminals";
 import { extensions } from "./extensions";
 import { domains, compatible, contract } from "../engine/bindings";
 import { signature, resolve, voiceModules, dependencies } from "../engine/voices";
@@ -63,6 +64,7 @@ const definitions: Record<string, any> = {
   ...stereoFx,
   ...extensions,
   ...busTypes,
+  ...effectTerminals,
   ...voiceModules,
   ...instruments,
   terrain,
@@ -243,53 +245,6 @@ export function make(t: string, id = t): ModuleNode {
     curve: Array.from({ length: 33 }, (_, i) => Math.sin((i * Math.PI) / 16)),
   };
 }
-export function factory(): any {
-  const nodes = "eu chaos hold quant osc env fold filter delay out".split(" ").map((t) => make(t));
-  return {
-    generator: { pitch: "quant.Pitch", gate: "eu.Gate" },
-    name: "Acid Bloom",
-    bpm: 124,
-    volume: 0.65,
-    nodes,
-    wires: [
-      "note.Gate env.Gate",
-      "eu.Pulse hold.Trig",
-      "chaos.X hold.Signal",
-      "hold.Out quant.CV",
-      "note.Pitch osc.Pitch",
-      "osc.Out fold.In",
-      "env.Env filter.CV",
-      "fold.Out filter.In",
-      "filter.Out delay.In",
-      "delay.Out out.In",
-      "env.Env out.Gain",
-    ].map((s) => s.split(" ")),
-    mods: [{ src: "chaos.Y", dest: "fold.Drive", depth: 0.12, curve: 1 }],
-    lanes: [
-      [
-        {
-          dest: "filter.Cutoff",
-          points: [
-            [0, 0.33],
-            [0.36, 0.58],
-            [0.7, 0.4],
-            [1, 0.33],
-          ],
-          shape: "Smooth",
-          on: false,
-        },
-      ],
-      [],
-    ],
-    notes: [
-      [0, 3, 7, 10, 12, 7, 3, 7].map((x, i) => [2 * i, 36 + x, 2, 0.8]),
-      [0, 3, 7, 10, 12, 7].map((x, i) => [[0, 3, 6, 8, 11, 14][i], 36 + x, 2, 0.8]),
-    ],
-    drums: [0, 0, 0],
-    clip: false,
-    groups: [],
-  };
-}
 import { lanePorts, allLanes } from "../engine/laneSignals";
 function external(g: Patch) {
   const instCount = 1 + (Array.isArray(g.layers) ? g.layers.length : (g.layers?.length ?? 0));
@@ -359,31 +314,3 @@ export function validate(g: Patch) {
 }
 import { layout } from "../engine/graph";
 export const order = (g: any) => layout(g).nodes;
-
-export function pollen() {
-  const g = factory();
-  g.name = "Pollen Drift";
-  g.clip = true;
-  g.bpm = 108;
-  g.nodes[4] = make("terrain");
-  g.wires = g.wires.map((pair: any) => pair.map((k: string) => k.replace("osc.", "terrain.")));
-  g.notes[0] = [
-    [0, 36, 2, 0.45, { slur: true }],
-    [2, 43, 2, 0.9, { accent: true }],
-    [4, 48, 2, 0.63, { staccato: true }],
-    [6, 39, 2, 0.37, { staccato: true }],
-    [8, 46, 2, 0.97, { accent: true, slur: true }],
-    [10, 43, 2, 0.53, { slur: true }],
-    [12, 41, 2, 0.4],
-    [14, 39, 2, 0.79, { staccato: true }],
-  ];
-  g.mods = [
-    { src: "note.Pitch", dest: "terrain.Tilt", center: 42, span: 12, depth: 0.36, curve: 1 },
-    { src: "note.Velocity", dest: "terrain.Relief", depth: 0.48, curve: 2 },
-    { src: "note.Accent", dest: "filter.Cutoff", depth: 0.22, curve: 1 },
-    { src: "note.Slur", dest: "terrain.Radius", depth: 0.29, curve: 1 },
-    { src: "note.Staccato", dest: "delay.Mix", depth: 0.32, curve: 1 },
-    { src: "chaos.Y", dest: "fold.Drive", depth: 0.12, curve: 1 },
-  ];
-  return g;
-}

@@ -1,7 +1,7 @@
 import type { Mapping } from "../src/engine/model";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { instruments } from "../src/library/instruments";
+import { instruments } from "./fixtures/instruments";
 import { auditionGraph } from "../src/library/listen";
 import { Ensemble } from "../src/engine/ensemble";
 test("rack-check", async () => {

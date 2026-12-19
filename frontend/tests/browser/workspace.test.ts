@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { bloom } from "../../src/library/sketch";
+import { bloom } from "../fixtures/presets";
+import { startCatalogTestServer, type CatalogTestServer } from "./catalogTestServer";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { chromium, firefox, webkit, type Browser, type Page } from "playwright";
 import { createServer, preview, type ViteDevServer, type PreviewServer } from "vite";
 
+let catalog: CatalogTestServer;
 let server: ViteDevServer | PreviewServer;
 let browser: Browser;
 let url: string;
@@ -11,6 +13,7 @@ const engines = { chromium, firefox, webkit };
 const engine = process.env.BROWSER || "chromium";
 
 beforeAll(async () => {
+  catalog = await startCatalogTestServer();
   const options = { host: "127.0.0.1", port: 0, strictPort: false };
   server =
     process.env.VF_STAGE === "release"
@@ -22,6 +25,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await server?.close();
+  await catalog?.stop();
 });
 
 const errors: string[] = [];
@@ -35,7 +39,8 @@ async function openEditor() {
   page.on("console", (msg) => {
     if (msg.type() === "error") console.error(msg.text());
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((cfg) => {
+    window.__APP_CONFIG__ = cfg;
     localStorage.setItem("voltaflora-orientation-1", "done");
     const worklet = Object.getPrototypeOf(
       new OfflineAudioContext(2, 128, 44100).audioWorklet
@@ -59,7 +64,7 @@ async function openEditor() {
         this.port.start();
       }
     };
-  });
+  }, catalog.runtimeConfig(url));
   await page.goto(url);
   return page;
 }

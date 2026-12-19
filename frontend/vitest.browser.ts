@@ -3,7 +3,8 @@ export default defineConfig({
   test: {
     include: ["tests/browser/**/*.test.ts"],
     env: { VF_STAGE: "browser" },
+    fileParallelism: false,
     testTimeout: 60000,
-    hookTimeout: 30000,
+    hookTimeout: 90000,
   },
 });

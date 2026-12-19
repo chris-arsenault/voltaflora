@@ -9,7 +9,7 @@ import { prepare } from "../src/documents/documents";
 import { readDocument } from "../src/documents/recipe";
 import { canSkipPadTrack } from "../src/engine/padSleep";
 import { ensureKit } from "../src/library/kit";
-import { bloom } from "../src/library/sketch";
+import { bloom } from "./fixtures/presets";
 import { Rack } from "./workletHarness";
 
 const SAMPLE_DETAIL: LoadDetail = {

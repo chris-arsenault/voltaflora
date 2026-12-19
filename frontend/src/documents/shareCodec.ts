@@ -114,6 +114,7 @@ const BODY_WRITERS: Record<
     writeTimeHeader(w, doc.bars as number, doc.meter as number[]);
     writeDrumsPiece(w, doc.drums as Record<string, unknown>);
   },
+  fx: (w, doc) => writePatch(w, doc.fx as Patch),
 };
 
 const BODY_READERS: Record<
@@ -137,6 +138,9 @@ const BODY_READERS: Record<
   drums: (r, doc) => {
     Object.assign(doc, readTimeHeader(r));
     doc.drums = readDrumsPiece(r);
+  },
+  fx: (r, doc) => {
+    doc.fx = readPatch(r);
   },
 };
 

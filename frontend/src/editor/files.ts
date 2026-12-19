@@ -3,6 +3,7 @@ import { picker } from "../components/catalog";
 import { types } from "../modules/modules";
 import { active, clampActiveInstrument, selectInstrument, selectRack, folded } from "./selection";
 import { instrumentAt } from "../library/multiInstrument";
+import { defaultEffectTarget, type EffectTarget } from "../library/effectRack";
 import { studioState } from "./state";
 import { loadBanks } from "../samples/sampleBanks";
 import { Ensemble } from "../engine/ensemble";
@@ -155,10 +156,32 @@ interface LoadedDocumentResult {
   bank: string;
   padIndex?: number | null;
   instrumentIndex?: number | null;
+  fxTarget?: EffectTarget | null;
+}
+
+function commitFxRackLoad(next: LoadedDocumentResult): void {
+  const { fxTarget } = next;
+  studioState.g = next.g;
+  dlg.close();
+  if (fxTarget?.kind === "kitBus") {
+    selectRack("sum");
+  } else {
+    if (fxTarget?.kind === "send") {
+      folded.delete("sends");
+      folded.delete(fxTarget.bus);
+    }
+    studioState.tab = "Rack";
+    draw();
+  }
+  toast("Effect loaded · " + nameOf(studioState.g, "fx", fxTarget ?? null));
 }
 
 function commitEarlyRackLoad(next: LoadedDocumentResult, kind: string): boolean {
   const { padIndex, instrumentIndex } = next;
+  if (kind === "fx") {
+    commitFxRackLoad(next);
+    return true;
+  }
   if (kind === "patch" && typeof padIndex === "number" && Number.isInteger(padIndex)) {
     const patch = next.g.kit.pads[padIndex].patch;
     studioState.g.kit.pads[padIndex].patch = patch;
@@ -254,13 +277,15 @@ export function fileDesk(
   padIndex = studioState.focusPad !== null && Number.isInteger(studioState.focusPad)
     ? studioState.focusPad
     : null,
-  patchOnly = false
+  patchOnly = false,
+  fxTarget: EffectTarget | null = null
 ) {
   files(
     {
       g: studioState.g,
       padIndex,
       instrumentIndex: clampActiveInstrument(),
+      fxTarget: fxTarget ?? defaultEffectTarget(studioState.g, studioState.focusPad),
       patchOnly,
       alternate: studioState.alternate,
       bank: studioState.bank,

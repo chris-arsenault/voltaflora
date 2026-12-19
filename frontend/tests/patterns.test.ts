@@ -2,10 +2,10 @@ import type { ModuleNode } from "../src/engine/model";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { factory } from "../src/modules/modules";
+import { factory } from "./fixtures/presets";
 
 test("independent drum patterns, linked hits, rest, clone, kit edits, loop, solo, scratch isolation and serialization", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { assignDrum, drumNumber, drumLane, writableLane, addPad, removePad, checkDrumPatterns } =
     await import("../src/sequencing/drumPatterns");
   const { assignPattern, resizeSong } = await import("../src/sequencing/patterns");
@@ -84,9 +84,10 @@ test("independent drum patterns, linked hits, rest, clone, kit edits, loop, solo
 });
 
 test("invalid import diagnostics and atomic rejection", async () => {
-  const { bloom } = await import("../src/library/sketch");
-  const { preset, Ensemble } = await import("../src/engine/ensemble");
-  const { pollen } = await import("../src/modules/modules");
+  const { bloom } = await import("./fixtures/presets");
+  const { Ensemble } = await import("../src/engine/ensemble");
+  const { preset } = await import("./fixtures/presets");
+  const { pollen } = await import("./fixtures/presets");
   const { describe, readDocument, fencedDocument } = await import("../src/documents/recipe");
   const pages = Object.fromEntries(
     ["agent-guide", "agent-reference", "example.patch", "example.project"].map((name) => [

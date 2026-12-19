@@ -37,7 +37,7 @@ test("piano roll selection transforms, folding, expression, isolated note previe
   assert.equal(chord[0][4].to, "b");
   assert.equal(chord[1][3], 0.6);
 
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const proc = new Rack(),
     msg = (data: any) => proc.port.onmessage({ data: structuredClone(data) });
   const g = bloom();
@@ -73,7 +73,7 @@ test("piano roll selection transforms, folding, expression, isolated note previe
 });
 
 test("continuous polyphonic pitch slides, linked patterns, variations, loop wrap, meter, saved data and slur identity", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { assignPattern, editNotes, expand, checkPatterns, resizeSong } =
     await import("../src/sequencing/patterns");
   const { drawSlide, slidePitch, validSlide } = await import("../src/sequencing/slides");
@@ -224,7 +224,7 @@ test("independent MIDI pitch bends, held chord tones and channel reuse", async (
 
 test("assign patterns and replace bars", async () => {
   const { assignPattern, replaceBars } = await import("../src/sequencing/patterns");
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const g = bloom();
   for (let i = 1; i < 4; i++) assignPattern(g, i, 1);
   replaceBars(g, 1, 3, [
@@ -265,7 +265,7 @@ test("relative velocity dragging, MIDI bounds and reversal", async () => {
 });
 
 test("swing timing, straight reset, odd meters, simultaneous note and kit onset, live updates and MIDI timing", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { groove, feels, checkSwing } = await import("../src/sequencing/groove");
   const { count } = await import("../src/sequencing/rhythm");
   const { midi, readMidi } = await import("../src/sequencing/midi");

@@ -27,7 +27,7 @@ const wireKit = [
 test("staff pitch and key mapping, clefs, focused bar timing, note selection and shared editing controls", async () => {
   const { spelling, staffLayout } = await import("../src/sequencing/score");
   const { identity, defaults } = await import("../src/sequencing/music");
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { rollMarkup, pianoNav } = await import("../src/views/pianoRoll");
   const g = bloom(),
     notes = identity(g.notes[0]),
@@ -93,7 +93,7 @@ test("staff pitch and key mapping, clefs, focused bar timing, note selection and
 
 test("modular kits, mixed pad voices, typed cross-patch events, chance, stereo sample data, isolated edits, kit/project text, removal and agent example", async () => {
   const { ensureKit, padPatch } = await import("../src/library/kit");
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { prepare, documentOf } = await import("../src/documents/documents");
   const { readDocument, describe } = await import("../src/documents/recipe");
   const { removePad } = await import("../src/sequencing/drumPatterns");
@@ -182,7 +182,7 @@ test("catalog coverage, compact note sockets, waveform handle targets, trim boun
   const { zoom, trim, pointAt, windowOf } = await import("../src/samples/waveform");
   const { playheads } = await import("../src/audio/playheads");
   const { expressionBar } = await import("../src/views/views");
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { ensureKit } = await import("../src/library/kit");
   const { Ensemble } = await import("../src/engine/ensemble");
   const hidden = [
@@ -192,6 +192,8 @@ test("catalog coverage, compact note sockets, waveform handle targets, trim boun
     "sendin",
     "sendout",
     "instout",
+    "fxin",
+    "fxout",
     "busin",
     "sidechain",
     "stereoout",
@@ -246,7 +248,7 @@ test("catalog coverage, compact note sockets, waveform handle targets, trim boun
 test("Trigger labels, typed patch and kit round trips, legacy wire and modulation paths, and escaped help", async () => {
   const { readDocument, describe } = await import("../src/documents/recipe");
   const { documentOf, prepare } = await import("../src/documents/documents");
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { ensureKit } = await import("../src/library/kit");
   const { expressionBar } = await import("../src/views/views");
   const { help } = await import("../src/components/hints");
@@ -291,7 +293,7 @@ test("Trigger labels, typed patch and kit round trips, legacy wire and modulatio
 });
 
 test("stable project identity, isolated pad and main loads, validation, and confirmation destinations", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { ensureKit, padPatch } = await import("../src/library/kit");
   const { nameOf, documentOf, prepare } = await import("../src/documents/documents");
   const { loadTarget } = await import("../src/views/fileDesk");

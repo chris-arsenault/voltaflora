@@ -8,7 +8,16 @@ import { activeSources, isExtraChannel } from "../modules/summer";
 
 export const MAX_INSTRUMENTS = 4;
 export const CONSOLE_TYPES = new Set(["summer", "strips", "kit", "sendin", "sendout"]);
-export const FIXED_TYPES = new Set(["summer", "strips", "kit", "sendin", "sendout", "instout"]);
+export const FIXED_TYPES = new Set([
+  "summer",
+  "strips",
+  "kit",
+  "sendin",
+  "sendout",
+  "instout",
+  "fxin",
+  "fxout",
+]);
 
 const PATCH_META_KEYS = [
   "name",
@@ -59,7 +68,11 @@ function validSourceForNodes(port: string, nodeIds: Set<string>): boolean {
   return isExpression(port) || nodeIds.has(owner(port));
 }
 
-function remapTerminalToInstout(wires: Wire[], synthIds: Set<string>): Wire[] {
+function remapTerminalToInstout(
+  wires: Wire[],
+  synthIds: Set<string>,
+  synthNodes: ModuleNode[]
+): Wire[] {
   const out: Wire[] = [];
   let hasTerminal = false;
   for (const [src, dst] of wires) {
@@ -72,6 +85,10 @@ function remapTerminalToInstout(wires: Wire[], synthIds: Set<string>): Wire[] {
       continue;
     }
     if (synthIds.has(owner(dst))) out.push([src, dst]);
+  }
+  if (!hasTerminal) {
+    const legacyOut = synthNodes.find((n) => n.t === "out");
+    if (legacyOut) out.push([legacyOut.id + ".Pair", "instout.In"]);
   }
   return out;
 }
@@ -102,6 +119,12 @@ function copyPatchMetadata(from: Patch, to: Patch): void {
   to.generator ??= {};
 }
 
+function copyPatchLocks(from: Patch, to: Patch, synthIds: Set<string>): void {
+  if (!Array.isArray(from.locks)) return;
+  to.locks = from.locks.filter((k: string) => synthIds.has(owner(k)));
+  if (from.lockInit !== undefined) to.lockInit = from.lockInit;
+}
+
 export function normalizePureInstrument(raw: Patch): Patch {
   const synthNodes = raw.nodes
     .filter((n) => !isConsoleNode(n) && n.t !== "instout")
@@ -114,15 +137,12 @@ export function normalizePureInstrument(raw: Patch): Patch {
   const patch: Patch = {
     name: raw.name || "Instrument",
     nodes: [...synthNodes, term],
-    wires: remapTerminalToInstout(raw.wires ?? [], synthIds),
+    wires: remapTerminalToInstout(raw.wires ?? [], synthIds, synthNodes),
     mods: filterModsForNodes(raw.mods ?? [], synthIds),
     lanes: filterLanesForNodes(raw.lanes ?? [[], []], synthIds),
   };
   copyPatchMetadata(raw, patch);
-  if (Array.isArray(raw.locks)) {
-    patch.locks = raw.locks.filter((k: string) => synthIds.has(owner(k)));
-    if (raw.lockInit !== undefined) patch.lockInit = raw.lockInit;
-  }
+  copyPatchLocks(raw, patch, synthIds);
   return patch;
 }
 
@@ -183,12 +203,15 @@ function remapVariationRecords(patch: Patch, names: Record<string, string>): voi
   }
 }
 
-function collectConsoleIdRenames(clean: Patch, g: Session): Record<string, string> | null {
-  const taken = new Set(g.nodes.filter(isConsoleNode).map((n) => n.id));
+function collectIdRenames(
+  clean: Patch,
+  takenIds: ReadonlySet<string>
+): Record<string, string> | null {
+  const taken = new Set(takenIds);
   const names: Record<string, string> = {};
   let count = 0;
   for (const n of clean.nodes) {
-    if (n.t !== "instout" && taken.has(n.id)) {
+    if (!FIXED_TYPES.has(n.t) && taken.has(n.id)) {
       const next = n.t + "_" + crypto.randomUUID().slice(0, 8);
       names[n.id] = next;
       n.id = next;
@@ -208,8 +231,8 @@ function remapGenerators(clean: Patch, names: Record<string, string>): void {
   }
 }
 
-export function avoidConsoleIdCollisions(clean: Patch, g: Session): void {
-  const names = collectConsoleIdRenames(clean, g);
+export function avoidNodeIdCollisions(clean: Patch, existingNodes: ModuleNode[]): void {
+  const names = collectIdRenames(clean, new Set(existingNodes.map((n) => n.id)));
   if (!names) return;
   clean.wires = clean.wires.map(([a, b]) => [
     remapRenamedPort(a, names),
@@ -229,6 +252,10 @@ export function avoidConsoleIdCollisions(clean: Patch, g: Session): void {
   }
   remapVariationRecords(clean, names);
   remapGenerators(clean, names);
+}
+
+export function avoidConsoleIdCollisions(clean: Patch, g: Session): void {
+  avoidNodeIdCollisions(clean, g.nodes.filter(isConsoleNode));
 }
 
 export function replaceInstrument(g: Session, index: number, incoming: Patch): void {

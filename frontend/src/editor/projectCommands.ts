@@ -8,6 +8,7 @@ import { shareCurrentProject } from "./shareLink";
 import { active, consoleRack, graphForId, node } from "./selection";
 import { draw } from "./draw";
 import { openHelp } from "../help/helpStore";
+import { startSignIn, startSignOut } from "../catalog/auth";
 import type { Command } from "./installActions";
 function handleGroup() {
   if (!studioState.group) {
@@ -90,6 +91,12 @@ export const projectCommands = {
   files: handleFiles,
   share: () => {
     void shareCurrentProject();
+  },
+  signIn: () => {
+    void startSignIn();
+  },
+  signOut: () => {
+    void startSignOut();
   },
   help: handleHelp,
 };

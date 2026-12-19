@@ -70,6 +70,7 @@ The `1` is the format version. The name has 1 to 96 characters.
 | Kind | Holds | Loading it replaces |
 | --- | --- | --- |
 | `patch` | rack commands (section 4) | the selected instrument: modules, voice settings, modulation and rack automation |
+| `fx` | rack commands between `fxin.Stereo` or `fxin.Mono` and `fxout.In` | the selected effect rack (`Send A`, `Send B`, `Send C`, or `Kit bus`) |
 | `notes` | `Bars`, `Meter` and melody commands (section 8) | the selected instrument's melody row |
 | `drums` | `Bars`, `Meter` and drum commands (section 8) | the drum row |
 | `sketch` | timing, 1..4 melody rows, drums and scratchpad (section 8) | all music and timing; the app calls this a Sequence |

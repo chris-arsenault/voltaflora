@@ -8,6 +8,7 @@ import "./styles/sound-browser.css";
 import "./styles/mobile.css";
 import "./styles/visualizer.css";
 import "./styles/help.css";
+import "./styles/catalog.css";
 import { mountWorkspace } from "./workspace";
 mountWorkspace();
 await import("./editor/app");

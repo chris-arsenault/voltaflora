@@ -120,10 +120,11 @@ test("six filter modes at maximum resonance and distinct clean, tape and BBD ech
 });
 
 test("legacy tone defaults, named controls and bypass in agent text, and audible Copper Bells project playback", async () => {
-  const { bloom, copperBells } = await import("../src/library/sketch");
+  const { copperBells } = await import("./fixtures/presets");
   const { readDocument, describe } = await import("../src/documents/recipe");
   const { documentOf, fromLegacy, prepare } = await import("../src/documents/documents");
   const { Ensemble } = await import("../src/engine/ensemble");
+  const { bloom } = await import("./fixtures/presets");
   const old = bloom(),
     n = old.nodes.find((n: ModuleNode) => n.t === "filter"),
     echo = old.nodes.find((n: ModuleNode) => n.t === "syncdelay");

@@ -1,7 +1,16 @@
 import type { ModuleNode, Patch, Session } from "../engine/model";
 import { confirmLoad } from "../components/loadConfirm";
-import { documentOf, labels, partOf, prepare } from "../documents/documents";
+import { fetchCatalogItemDocument, fetchSubComponentDocument } from "../catalog/client";
+import { isOidcCallbackUrl } from "../catalog/auth";
+import {
+  documentOf,
+  extractEffectsFromDocument,
+  labels,
+  partOf,
+  prepare,
+} from "../documents/documents";
 import { decodeShareHash, encodeShareUrl, isShareHash } from "../documents/shareCodec";
+import { defaultEffectTarget } from "../library/effectRack";
 import { loadTarget } from "../views/fileDesk";
 import { safe } from "../views/studio";
 import { modal, toast } from "./dom";
@@ -10,7 +19,16 @@ import { clampActiveInstrument } from "./selection";
 import { instrumentAt } from "../library/multiInstrument";
 import { studioState } from "./state";
 
-const BUILTIN_NODES = new Set(["kit", "strips", "summer", "sendin", "sendout", "instout"]);
+const BUILTIN_NODES = new Set([
+  "kit",
+  "strips",
+  "summer",
+  "sendin",
+  "sendout",
+  "instout",
+  "fxin",
+  "fxout",
+]);
 
 function plural(n: number, unit: string): string {
   return n + " " + unit + (n === 1 ? "" : "s");
@@ -18,6 +36,10 @@ function plural(n: number, unit: string): string {
 
 function summarizeTarget(session: Session, kind: string): string {
   if (kind === "kit") return plural(session.kit.pads.length, "pad");
+  if (kind === "fx") {
+    const userModules = session.nodes.filter((n: ModuleNode) => !BUILTIN_NODES.has(n.t)).length;
+    return plural(userModules, "module");
+  }
   if (kind === "patch") {
     const userModules = session.nodes.filter((n: ModuleNode) => !BUILTIN_NODES.has(n.t)).length;
     return plural(userModules, "module") + " · " + plural(session.settings.voices, "voice");
@@ -31,7 +53,15 @@ function summarizeTarget(session: Session, kind: string): string {
 
 function availableTargets(doc: Record<string, unknown>): string[] {
   if (doc.kind === "project") {
-    return Object.keys(labels).filter((k) => k !== "kit" || Boolean(doc.kit));
+    const hasFx = extractEffectsFromDocument(doc).length > 0;
+    return Object.keys(labels).filter((k) => {
+      if (k === "kit") return Boolean(doc.kit);
+      if (k === "fx") return hasFx;
+      return true;
+    });
+  }
+  if (doc.kind === "kit") {
+    return extractEffectsFromDocument(doc).length > 0 ? ["kit", "fx"] : ["kit"];
   }
   if (doc.kind === "sketch") return ["sketch", "notes", "drums"];
   return [doc.kind as string];
@@ -76,7 +106,20 @@ function clearShareHash(): void {
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 
-export function stageSharedDocument(doc: Record<string, unknown>): void {
+function clearOpenQueryParams(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("open")) return;
+  url.searchParams.delete("open");
+  url.searchParams.delete("component");
+  url.searchParams.delete("target");
+  const next = url.pathname + (url.search ? url.search : "") + url.hash;
+  window.history.replaceState(null, "", next);
+}
+
+export function stageSharedDocument(
+  doc: Record<string, unknown>,
+  options?: { initialTarget?: string; clearQueryOpen?: boolean }
+): void {
   const existing = document.querySelector<HTMLDialogElement>(".loadConfirm[open]");
   if (existing) existing.close();
 
@@ -85,15 +128,19 @@ export function stageSharedDocument(doc: Record<string, unknown>): void {
   const alternate = studioState.alternate as Patch | null;
   const bank = studioState.bank;
   const activeSlot = clampActiveInstrument();
+  const fxTarget = defaultEffectTarget(current, studioState.focusPad);
 
   function stage(target: string) {
     const slot = target === "patch" || target === "notes" ? activeSlot : null;
+    const fxDest = target === "fx" ? fxTarget : null;
     const part = partOf(doc, target, slot ?? 0) as Record<string, unknown>;
-    const pending = prepare(current, part, alternate, bank, null, slot);
-    const where = loadTarget(current, target, null, bank, slot ?? 0);
+    const pending = prepare(current, part, alternate, bank, null, slot, fxDest);
+    const where = loadTarget(current, target, null, bank, slot ?? 0, fxDest);
     const extra = extraImportNotes(current, pending.g, part, target);
     const prefix = doc.kind === target ? "" : "From " + (doc.name as string) + " · ";
-    const targetGraph = slot !== null ? instrumentAt(pending.g, slot) : pending.g;
+    let targetGraph = pending.g;
+    if (target === "fx") targetGraph = part.fx as Session;
+    else if (slot !== null) targetGraph = instrumentAt(pending.g, slot);
     return {
       ...where,
       kind: labels[target],
@@ -104,13 +151,21 @@ export function stageSharedDocument(doc: Record<string, unknown>): void {
     };
   }
 
-  const initialTarget = doc.kind as string;
+  const requested = options?.initialTarget;
+  const initialTarget = requested && kinds.includes(requested) ? requested : (doc.kind as string);
   confirmLoad(
     stage(initialTarget),
     kinds.map((k) => ({ label: labels[k], stage: () => stage(k) }))
   );
   const confirmDialog = document.querySelector<HTMLDialogElement>(".loadConfirm[open]");
-  confirmDialog?.addEventListener("close", clearShareHash, { once: true });
+  confirmDialog?.addEventListener(
+    "close",
+    () => {
+      clearShareHash();
+      if (options?.clearQueryOpen) clearOpenQueryParams();
+    },
+    { once: true }
+  );
 }
 
 function showClipboardFallback(url: string, label: string): void {
@@ -166,8 +221,28 @@ export async function openShareHashFromLocation(): Promise<void> {
   }
 }
 
+export async function openCatalogParamFromLocation(): Promise<void> {
+  if (isOidcCallbackUrl()) return;
+  const params = new URLSearchParams(window.location.search);
+  const openSlug = params.get("open")?.trim();
+  if (!openSlug) return;
+  const componentSha = params.get("component")?.trim();
+  const target = params.get("target")?.trim() || undefined;
+  try {
+    toast("Loading " + openSlug + "…");
+    const doc = componentSha
+      ? await fetchSubComponentDocument(componentSha)
+      : await fetchCatalogItemDocument(openSlug);
+    stageSharedDocument(doc, { initialTarget: target, clearQueryOpen: true });
+  } catch (error) {
+    clearOpenQueryParams();
+    toast(error instanceof Error ? error.message : "Could not open catalog item.");
+  }
+}
+
 export function installShareHashRouter(): void {
   void openShareHashFromLocation();
+  void openCatalogParamFromLocation();
   window.addEventListener("hashchange", () => {
     void openShareHashFromLocation();
   });

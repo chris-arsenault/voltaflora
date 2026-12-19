@@ -1,10 +1,12 @@
 import type { ModuleNode } from "../src/engine/model";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { factory, make, types, validate } from "../src/modules/modules";
+import { make, types, validate } from "../src/modules/modules";
+import { factory } from "./fixtures/presets";
 
 test("v8 incremental edits, continuous drums, generator + pad, feedback, modulation, frame formats and note identity", async () => {
-  const { Ensemble, preset } = await import("../src/engine/ensemble");
+  const { Ensemble } = await import("../src/engine/ensemble");
+  const { preset } = await import("./fixtures/presets");
   const { Publisher, apply } = await import("../src/audio/updates");
   const { layout } = await import("../src/engine/graph");
   const { contract, compatible } = await import("../src/engine/bindings");
@@ -103,7 +105,11 @@ test("v8 incremental edits, continuous drums, generator + pad, feedback, modulat
   f.nodes.push(make("event"));
   f.wires.push(["eu.Gate", "event.On"], ["quant.Pitch", "event.Pitch"]);
   f.generator.event = "event.Event";
-  f.drums = [{ division: "1/16", hits: [0], sound: 0, pitch: 71, target: "main" }, 0, 0];
+  f.drums = [
+    { division: "1/16", hits: [0], sound: 0, pitch: 71, target: "main" },
+    0,
+    0,
+  ] as unknown as typeof f.drums;
   const gen = init(f);
   block(gen, 32);
   const part = gen.parts[0],
@@ -163,7 +169,8 @@ test("v8 incremental edits, continuous drums, generator + pad, feedback, modulat
 });
 
 test("note transformation, idle suspension, wakeup and simultaneous slur ownership", async () => {
-  const { Ensemble, preset } = await import("../src/engine/ensemble");
+  const { Ensemble } = await import("../src/engine/ensemble");
+  const { preset } = await import("./fixtures/presets");
   const setup = (g: any) => {
     const e = new Ensemble(48000);
     e.set(g);
@@ -179,7 +186,7 @@ test("note transformation, idle suspension, wakeup and simultaneous slur ownersh
     ["event.Event", "eventmap.In"]
   );
   f.generator.event = "eventmap.Event";
-  f.nodes.at(-1).p.Transpose = 2 / 3;
+  f.nodes[f.nodes.length - 1].p.Transpose = 2 / 3;
   const e = setup(f);
   run(e, 12);
   const h = e.parts[0].stacks[0];
@@ -222,9 +229,11 @@ test("note transformation, idle suspension, wakeup and simultaneous slur ownersh
 });
 
 test("single-sketch graph, fixed speaker path, voice folding, channel control, modulation, send limit and removal", async () => {
-  const { bloom, sketch, verify, addChannel, addSend, removeChannel, mixer, strips, sends } =
+  const { sketch, verify, addChannel, addSend, removeChannel, mixer, strips, sends } =
     await import("../src/library/sketch");
-  const { Ensemble, preset } = await import("../src/engine/ensemble");
+  const { bloom } = await import("./fixtures/presets");
+  const { Ensemble } = await import("../src/engine/ensemble");
+  const { preset } = await import("./fixtures/presets");
   const { resolve } = await import("../src/engine/voices");
   const { Publisher, apply } = await import("../src/audio/updates");
   const g = bloom(),

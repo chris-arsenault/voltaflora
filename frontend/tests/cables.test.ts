@@ -42,7 +42,7 @@ test("curved routes, short leads, hidden endpoints and expression bundle orderin
 
 test("compatible mapping, explicit typed decoder branches, reuse, and preservation of existing paths", async () => {
   const { branches, targets, withBranch } = await import("../src/editor/cableMap");
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const g = bloom(),
     uid = (t: any) => t + "_test";
   const [direct] = branches(g, "note.Pitch", "complex.Pitch", uid);
@@ -147,7 +147,7 @@ test("pulse capture between reports, stereo peaks, typed displays and transparen
   n!.sample();
   assert.equal(reading(n!.read()), "C4  ·  MIDI 60");
   const { Ensemble } = await import("../src/engine/ensemble");
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { ensureKit } = await import("../src/library/kit");
   const g = bloom();
   ensureKit(g);
@@ -177,7 +177,7 @@ test("pulse capture between reports, stereo peaks, typed displays and transparen
 });
 
 test("candidate insertion, occupied module rejection, stereo and voice routing, either-end moves and no-op cancellation", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { insertMenu, insertion, moveEnd } = await import("../src/editor/patchEdit");
   const { resolve } = await import("../src/engine/voices");
   const g = bloom(),
@@ -219,7 +219,7 @@ test("candidate insertion, occupied module rejection, stereo and voice routing, 
 });
 
 test("signed and bipolar modulation ranges, live curve/depth reporting and continuous dry bypass without retriggering", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { Ensemble } = await import("../src/engine/ensemble");
   const { Publisher, apply } = await import("../src/audio/updates");
   const { arcSpan } = await import("../src/components/modRings");

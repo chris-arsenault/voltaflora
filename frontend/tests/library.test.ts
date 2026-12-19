@@ -2,9 +2,9 @@ import { test } from "vitest";
 import { prepare, documentOf } from "../src/documents/documents";
 import { readDocument, describe } from "../src/documents/recipe";
 import assert from "node:assert/strict";
-import { instruments } from "../src/library/instruments";
+import { instruments } from "./fixtures/instruments";
 import { auditionGraph } from "../src/library/listen";
-import { bloom } from "../src/library/sketch";
+import { bloom } from "./fixtures/presets";
 import { ensureKit } from "../src/library/kit";
 import { Ensemble } from "../src/engine/ensemble";
 test("library-check", async () => {

@@ -1,0 +1,176 @@
+import { afterEach, expect, test } from "vitest";
+import {
+  getCatalogAuthSnapshot,
+  isOidcCallbackUrl,
+  onBeforeAuthRedirect,
+  resetCatalogAuthForTests,
+} from "../src/catalog/auth";
+import {
+  clearCatalogBundleCache,
+  deleteCatalogItem,
+  fetchCatalogItemDocument,
+  fetchSubComponentDocument,
+  listCatalogItems,
+  saveCatalogItem,
+  setCatalogItemStar,
+} from "../src/catalog/client";
+import {
+  buildMarketplaceItemUrl,
+  buildUseInVoltafloraUrl,
+  hasCatalogApi,
+  hasCognitoAuth,
+} from "../src/catalog/config";
+import type { ComponentBundle } from "../src/documents/componentGraph";
+import { renderAuditionOffline } from "../src/library/listen";
+import { buildDocumentAuditionPlan } from "../src/library/listenDocument";
+import { installBank } from "../src/samples/sampleBanks";
+import { banks } from "../src/samples/banks";
+import { buildOfficialCatalogSeeds } from "./fixtures/officialCatalog";
+
+function installSyntheticSampleBanks(): void {
+  const rate = 24000;
+  for (const [key, spec] of Object.entries(banks)) {
+    let maxEnd = 0.5;
+    for (const z of spec.zones) maxEnd = Math.max(maxEnd, z.start + z.duration + 0.05);
+    const len = Math.ceil(maxEnd * rate);
+    const wave = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      wave[i] = Math.sin(i * 0.09) * Math.exp(-(i % 6000) / 1800) * 0.6;
+    }
+    installBank(key, { rate, left: wave, right: wave });
+  }
+}
+
+afterEach(() => {
+  delete (globalThis as { window?: unknown }).window;
+  resetCatalogAuthForTests();
+  clearCatalogBundleCache();
+});
+
+test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () => {
+  (globalThis as { window?: unknown }).window = {
+    location: { origin: "https://market.voltaflora.ahara.io", search: "", pathname: "/", hash: "" },
+    __APP_CONFIG__: {
+      apiBaseUrl: "https://api.voltaflora.ahara.io/",
+      synthBaseUrl: "https://voltaflora.ahara.io/",
+      marketBaseUrl: "https://market.voltaflora.ahara.io/",
+      authIssuer: "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool",
+      authDomain: "auth.ahara.io",
+      cognitoClientId: "client-123",
+    },
+  };
+  expect(hasCatalogApi()).toBe(true);
+  expect(hasCognitoAuth()).toBe(true);
+  expect(buildUseInVoltafloraUrl("copper-bells-project")).toBe(
+    "https://voltaflora.ahara.io/?open=copper-bells-project"
+  );
+  expect(
+    buildUseInVoltafloraUrl("copper-bells-project", {
+      componentSha256: "abcd",
+      targetKind: "fx",
+    })
+  ).toBe("https://voltaflora.ahara.io/?open=copper-bells-project&component=abcd&target=fx");
+  expect(buildMarketplaceItemUrl("copper-tape-echo")).toBe(
+    "https://market.voltaflora.ahara.io/items/copper-tape-echo"
+  );
+  expect(isOidcCallbackUrl("?code=abc&state=%2F%3Fopen%3Ddaybreak")).toBe(true);
+  expect(isOidcCallbackUrl("?open=daybreak")).toBe(false);
+
+  let flushed = 0;
+  const unsub = onBeforeAuthRedirect(() => {
+    flushed++;
+  });
+  unsub();
+  expect(flushed).toBe(0);
+  expect(getCatalogAuthSnapshot().configured).toBe(true);
+});
+
+function createMockCatalogFetch(getBundle: () => ComponentBundle | null): typeof fetch {
+  return (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/api/public/items?")) {
+      return new Response(
+        JSON.stringify({
+          items: [{ slug: "saved-hybrid-kit", kind: "kit", title: "Saved Hybrid Kit" }],
+          total: 1,
+          facets: { kinds: [], categories: [], modules: [], tags: [] },
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.includes("/bundle")) {
+      return new Response(JSON.stringify(getBundle()), { status: 200 });
+    }
+    return new Response(JSON.stringify({ error: "unexpected" }), { status: 404 });
+  }) as typeof fetch;
+}
+
+test("catalog client decomposes, lists, reassembles root and sub-components, and guards mutations", async () => {
+  const seeds = buildOfficialCatalogSeeds();
+  const hybridSeed = seeds.find((s) => s.slug === "hybrid-modular-kit")!;
+  let storedBundle: ComponentBundle | null = null;
+  const origFetch = globalThis.fetch;
+
+  (globalThis as { window?: unknown }).window = {
+    location: { origin: "https://voltaflora.ahara.io", search: "", pathname: "/", hash: "" },
+    __APP_CONFIG__: { apiBaseUrl: "https://api.voltaflora.ahara.io" },
+  };
+  globalThis.fetch = createMockCatalogFetch(() => storedBundle);
+
+  try {
+    await expect(
+      saveCatalogItem({
+        title: "Saved Hybrid Kit",
+        summary: "Test kit",
+        category: "Hybrid Kits",
+        visibility: "public",
+        tags: ["hybrid"],
+        doc: hybridSeed.doc,
+      })
+    ).rejects.toThrow(/Sign in/);
+
+    const { decomposeDocument } = await import("../src/documents/componentGraph");
+    storedBundle = await decomposeDocument(hybridSeed.doc);
+
+    const list = await listCatalogItems({ kind: "kit" });
+    expect(list.total).toBe(1);
+
+    const doc = await fetchCatalogItemDocument("saved-hybrid-kit");
+    expect(doc.kind).toBe("kit");
+
+    const busFxComp = storedBundle.components.find((c) => c.kind === "fx")!;
+    const fxDoc = await fetchSubComponentDocument(busFxComp.sha256, "Extracted Chorus");
+    expect(fxDoc.kind).toBe("fx");
+    expect(fxDoc.name).toBe("Extracted Chorus");
+
+    await expect(setCatalogItemStar("id-1", true)).rejects.toThrow(/Sign in/);
+    await expect(deleteCatalogItem("id-1")).rejects.toThrow(/Sign in/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("all 7 Voltaflora document kinds render non-silent stereo audio previews", () => {
+  installSyntheticSampleBanks();
+  const seeds = buildOfficialCatalogSeeds();
+  const slugsByKind = [
+    ["project", "copper-bells-project"],
+    ["patch", "confluence"],
+    ["fx", "cathedral-hall"],
+    ["fx", "saturated-slapback"],
+    ["kit", "hybrid-modular-kit"],
+    ["sketch", "daybreak-sequence"],
+    ["notes", "glasshouse-progression"],
+    ["drums", "broken-studio-groove"],
+  ] as const;
+
+  for (const [expectedKind, slug] of slugsByKind) {
+    const seed = seeds.find((s) => s.slug === slug)!;
+    expect(seed.kind).toBe(expectedKind);
+    const plan = buildDocumentAuditionPlan(seed.doc, seed.auditionStyle);
+    const rendered = renderAuditionOffline(plan, 24000);
+    expect(rendered.peak).toBeGreaterThan(1e-4);
+    expect(rendered.left.some((v) => Math.abs(v) > 0.01)).toBe(true);
+    expect(rendered.right.some((v) => Math.abs(v) > 0.01)).toBe(true);
+  }
+});

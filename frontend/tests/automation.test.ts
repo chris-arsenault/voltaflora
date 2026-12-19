@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { make, types, validate } from "../src/modules/modules";
 
 test("musical-time automation, linked and detached copies, ranges, project text, pad and scratch playback", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { resizeSong } = await import("../src/sequencing/patterns");
   const { ensureKit } = await import("../src/library/kit");
   const { describe, readDocument } = await import("../src/documents/recipe");

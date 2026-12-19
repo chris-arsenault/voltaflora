@@ -56,7 +56,7 @@ From the repository root run `make install`, then `make ci`. The sample suite us
 | `rack` | Compares seeded renders with and without characteristic patch connections |
 | `samples` | Decodes the MP3 banks and exercises recorded zones and sampler playback |
 | `resonance` | Checks resonator excitation, tuning, numerical limits and oscillator sweeps |
-| `compatibility` | Saved documents, module IDs and stereo render hashes from commit 85546eb |
+| `compatibility` | Saved documents and registered module IDs |
 | `multiInstrument` | 1–4 instrument racks, compositional sends/mixer isolation, Mute/Solo, `inst2Held..4Held`, multi-row patterns and round-trips |
 | `libraryBackup` | Legacy import, conflicts, quota failures and stale reviews |
 | `reference` | Compares `agent-reference.md` with the output generated from the module registry |

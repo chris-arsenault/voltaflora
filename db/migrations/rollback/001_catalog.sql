@@ -1,0 +1,11 @@
+DROP VIEW IF EXISTS public_catalog_og;
+DROP TABLE IF EXISTS user_stars;
+DROP TABLE IF EXISTS catalog_item_tags;
+DROP TABLE IF EXISTS catalog_items;
+DROP TABLE IF EXISTS component_sample_banks;
+DROP TABLE IF EXISTS component_modules;
+DROP TABLE IF EXISTS component_refs;
+DROP TABLE IF EXISTS components;
+DROP TABLE IF EXISTS ref_sample_banks;
+DROP TABLE IF EXISTS ref_modules;
+DROP TABLE IF EXISTS users;

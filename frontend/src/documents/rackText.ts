@@ -16,7 +16,7 @@ import { roots } from "../engine/values";
 import { checkRoute } from "../engine/bindings";
 
 const json = JSON.stringify;
-const builtins = ["kit", "strips", "summer", "sendin", "sendout", "instout"];
+const builtins = ["kit", "strips", "summer", "sendin", "sendout", "instout", "fxin", "fxout"];
 // Names a Set line may use in place of an index, by control unit.
 export const choices: Record<string, any> = {
   ...labels,
@@ -162,9 +162,15 @@ function installSend(g: Patch, key: string, a: any, b: any) {
     n.id = id;
   }
 }
+function resolveRackOutDest(isPure: boolean, isFx: boolean): string {
+  if (isFx) return "fxout.In";
+  return isPure ? "instout.In" : "strips.Main";
+}
+
 export function rackReader(g: Patch) {
   const isPure = g.nodes.some((n: ModuleNode) => n.t === "instout");
-  const outDest = isPure ? "instout.In" : "strips.Main";
+  const isFx = g.nodes.some((n: ModuleNode) => n.t === "fxout");
+  const outDest = resolveRackOutDest(isPure, isFx);
   const names = new Map(g.nodes.map((n: ModuleNode) => [n.id, n]));
   const find = (id: string) => {
     if (!names.has(id)) throw Error("Unknown module " + id + ". Add it before using it.");
@@ -172,6 +178,7 @@ export function rackReader(g: Patch) {
   };
   const path = (s: string) => {
     if (s === "instrument") return outDest;
+    if (isFx && (s === "effect" || s === "return")) return "fxout.In";
     const [id, port, ...tail] = s.split(".");
     if (!port || tail.length) throw Error("Expected module.port, got " + s);
     return (/^(note|pad[0-9]+|mainHeld|inst[2-4]Held)$/.test(id) ? id : find(id).id) + "." + port;
@@ -207,7 +214,7 @@ export function rackReader(g: Patch) {
         throw Error("Unknown voice setting " + m[1]);
       g.settings[m[1]] = parseJSON(m[2]);
     } else if ((m = /^Send ([ABC])(?: (\w+) (\w+))?$/.exec(line))) {
-      if (isPure) throw Error("Effect sends belong to the session mixer");
+      if (isPure || isFx) throw Error("Effect sends belong to the session mixer");
       installSend(g, m[1], m[2], m[3]);
       for (const [t, suffix] of [
         ["sendin", "in"],
@@ -218,14 +225,18 @@ export function rackReader(g: Patch) {
         names.set(m[1] + suffix, n);
       }
     } else if ((m = /^Channel (In[1-9]\d*)$/i.exec(line))) {
-      if (isPure) throw Error("Mixer channels belong to the session mixer");
+      if (isPure || isFx) throw Error("Mixer channels belong to the session mixer");
       addChannel(g, m[1]);
     } else if ((m = /^Add (\w+)(?: as ([a-z][\w-]*))?(?: in ([ABC]))?$/i.exec(line))) {
       const t = m[1],
         name = m[2] || t;
       if (!Object.hasOwn(types, t) || builtins.includes(t))
         throw Error("Unknown or reserved module " + t);
-      if (names.has(name) || ["note", "instrument"].includes(name) || /^[ABC](in|out)$/.test(name))
+      if (
+        names.has(name) ||
+        ["note", "instrument", "effect", "return", "fxin", "fxout"].includes(name) ||
+        /^[ABC](in|out)$/.test(name)
+      )
         throw Error("Duplicate or reserved module name " + name);
       let id = new RegExp("^" + t + "_[0-9a-f]{8}$").test(name) ? name : t;
       for (let j = 1; g.nodes.some((n: ModuleNode) => n.id === id); j++)
@@ -301,8 +312,13 @@ export function rackReader(g: Patch) {
   };
 }
 const same = (a: any, b: any) => json(a) === json(b);
-function buildRackReference(g: Patch, isPure: boolean): Session {
+function buildRackReference(g: Patch, isPure: boolean, isFx = false): Session {
   const ref = blankRack();
+  if (isFx) {
+    ref.nodes = [make("fxin", "fxin"), make("fxout", "fxout")];
+    ref.wires = [];
+    return ref;
+  }
   if (isPure) {
     ref.nodes = [make("instout", "instout")];
     ref.wires = [];
@@ -318,13 +334,16 @@ function buildRackReference(g: Patch, isPure: boolean): Session {
 
 export function writeRack(g: Patch, keepIds = false) {
   const isPure = g.nodes.some((n: ModuleNode) => n.t === "instout");
+  const isFx = g.nodes.some((n: ModuleNode) => n.t === "fxout");
   const out = [],
-    ref = buildRackReference(g, isPure);
+    ref = buildRackReference(g, isPure, isFx);
   if (g.label !== g.name) out.push("Label " + json(g.label));
   for (const [k, v] of Object.entries<any>(g.settings)) {
-    if (k === "voices") out.push("Voices " + v);
-    else if (k === "unison") out.push("Unison " + v);
-    else if (defaults[k] !== v) out.push("Voice " + k + " " + json(v));
+    if (k === "voices") {
+      if (!isFx || v !== 1) out.push("Voices " + v);
+    } else if (k === "unison") {
+      if (!isFx || v !== 1) out.push("Unison " + v);
+    } else if (defaults[k] !== v) out.push("Voice " + k + " " + json(v));
   }
   const locks = g.nodes.flatMap((n: ModuleNode) =>
     Object.keys(n.p)
@@ -365,7 +384,7 @@ export function writeRack(g: Patch, keepIds = false) {
       used.add(name);
       nick.set(n.id, name);
     }
-  for (const k of isPure ? [] : mixer(g).channels) {
+  for (const k of isPure || isFx ? [] : mixer(g).channels) {
     if (isSourceChannel(k)) continue;
     if (isExtraChannel(k)) {
       addChannel(ref, k);

@@ -1,14 +1,17 @@
 import { describe as suite, expect, test } from "vitest";
-import { types, make, factory, pollen } from "../src/modules/modules";
+import { types, make } from "../src/modules/modules";
+import { factory, pollen } from "./fixtures/presets";
 import { banks } from "../src/samples/banks";
 import { feels } from "../src/sequencing/groove";
 import { divisions } from "../src/sequencing/rhythm";
 import { effects } from "../src/engine/returns";
 import { expressionPorts } from "../src/engine/expression";
-import { instruments } from "../src/library/instruments";
-import { bloom, copperBells, addSend } from "../src/library/sketch";
+import { instruments } from "./fixtures/instruments";
+import { addSend } from "../src/library/sketch";
+import { bloom, copperBells } from "./fixtures/presets";
 import { ensureKit, padPatch } from "../src/library/kit";
-import { preset, Ensemble } from "../src/engine/ensemble";
+import { Ensemble } from "../src/engine/ensemble";
+import { preset } from "./fixtures/presets";
 import { documentOf, fromLegacy, patchOf, partOf, prepare } from "../src/documents/documents";
 import {
   DOCUMENT_KINDS,

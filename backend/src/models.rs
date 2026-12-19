@@ -1,0 +1,208 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentRef {
+    pub role: String,
+    pub slot: u8,
+    pub child_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentRecord {
+    pub sha256: String,
+    pub kind: String,
+    pub own_bytes_b64: String,
+    pub raw_size: usize,
+    pub refs: Vec<ComponentRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentBundle {
+    pub version: u32,
+    pub root_sha256: String,
+    pub name: String,
+    pub components: Vec<ComponentRecord>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CatalogListQuery {
+    pub q: Option<String>,
+    pub kind: Option<String>,
+    pub category: Option<String>,
+    pub tag: Option<String>,
+    pub modules: Vec<String>,
+    pub bank: Option<String>,
+    pub author: Option<String>,
+    pub scope: Option<String>,
+    pub sort: String,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleBadge {
+    pub slug: String,
+    pub name: String,
+    pub family: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleBankBadge {
+    pub slug: String,
+    pub name: String,
+    pub group: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogItemSummary {
+    pub id: Uuid,
+    pub slug: String,
+    pub kind: String,
+    pub root_sha256: String,
+    pub title: String,
+    pub summary: String,
+    pub category: String,
+    pub audition_style: String,
+    pub play_hint: String,
+    pub visibility: String,
+    pub is_official: bool,
+    pub owner_sub: Option<String>,
+    pub author_handle: String,
+    pub is_owner: bool,
+    pub starred: bool,
+    pub star_count: i64,
+    pub tags: Vec<String>,
+    pub modules: Vec<ModuleBadge>,
+    pub sample_banks: Vec<SampleBankBadge>,
+    pub packed_size: i32,
+    pub raw_size: i32,
+    pub feature_bits: i16,
+    pub instrument_count: i16,
+    pub voice_count: i16,
+    pub module_count: i16,
+    pub wire_count: i16,
+    pub mod_count: i16,
+    pub pad_count: i16,
+    pub bars: i16,
+    pub bpm: f64,
+    pub meter: [u8; 2],
+    pub note_count: i32,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubComponentSummary {
+    pub sha256: String,
+    pub kind: String,
+    pub role: String,
+    pub slot: i16,
+    pub depth: i32,
+    pub module_count: i16,
+    pub voice_count: i16,
+    pub pad_count: i16,
+    pub bars: i16,
+    pub bpm: f64,
+    pub note_count: i32,
+    pub packed_size: i32,
+    pub modules: Vec<ModuleBadge>,
+    pub linked_item_slug: Option<String>,
+    pub linked_item_title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogItemDetail {
+    pub item: CatalogItemSummary,
+    pub sub_components: Vec<SubComponentSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FacetBucket {
+    pub value: String,
+    pub label: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogFacets {
+    pub kinds: Vec<FacetBucket>,
+    pub categories: Vec<FacetBucket>,
+    pub modules: Vec<FacetBucket>,
+    pub tags: Vec<FacetBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogListResponse {
+    pub items: Vec<CatalogItemSummary>,
+    pub total: i64,
+    pub facets: CatalogFacets,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateItemRequest {
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default = "default_category")]
+    pub category: String,
+    #[serde(default)]
+    pub audition_style: String,
+    #[serde(default)]
+    pub play_hint: String,
+    #[serde(default = "default_visibility")]
+    pub visibility: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub bundle: ComponentBundle,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateItemRequest {
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    pub category: Option<String>,
+    pub audition_style: Option<String>,
+    pub play_hint: Option<String>,
+    pub visibility: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub bundle: Option<ComponentBundle>,
+}
+
+fn default_category() -> String {
+    "General".to_owned()
+}
+
+fn default_visibility() -> String {
+    "private".to_owned()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserProfile {
+    pub sub: String,
+    pub handle: String,
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarResponse {
+    pub item_id: Uuid,
+    pub starred: bool,
+    pub star_count: i64,
+}

@@ -1,4 +1,4 @@
-import { factory, ports, roots } from "../modules/modules";
+import { ports, roots } from "../modules/modules";
 import { count, beat } from "../sequencing/rhythm";
 import { studioState } from "./state";
 import { confirmLoad } from "../components/loadConfirm";
@@ -23,9 +23,18 @@ export const patterns = [
   "Clear",
 ];
 
+const ARPEGGIO_STEPS: Array<[number, number, number, number]> = [
+  [0, 36, 2, 0.8],
+  [3, 39, 2, 0.8],
+  [6, 43, 2, 0.8],
+  [8, 46, 2, 0.8],
+  [11, 48, 2, 0.8],
+  [14, 43, 2, 0.8],
+];
+
 export function notesFor(i: any) {
   return i === 0
-    ? factory().notes[1].filter((n: any) => n[0] < count(studioState.g))
+    ? ARPEGGIO_STEPS.filter((n) => n[0] < count(studioState.g)).map((n) => [...n])
     : i === 1
       ? [[0, 36, count(studioState.g), 0.9]]
       : i === 5

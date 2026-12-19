@@ -3,7 +3,7 @@ import type { Note } from "../src/engine/model";
 import { Ensemble } from "../src/engine/ensemble";
 import { documentOf, prepare } from "../src/documents/documents";
 import { describe, readDocument } from "../src/documents/recipe";
-import { bloom } from "../src/library/sketch";
+import { bloom } from "./fixtures/presets";
 import { midi, readMidi } from "../src/sequencing/midi";
 import { generate, scales } from "../src/sequencing/music";
 import {

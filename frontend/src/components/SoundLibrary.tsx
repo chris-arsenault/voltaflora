@@ -8,6 +8,7 @@ export interface Options<T extends Sound> {
   items: T[];
   initial?: string;
   onPick?: (item: T) => void;
+  onToggleStar?: (item: T, starred: boolean) => void;
 }
 
 const icons = {
@@ -167,14 +168,19 @@ function selectionHandler<T extends Sound>({
   setStars,
   setCategory,
   onPick,
+  onToggleStar,
 }: Selection<T>) {
   function favorite(item: T) {
     const next = new Set(stars);
     const id = key(item);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
+    const wasFav = Boolean(item.cloudStarred) || next.has(id);
+    const nowFav = !wasFav;
+    if (nowFav) next.add(id);
+    else next.delete(id);
+    if (item.cloudItemId) item.cloudStarred = nowFav;
     localStorage.setItem(starKey, JSON.stringify([...next]));
     setStars(next);
+    onToggleStar?.(item, nowFav);
     if (!filterSounds(items, scope, next, query, category, tag).tags.includes(tag)) setTag("");
   }
   function choose(data: DOMStringMap) {
@@ -200,7 +206,13 @@ function selectionHandler<T extends Sound>({
 
   return select;
 }
-function useBrowser<T extends Sound>({ items, scope, initial = "All", onPick }: Options<T>) {
+function useBrowser<T extends Sound>({
+  items,
+  scope,
+  initial = "All",
+  onPick,
+  onToggleStar,
+}: Options<T>) {
   const sections = [...new Set(items.map((item) => item.group))];
   const [category, setCategory] = useState(sections.includes(initial) ? initial : "All");
   const [tag, setTag] = useState("");
@@ -231,6 +243,7 @@ function useBrowser<T extends Sound>({ items, scope, initial = "All", onPick }: 
     setStars,
     setCategory,
     onPick,
+    onToggleStar,
   });
   const empty = emptyText(category === "Favorites" && !stars.size, items.length);
 
@@ -322,7 +335,7 @@ export function SoundLibrary<T extends Sound>(options: Options<T>) {
                     key={items.indexOf(item)}
                     item={item}
                     index={items.indexOf(item)}
-                    favorite={stars.has(key(item))}
+                    favorite={Boolean(item.cloudStarred) || stars.has(key(item))}
                     playing={item === preview.playing}
                     color={item.color || hues[j % 6]}
                   />

@@ -1,0 +1,217 @@
+import {
+  composeDocument,
+  decomposeDocument,
+  type ComponentBundle,
+} from "../documents/componentGraph";
+import { apiGet, apiSend, CatalogApiError } from "./api";
+import { readAccessToken } from "./auth";
+import type {
+  CatalogItemDetail,
+  CatalogListResponse,
+  CatalogQuery,
+  SaveCatalogInput,
+  StarResponse,
+  UpdateCatalogInput,
+  UserProfile,
+} from "./types";
+
+const bundleCache = new Map<string, ComponentBundle>();
+
+export function clearCatalogBundleCache(): void {
+  bundleCache.clear();
+}
+
+function setCachedBundle(key: string, bundle: ComponentBundle): void {
+  if (bundleCache.size > 64) {
+    const oldest = bundleCache.keys().next().value;
+    if (oldest) bundleCache.delete(oldest);
+  }
+  bundleCache.set(key, bundle);
+}
+
+function setIfPresent(params: URLSearchParams, key: string, value?: string | number): void {
+  if (value === undefined) return;
+  const str = String(value).trim();
+  if (str) params.set(key, str);
+}
+
+function buildQueryString(query: CatalogQuery = {}): string {
+  const params = new URLSearchParams();
+  setIfPresent(params, "q", query.q);
+  if (query.kind && query.kind !== "all") params.set("kind", query.kind);
+  setIfPresent(params, "category", query.category);
+  setIfPresent(params, "tag", query.tag);
+  setIfPresent(params, "bank", query.bank);
+  setIfPresent(params, "author", query.author);
+  setIfPresent(params, "scope", query.scope);
+  setIfPresent(params, "sort", query.sort);
+  setIfPresent(params, "limit", query.limit);
+  setIfPresent(params, "offset", query.offset);
+  for (const mod of query.modules ?? []) {
+    const clean = mod.trim();
+    if (clean) params.append("module", clean);
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export async function fetchCurrentUserProfile(): Promise<UserProfile | null> {
+  const token = await readAccessToken();
+  if (!token) return null;
+  try {
+    const res = await apiGet<{ user: UserProfile }>("/api/me", "required");
+    return res.user;
+  } catch {
+    return null;
+  }
+}
+
+export async function listCatalogItems(query: CatalogQuery = {}): Promise<CatalogListResponse> {
+  const qs = buildQueryString(query);
+  const token = await readAccessToken();
+  if (token) {
+    try {
+      return await apiGet<CatalogListResponse>(`/api/items${qs}`, "required");
+    } catch (err) {
+      if (
+        err instanceof CatalogApiError &&
+        err.status === 401 &&
+        query.scope !== "mine" &&
+        query.scope !== "starred"
+      ) {
+        return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none");
+      }
+      throw err;
+    }
+  }
+  return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none");
+}
+
+export async function getCatalogItemDetail(slugOrId: string): Promise<CatalogItemDetail> {
+  const enc = encodeURIComponent(slugOrId);
+  const token = await readAccessToken();
+  if (token) {
+    try {
+      return await apiGet<CatalogItemDetail>(`/api/items/${enc}`, "required");
+    } catch (err) {
+      if (err instanceof CatalogApiError && err.status === 401) {
+        return apiGet<CatalogItemDetail>(`/api/public/items/${enc}`, "none");
+      }
+      throw err;
+    }
+  }
+  return apiGet<CatalogItemDetail>(`/api/public/items/${enc}`, "none");
+}
+
+export async function fetchCatalogItemBundle(
+  slugOrId: string,
+  expectedSha256?: string
+): Promise<ComponentBundle> {
+  const cacheKey = expectedSha256 ? `item:${slugOrId}:${expectedSha256}` : "";
+  if (cacheKey && bundleCache.has(cacheKey)) {
+    return bundleCache.get(cacheKey)!;
+  }
+  const enc = encodeURIComponent(slugOrId);
+  const token = await readAccessToken();
+  let bundle: ComponentBundle;
+  if (token) {
+    try {
+      bundle = await apiGet<ComponentBundle>(`/api/items/${enc}/bundle`, "required");
+    } catch (err) {
+      if (err instanceof CatalogApiError && err.status === 401) {
+        bundle = await apiGet<ComponentBundle>(`/api/public/items/${enc}/bundle`, "none");
+      } else {
+        throw err;
+      }
+    }
+  } else {
+    bundle = await apiGet<ComponentBundle>(`/api/public/items/${enc}/bundle`, "none");
+  }
+  const resolvedKey = `item:${slugOrId}:${bundle.rootSha256}`;
+  setCachedBundle(resolvedKey, bundle);
+  setCachedBundle(`sha:${bundle.rootSha256}`, bundle);
+  return bundle;
+}
+
+export async function fetchCatalogItemDocument(
+  slugOrId: string,
+  options?: { expectedSha256?: string; titleOverride?: string }
+): Promise<Record<string, unknown>> {
+  const bundle = await fetchCatalogItemBundle(slugOrId, options?.expectedSha256);
+  return composeDocument(bundle, bundle.rootSha256, options?.titleOverride ?? bundle.name);
+}
+
+export async function fetchSubComponentDocument(
+  sha256: string,
+  displayName?: string
+): Promise<Record<string, unknown>> {
+  const cacheKey = `sha:${sha256}`;
+  let bundle = bundleCache.get(cacheKey);
+  if (!bundle) {
+    const enc = encodeURIComponent(sha256);
+    const token = await readAccessToken();
+    if (token) {
+      try {
+        bundle = await apiGet<ComponentBundle>(`/api/components/${enc}/bundle`, "required");
+      } catch (err) {
+        if (err instanceof CatalogApiError && err.status === 401) {
+          bundle = await apiGet<ComponentBundle>(`/api/public/components/${enc}/bundle`, "none");
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      bundle = await apiGet<ComponentBundle>(`/api/public/components/${enc}/bundle`, "none");
+    }
+    setCachedBundle(cacheKey, bundle);
+  }
+  return composeDocument(bundle, sha256, displayName ?? bundle.name);
+}
+
+export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogItemDetail> {
+  const namedDoc = { ...input.doc, name: input.title.trim() || (input.doc.name as string) };
+  const bundle = await decomposeDocument(namedDoc);
+  const created = await apiSend<CatalogItemDetail>("POST", "/api/items", {
+    title: input.title.trim(),
+    summary: input.summary.trim(),
+    category: input.category.trim() || "General",
+    auditionStyle: input.auditionStyle ?? "",
+    playHint: input.playHint ?? "",
+    visibility: input.visibility,
+    tags: input.tags,
+    bundle,
+  });
+  setCachedBundle(`item:${created.item.slug}:${bundle.rootSha256}`, bundle);
+  setCachedBundle(`sha:${bundle.rootSha256}`, bundle);
+  return created;
+}
+
+export async function updateCatalogItem(
+  id: string,
+  input: UpdateCatalogInput
+): Promise<CatalogItemDetail> {
+  const payload: Record<string, unknown> = {};
+  if (input.title !== undefined) payload.title = input.title.trim();
+  if (input.summary !== undefined) payload.summary = input.summary.trim();
+  if (input.category !== undefined) payload.category = input.category.trim() || "General";
+  if (input.auditionStyle !== undefined) payload.auditionStyle = input.auditionStyle;
+  if (input.playHint !== undefined) payload.playHint = input.playHint;
+  if (input.visibility !== undefined) payload.visibility = input.visibility;
+  if (input.tags !== undefined) payload.tags = input.tags;
+  if (input.doc !== undefined) {
+    payload.bundle = await decomposeDocument(input.doc);
+  }
+  return apiSend<CatalogItemDetail>("PUT", `/api/items/${encodeURIComponent(id)}`, payload);
+}
+
+export async function deleteCatalogItem(id: string): Promise<void> {
+  clearCatalogBundleCache();
+  await apiSend<void>("DELETE", `/api/items/${encodeURIComponent(id)}`);
+}
+
+export async function setCatalogItemStar(id: string, starred: boolean): Promise<StarResponse> {
+  return apiSend<StarResponse>(
+    starred ? "PUT" : "DELETE",
+    `/api/items/${encodeURIComponent(id)}/star`
+  );
+}

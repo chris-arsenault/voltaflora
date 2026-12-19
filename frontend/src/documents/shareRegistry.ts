@@ -5,7 +5,15 @@ export const SHARE_MAGIC = 0x56; // 'V'
 export const SHARE_VERSION = 1;
 export const ESCAPE_CODE = 0xff;
 
-export const DOCUMENT_KINDS = ["project", "patch", "kit", "sketch", "notes", "drums"] as const;
+export const DOCUMENT_KINDS = [
+  "project",
+  "patch",
+  "kit",
+  "sketch",
+  "notes",
+  "drums",
+  "fx",
+] as const;
 export type ShareDocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 // Append-only v1 module type table. Never reorder or delete existing entries;
@@ -102,6 +110,8 @@ export const MODULE_TYPES = [
   "voiceselect",
   "voicesum",
   "instout",
+  "fxin",
+  "fxout",
 ] as const;
 
 // Append-only v1 bundled sample bank table.
@@ -255,6 +265,7 @@ function rackHasEmbeddedPcm(rack: Patch | undefined): boolean {
 export function assertNoEmbeddedPcm(doc: Record<string, unknown>): void {
   const racks: Array<Patch | undefined> = [];
   if (doc.patch) racks.push(doc.patch as Patch);
+  if (doc.fx) racks.push(doc.fx as Patch);
   if (doc.alternate) racks.push(doc.alternate as Patch);
   const extraInsts = doc.instruments as Array<{ patch?: Patch; alternate?: Patch }> | undefined;
   for (const entry of extraInsts ?? []) {

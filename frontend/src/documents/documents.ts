@@ -6,6 +6,16 @@ import { ensureKit } from "../library/kit";
 import { sketch } from "../library/sketch";
 import { instrumentAt, syncConsoleChannels } from "../library/multiInstrument";
 import {
+  applyFxDocument,
+  buildFxDocument,
+  type EffectTarget,
+  extractEffectsFromDocument,
+  fxNameOf,
+  sliceFxFromDocument,
+} from "../library/effectRack";
+
+export { extractEffectsFromDocument };
+import {
   applyProjectInstruments,
   applyPureSlotDocument,
   applyRowDocument,
@@ -21,6 +31,7 @@ import { anchorAutomation } from "../sequencing/automation";
 
 export const labels: Record<string, string> = {
   patch: "Patch",
+  fx: "Effect",
   kit: "Kit",
   sketch: "Sequence",
   notes: "Notes",
@@ -69,7 +80,8 @@ const pick = (g: any, keys: any) =>
   Object.fromEntries(keys.filter((k: any) => g[k] !== undefined).map((k: any) => [k, g[k]]));
 const cleanName = (name: string, other: any) =>
   typeof name === "string" && name.trim() ? name.trim().slice(0, 96) : other;
-export function nameOf(g: Session, kind: string) {
+export function nameOf(g: Session, kind: string, fxTarget?: EffectTarget | null) {
+  if (kind === "fx") return fxNameOf(g, fxTarget);
   const seed = g.sketchName || "Untitled sequence";
   return cleanName(
     {
@@ -142,13 +154,15 @@ export function documentOf(
   name?: string,
   alternate: Patch | null = null,
   bank = "A",
-  instrumentIndex = 0
+  instrumentIndex = 0,
+  fxTarget: EffectTarget | null = null
 ) {
   if (kind === "kit" && !g.kit) {
     g = { ...g };
     ensureKit(g);
   }
   if (!Object.hasOwn(labels, kind)) throw Error("Unknown document type");
+  if (kind === "fx") return buildFxDocument(g, name, fxTarget);
   const targetSource = targetForKind(g, kind, instrumentIndex);
   const resolvedName = name ?? nameOf(targetSource, kind);
   const d: Record<string, any> = { voltaflora: 1, kind, name: resolvedName };
@@ -171,6 +185,7 @@ export function documentOf(
 }
 export function partOf(d: any, kind: string, instrumentIndex = 0) {
   if (kind === d.kind) return d;
+  if (kind === "fx") return sliceFxFromDocument(d, instrumentIndex);
   if (kind === "kit" && d.kit) return { voltaflora: 1, kind, name: d.kit.kitName, kit: d.kit };
   if (kind === "patch" && d.kind === "project") {
     const chosen =
@@ -320,7 +335,8 @@ export function prepare(
   alternate: Patch | null = null,
   bank = "A",
   padIndex: number | null = null,
-  instrumentIndex: number | null = null
+  instrumentIndex: number | null = null,
+  fxTarget: EffectTarget | null = null
 ) {
   const d = structuredClone(input),
     k = d.kind;
@@ -334,6 +350,7 @@ export function prepare(
   if (k === "project" && d.bank !== undefined && !["A", "B"].includes(d.bank))
     throw Error("Invalid active bank");
   const g = k === "project" ? { notes: [[], []], volume: d.volume } : structuredClone(current);
+  if (k === "fx") return applyFxDocument(g, d, bank, alternate, fxTarget, preflight);
   // A pad load must validate against that pad in its kit, never against Main.
   if (padIndex !== null) {
     if (k !== "patch" || !Number.isInteger(padIndex) || !g.kit?.pads?.[padIndex])

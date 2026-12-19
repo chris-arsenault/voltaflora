@@ -261,9 +261,6 @@
     },
     "sonarjs/no-nested-assignment": {
       "count": 7
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 1
     }
   },
   "src/documents/validation.ts": {
@@ -613,7 +610,7 @@
   },
   "src/editor/scratchpad.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 7
     },
     "complexity": {
       "count": 1
@@ -704,7 +701,7 @@
   },
   "src/engine/ensemble.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 53
+      "count": 52
     },
     "complexity": {
       "count": 7
@@ -713,15 +710,12 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 4
+      "count": 3
     },
     "sonarjs/cognitive-complexity": {
       "count": 4
     },
     "sonarjs/no-nested-conditional": {
-      "count": 1
-    },
-    "sonarjs/unused-import": {
       "count": 1
     }
   },
@@ -821,11 +815,6 @@
       "count": 4
     }
   },
-  "src/library/instruments.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 16
-    }
-  },
   "src/library/kit.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -835,24 +824,7 @@
     }
   },
   "src/library/listen.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    },
-    "complexity": {
-      "count": 2
-    },
     "sonarjs/no-inverted-boolean-check": {
-      "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 2
-    }
-  },
-  "src/library/rackStudies.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 35
-    },
-    "max-lines": {
       "count": 1
     }
   },
@@ -934,7 +906,7 @@
   },
   "src/modules/modules.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 10
+      "count": 8
     },
     "complexity": {
       "count": 1
@@ -1280,7 +1252,7 @@
   },
   "src/views/fileDesk.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 39
+      "count": 37
     },
     "complexity": {
       "count": 3
@@ -1289,13 +1261,10 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/cognitive-complexity": {
       "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 3
     }
   },
   "src/views/mappingUi.ts": {
@@ -1528,7 +1497,7 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/cognitive-complexity": {
       "count": 1

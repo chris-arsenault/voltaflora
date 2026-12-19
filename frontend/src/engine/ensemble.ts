@@ -8,11 +8,11 @@ import { polyPort } from "./voices";
 import { Events } from "./events";
 import { gateLength } from "./expression";
 import { stereo } from "./returns";
-import { q, combineTies, duration, drumEvents } from "../sequencing/music";
+import { q, combineTies, drumEvents } from "../sequencing/music";
 import { Engine } from "./engine";
 import { compile } from "./plan";
 import { resolve } from "./voices";
-import { types, make, ports, order, validate } from "../modules/modules";
+import { types, ports, order, validate } from "../modules/modules";
 import { count, upgrade, seconds, drumSample } from "../sequencing/rhythm";
 import {
   canSkipPadTrack,
@@ -62,129 +62,6 @@ export function project(g: Session) {
   g.layers ??= [];
   for (const t of g.layers) prepareTrack(t);
   return g;
-}
-export function preset(kind = "mycelium"): Session {
-  if (kind === "confluence") {
-    const g = preset("complex");
-    g.name = "Confluence";
-    g.settings.voices = 3;
-    g.nodes = [
-      "complex",
-      "mseg",
-      "filter",
-      "vca",
-      "voicesum",
-      "lfo",
-      "voicereduce",
-      "fold",
-      "delay",
-      "out",
-    ].map((t) => make(t));
-    g.nodes[0].local = { count: 3, cents: 9 };
-    g.nodes[5].sync = true;
-    g.nodes[5].division = 2;
-    g.nodes[6].method = 1;
-    g.wires = [
-      ["note.Pitch", "complex.Pitch"],
-      ["note.Gate", "mseg.Gate"],
-      ["complex.Out", "filter.In"],
-      ["filter.Out", "vca.In"],
-      ["mseg.Env", "vca.CV"],
-      ["vca.Out", "voicesum.In"],
-      ["note.Velocity", "voicereduce.In"],
-      ["voicesum.Out", "fold.In"],
-      ["fold.Out", "delay.In"],
-      ["delay.Out", "out.In"],
-    ];
-    g.mods = [
-      { src: "lfo.Out", dest: "filter.Cutoff", depth: 0.14, curve: 1 },
-      { src: "note.Pitch", dest: "filter.Cutoff", depth: 0.24, curve: 1, center: 43, span: 24 },
-      { src: "voicereduce.Out", dest: "fold.Drive", depth: 0.28, curve: 1 },
-    ];
-    g.send = 0;
-    return g;
-  }
-  if (kind === "prism") {
-    const g = preset("complex");
-    g.name = "Prism";
-    g.wires = g.wires.filter(([s]) => s !== "note.Pitch");
-    g.mods = g.mods.filter((m: Mapping) => m.src !== "note.Velocity" && m.dest !== "filter.Cutoff");
-    g.mods.push({
-      src: "note.Pitch",
-      dest: "filter.Cutoff",
-      center: 43,
-      span: 18,
-      depth: 0.56,
-      curve: 1,
-    });
-    return g;
-  }
-  const g: any = {
-    track: "main",
-    label: kind === "complex" ? "Duplex" : "Mycelium",
-    name: kind === "complex" ? "Glasshouse" : "Root Choir",
-    bpm: 104,
-    volume: 0.64,
-    meter: [4, 4],
-    drums: [0, 0, 0],
-    clip: true,
-    generator: {},
-    groups: [],
-    lanes: [[], []],
-    nodes: [kind, "mseg", "filter", "lfo", "macro", "vca", "out"].map((k) => make(k)),
-    wires: [
-      ["note.Pitch", kind + ".Pitch"],
-      ["note.Gate", "mseg.Gate"],
-      [kind + ".Out", "filter.In"],
-      ["filter.Out", "vca.In"],
-      ["mseg.Env", "vca.CV"],
-      ["vca.Out", "out.In"],
-      ["mseg.Env", "filter.CV"],
-    ],
-    mods: [
-      { src: "lfo.Out", dest: "filter.Cutoff", depth: 0.26, curve: 1, via: "macro.B" },
-      {
-        src: "macro.A",
-        dest: kind + (kind === "complex" ? ".Index" : ".Couple"),
-        depth: 0.62,
-        curve: 1,
-      },
-      {
-        src: "note.Velocity",
-        dest: kind + (kind === "complex" ? ".Fold" : ".Focus"),
-        depth: 0.48,
-        curve: 1,
-      },
-      { src: "macro.C", dest: "filter.Res", depth: 0.23, curve: 1 },
-      { src: "macro.D", dest: "mseg.Time", depth: 0.14, curve: 1 },
-    ],
-    settings: { ...defaults, voices: 4 },
-    level: 0.86,
-    send: 0.72,
-    notes: [
-      [
-        [0, 36, 7, 0.68],
-        [0, 43, 7, 0.53],
-        [0, 51, 7, 0.79],
-        [8, 34, 4, 0.82],
-        [8, 41, 4, 0.6],
-        [8, 50, 4, 0.62],
-        [12, 39, 3, 0.7],
-        [12, 46, 3, 0.62],
-        [12, 55, 3, 0.92],
-      ],
-      [
-        [0, 36, 7, 0.8],
-        [0, 43, 7, 0.65],
-        [8, 48, 3, 0.6],
-        [12, 51, 3, 0.83],
-      ],
-    ],
-  };
-  g.nodes[3].sync = true;
-  g.nodes[3].division = 2;
-  g.nodes[4].names = ["Bind", "Sway", "Bite", "Decay"];
-  return project(g);
 }
 
 // Assign a repeating phrase before entering the render loop. Adjacent slurs get

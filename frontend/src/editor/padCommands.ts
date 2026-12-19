@@ -8,6 +8,7 @@ import { paint } from "./animation";
 import { $, pad, toast } from "./dom";
 import { draw } from "./draw";
 import { confirmLoad } from "../components/loadConfirm";
+import { parseEffectTarget } from "../library/effectRack";
 import { hasLocalMix } from "../library/sketch";
 import {
   addInstrument,
@@ -24,6 +25,10 @@ function handleLoadMain() {
 
 function handleLoadPad({ index }: Command) {
   fileDesk("open", "patch", index, true);
+}
+
+function handleLoadFx({ key }: Command) {
+  fileDesk("open", "fx", null, false, parseEffectTarget(key || "A"));
 }
 
 function handleMainRack() {
@@ -171,6 +176,7 @@ function handlePastePad() {
 export const padCommands = {
   loadMain: handleLoadMain,
   loadPad: handleLoadPad,
+  loadFx: handleLoadFx,
   mainRack: handleMainRack,
   instRack: handleInstRack,
   addInst: handleAddInst,

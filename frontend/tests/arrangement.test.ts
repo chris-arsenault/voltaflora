@@ -23,7 +23,7 @@ test("audio budget calculation and missing timer fallback", async () => {
 });
 
 test("independent pattern clearing, loop trimming, bar removal, reusable banks and local project recovery", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { ensureKit } = await import("../src/library/kit");
   const { placePattern, removeBar } = await import("../src/views/patternStrip");
   const { recovery, scratchKey } = await import("../src/documents/recovery");
@@ -110,7 +110,7 @@ test("compact module descriptions and conditional voice options", async () => {
 });
 
 test("bar isolation, phase, drum repeats, switching and range restoration", async () => {
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { ensureKit } = await import("../src/library/kit");
   const { sequence, resetSequence, playbackSequence, placePattern } =
     await import("../src/views/patternStrip");
@@ -162,16 +162,9 @@ test("bar isolation, phase, drum repeats, switching and range restoration", asyn
 });
 
 test("rack insertion and removal, ambiguous paths, legacy send routing, local mixers and ribbon membership", async () => {
-  const {
-    bloom,
-    normalSend,
-    insertEffect,
-    bridgeEffect,
-    hasLocalMix,
-    addChannel,
-    boundary,
-    verify,
-  } = await import("../src/library/sketch");
+  const { normalSend, insertEffect, bridgeEffect, hasLocalMix, addChannel, boundary, verify } =
+    await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { padPatch } = await import("../src/library/kit");
   const { make } = await import("../src/modules/modules");
   const { ribbons } = await import("../src/editor/cables");
@@ -225,7 +218,8 @@ test("rack insertion and removal, ambiguous paths, legacy send routing, local mi
 
 test("inline terminal placement, reordering, patch round trip and Sequence navigation", async () => {
   const { rackOrder, reorder } = await import("../src/editor/rackLayout");
-  const { bloom, boundary, strips } = await import("../src/library/sketch");
+  const { boundary, strips } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { make } = await import("../src/modules/modules");
   const { describe, readDocument } = await import("../src/documents/recipe");
   const { pianoNav } = await import("../src/views/pianoRoll");

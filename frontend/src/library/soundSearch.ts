@@ -1,5 +1,11 @@
 import type { Patch } from "../engine/model";
 
+export interface SoundPreviewPayload {
+  patch?: Patch;
+  doc?: Record<string, unknown>;
+  style?: string;
+}
+
 export interface Sound {
   group: string;
   name: string;
@@ -10,7 +16,9 @@ export interface Sound {
   color?: string;
   action?: string;
   meta?: string;
-  preview?: (() => { patch: Patch; style?: string }) | null;
+  cloudItemId?: string;
+  cloudStarred?: boolean;
+  preview?: (() => SoundPreviewPayload | Promise<SoundPreviewPayload>) | null;
 }
 
 const clean = (s: string) =>
@@ -38,7 +46,9 @@ export function filterSounds<T extends Sound>(
   });
   function group(name: string) {
     if (name === "All") return matches;
-    if (name === "Favorites") return matches.filter((item) => stars.has(key(item)));
+    if (name === "Favorites") {
+      return matches.filter((item) => Boolean(item.cloudStarred) || stars.has(key(item)));
+    }
     return matches.filter((item) => item.group === name);
   }
   const selected = group(category);

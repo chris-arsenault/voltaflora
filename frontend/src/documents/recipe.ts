@@ -2,6 +2,13 @@ import type { Session, Patch } from "../engine/model";
 import { defaults as voiceDefaults } from "../engine/ensemble";
 import { make } from "../modules/modules";
 import { ensureKit } from "../library/kit";
+import {
+  defaultEffectTarget,
+  type EffectTarget,
+  emptyEffectRack,
+  extractEffectRack,
+  isPureEffectRack,
+} from "../library/effectRack";
 import { addInstrument, instrumentAt, instrumentCount } from "../library/multiInstrument";
 import { patchOf, parseJSON, documentOf, blankRack, decodeJSON, labels, nameOf } from "./documents";
 import { writeRack, rackReader, literal, number } from "./rackText";
@@ -41,14 +48,45 @@ function writeExtraProjectInstruments(lines: string[], g: Session): void {
   });
 }
 
+function describeFxRecipe(
+  g: Session,
+  name: string | undefined,
+  fxTarget: EffectTarget | null
+): string {
+  const resolvedName = name ?? nameOf(g, "fx", fxTarget);
+  const fxGraph = isPureEffectRack(g)
+    ? g
+    : extractEffectRack(g, fxTarget ?? defaultEffectTarget(g), resolvedName);
+  fxGraph.name = fxGraph.label = resolvedName;
+  return (
+    ["Voltaflora fx 1 " + JSON.stringify(resolvedName), ...writeRack(fxGraph, false)].join("\n") +
+    "\n"
+  );
+}
+
+function writeKitRecipeLines(lines: string[], g: Session, kind: string): void {
+  if (!g.kit || (kind !== "kit" && kind !== "project")) return;
+  if (kind === "project") lines.push("", "Kit " + JSON.stringify(g.kit.kitName));
+  g.kit.pads.forEach(({ patch, level, pan, gate, choke }: any, i: number) =>
+    lines.push(
+      "",
+      "Pad " + (i + 1) + " " + JSON.stringify({ name: patch.name, level, pan, gate, choke }),
+      ...writeRack(patch, true)
+    )
+  );
+  lines.push("", "Kit bus " + JSON.stringify(g.kit.bus.name), ...writeRack(g.kit.bus, true));
+}
+
 export function describe(
   g: Session,
   kind: string,
   name?: string,
   alternate: Patch | null = null,
   bank = "A",
-  instrumentIndex = 0
+  instrumentIndex = 0,
+  fxTarget: EffectTarget | null = null
 ) {
+  if (kind === "fx") return describeFxRecipe(g, name, fxTarget);
   if (kind === "kit" && !g.kit) {
     g = { ...g };
     ensureKit(g);
@@ -73,18 +111,27 @@ export function describe(
     lines.push("", "Sketch " + JSON.stringify(nameOf(g, "sketch")), ...writeMusic(g, kind));
   } else if (kind === "patch") lines.push(...writeRack(targetSource, !!alternate));
   else if (kind !== "kit") lines.push(...writeMusic(targetSource, kind));
-  if (g.kit && (kind === "kit" || kind === "project")) {
-    if (kind === "project") lines.push("", "Kit " + JSON.stringify(g.kit.kitName));
-    g.kit.pads.forEach(({ patch, level, pan, gate, choke }: any, i: number) =>
-      lines.push(
-        "",
-        "Pad " + (i + 1) + " " + JSON.stringify({ name: patch.name, level, pan, gate, choke }),
-        ...writeRack(patch, true)
-      )
-    );
-    lines.push("", "Kit bus " + JSON.stringify(g.kit.bus.name), ...writeRack(g.kit.bus, true));
-  }
+  writeKitRecipeLines(lines, g, kind);
   return lines.join("\n") + "\n";
+}
+function initDocumentTarget(
+  kind: string,
+  name: string
+): {
+  g: Session;
+  part: string;
+  readRack?: (line: string) => boolean;
+  music?: ReturnType<typeof musicReader>;
+} {
+  const g = blankRack(name);
+  if (kind === "fx") Object.assign(g, emptyEffectRack(name));
+  if (kind === "patch" || kind === "fx") return { g, part: "patch", readRack: rackReader(g) };
+  if (kind === "kit") {
+    g.kit = { kitName: name, pads: [] };
+    return { g, part: "music" };
+  }
+  const part = kind === "project" ? "project" : "music";
+  return { g, part, music: musicReader(g, kind) };
 }
 // The example files are Markdown. Each carries its document in one fenced block.
 export function fencedDocument(markdown: string) {
@@ -165,11 +212,7 @@ export function readDocument(text: string) {
         name = literal(m[2]);
         if (typeof name !== "string" || !name.trim() || name.length > 96)
           throw Error("Use a name with 1–96 characters");
-        g = blankRack(name);
-        if (kind === "patch") readRack = rackReader(g);
-        if (kind === "kit") g.kit = { kitName: name, pads: [] };
-        else if (kind !== "patch") music = musicReader(g, kind);
-        part = kind === "project" ? "project" : kind === "patch" ? "patch" : "music";
+        ({ g, part, readRack, music } = initDocumentTarget(kind, name));
         continue;
       }
       if (kind === "project" && hasSketch && !g.kit && (m = /^Kit (".+")$/i.exec(line))) {

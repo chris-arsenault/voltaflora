@@ -11,6 +11,9 @@ importers:
       driver.js:
         specifier: 1.11.0
         version: 1.11.0
+      oidc-client-ts:
+        specifier: ^3.5.0
+        version: 3.5.0
       olos:
         specifier: git+https://github.com/chris-arsenault/olos.git#main
         version: https://codeload.github.com/chris-arsenault/olos/tar.gz/0b67b0170cd5c97525324c5c44f40a655b22d627(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1))
@@ -1588,6 +1591,10 @@ packages:
     resolution: {integrity: sha512-ZZow9HBI5O6EPgSJLUb8n2NKgmVWTwCvHGwFuJlMjvLFqlGG6pjirPhtdsseaLZjSibD8eegzmYpUZwoIlj2cQ==}
     engines: {node: '>=4.0'}
 
+  jwt-decode@4.0.0:
+    resolution: {integrity: sha512-+KJGIyHgkGuIq3IEBNftfhW/LfWhXUIY6OmyVWjliu5KH1y0fw7VQ8YndE2O4qZdMSd9SqbnC8GOcZEy0Om7sA==}
+    engines: {node: '>=18'}
+
   keyv@4.5.4:
     resolution: {integrity: sha512-oxVHkHR/EJf2CNXnWxRLW6mg7JyCCUcG0DtEGmL2ctUo1PNTin1PUil+r/+4r5MpVgC/fn1kjsx7mjSujKqIpw==}
 
@@ -1687,6 +1694,10 @@ packages:
   obug@2.2.1:
     resolution: {integrity: sha512-XrsrhT5sybtKI6wakr2SPOlGZWWYbUXZ7a0jT8/QOeAPau+1X/bSegNe5YR75oJmEZQbKningirmGOEJCIk61Q==}
     engines: {node: '>=12.20.0'}
+
+  oidc-client-ts@3.5.0:
+    resolution: {integrity: sha512-l2q8l9CTCTOlbX+AnK4p3M+4CEpKpyQhle6blQkdFhm0IsBqsxm15bYaSa11G7pWdsYr6epdsRZxJpCyCRbT8A==}
+    engines: {node: '>=18'}
 
   olos@https://codeload.github.com/chris-arsenault/olos/tar.gz/0b67b0170cd5c97525324c5c44f40a655b22d627:
     resolution: {tarball: https://codeload.github.com/chris-arsenault/olos/tar.gz/0b67b0170cd5c97525324c5c44f40a655b22d627}
@@ -3684,6 +3695,8 @@ snapshots:
       object.assign: 4.1.7
       object.values: 1.2.1
 
+  jwt-decode@4.0.0: {}
+
   keyv@4.5.4:
     dependencies:
       json-buffer: 3.0.1
@@ -3790,6 +3803,10 @@ snapshots:
       es-object-atoms: 1.1.2
 
   obug@2.2.1: {}
+
+  oidc-client-ts@3.5.0:
+    dependencies:
+      jwt-decode: 4.0.0
 
   olos@https://codeload.github.com/chris-arsenault/olos/tar.gz/0b67b0170cd5c97525324c5c44f40a655b22d627(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1)):
     dependencies:

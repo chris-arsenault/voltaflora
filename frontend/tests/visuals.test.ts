@@ -6,7 +6,7 @@ import { Rack } from "./workletHarness";
 
 test("sample-for-sample agreement between monitored and unmonitored Daybreak playback", async () => {
   // Exercise the actual worklet message path in 128-frame render blocks.
-  const { bloom } = await import("../src/library/sketch");
+  const { bloom } = await import("./fixtures/presets");
   const { ensureKit } = await import("../src/library/kit");
   const { seconds } = await import("../src/sequencing/rhythm");
   const { actual } = await import("../src/modules/modules");

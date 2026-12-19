@@ -35,7 +35,8 @@ async function load(key: string, work?: RackConnection) {
       pending.set(
         key,
         (async () => {
-          const response = await fetch("./audio/" + key + "-1.mp3", { cache: "force-cache" });
+          const base = import.meta.env.BASE_URL || "/";
+          const response = await fetch(base + "audio/" + key + "-1.mp3", { cache: "force-cache" });
           if (!response.ok) throw Error("Could not load " + banks[key].name);
           const rate = banks[key].group === "Keys" ? 32000 : 44100;
           const audio = await new OfflineAudioContext(2, 1, rate).decodeAudioData(

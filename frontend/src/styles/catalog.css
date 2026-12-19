@@ -1,0 +1,161 @@
+/* Header Marketplace link & Cognito account controls */
+.headerCatalogNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+a.marketNavLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #b8ebd5;
+  text-decoration: none;
+  border: 1px solid rgba(137, 223, 191, 0.25);
+  background: rgba(137, 223, 191, 0.07);
+  white-space: nowrap;
+}
+
+a.marketNavLink:hover {
+  background: rgba(137, 223, 191, 0.16);
+  border-color: rgba(137, 223, 191, 0.45);
+  color: #e6fff3;
+}
+
+.authChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.authHandle {
+  font-size: 11.5px;
+  color: #9ec4b4;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Cloud catalog save & management inside fileDesk */
+dialog.fileDesk {
+  overflow-y: auto;
+  max-height: 92dvh;
+}
+
+.cloudSaveCard {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(137, 223, 191, 0.22);
+  background: rgba(16, 22, 21, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cloudSaveHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cloudSaveHead strong {
+  font-size: 12.5px;
+  color: #d6f5e7;
+}
+
+.cloudSaveGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.cloudSaveGrid label,
+.cloudSummaryField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #9db0a8;
+}
+
+.cloudSaveGrid input,
+.cloudSaveGrid select,
+.cloudSummaryField input {
+  background: #0e1212;
+  color: #ecf4f0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.cloudOwnedList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.cloudOwnedRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 12px;
+}
+
+.cloudOwnedMeta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cloudOwnedMeta b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloudVisBadge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #b5c5be;
+}
+
+.cloudVisBadge.public {
+  background: rgba(137, 223, 191, 0.16);
+  color: #99edc8;
+}
+
+.cloudOwnedActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .cloudSaveGrid {
+    grid-template-columns: 1fr;
+  }
+}

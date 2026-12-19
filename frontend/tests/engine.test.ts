@@ -1,9 +1,9 @@
-import type { ModuleNode } from "../src/engine/model";
+import type { DrumRow, ModuleNode } from "../src/engine/model";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { factory, make, types, validate, order } from "../src/modules/modules";
+import { make, ports, types, validate, order } from "../src/modules/modules";
+import { factory, pollen, preset } from "./fixtures/presets";
 import { Engine, laneValue } from "../src/engine/engine";
-import { pollen, ports } from "../src/modules/modules";
 import { response, register } from "../src/engine/bindings";
 import { Performance } from "../src/engine/expression";
 import {
@@ -164,7 +164,7 @@ test("validate and render patches, expression sources, clock, drums and scratchp
   assert.equal(rack.engine.parts[0].stacks[0].states, state);
   console.log("Passed worklet messaging, expression observations and scratchpad resume.");
 
-  const rhythm = upgrade({ ...factory(), bpm: 120, drums: [32769, 0, 0] });
+  const rhythm = upgrade({ ...factory(), bpm: 120, drums: [32769, 0, 0] as unknown as DrumRow[] });
   assert.deepEqual(rhythm.drums[0].hits, [0, 90]);
   for (const [meter, steps, duration] of [
     [[4, 4], 16, 2],
@@ -199,7 +199,7 @@ test("validate and render patches, expression sources, clock, drums and scratchp
     lanes: [[], []],
     bpm: 120,
     meter: [7, 8],
-    drums: [0, 0, 0],
+    drums: [0, 0, 0] as unknown as DrumRow[],
   });
   drums.drums[0] = { hits: [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80], sound: 7, division: "1/8T" };
   const seq = new Engine(48000);
@@ -229,7 +229,7 @@ test("validate and render patches, expression sources, clock, drums and scratchp
 });
 
 test("v4 allocation, scratch automation isolation, rack switching, network, unison and mutation tests", async () => {
-  const { Ensemble, preset, allocate } = await import("../src/engine/ensemble");
+  const { Ensemble, allocate } = await import("../src/engine/ensemble");
   const { randomize } = await import("../src/views/studio");
   const song = preset(),
     cfg = { ...song.settings, voices: 2 };
@@ -306,7 +306,8 @@ test("v4 allocation, scratch automation isolation, rack switching, network, unis
 });
 
 test("fixed oscillator chord with three cutoff values, explicit gate and reset, and legacy routing migration", async () => {
-  const { Ensemble, preset } = await import("../src/engine/ensemble");
+  const { Ensemble } = await import("../src/engine/ensemble");
+  const { preset } = await import("./fixtures/presets");
   const { migrateRoutes } = await import("../src/documents/migration");
   const patch = preset("prism");
   const sample = (g: any, mode = 0, length = 128) => {
@@ -337,10 +338,10 @@ test("fixed oscillator chord with three cutoff values, explicit gate and reset, 
   assert(sample(patch, 0, 48)[0].signals["mseg.Env"].v > 0);
   const legacy = factory();
   legacy.clip = true;
-  const env = legacy.nodes.find((n: ModuleNode) => n.t === "env");
+  const env = legacy.nodes.find((n: ModuleNode) => n.t === "env")!;
   delete env.p.Gain;
   env.follow = env.velocityGain = true;
-  legacy.nodes.find((n: ModuleNode) => n.t === "osc").follow = true;
+  legacy.nodes.find((n: ModuleNode) => n.t === "osc")!.follow = true;
   legacy.nodes.push({ ...make("lfo"), retrigger: true });
   legacy.wires = legacy.wires.filter(([src]: any) => !src.startsWith("note."));
   legacy.wires.push(

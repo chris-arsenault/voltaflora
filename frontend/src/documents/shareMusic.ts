@@ -234,7 +234,7 @@ export function readDrumsPiece(r: ByteReader): Record<string, unknown> {
   return out;
 }
 
-function writeStandaloneLanes(w: ByteWriter, lanes: Lane[]): void {
+export function writeStandaloneLanes(w: ByteWriter, lanes: Lane[]): void {
   w.varint(lanes.length);
   for (const l of lanes) {
     w.str(l.dest);
@@ -246,7 +246,7 @@ function writeStandaloneLanes(w: ByteWriter, lanes: Lane[]): void {
   }
 }
 
-function readStandaloneLanes(r: ByteReader): Lane[] {
+export function readStandaloneLanes(r: ByteReader): Lane[] {
   const count = r.varint();
   if (count > 128) throw Error("Too many stored loop lanes");
   const out: Lane[] = [];
@@ -265,7 +265,10 @@ function readStandaloneLanes(r: ByteReader): Lane[] {
   return out;
 }
 
-function writeStoredLoops(w: ByteWriter, loops: Array<{ notes: Note[]; lanes: Lane[] }>): void {
+export function writeStoredLoops(
+  w: ByteWriter,
+  loops: Array<{ notes: Note[]; lanes: Lane[] }>
+): void {
   w.varint(loops.length);
   for (const item of loops) {
     writeNoteList(w, item.notes);
@@ -273,7 +276,7 @@ function writeStoredLoops(w: ByteWriter, loops: Array<{ notes: Note[]; lanes: La
   }
 }
 
-function readStoredLoops(r: ByteReader): Array<{ notes: Note[]; lanes: Lane[] }> {
+export function readStoredLoops(r: ByteReader): Array<{ notes: Note[]; lanes: Lane[] }> {
   const count = r.varint();
   if (count > 64) throw Error("Too many stored scratchpad loops");
   const loops: Array<{ notes: Note[]; lanes: Lane[] }> = [];

@@ -1,0 +1,800 @@
+use crate::auth::{UserClaims, derive_base_handle};
+use crate::codec::{InspectedComponent, inspect_and_validate_bundle, parse_sha256_hex};
+use crate::error::{Error, Result};
+use crate::models::{
+    CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CatalogListResponse, ComponentBundle,
+    ComponentRecord, ComponentRef, CreateItemRequest, StarResponse, UpdateItemRequest, UserProfile,
+};
+use crate::registry::registry;
+use crate::store_query::{query_catalog_list, query_single_item_summary, query_sub_components};
+use crate::stream::encode_base64url;
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use std::collections::HashMap;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct CatalogStore {
+    pub pool: PgPool,
+}
+
+impl CatalogStore {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn upsert_user(&self, claims: &UserClaims) -> Result<UserProfile> {
+        if let Some(existing) =
+            sqlx::query("SELECT sub, handle, display_name FROM users WHERE sub = $1")
+                .bind(&claims.sub)
+                .fetch_optional(&self.pool)
+                .await?
+        {
+            return Ok(UserProfile {
+                sub: existing.get("sub"),
+                handle: existing.get("handle"),
+                display_name: existing.get("display_name"),
+            });
+        }
+
+        let base = derive_base_handle(claims);
+        let display = claims
+            .username
+            .as_deref()
+            .unwrap_or(&base)
+            .chars()
+            .take(64)
+            .collect::<String>();
+
+        for suffix in 0..25u32 {
+            let candidate = if suffix == 0 {
+                base.clone()
+            } else {
+                format!("{base}-{}", suffix + 1)
+            };
+            let res = sqlx::query(
+                "INSERT INTO users (sub, handle, display_name)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (sub) DO UPDATE SET updated_at = now()
+                 RETURNING sub, handle, display_name",
+            )
+            .bind(&claims.sub)
+            .bind(&candidate)
+            .bind(&display)
+            .fetch_one(&self.pool)
+            .await;
+
+            match res {
+                Ok(row) => {
+                    return Ok(UserProfile {
+                        sub: row.get("sub"),
+                        handle: row.get("handle"),
+                        display_name: row.get("display_name"),
+                    });
+                }
+                Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => continue,
+                Err(other) => return Err(Error::Database(other)),
+            }
+        }
+        Err(Error::Conflict(
+            "unable to allocate unique user handle".into(),
+        ))
+    }
+
+    pub async fn list_items(
+        &self,
+        query: &CatalogListQuery,
+        viewer_sub: Option<&str>,
+    ) -> Result<CatalogListResponse> {
+        query_catalog_list(&self.pool, query, viewer_sub).await
+    }
+
+    pub async fn get_item_detail(
+        &self,
+        slug_or_id: &str,
+        viewer_sub: Option<&str>,
+    ) -> Result<CatalogItemDetail> {
+        let (item, root_bytes) =
+            query_single_item_summary(&self.pool, slug_or_id, viewer_sub).await?;
+        let sub_components = query_sub_components(&self.pool, &root_bytes).await?;
+        Ok(CatalogItemDetail {
+            item,
+            sub_components,
+        })
+    }
+
+    pub async fn get_item_bundle(
+        &self,
+        slug_or_id: &str,
+        viewer_sub: Option<&str>,
+    ) -> Result<ComponentBundle> {
+        let (item, root_bytes) =
+            query_single_item_summary(&self.pool, slug_or_id, viewer_sub).await?;
+        self.assemble_bundle(&root_bytes, &item.title).await
+    }
+
+    pub async fn get_component_bundle(
+        &self,
+        sha256_hex: &str,
+        viewer_sub: Option<&str>,
+    ) -> Result<ComponentBundle> {
+        let sha_bytes = parse_sha256_hex(sha256_hex)?;
+        let accessible: bool = sqlx::query_scalar(
+            "WITH RECURSIVE ancestors(sha256, depth) AS (
+                SELECT $1::bytea, 0
+                UNION ALL
+                SELECT r.parent_sha256, a.depth + 1
+                FROM component_refs r
+                JOIN ancestors a ON a.sha256 = r.child_sha256
+                WHERE a.depth < 16
+            )
+            SELECT EXISTS (
+                SELECT 1
+                FROM catalog_items ci
+                JOIN ancestors a ON a.sha256 = ci.root_sha256
+                WHERE ci.visibility = 'public' OR ($2::text IS NOT NULL AND ci.owner_sub = $2)
+            )",
+        )
+        .bind(&sha_bytes[..])
+        .bind(viewer_sub)
+        .fetch_one(&self.pool)
+        .await?;
+
+        if !accessible {
+            return Err(Error::NotFound(format!(
+                "component not found: {sha256_hex}"
+            )));
+        }
+        let title: Option<String> = sqlx::query_scalar(
+            "SELECT title FROM catalog_items
+             WHERE root_sha256 = $1 AND (visibility = 'public' OR ($2::text IS NOT NULL AND owner_sub = $2))
+             ORDER BY is_official DESC, created_at ASC LIMIT 1",
+        )
+        .bind(&sha_bytes[..])
+        .bind(viewer_sub)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let name = title.unwrap_or_else(|| format!("Component {}", &sha256_hex[..8]));
+        self.assemble_bundle(&sha_bytes, &name).await
+    }
+
+    async fn assemble_bundle(&self, root_bytes: &[u8], name: &str) -> Result<ComponentBundle> {
+        let rows = sqlx::query(
+            "WITH RECURSIVE dag(sha256, depth) AS (
+                SELECT $1::bytea, 0
+                UNION ALL
+                SELECT r.child_sha256, d.depth + 1
+                FROM component_refs r
+                JOIN dag d ON d.sha256 = r.parent_sha256
+                WHERE d.depth < 16
+            ),
+            distinct_nodes AS (
+                SELECT sha256, MAX(depth) AS max_depth
+                FROM dag
+                GROUP BY sha256
+            )
+            SELECT c.sha256, c.kind_code, c.own_bytes, c.raw_size
+            FROM distinct_nodes dn
+            JOIN components c ON c.sha256 = dn.sha256
+            ORDER BY dn.max_depth DESC, c.sha256 ASC",
+        )
+        .bind(root_bytes)
+        .fetch_all(&self.pool)
+        .await?;
+
+        if rows.is_empty() {
+            return Err(Error::NotFound("root component not found".into()));
+        }
+
+        let shas: Vec<Vec<u8>> = rows.iter().map(|r| r.get::<Vec<u8>, _>("sha256")).collect();
+        let ref_rows = sqlx::query(
+            "SELECT parent_sha256, role, slot, child_sha256
+             FROM component_refs
+             WHERE parent_sha256 = ANY($1)
+             ORDER BY slot ASC",
+        )
+        .bind(&shas)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut refs_by_parent: HashMap<Vec<u8>, Vec<ComponentRef>> = HashMap::new();
+        for rr in ref_rows {
+            let parent: Vec<u8> = rr.get("parent_sha256");
+            let child: Vec<u8> = rr.get("child_sha256");
+            let slot_i16: i16 = rr.get("slot");
+            refs_by_parent
+                .entry(parent)
+                .or_default()
+                .push(ComponentRef {
+                    role: rr.get("role"),
+                    slot: u8::try_from(slot_i16).unwrap_or(0),
+                    child_sha256: hex::encode(child),
+                });
+        }
+
+        let reg = registry();
+        let components = rows
+            .into_iter()
+            .map(|row| {
+                let sha: Vec<u8> = row.get("sha256");
+                let kc: i16 = row.get("kind_code");
+                let own_bytes: Vec<u8> = row.get("own_bytes");
+                let raw_size_i32: i32 = row.get("raw_size");
+                let mut refs = refs_by_parent.remove(&sha).unwrap_or_default();
+                refs.sort_by_key(|r| (reg.role_index(&r.role).unwrap_or(255), r.slot));
+                ComponentRecord {
+                    sha256: hex::encode(sha),
+                    kind: reg.kind_slug(kc).unwrap_or("patch").to_owned(),
+                    own_bytes_b64: encode_base64url(&own_bytes),
+                    raw_size: usize::try_from(raw_size_i32).unwrap_or(0),
+                    refs,
+                }
+            })
+            .collect();
+
+        Ok(ComponentBundle {
+            version: 1,
+            root_sha256: hex::encode(root_bytes),
+            name: name.to_owned(),
+            components,
+        })
+    }
+
+    pub async fn create_item(
+        &self,
+        claims: &UserClaims,
+        req: CreateItemRequest,
+    ) -> Result<CatalogItemDetail> {
+        let user = self.upsert_user(claims).await?;
+        let title = validate_title(&req.title)?;
+        let summary = validate_summary(&req.summary)?;
+        let category = validate_category(&req.category)?;
+        let visibility = validate_visibility(&req.visibility)?;
+        let tags = sanitize_tags(&req.tags);
+        let audition_style = req
+            .audition_style
+            .trim()
+            .chars()
+            .take(32)
+            .collect::<String>();
+        let play_hint = req.play_hint.trim().chars().take(120).collect::<String>();
+
+        let (components, root_sha) = inspect_and_validate_bundle(&req.bundle)?;
+        let root_comp = components
+            .iter()
+            .find(|c| c.sha256_bytes == root_sha)
+            .expect("root component validated");
+        let search_text = build_search_text(root_comp, &tags, &user.handle);
+
+        let mut tx = self.pool.begin().await?;
+        persist_components(&mut tx, &components).await?;
+        let slug = allocate_unique_slug(&mut tx, &title, root_comp.kind_code).await?;
+
+        let item_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO catalog_items (
+                slug, owner_sub, kind_code, root_sha256, title, summary, category,
+                audition_style, play_hint, visibility, is_official, search_text
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11)
+             RETURNING id",
+        )
+        .bind(&slug)
+        .bind(&user.sub)
+        .bind(root_comp.kind_code)
+        .bind(&root_comp.sha256_bytes[..])
+        .bind(&title)
+        .bind(&summary)
+        .bind(&category)
+        .bind(&audition_style)
+        .bind(&play_hint)
+        .bind(&visibility)
+        .bind(&search_text)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        replace_item_tags(&mut tx, item_id, &tags).await?;
+        tx.commit().await?;
+
+        self.get_item_detail(&item_id.to_string(), Some(&user.sub))
+            .await
+    }
+
+    pub async fn update_item(
+        &self,
+        claims: &UserClaims,
+        id_or_slug: &str,
+        req: UpdateItemRequest,
+    ) -> Result<CatalogItemDetail> {
+        let user = self.upsert_user(claims).await?;
+        let (existing, old_root_bytes) =
+            query_single_item_summary(&self.pool, id_or_slug, Some(&user.sub)).await?;
+        if existing.owner_sub.as_deref() != Some(&user.sub) || existing.is_official {
+            return Err(Error::Forbidden(
+                "only the item owner can update this catalog entry".into(),
+            ));
+        }
+
+        let fields = resolve_updated_item_fields(&existing, &req)?;
+        let mut tx = self.pool.begin().await?;
+        let (new_kind_code, new_root_bytes, search_text) = resolve_updated_bundle(
+            &mut tx,
+            &existing,
+            old_root_bytes,
+            req.bundle.as_ref(),
+            &fields.tags,
+            &user.handle,
+        )
+        .await?;
+
+        sqlx::query(
+            "UPDATE catalog_items
+             SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
+                 audition_style = $6, play_hint = $7, visibility = $8, search_text = $9, updated_at = now()
+             WHERE id = $10",
+        )
+        .bind(new_kind_code)
+        .bind(&new_root_bytes)
+        .bind(&fields.title)
+        .bind(&fields.summary)
+        .bind(&fields.category)
+        .bind(&fields.audition_style)
+        .bind(&fields.play_hint)
+        .bind(&fields.visibility)
+        .bind(&search_text)
+        .bind(existing.id)
+        .execute(&mut *tx)
+        .await?;
+
+        replace_item_tags(&mut tx, existing.id, &fields.tags).await?;
+        gc_orphaned_components(&mut tx).await?;
+        tx.commit().await?;
+
+        self.get_item_detail(&existing.id.to_string(), Some(&user.sub))
+            .await
+    }
+
+    pub async fn delete_item(&self, claims: &UserClaims, id_or_slug: &str) -> Result<()> {
+        let (existing, _) =
+            query_single_item_summary(&self.pool, id_or_slug, Some(&claims.sub)).await?;
+        if existing.owner_sub.as_deref() != Some(&claims.sub) || existing.is_official {
+            return Err(Error::Forbidden(
+                "only the item owner can delete this catalog entry".into(),
+            ));
+        }
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM catalog_items WHERE id = $1")
+            .bind(existing.id)
+            .execute(&mut *tx)
+            .await?;
+        gc_orphaned_components(&mut tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn set_star(
+        &self,
+        claims: &UserClaims,
+        id_or_slug: &str,
+        starred: bool,
+    ) -> Result<StarResponse> {
+        let user = self.upsert_user(claims).await?;
+        let (item, _) = query_single_item_summary(&self.pool, id_or_slug, Some(&user.sub)).await?;
+
+        if starred {
+            sqlx::query(
+                "INSERT INTO user_stars (user_sub, item_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            )
+            .bind(&user.sub)
+            .bind(item.id)
+            .execute(&self.pool)
+            .await?;
+        } else {
+            sqlx::query("DELETE FROM user_stars WHERE user_sub = $1 AND item_id = $2")
+                .bind(&user.sub)
+                .bind(item.id)
+                .execute(&self.pool)
+                .await?;
+        }
+
+        let star_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM user_stars WHERE item_id = $1")
+                .bind(item.id)
+                .fetch_one(&self.pool)
+                .await?;
+
+        Ok(StarResponse {
+            item_id: item.id,
+            starred,
+            star_count,
+        })
+    }
+}
+
+fn validate_title(raw: &str) -> Result<String> {
+    let clean = raw.trim();
+    if clean.is_empty() || clean.chars().count() > 96 {
+        return Err(Error::BadRequest(
+            "title must be between 1 and 96 characters".into(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+fn validate_summary(raw: &str) -> Result<String> {
+    let clean = raw.trim();
+    if clean.chars().count() > 500 {
+        return Err(Error::BadRequest(
+            "summary must not exceed 500 characters".into(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+fn validate_category(raw: &str) -> Result<String> {
+    let clean = raw.trim();
+    if clean.is_empty() {
+        return Ok("General".to_owned());
+    }
+    if clean.chars().count() > 48 {
+        return Err(Error::BadRequest(
+            "category must not exceed 48 characters".into(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+fn validate_visibility(raw: &str) -> Result<String> {
+    match raw.trim() {
+        "private" => Ok("private".to_owned()),
+        "public" => Ok("public".to_owned()),
+        _ => Err(Error::BadRequest(
+            "visibility must be 'private' or 'public'".into(),
+        )),
+    }
+}
+
+fn sanitize_tags(tags: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in tags.iter().take(12) {
+        let mut clean = String::new();
+        for ch in raw.trim().chars() {
+            let lower = ch.to_ascii_lowercase();
+            if lower.is_ascii_alphanumeric() || lower == '-' || lower == '_' {
+                clean.push(lower);
+            } else if !clean.is_empty() && !clean.ends_with('-') {
+                clean.push('-');
+            }
+            if clean.len() >= 31 {
+                break;
+            }
+        }
+        while clean.ends_with('-') {
+            clean.pop();
+        }
+        if clean
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric())
+            && !out.contains(&clean)
+        {
+            out.push(clean);
+        }
+    }
+    out.sort();
+    out
+}
+
+fn slugify_title(title: &str, kind_code: i16) -> String {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    for ch in title.chars() {
+        if ch.is_ascii_alphanumeric() {
+            current.push(ch.to_ascii_lowercase());
+        } else if !current.is_empty() {
+            parts.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        parts.push(current);
+    }
+    let base = if parts.is_empty() {
+        registry()
+            .kind_slug(kind_code)
+            .unwrap_or("sound")
+            .to_owned()
+    } else {
+        parts.join("-")
+    };
+    base.chars()
+        .take(80)
+        .collect::<String>()
+        .trim_end_matches('-')
+        .to_owned()
+}
+
+async fn allocate_unique_slug(
+    tx: &mut Transaction<'_, Postgres>,
+    title: &str,
+    kind_code: i16,
+) -> Result<String> {
+    let base = slugify_title(title, kind_code);
+    for attempt in 0..50u32 {
+        let candidate = if attempt == 0 {
+            base.clone()
+        } else if attempt < 10 {
+            format!("{base}-{}", attempt + 1)
+        } else {
+            let suffix = &Uuid::new_v4().simple().to_string()[..6];
+            format!("{base}-{suffix}")
+        };
+        let taken: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM catalog_items WHERE slug = $1)")
+                .bind(&candidate)
+                .fetch_one(&mut **tx)
+                .await?;
+        if !taken {
+            return Ok(candidate);
+        }
+    }
+    Err(Error::Conflict(
+        "unable to generate unique item slug".into(),
+    ))
+}
+
+fn build_search_text(comp: &InspectedComponent, tags: &[String], handle: &str) -> String {
+    let reg = registry();
+    let mut parts: Vec<String> = tags.to_vec();
+    if let Some(k) = reg.kind_slug(comp.kind_code) {
+        parts.push(k.to_owned());
+    }
+    parts.push(handle.to_owned());
+    for &code in &comp.module_codes {
+        if let Some(m) = reg.raw.modules.get(usize::try_from(code).unwrap_or(0)) {
+            parts.push(m.slug.clone());
+            parts.push(m.name.clone());
+            parts.push(m.family.clone());
+        }
+    }
+    for &code in &comp.bank_codes {
+        if let Some(b) = reg.raw.sample_banks.get(usize::try_from(code).unwrap_or(0)) {
+            parts.push(b.slug.clone());
+            parts.push(b.name.clone());
+            parts.push(b.group.clone());
+        }
+    }
+    parts.join(" ")
+}
+
+fn build_existing_search_text(
+    existing: &crate::models::CatalogItemSummary,
+    tags: &[String],
+    handle: &str,
+) -> String {
+    let mut parts: Vec<String> = tags.to_vec();
+    parts.push(existing.kind.clone());
+    parts.push(handle.to_owned());
+    for m in &existing.modules {
+        parts.push(m.slug.clone());
+        parts.push(m.name.clone());
+        parts.push(m.family.clone());
+    }
+    for b in &existing.sample_banks {
+        parts.push(b.slug.clone());
+        parts.push(b.name.clone());
+        parts.push(b.group.clone());
+    }
+    parts.join(" ")
+}
+
+async fn persist_components(
+    tx: &mut Transaction<'_, Postgres>,
+    components: &[InspectedComponent],
+) -> Result<()> {
+    for comp in components {
+        sqlx::query(
+            "INSERT INTO components (
+                sha256, codec_version, kind_code, own_bytes, raw_size,
+                module_bits, bank_bits, feature_bits, instrument_count, voice_count,
+                module_count, wire_count, mod_count, pad_count, bars,
+                bpm_x100, meter_packed, note_count
+             ) VALUES (
+                $1, 1, $2, $3, $4,
+                ($5::text)::bit(128), ($6::text)::bit(64), $7, $8, $9,
+                $10, $11, $12, $13, $14,
+                $15, $16, $17
+             )
+             ON CONFLICT (sha256) DO NOTHING",
+        )
+        .bind(&comp.sha256_bytes[..])
+        .bind(comp.kind_code)
+        .bind(&comp.compressed_bytes)
+        .bind(comp.raw_size)
+        .bind(&comp.module_bits)
+        .bind(&comp.bank_bits)
+        .bind(comp.feature_bits)
+        .bind(comp.instrument_count)
+        .bind(comp.voice_count)
+        .bind(comp.module_count)
+        .bind(comp.wire_count)
+        .bind(comp.mod_count)
+        .bind(comp.pad_count)
+        .bind(comp.bars)
+        .bind(comp.bpm_x100)
+        .bind(comp.meter_packed)
+        .bind(comp.note_count)
+        .execute(&mut **tx)
+        .await?;
+
+        persist_component_edges(tx, comp).await?;
+    }
+    Ok(())
+}
+
+async fn persist_component_edges(
+    tx: &mut Transaction<'_, Postgres>,
+    comp: &InspectedComponent,
+) -> Result<()> {
+    for cref in &comp.refs {
+        let child_bytes = parse_sha256_hex(&cref.child_sha256)?;
+        sqlx::query(
+            "INSERT INTO component_refs (parent_sha256, role, slot, child_sha256)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(&comp.sha256_bytes[..])
+        .bind(&cref.role)
+        .bind(i16::from(cref.slot))
+        .bind(&child_bytes[..])
+        .execute(&mut **tx)
+        .await?;
+    }
+    for &m_code in &comp.module_codes {
+        sqlx::query(
+            "INSERT INTO component_modules (component_sha256, module_code)
+             VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(&comp.sha256_bytes[..])
+        .bind(m_code)
+        .execute(&mut **tx)
+        .await?;
+    }
+    for &b_code in &comp.bank_codes {
+        sqlx::query(
+            "INSERT INTO component_sample_banks (component_sha256, bank_code)
+             VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(&comp.sha256_bytes[..])
+        .bind(b_code)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn replace_item_tags(
+    tx: &mut Transaction<'_, Postgres>,
+    item_id: Uuid,
+    tags: &[String],
+) -> Result<()> {
+    sqlx::query("DELETE FROM catalog_item_tags WHERE item_id = $1")
+        .bind(item_id)
+        .execute(&mut **tx)
+        .await?;
+    for tag in tags {
+        sqlx::query(
+            "INSERT INTO catalog_item_tags (item_id, tag) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(item_id)
+        .bind(tag)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn gc_orphaned_components(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+    sqlx::query(
+        "WITH RECURSIVE live AS (
+            SELECT root_sha256 AS sha FROM catalog_items
+            UNION
+            SELECT r.child_sha256 FROM component_refs r JOIN live l ON l.sha = r.parent_sha256
+         )
+         DELETE FROM component_refs WHERE parent_sha256 NOT IN (SELECT sha FROM live)",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "WITH RECURSIVE live AS (
+            SELECT root_sha256 AS sha FROM catalog_items
+            UNION
+            SELECT r.child_sha256 FROM component_refs r JOIN live l ON l.sha = r.parent_sha256
+         )
+         DELETE FROM components WHERE sha256 NOT IN (SELECT sha FROM live)",
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+struct UpdatedItemFields {
+    title: String,
+    summary: String,
+    category: String,
+    visibility: String,
+    audition_style: String,
+    play_hint: String,
+    tags: Vec<String>,
+}
+
+fn truncate_trimmed(raw: &str, max_chars: usize) -> String {
+    raw.trim().chars().take(max_chars).collect()
+}
+
+fn resolve_updated_item_fields(
+    existing: &CatalogItemSummary,
+    req: &UpdateItemRequest,
+) -> Result<UpdatedItemFields> {
+    let title = req
+        .title
+        .as_deref()
+        .map_or_else(|| Ok(existing.title.clone()), validate_title)?;
+    let summary = req
+        .summary
+        .as_deref()
+        .map_or_else(|| Ok(existing.summary.clone()), validate_summary)?;
+    let category = req
+        .category
+        .as_deref()
+        .map_or_else(|| Ok(existing.category.clone()), validate_category)?;
+    let visibility = req
+        .visibility
+        .as_deref()
+        .map_or_else(|| Ok(existing.visibility.clone()), validate_visibility)?;
+    let audition_style = truncate_trimmed(
+        req.audition_style
+            .as_deref()
+            .unwrap_or(&existing.audition_style),
+        32,
+    );
+    let play_hint = truncate_trimmed(req.play_hint.as_deref().unwrap_or(&existing.play_hint), 120);
+    let tags = req
+        .tags
+        .as_ref()
+        .map_or_else(|| existing.tags.clone(), |t| sanitize_tags(t));
+
+    Ok(UpdatedItemFields {
+        title,
+        summary,
+        category,
+        visibility,
+        audition_style,
+        play_hint,
+        tags,
+    })
+}
+
+async fn resolve_updated_bundle(
+    tx: &mut Transaction<'_, Postgres>,
+    existing: &CatalogItemSummary,
+    old_root_bytes: Vec<u8>,
+    bundle: Option<&ComponentBundle>,
+    tags: &[String],
+    handle: &str,
+) -> Result<(i16, Vec<u8>, String)> {
+    let Some(bundle) = bundle else {
+        let kc = i16::from(registry().kind_code(&existing.kind).unwrap_or(1));
+        let st = build_existing_search_text(existing, tags, handle);
+        return Ok((kc, old_root_bytes, st));
+    };
+    let (components, root_sha) = inspect_and_validate_bundle(bundle)?;
+    persist_components(tx, &components).await?;
+    let root_comp = components
+        .iter()
+        .find(|c| c.sha256_bytes == root_sha)
+        .expect("root present");
+    let st = build_search_text(root_comp, tags, handle);
+    Ok((root_comp.kind_code, root_sha.to_vec(), st))
+}

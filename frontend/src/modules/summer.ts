@@ -355,13 +355,14 @@ export const busTypes = {
     name: "Drums",
     color: "#f8bb84",
     inputs: {},
-    outputs: { Pair: "stereo" },
+    outputs: { Pair: "stereo", Mono: "audio" },
     params: {},
     description: "Stereo output of the modular drum kit.",
     prepare: ({ o, host }: any) => {
       const meter = peakPair(host, "kit");
       return () => {
         put(o.Pair, host.kitL || 0, host.kitR || 0);
+        o.Mono.v = o.Pair.v;
         meter(o.Pair.l, o.Pair.r);
       };
     },

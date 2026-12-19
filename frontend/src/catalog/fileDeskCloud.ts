@@ -1,0 +1,283 @@
+import type { Session } from "../engine/model";
+import { labels, nameOf } from "../documents/documents";
+import type { ShareDocumentKind } from "../documents/shareRegistry";
+import {
+  formatEffectTarget,
+  SEND_BUSES,
+  serializeEffectTarget,
+  type EffectTarget,
+} from "../library/effectRack";
+import type { Sound } from "../library/soundSearch";
+import { safe } from "../views/studio";
+import { getCatalogAuthSnapshot, startSignIn } from "./auth";
+import {
+  deleteCatalogItem,
+  fetchCatalogItemDocument,
+  listCatalogItems,
+  saveCatalogItem,
+  setCatalogItemStar,
+  updateCatalogItem,
+} from "./client";
+import { buildMarketplaceItemUrl, hasCatalogApi, hasCognitoAuth } from "./config";
+import type { CatalogItemSummary } from "./types";
+
+export interface DeskEntry extends Sound {
+  pick: () => void;
+}
+
+export function buildFxTargetSelectHtml(current: EffectTarget): string {
+  const curVal = serializeEffectTarget(current);
+  const items: Array<[string, string]> = [
+    ...SEND_BUSES.map((b): [string, string] => [b, "Send " + b]),
+    ["kitBus", "Kit bus"],
+  ];
+  const opts = items
+    .map(
+      ([val, label]) =>
+        `<option value="${val}" ${val === curVal ? "selected" : ""}>${safe(label)}</option>`
+    )
+    .join("");
+  return `<select id="fileFxTarget" aria-label="Effect destination">${opts}</select>`;
+}
+
+export function loadTargetForFx(g: Session, fxTarget: EffectTarget) {
+  const dest = formatEffectTarget(fxTarget);
+  return {
+    destination: dest,
+    replaces: nameOf(g, "fx", fxTarget),
+    description:
+      "Effect rack modules, cables, modulation and automation. Replaces only " + dest + ".",
+    action: "Load into " + dest,
+    accent: fxTarget.kind === "kitBus" ? "drum" : "main",
+  };
+}
+
+function pushOwnerBadge(parts: string[], item: CatalogItemSummary): void {
+  if (item.isOwner) parts.push(item.visibility === "public" ? "Shared" : "Private");
+  else if (!item.isOfficial) parts.push("@" + item.authorHandle);
+}
+
+function summarizeCloudMeta(item: CatalogItemSummary): string {
+  const parts: string[] = [];
+  pushOwnerBadge(parts, item);
+  if (item.moduleCount > 0) parts.push(item.moduleCount + " mod");
+  if (item.voiceCount > 1) parts.push(item.voiceCount + "v");
+  if (item.bpm > 0) parts.push(Math.round(item.bpm) + " BPM");
+  return parts.join(" · ") || item.playHint;
+}
+
+function resolveEntryGroup(item: CatalogItemSummary): string {
+  if (item.isOwner) return "My Cloud";
+  if (item.isOfficial) return item.category || "Official";
+  return "Community";
+}
+
+export async function fetchCloudEntriesForKind(
+  kind: ShareDocumentKind,
+  onReview: (doc: Record<string, unknown>, title?: string) => void,
+  onError: (msg: string) => void
+): Promise<{ entries: DeskEntry[]; owned: CatalogItemSummary[] }> {
+  if (!hasCatalogApi()) return { entries: [], owned: [] };
+  const res = await listCatalogItems({ kind, limit: 100, sort: "featured" });
+  const owned = res.items.filter((i) => i.isOwner);
+  const entries: DeskEntry[] = res.items.map((item) => ({
+    id: item.slug,
+    cloudItemId: item.id,
+    cloudStarred: item.starred,
+    group: resolveEntryGroup(item),
+    name: item.title,
+    desc: item.summary || `${labels[item.kind]} by ${item.authorHandle}`,
+    meta: summarizeCloudMeta(item),
+    tags: [...item.tags, ...item.modules.slice(0, 4).map((m) => m.slug)].slice(0, 6),
+    keywords: [
+      item.authorHandle,
+      item.category,
+      ...item.modules.map((m) => m.name + " " + m.slug),
+      ...item.sampleBanks.map((b) => b.name),
+    ].join(" "),
+    preview: () =>
+      fetchCatalogItemDocument(item.slug, {
+        expectedSha256: item.rootSha256,
+        titleOverride: item.title,
+      }).then((doc) => ({ doc, style: item.auditionStyle || "Keys" })),
+    pick: () => {
+      void fetchCatalogItemDocument(item.slug, {
+        expectedSha256: item.rootSha256,
+        titleOverride: item.title,
+      })
+        .then((doc) => onReview(doc, item.title))
+        .catch((err: unknown) =>
+          onError(err instanceof Error ? err.message : "Could not load catalog item.")
+        );
+    },
+  }));
+  return { entries, owned };
+}
+
+export function syncCloudStar(item: Sound, starred: boolean, onError: (msg: string) => void): void {
+  if (!item.cloudItemId || !getCatalogAuthSnapshot().authenticated) return;
+  void setCatalogItemStar(item.cloudItemId, starred).catch((err: unknown) => {
+    onError(err instanceof Error ? err.message : "Could not update favorite.");
+  });
+}
+
+function renderOwnedRow(item: CatalogItemSummary): string {
+  const isPub = item.visibility === "public";
+  const nextVis = isPub ? "private" : "public";
+  const visLabel = isPub ? "Shared" : "Private";
+  const toggleBtn = `<button data-f="cloudVis:${safe(item.id)}:${nextVis}" class="ghost">${isPub ? "Make private" : "Share"}</button>`;
+  const linkBtn = isPub
+    ? `<button data-f="cloudLink:${safe(item.slug)}" class="ghost">Copy market link</button>`
+    : "";
+  const delBtn = `<button data-f="cloudDel:${safe(item.id)}" class="ghost">Delete</button>`;
+  return `<div class="cloudOwnedRow">
+    <div class="cloudOwnedMeta">
+      <b>${safe(item.title)}</b>
+      <span class="cloudVisBadge ${isPub ? "public" : ""}">${visLabel}</span>
+    </div>
+    <div class="cloudOwnedActions">${linkBtn}${toggleBtn}${delBtn}</div>
+  </div>`;
+}
+
+export function renderOwnedItemsHtml(ownedItems: CatalogItemSummary[]): string {
+  if (ownedItems.length === 0) return "";
+  return `<div class="cloudOwnedList">${ownedItems.map(renderOwnedRow).join("")}</div>`;
+}
+
+export function renderCloudSaveSection(kind: string, ownedItems: CatalogItemSummary[]): string {
+  if (!hasCatalogApi()) return "";
+  const auth = getCatalogAuthSnapshot();
+  if (!auth.authenticated) {
+    if (!hasCognitoAuth()) return "";
+    return `<div class="cloudSaveCard">
+      <div class="cloudSaveHead">
+        <strong>Voltaflora Cloud &amp; Marketplace</strong>
+        <button data-f="cloudSignIn" class="soft">Sign in to save &amp; share</button>
+      </div>
+      <small>Save private ${safe(labels[kind].toLowerCase())}s to your account or share them to the public Marketplace.</small>
+    </div>`;
+  }
+
+  return `<div class="cloudSaveCard">
+    <div class="cloudSaveHead">
+      <strong>Save to Voltaflora Cloud (@${safe(auth.handle ?? "you")})</strong>
+      <button data-f="cloudSave" class="primary">Save to cloud</button>
+    </div>
+    <label class="cloudSummaryField">Summary
+      <input id="cloudSummary" maxlength="240" placeholder="Short musical description, playing tips, or key modules…">
+    </label>
+    <div class="cloudSaveGrid">
+      <label>Category
+        <input id="cloudCategory" maxlength="48" value="General">
+      </label>
+      <label>Tags (comma-separated)
+        <input id="cloudTags" maxlength="120" placeholder="fm, ambient, lead">
+      </label>
+      <label>Visibility
+        <select id="cloudVisibility">
+          <option value="private">Private (only me)</option>
+          <option value="public">Shared (Marketplace &amp; library)</option>
+        </select>
+      </label>
+    </div>
+    <div class="cloudOwnedHost">${renderOwnedItemsHtml(ownedItems)}</div>
+  </div>`;
+}
+
+export interface CloudActionContext {
+  dialog: HTMLElement;
+  buildDoc: () => Record<string, unknown>;
+  chosenName: () => string;
+  ownedItems: CatalogItemSummary[];
+  report: (msg: string, isError?: boolean) => void;
+  refreshCloud: () => Promise<void>;
+}
+
+function readCloudFormValues(dialog: HTMLElement) {
+  const q = <T extends HTMLElement>(sel: string) => dialog.querySelector<T>(sel);
+  const summary = q<HTMLInputElement>("#cloudSummary")?.value.trim() ?? "";
+  const category = q<HTMLInputElement>("#cloudCategory")?.value.trim() || "General";
+  const rawTags = q<HTMLInputElement>("#cloudTags")?.value ?? "";
+  const isPub = q<HTMLSelectElement>("#cloudVisibility")?.value === "public";
+  const visibility: "public" | "private" = isPub ? "public" : "private";
+  const tags = rawTags
+    .split(/[,\s]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  return { summary, category, visibility, tags };
+}
+
+function formatCloudSaveNotice(
+  slug: string,
+  title: string,
+  visibility: "public" | "private",
+  updated: boolean
+): string {
+  if (visibility === "public") {
+    const prefix = updated ? "Updated & shared: " : "Published to Marketplace: ";
+    return prefix + buildMarketplaceItemUrl(slug);
+  }
+  return updated
+    ? `Updated private cloud save "${title}".`
+    : `Saved "${title}" privately to your cloud library.`;
+}
+
+async function handleCloudSave(ctx: CloudActionContext): Promise<void> {
+  const title = ctx.chosenName();
+  const form = readCloudFormValues(ctx.dialog);
+  const doc = ctx.buildDoc();
+  const existing = ctx.ownedItems.find((i) => i.title.toLowerCase() === title.toLowerCase());
+
+  ctx.report("Saving to Voltaflora Cloud…");
+  const saved = existing
+    ? await updateCatalogItem(existing.id, { title, ...form, doc })
+    : await saveCatalogItem({ title, ...form, doc });
+  await ctx.refreshCloud();
+  ctx.report(
+    formatCloudSaveNotice(saved.item.slug, saved.item.title, form.visibility, Boolean(existing))
+  );
+}
+
+export async function runCloudDeskCommand(
+  cmd: string,
+  rest: string[],
+  ctx: CloudActionContext
+): Promise<boolean> {
+  if (cmd === "cloudSignIn") {
+    await startSignIn();
+    return true;
+  }
+  if (cmd === "cloudSave") {
+    await handleCloudSave(ctx);
+    return true;
+  }
+  if (cmd === "cloudVis") {
+    const [id, nextVis] = rest;
+    const visibility = nextVis === "public" ? "public" : "private";
+    const updated = await updateCatalogItem(id, { visibility });
+    await ctx.refreshCloud();
+    ctx.report(
+      visibility === "public"
+        ? `Shared publicly · ${buildMarketplaceItemUrl(updated.item.slug)}`
+        : `"${updated.item.title}" is now private.`
+    );
+    return true;
+  }
+  if (cmd === "cloudLink") {
+    const url = buildMarketplaceItemUrl(rest[0]);
+    try {
+      await navigator.clipboard.writeText(url);
+      ctx.report("Marketplace link copied · " + url);
+    } catch {
+      ctx.report(url);
+    }
+    return true;
+  }
+  if (cmd === "cloudDel") {
+    await deleteCatalogItem(rest[0]);
+    await ctx.refreshCloud();
+    ctx.report("Deleted cloud item.");
+    return true;
+  }
+  return false;
+}
