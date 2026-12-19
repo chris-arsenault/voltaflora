@@ -102,5 +102,5 @@ export function cableMeter(part: any, { key, id }: any) {
     peak = right = frames = 0;
     return result;
   }
-  return { sample, read };
+  return { key, sample, read };
 }

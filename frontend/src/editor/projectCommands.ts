@@ -4,11 +4,7 @@ import { paint } from "./animation";
 import { toast, modal, btn, $, dlg } from "./dom";
 import { update, snapshot, restore } from "./history";
 import { uid, subset, insert } from "./files";
-import {
-  openImportSheet,
-  openMarketDrawer,
-  openPinVersionModal,
-} from "../seedbank/seedbankBridge";
+import { openImportSheet, openMarketDrawer, openPinVersionModal } from "../seedbank/seedbankBridge";
 import { shareCurrentProject } from "./shareLink";
 import { active, consoleRack, graphForId, node } from "./selection";
 import { draw } from "./draw";

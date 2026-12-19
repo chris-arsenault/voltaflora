@@ -1,5 +1,6 @@
 import type { Patch, Session } from "../engine/model";
 import { Ensemble } from "../engine/ensemble";
+import { ensureWasmReadySyncOrPreload, preloadWasmKernel } from "../audio/wasmLoader";
 import { previewBanks } from "../samples/sampleBanks";
 import {
   buildDocumentAuditionPlan,
@@ -11,6 +12,8 @@ import type { SoundPreviewPayload } from "./soundSearch";
 let context: AudioContext | undefined;
 let source: AudioBufferSourceNode | null = null;
 let serial = 0;
+
+ensureWasmReadySyncOrPreload();
 
 export function stopPreview(): void {
   serial++;
@@ -80,6 +83,7 @@ export async function listen(
 ): Promise<void> {
   stopPreview();
   const token = serial;
+  await preloadWasmKernel();
   context ??= new AudioContext();
   await Promise.race([
     context.resume().catch(() => undefined),

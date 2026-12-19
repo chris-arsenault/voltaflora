@@ -1,43 +1,34 @@
-import type { KernelContext, ModuleDefinition } from "../engine/model";
+import { allocDelayRing, emitBiquad, emitDelayRead, emitDelayWrite } from "../engine/dsp/solvers";
+import type { DspTemplateTag, Expr, ModuleTraceContext } from "../engine/dsp/types";
+import type { ModuleDefinition } from "../engine/model";
 import {
   CYAN,
   PINK,
   TAU,
   type FxPlotContext,
-  createBiquad,
-  makeDelayLine,
   makeStereoFx,
-  readDelayLinear,
-  runBiquad,
-  setBiquadHighpass,
-  setBiquadLowpass,
+  traceBiquadHighpassCoeffs,
+  traceBiquadLowpassCoeffs,
+  traceTickBiquadCoeffs,
 } from "./fxShared";
 
-function buildFlanger(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { s, p, sr } = ctx;
-  const lineL = (s.lineL ??= makeDelayLine(sr, 0.03));
-  const lineR = (s.lineR ??= makeDelayLine(sr, 0.03));
-  let pos = 0;
-  let phase = 0;
+function traceFlangerWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const ringL = allocDelayRing(ctx, "flgL", 0.03);
+  const ringR = allocDelayRing(ctx, "flgR", 0.03);
+  const phSt = ctx.state("a", 0);
 
-  return (l: number, r: number) => {
-    const manualSec = 0.00035 + 0.009 * p.Manual;
-    const depthSec = 0.0045 * p.Depth;
-    const lagL = Math.max(1.5, sr * (manualSec + depthSec * (0.5 + 0.5 * Math.sin(phase))));
-    const lagR = Math.max(
-      1.5,
-      sr * (manualSec + depthSec * (0.5 + 0.5 * Math.sin(phase + p.Width * Math.PI)))
-    );
-    const outL = readDelayLinear(lineL, pos, lagL);
-    const outR = readDelayLinear(lineR, pos, lagR);
-    lineL[pos] = Math.tanh(l + outL * p.Feedback);
-    lineR[pos] = Math.tanh(r + outR * p.Feedback);
-    wet.l = outL;
-    wet.r = outR;
-    pos = pos + 1 === lineL.length ? 0 : pos + 1;
-    phase = (phase + (TAU * p.Rate) / sr) % TAU;
-    s.a = phase;
-  };
+  const ph = phSt.read();
+  const manualSec = dsp`0.00035 + 0.009 * ${p.Manual}`;
+  const depthSec = dsp`0.0045 * ${p.Depth}`;
+  const lagL = dsp`max(1.5, ${sr} * (${manualSec} + ${depthSec} * (0.5 + 0.5 * sin(${ph}))))`;
+  const lagR = dsp`max(1.5, ${sr} * (${manualSec} + ${depthSec} * (0.5 + 0.5 * sin(${ph} + ${p.Width} * ${Math.PI}))))`;
+  const outL = emitDelayRead(ctx, ringL, lagL);
+  const outR = emitDelayRead(ctx, ringR, lagR);
+  emitDelayWrite(ctx, ringL, dsp`tanh(${inL} + ${outL} * ${p.Feedback})`);
+  emitDelayWrite(ctx, ringR, dsp`tanh(${inR} + ${outR} * ${p.Feedback})`);
+  phSt.write(dsp`(${ph} + (${TAU} * ${p.Rate}) / ${sr}) % ${TAU}`);
+  return { l: outL, r: outR };
 }
 
 function flangerPlot({ p, line, live, dot, w, h }: FxPlotContext): void {
@@ -51,38 +42,43 @@ function flangerPlot({ p, line, live, dot, w, h }: FxPlotContext): void {
   }
 }
 
-function buildTremolo(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { s, p, sr } = ctx;
-  const lpL = createBiquad();
-  const lpR = createBiquad();
-  const hpL = createBiquad();
-  const hpR = createBiquad();
-  setBiquadLowpass(lpL, 650, 0.707, sr);
-  setBiquadLowpass(lpR, 650, 0.707, sr);
-  setBiquadHighpass(hpL, 650, 0.707, sr);
-  setBiquadHighpass(hpR, 650, 0.707, sr);
-  let phase = 0;
+function traceShapeWave(dsp: DspTemplateTag, ph: Expr, shape: Expr): Expr {
+  const sVal = dsp`sin(${ph})`;
+  const drive = dsp`1 + (${shape} - 0.5) * 14`;
+  const shaped = dsp`${shape} <= 0.5 ? ${sVal} : tanh(${sVal} * ${drive})`;
+  return dsp`0.5 + 0.5 * ${shaped}`;
+}
 
-  return (l: number, r: number) => {
-    const shapeWave = (ph: number) => {
-      const sVal = Math.sin(ph);
-      const shaped = p.Shape <= 0.5 ? sVal : Math.tanh(sVal * (1 + (p.Shape - 0.5) * 14));
-      return 0.5 + 0.5 * shaped;
-    };
-    const stereoOff = p.Mode === 2 ? Math.PI : p.Spread * Math.PI;
-    const mL = 1 - p.Depth * shapeWave(phase);
-    const mR = 1 - p.Depth * shapeWave(phase + stereoOff);
-    if (p.Mode === 1) {
-      const mHiL = 1 - p.Depth * shapeWave(phase + Math.PI);
-      const mHiR = 1 - p.Depth * shapeWave(phase + stereoOff + Math.PI);
-      wet.l = runBiquad(lpL, l) * mL + runBiquad(hpL, l) * mHiL;
-      wet.r = runBiquad(lpR, r) * mR + runBiquad(hpR, r) * mHiR;
-    } else {
-      wet.l = l * mL;
-      wet.r = r * mR;
-    }
-    phase = (phase + (TAU * p.Rate) / sr) % TAU;
-    s.a = phase;
+function traceTremoloWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const phSt = ctx.state("a", 0);
+  const lpCf = traceTickBiquadCoeffs(ctx, "trmLp", [], () =>
+    traceBiquadLowpassCoeffs(dsp, sr, 650, 0.707)
+  );
+  const hpCf = traceTickBiquadCoeffs(ctx, "trmHp", [], () =>
+    traceBiquadHighpassCoeffs(dsp, sr, 650, 0.707)
+  );
+
+  const ph = phSt.read();
+  const stereoOff = dsp`${p.Mode} > 1.5 ? ${Math.PI} : ${p.Spread} * ${Math.PI}`;
+  const phR = dsp`${ph} + ${stereoOff}`;
+  const phHiL = dsp`${ph} + ${Math.PI}`;
+  const phHiR = dsp`${phR} + ${Math.PI}`;
+  const mL = dsp`1 - ${p.Depth} * ${traceShapeWave(dsp, ph, p.Shape)}`;
+  const mR = dsp`1 - ${p.Depth} * ${traceShapeWave(dsp, phR, p.Shape)}`;
+  const mHiL = dsp`1 - ${p.Depth} * ${traceShapeWave(dsp, phHiL, p.Shape)}`;
+  const mHiR = dsp`1 - ${p.Depth} * ${traceShapeWave(dsp, phHiR, p.Shape)}`;
+
+  const lpL = emitBiquad(ctx, "trmLpL", inL, lpCf);
+  const hpL = emitBiquad(ctx, "trmHpL", inL, hpCf);
+  const lpR = emitBiquad(ctx, "trmLpR", inR, lpCf);
+  const hpR = emitBiquad(ctx, "trmHpR", inR, hpCf);
+  const isHarm = dsp`${p.Mode} > 0.5 ? (${p.Mode} < 1.5 ? 1 : 0) : 0`;
+
+  phSt.write(dsp`(${ph} + (${TAU} * ${p.Rate}) / ${sr}) % ${TAU}`);
+  return {
+    l: dsp`${isHarm} > 0.5 ? ${lpL} * ${mL} + ${hpL} * ${mHiL} : ${inL} * ${mL}`,
+    r: dsp`${isHarm} > 0.5 ? ${lpR} * ${mR} + ${hpR} * ${mHiR} : ${inR} * ${mR}`,
   };
 }
 
@@ -97,66 +93,57 @@ function tremoloPlot({ p, line, live, dot, w, h }: FxPlotContext): void {
   }
 }
 
-function rotaryHornHz(mode: number, speed: number): number {
-  if (mode === 0) return 0.5 + 9 * speed;
-  if (mode === 1) return 0.8 + 1.4 * speed;
-  return 4.2 + 4.4 * speed;
-}
+function traceRotaryWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const ringL = allocDelayRing(ctx, "rotL", 0.03);
+  const ringR = allocDelayRing(ctx, "rotR", 0.03);
+  const hornSt = ctx.state("a", 0);
+  const drumSt = ctx.state("rotDrum", 0, null);
+  const lpCf = traceTickBiquadCoeffs(ctx, "rotLp", [], () =>
+    traceBiquadLowpassCoeffs(dsp, sr, 800, 0.707)
+  );
+  const hpCf = traceTickBiquadCoeffs(ctx, "rotHp", [], () =>
+    traceBiquadHighpassCoeffs(dsp, sr, 800, 0.707)
+  );
 
-function buildRotary(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { s, p, sr } = ctx;
-  const lineL = (s.lineL ??= makeDelayLine(sr, 0.03));
-  const lineR = (s.lineR ??= makeDelayLine(sr, 0.03));
-  const lpL = createBiquad();
-  const lpR = createBiquad();
-  const hpL = createBiquad();
-  const hpR = createBiquad();
-  setBiquadLowpass(lpL, 800, 0.707, sr);
-  setBiquadLowpass(lpR, 800, 0.707, sr);
-  setBiquadHighpass(hpL, 800, 0.707, sr);
-  setBiquadHighpass(hpR, 800, 0.707, sr);
-  let pos = 0;
-  let hornPh = 0;
-  let drumPh = 0;
+  const drive = dsp`1 + 2.8 * ${p.Drive}`;
+  const invNorm = dsp`1 / tanh(${drive})`;
+  emitDelayWrite(ctx, ringL, dsp`tanh(${inL} * ${drive}) * ${invNorm}`);
+  emitDelayWrite(ctx, ringR, dsp`tanh(${inR} * ${drive}) * ${invNorm}`);
 
-  return (l: number, r: number) => {
-    const drive = 1 + 2.8 * p.Drive;
-    lineL[pos] = Math.tanh(l * drive) / Math.tanh(drive);
-    lineR[pos] = Math.tanh(r * drive) / Math.tanh(drive);
+  const hornPh = hornSt.read();
+  const drumPh = drumSt.read();
+  const hornHz = dsp`${p.Mode} < 0.5 ? 0.5 + 9 * ${p.Speed} : (${p.Mode} < 1.5 ? 0.8 + 1.4 * ${p.Speed} : 4.2 + 4.4 * ${p.Speed})`;
+  const drumHz = dsp`${hornHz} * 0.78`;
+  const depthSamples = dsp`${sr * 0.0028} * ${p.Depth}`;
+  const basePlus1 = sr * 0.0045 + 1;
 
-    const hornHz = rotaryHornHz(p.Mode, p.Speed);
-    const drumHz = hornHz * 0.78;
-    const depth = 0.0028 * p.Depth;
-    const base = sr * 0.0045;
-    const hLagL = base + sr * depth * Math.sin(hornPh);
-    const hLagR = base + sr * depth * Math.cos(hornPh);
+  const hTapL = emitDelayRead(ctx, ringL, dsp`${basePlus1} + ${depthSamples} * sin(${hornPh})`);
+  const hTapR = emitDelayRead(ctx, ringR, dsp`${basePlus1} + ${depthSamples} * cos(${hornPh})`);
+  const dTapL = emitDelayRead(
+    ctx,
+    ringL,
+    dsp`${basePlus1} + ${depthSamples} * 0.65 * sin(${drumPh} + 0.5)`
+  );
+  const dTapR = emitDelayRead(
+    ctx,
+    ringR,
+    dsp`${basePlus1} + ${depthSamples} * 0.65 * cos(${drumPh} + 0.5)`
+  );
 
-    if (p.Mode === 0) {
-      wet.l = readDelayLinear(lineL, pos, hLagL);
-      wet.r = readDelayLinear(lineR, pos, hLagR);
-    } else {
-      const dLagL = base + sr * depth * 0.65 * Math.sin(drumPh + 0.5);
-      const dLagR = base + sr * depth * 0.65 * Math.cos(drumPh + 0.5);
-      const hornL =
-        runBiquad(hpL, readDelayLinear(lineL, pos, hLagL)) *
-        (0.72 + 0.28 * p.Depth * Math.cos(hornPh));
-      const hornR =
-        runBiquad(hpR, readDelayLinear(lineR, pos, hLagR)) *
-        (0.72 - 0.28 * p.Depth * Math.cos(hornPh));
-      const drumL =
-        runBiquad(lpL, readDelayLinear(lineL, pos, dLagL)) *
-        (0.78 + 0.22 * p.Depth * Math.cos(drumPh));
-      const drumR =
-        runBiquad(lpR, readDelayLinear(lineR, pos, dLagR)) *
-        (0.78 - 0.22 * p.Depth * Math.cos(drumPh));
-      wet.l = hornL + drumL;
-      wet.r = hornR + drumR;
-    }
+  const cosH = dsp`0.28 * ${p.Depth} * cos(${hornPh})`;
+  const cosD = dsp`0.22 * ${p.Depth} * cos(${drumPh})`;
+  const hornL = dsp`${emitBiquad(ctx, "rotHpL", hTapL, hpCf)} * (0.72 + ${cosH})`;
+  const hornR = dsp`${emitBiquad(ctx, "rotHpR", hTapR, hpCf)} * (0.72 - ${cosH})`;
+  const drumL = dsp`${emitBiquad(ctx, "rotLpL", dTapL, lpCf)} * (0.78 + ${cosD})`;
+  const drumR = dsp`${emitBiquad(ctx, "rotLpR", dTapR, lpCf)} * (0.78 - ${cosD})`;
 
-    pos = pos + 1 === lineL.length ? 0 : pos + 1;
-    hornPh = (hornPh + (TAU * hornHz) / sr) % TAU;
-    drumPh = (drumPh + (TAU * drumHz) / sr) % TAU;
-    s.a = hornPh;
+  hornSt.write(dsp`(${hornPh} + (${TAU} * ${hornHz}) / ${sr}) % ${TAU}`);
+  drumSt.write(dsp`(${drumPh} + (${TAU} * ${drumHz}) / ${sr}) % ${TAU}`);
+  const isVib = dsp`${p.Mode} < 0.5 ? 1 : 0`;
+  return {
+    l: dsp`${isVib} > 0.5 ? ${hTapL} : ${hornL} + ${drumL}`,
+    r: dsp`${isVib} > 0.5 ? ${hTapR} : ${hornR} + ${drumR}`,
   };
 }
 
@@ -185,7 +172,7 @@ export const modFxModules: Record<string, ModuleDefinition> = {
     },
     tailGap: 0.04,
     render: flangerPlot,
-    build: buildFlanger,
+    traceWet: traceFlangerWet,
   }),
   tremolo: makeStereoFx({
     name: "Tremolo",
@@ -202,7 +189,7 @@ export const modFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.01,
     render: tremoloPlot,
-    build: buildTremolo,
+    traceWet: traceTremoloWet,
   }),
   rotary: makeStereoFx({
     name: "Rotary",
@@ -218,6 +205,6 @@ export const modFxModules: Record<string, ModuleDefinition> = {
     },
     tailGap: 0.03,
     render: rotaryPlot,
-    build: buildRotary,
+    traceWet: traceRotaryWet,
   }),
 };

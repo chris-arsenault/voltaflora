@@ -1,6 +1,16 @@
-import type { Patch, ModuleNode, Mapping, KernelContext } from "./model";
-// Cardinality belongs to the graph, independent of the signal's musical type.
+import {
+  REDUCE_ALL_POS,
+  REDUCE_ANY_POS,
+  REDUCE_COUNT_POS,
+  REDUCE_EQUAL_POWER,
+  REDUCE_MEAN,
+  REDUCE_SUM,
+} from "../audio/wasmAbi";
 import { extensions } from "../modules/extensions";
+import { emitPackAllLanes, emitPackHeldLanes, emitReduceMasked } from "./dsp/solversRouting";
+import type { Expr, ModuleTraceContext } from "./dsp/types";
+import type { Mapping, ModuleNode, Patch } from "./model";
+
 export const reductions: Record<string, [string, string, string, string[], string]> = {
   excite: [
     "Voice Exciter",
@@ -66,8 +76,149 @@ export const reductions: Record<string, [string, string, string, string[], strin
     "Open when any, all, or at least the requested number of lanes are high.",
   ],
 };
+
 export const domains = ["pitch", "velocity", "gate", "trigger", "cv", "audio"];
 export const isBoundary = (n: ModuleNode) => Object.hasOwn(reductions, n.t);
+
+function traceNonPolyPacket(ctx: ModuleTraceContext, scalar: Expr): void {
+  const hasSource = Boolean(ctx.connected.In || ctx.wireSource?.("In"));
+  const isExcite = ctx.n.t === "excite";
+  const pkt = ctx.stateBuffer(isExcite ? "excPkt" : "colPkt", isExcite ? 33 : 97, undefined, true);
+  const count = ctx.builder.constExpr(hasSource ? 1 : 0, false);
+  pkt.writeScalar(0, count);
+  pkt.writeScalar(1, scalar);
+  if (!isExcite) pkt.writeScalar(33, 1);
+  ctx.setOutput("Out", count, { packetSlot: pkt.slot });
+}
+
+function traceNonPolyFallback(ctx: ModuleTraceContext): void {
+  const { n, r } = ctx;
+  const scalar = r.In.kind === "stereo" ? r.In.mono : r.In;
+  if (n.t === "stereosum") {
+    const l = r.In.kind === "stereo" ? r.In.l : r.In;
+    const right = r.In.kind === "stereo" ? r.In.r : r.In;
+    ctx.setStereoOutput("Out", l, right);
+    return;
+  }
+  if (n.t === "excite" || n.t === "collect") {
+    traceNonPolyPacket(ctx, scalar);
+    return;
+  }
+  ctx.setOutput("Out", scalar);
+}
+
+function sumReduceMethod(method: number): number {
+  if (method === 0) return REDUCE_EQUAL_POWER;
+  if (method === 1) return REDUCE_MEAN;
+  return REDUCE_SUM;
+}
+
+function traceGateReducePoly(
+  ctx: ModuleTraceContext,
+  scalar: Expr,
+  method: number,
+  index: number
+): void {
+  if (method === 0) {
+    ctx.setOutput("Out", ctx.reduceVoices(scalar, REDUCE_ANY_POS));
+  } else if (method === 1) {
+    ctx.setOutput("Out", ctx.reduceVoices(scalar, REDUCE_ALL_POS));
+  } else {
+    const count = ctx.reduceVoices(scalar, REDUCE_COUNT_POS);
+    ctx.setOutput("Out", ctx.dsp`${count} >= ${index + 1} ? 1 : 0`);
+  }
+}
+
+function traceMaskedReducerPoly(
+  ctx: ModuleTraceContext,
+  scalar: Expr,
+  method: number,
+  index: number
+): void {
+  const gate = ctx.extVoice("note.Gate");
+  if (ctx.n.t === "voicereduce") {
+    const res = emitReduceMasked(ctx, {
+      src: scalar,
+      gate,
+      key: gate,
+      mode: method,
+      arg: ctx.n.all ? 1 : 0,
+    });
+    ctx.setOutput("Out", res.value);
+    return;
+  }
+  const key = method < 2 ? ctx.extVoice("note.Pitch") : ctx.extVoice("note.__started");
+  const res = emitReduceMasked(ctx, {
+    src: scalar,
+    gate,
+    key,
+    mode: method === 4 ? 14 : 10 + method,
+    arg: method === 4 ? index : 0,
+  });
+  const selBuf = ctx.stateBuffer("vsSel", 1, [-1], true);
+  selBuf.writeScalar(0, res.selected);
+  ctx.setOutput("Out", res.value, { selectedSlot: selBuf.slot });
+}
+
+function traceStereoSumPoly(ctx: ModuleTraceContext, method: number): void {
+  const { dsp, r } = ctx;
+  const rm = sumReduceMethod(method);
+  const outL = ctx.reduceVoices(r.In.kind === "stereo" ? r.In.l : r.In, rm);
+  const outR = ctx.reduceVoices(r.In.kind === "stereo" ? r.In.r : r.In, rm);
+  ctx.setStereoOutput("Out", outL, outR, dsp`(${outL} + ${outR}) * 0.5`);
+}
+
+function tracePacketReducerPoly(ctx: ModuleTraceContext, scalar: Expr): void {
+  if (ctx.n.t === "excite") {
+    const pkt = ctx.stateBuffer("excPkt", 33, undefined, true);
+    ctx.setOutput("Out", emitPackAllLanes(ctx, scalar, pkt), { packetSlot: pkt.slot });
+    return;
+  }
+  const pkt = ctx.stateBuffer("colPkt", 97, undefined, true);
+  const count = emitPackHeldLanes(ctx, {
+    val: scalar,
+    gate: ctx.extVoice("note.Gate"),
+    vel: ctx.extVoice("note.Velocity"),
+    age: ctx.extVoice("note.__started"),
+    pktBuf: pkt,
+  });
+  ctx.setOutput("Out", count, { packetSlot: pkt.slot });
+}
+
+const SIMPLE_REDUCE_METHODS: Readonly<Record<string, number>> = {
+  voicecount: REDUCE_COUNT_POS,
+  triggermerge: REDUCE_ANY_POS,
+};
+
+function tracePolyReducer(ctx: ModuleTraceContext): void {
+  const { n, r } = ctx;
+  const method = n.method ?? 0;
+  const index = (n.index ?? 1) - 1;
+  const scalar: Expr = r.In.kind === "stereo" ? r.In.mono : r.In;
+
+  if (n.t === "stereosum") return traceStereoSumPoly(ctx, method);
+  if (n.t === "voicesum") {
+    ctx.setOutput("Out", ctx.reduceVoices(scalar, sumReduceMethod(method)));
+    return;
+  }
+  if (n.t === "excite" || n.t === "collect") return tracePacketReducerPoly(ctx, scalar);
+  const simpleRm = SIMPLE_REDUCE_METHODS[n.t];
+  if (simpleRm !== undefined) {
+    ctx.setOutput("Out", ctx.reduceVoices(scalar, simpleRm));
+    return;
+  }
+  if (n.t === "gatereduce") return traceGateReducePoly(ctx, scalar, method, index);
+  traceMaskedReducerPoly(ctx, scalar, method, index);
+}
+
+function traceReducer(ctx: ModuleTraceContext): void {
+  if (!ctx.r.In.poly) {
+    traceNonPolyFallback(ctx);
+    return;
+  }
+  tracePolyReducer(ctx);
+}
+
 export const voiceModules = Object.fromEntries(
   Object.entries(reductions).map(([key, [name, input, output, , description]]) => [
     key,
@@ -78,16 +229,19 @@ export const voiceModules = Object.fromEntries(
       params: {},
       color: "#ffd083",
       description,
-      prepare: reducer,
+      prepare: () => () => {},
+      trace: traceReducer,
     },
   ])
 );
+
 export function signature(n: ModuleNode, d: any) {
   if (d.signature) return d.signature(n, d);
   if (n.t !== "voiceselect") return d;
   const type = n.domain ?? "pitch";
   return { ...d, inputs: { In: [type] }, outputs: { Out: type } };
 }
+
 export function dependencies(g: Patch) {
   return [
     ...g.wires,
@@ -101,207 +255,97 @@ export function dependencies(g: Patch) {
     ),
   ];
 }
+
 export const owner = (k: string) => k.split(".")[0];
+
 export function polyPort(poly: any, key: string) {
   const id = owner(key);
   return poly.has(id) && !poly.single?.has(key);
 }
+
+function validateScopeNode(n: ModuleNode, poly: Set<string> & { single: Set<string> }): void {
+  if (
+    ["summer", "strips", "sendin", "sendout", "kit", "instout"].includes(n.t) &&
+    n.scope === "voice"
+  ) {
+    throw Error("This module runs once after summation.");
+  }
+  const def = extensions[n.t];
+  for (const k of def?.sharedOutputs || []) poly.single.add(n.id + "." + k);
+  if (def?.global && n.scope === "voice") throw Error("Clock has project scope");
+  if (def?.perVoice && n.scope === "shared") throw Error("This module requires voice lanes");
+  if (def?.perVoice) poly.add(n.id);
+  if (!["auto", "voice", "shared"].includes(n.scope ?? "auto")) throw Error("Invalid voice scope");
+  if (isBoundary(n)) {
+    const methodOk = Number.isInteger(n.method ?? 0) && Boolean(reductions[n.t][3][n.method ?? 0]);
+    const indexVal = n.index ?? 1;
+    const idxOk = Number.isInteger(indexVal) && indexVal >= 1 && indexVal <= 32;
+    if (n.scope === "voice" || !methodOk || !domains.includes(n.domain ?? "pitch") || !idxOk) {
+      throw Error("Invalid reduction settings");
+    }
+  } else if (n.t === "clip" || n.scope === "voice") {
+    poly.add(n.id);
+  }
+  if (n.t === "clip" && n.scope === "shared") throw Error("Clip supplies per-voice notes");
+  if (
+    n.local &&
+    (!["osc", "complex", "terrain"].includes(n.t) ||
+      ![1, 2, 3, 4, 5, 6, 7, 8].includes(n.local.count) ||
+      !Number.isFinite(n.local.cents) ||
+      n.local.cents < 0 ||
+      n.local.cents > 100)
+  ) {
+    throw Error("Invalid oscillator unison");
+  }
+}
+
+const SHARED_MIX_TERMINALS = new Set(["summer", "strips", "sendin", "sendout", "kit", "instout"]);
+
+function assertSharedInputAllowed(g: Patch, n: ModuleNode, src: string, dest: string): boolean {
+  if (SHARED_MIX_TERMINALS.has(n.t)) {
+    if (g.wires.some(([a, b]) => a === src && b === dest)) return false;
+    throw Error("Reduce per-voice modulation before mapping a shared control.");
+  }
+  if (extensions[n.t]?.sharedInputs?.includes(dest.split(".")[1])) {
+    throw Error("This input requires a shared signal. Reduce voices first.");
+  }
+  return true;
+}
+
+function propagatePolyEdge(
+  g: Patch,
+  poly: Set<string> & { single: Set<string> },
+  nodes: Map<string, ModuleNode>,
+  src: string,
+  dest: string
+): boolean {
+  const id = owner(dest);
+  const n = nodes.get(id);
+  if (!n || !polyPort(poly, src) || isBoundary(n)) return false;
+  if (!assertSharedInputAllowed(g, n, src, dest) || poly.has(id)) return false;
+  if (n.scope === "shared") {
+    throw Error(dest + " needs a shared signal. Insert a voice reducer or select Auto.");
+  }
+  poly.add(id);
+  return true;
+}
+
 export function resolve(g: Patch) {
-  const poly = Object.assign(new Set(["note"]), { single: new Set<string>() }),
-    nodes = new Map(),
-    edges = dependencies(g);
+  const poly = Object.assign(new Set(["note"]), { single: new Set<string>() });
+  const nodes = new Map<string, ModuleNode>();
+  const edges = dependencies(g);
 
   for (const n of g.nodes) {
-    if (
-      ["summer", "strips", "sendin", "sendout", "kit", "instout"].includes(n.t) &&
-      n.scope === "voice"
-    )
-      throw Error("This module runs once after summation.");
-    const def = extensions[n.t];
-    for (const k of def?.sharedOutputs || []) poly.single.add(n.id + "." + k);
-    if (def?.global && n.scope === "voice") throw Error("Clock has project scope");
-    if (def?.perVoice && n.scope === "shared") throw Error("This module requires voice lanes");
-    if (def?.perVoice) poly.add(n.id);
+    validateScopeNode(n, poly);
     nodes.set(n.id, n);
-    if (!["auto", "voice", "shared"].includes(n.scope ?? "auto"))
-      throw Error("Invalid voice scope");
-    if (isBoundary(n)) {
-      if (
-        n.scope === "voice" ||
-        !reductions[n.t][3][n.method ?? 0] ||
-        !Number.isInteger(n.method ?? 0) ||
-        !domains.includes(n.domain ?? "pitch") ||
-        !Number.isInteger(n.index ?? 1) ||
-        (n.index ?? 1) < 1 ||
-        (n.index ?? 1) > 32
-      )
-        throw Error("Invalid reduction settings");
-    } else if (n.t === "clip" || n.scope === "voice") poly.add(n.id);
-    if (n.t === "clip" && n.scope === "shared") throw Error("Clip supplies per-voice notes");
-    if (
-      n.local &&
-      (!["osc", "complex", "terrain"].includes(n.t) ||
-        ![1, 2, 3, 4, 5, 6, 7, 8].includes(n.local.count) ||
-        !Number.isFinite(n.local.cents) ||
-        n.local.cents < 0 ||
-        n.local.cents > 100)
-    )
-      throw Error("Invalid oscillator unison");
   }
-  // Least fixed point, including feedback components and depth modulation.
+
   let changed = true;
   while (changed) {
     changed = false;
     for (const [src, dest] of edges) {
-      const id = owner(dest),
-        n = nodes.get(id);
-      if (!n || !polyPort(poly, src) || isBoundary(n)) continue;
-      if (["summer", "strips", "sendin", "sendout", "kit", "instout"].includes(n.t)) {
-        if (g.wires.some(([a, b]) => a === src && b === dest)) continue;
-        throw Error("Reduce per-voice modulation before mapping a shared control.");
-      }
-      if (extensions[n.t]?.sharedInputs?.includes(dest.split(".")[1]))
-        throw Error("This input requires a shared signal. Reduce voices first.");
-      if (poly.has(id)) continue;
-      if (n.scope === "shared")
-        throw Error(dest + " needs a shared signal. Insert a voice reducer or select Auto.");
-      poly.add(id);
-      changed = true;
+      if (propagatePolyEdge(g, poly, nodes, src, dest)) changed = true;
     }
   }
   return poly;
-}
-
-function reducer({ o, n, family, host, r }: KernelContext) {
-  const source = family?.inputs.get(n.id + ".In");
-  if (n.t === "excite" || n.t === "collect") o.Out.data = new Float32Array(32);
-  if (n.t === "collect") {
-    o.Out.velocities = new Float32Array(32);
-    o.Out.ages = new Float64Array(32);
-  }
-  if (!source || !polyPort(family.poly, source))
-    return () => {
-      o.Out.v = r.In.v;
-      if (n.t === "stereosum") {
-        o.Out.l = r.In.l;
-        o.Out.r = r.In.r;
-      }
-      if (n.t === "excite" || n.t === "collect") {
-        o.Out.v = source ? 1 : 0;
-        o.Out.data[0] = r.In.v;
-        if (n.t === "collect") o.Out.velocities[0] = 1;
-      }
-    };
-  const voices = family.stacks,
-    method = n.method ?? 0,
-    index = (n.index ?? 1) - 1;
-  // Stacks are fully bound by the time the first sample runs.
-  return () => {
-    const size = family.size;
-    let x = 0,
-      count = 0,
-      best = 0,
-      left = 0,
-      right = 0;
-    if (n.t === "voiceselect") o.Out.selected = -1;
-    if (n.t === "voiceselect" && method === 4) {
-      o.Out.selected = index < size ? index : -1;
-      o.Out.v = index < size ? voices[index].signals[source].v : 0;
-      return;
-    }
-    for (let i = 0; i < size; i++) {
-      const h = voices[i],
-        v = h.signals[source].v;
-      if (n.t === "stereosum") {
-        left += h.signals[source].l || 0;
-        right += h.signals[source].r || 0;
-        continue;
-      }
-      if (n.t === "excite") {
-        o.Out.data[count++] = v;
-        continue;
-      }
-      if (n.t === "collect") {
-        if (!h.copy && h.performance.bus.Gate.v) {
-          o.Out.ages[count] = h.started;
-          o.Out.velocities[count] = h.performance.bus.Velocity.v;
-          o.Out.data[count++] = v;
-        }
-        continue;
-      }
-      if (n.t === "voicesum") {
-        x += v;
-        continue;
-      }
-      if (n.t === "triggermerge" || n.t === "voicecount") {
-        if (v > 0) count++;
-        continue;
-      }
-      if (n.t === "gatereduce") {
-        if (v > 0) count++;
-        continue;
-      }
-      if (!h.performance.bus.Gate.v && (n.t === "voiceselect" || !n.all)) continue;
-      if (n.t === "voiceselect") {
-        const key = method < 2 ? h.performance.bus.Pitch.v : h.started;
-        if (!count || (method % 2 ? key < best : key > best)) {
-          best = key;
-          x = v;
-          o.Out.selected = i;
-        }
-      } else if (method === 1) x = count ? Math.max(x, v) : v;
-      else if (method === 2) x = count ? Math.min(x, v) : v;
-      else x += method === 4 ? v * v : v;
-      count++;
-    }
-    if (n.t === "excite" || n.t === "collect" || n.t === "voicecount") x = count;
-    if (n.t === "triggermerge") x = +(count > 0);
-    if (n.t === "stereosum") {
-      const div = method === 0 ? Math.sqrt(size) : method === 1 ? size : 1;
-      o.Out.l = left / div;
-      o.Out.r = right / div;
-      x = (left + right) / 2 / div;
-    }
-    if (n.t === "voicesum") x /= method === 0 ? Math.sqrt(size) : method === 1 ? size : 1;
-    if (n.t === "gatereduce") x = +(count >= (method === 0 ? 1 : method === 1 ? size : index + 1));
-    if (n.t === "voicereduce" && count)
-      x = method === 0 ? x / count : method === 4 ? Math.sqrt(x / count) : x;
-    o.Out.v = x;
-  };
-}
-
-// Local unison is contained inside one oscillator. Its FM and sync inputs
-// are broadcast, and each of its output sockets carries a mixed signal.
-export function oscillatorBank(d: any, ctx: any) {
-  const { s, n, r, o } = ctx,
-    count = n.local?.count ?? 1;
-  if (count === 1) return d.prepare(ctx);
-  const keys = Object.keys(o),
-    bank: any[] = [],
-    pitch = r.Pitch;
-  s.copies ??= [];
-  for (let i = 0; i < count; i++) {
-    const off = (((2 * i) / (count - 1) - 1) * n.local.cents) / 100;
-    const local =
-      i === 0
-        ? s
-        : (s.copies[i] ??= { a: (s.a + i / count) % 1, b: 0, c: 0, z: 0, x: 1, y: 1, w: 15 });
-    const outputs = Object.fromEntries(keys.map((k) => [k, { v: 0 }]));
-    const p = { v: 0 };
-    bank.push({
-      p,
-      off,
-      outputs,
-      tick: d.prepare({ ...ctx, s: local, o: outputs, r: { ...r, Pitch: p } }),
-    });
-  }
-  return () => {
-    for (let j = 0; j < keys.length; j++) o[keys[j]].v = 0;
-    for (let i = 0; i < count; i++) {
-      const b = bank[i];
-      b.p.v = pitch.v + b.off;
-      b.tick();
-      for (let j = 0; j < keys.length; j++) o[keys[j]].v += b.outputs[keys[j]].v / count;
-    }
-  };
 }

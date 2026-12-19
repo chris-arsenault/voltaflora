@@ -11,16 +11,21 @@ import { sequence } from "../views/patternStrip";
 import { composer } from "./scratchpad";
 import { clampActiveInstrument } from "./selection";
 import { healthMonitor, reportProcessorCrash, reportSuspendedContext } from "./audioHealth";
+import { ensureWasmReadySyncOrPreload, preloadWasmKernel } from "../audio/wasmLoader";
+
+ensureWasmReadySyncOrPreload();
 
 export const publisher = new Publisher();
 
 export async function ensureAudio() {
   if (!studioState.audioReady)
     studioState.audioReady = (async () => {
+      const wasmModule = await preloadWasmKernel();
       studioState.ctx = new AudioContext();
       await studioState.ctx.audioWorklet.addModule(processorUrl);
       studioState.work = new AudioWorkletNode(studioState.ctx, "voltaflora", {
         outputChannelCount: [2],
+        processorOptions: { wasmModule },
       });
       healthMonitor.clearFault("processorerror");
       studioState.work.addEventListener("processorerror", () => {

@@ -1,16 +1,18 @@
-import type { KernelContext, ModuleDefinition } from "../engine/model";
+import { emitBiquad } from "../engine/dsp/solvers";
+import type { DspTemplateTag, Expr, ModuleTraceContext } from "../engine/dsp/types";
+import type { ModuleDefinition } from "../engine/model";
 import { clamp } from "../engine/values";
+import { portScalar } from "./dspHelpers";
 import {
   type FxPlotContext,
   TAU,
-  createBiquad,
   makeStereoFx,
-  runBiquad,
-  setBiquadBandpass,
-  setBiquadHighpass,
-  setBiquadLowpass,
-  setBiquadPeak,
-  setBiquadShelf,
+  traceBiquadBandpassCoeffs,
+  traceBiquadHighpassCoeffs,
+  traceBiquadLowpassCoeffs,
+  traceBiquadPeakCoeffs,
+  traceBiquadShelfCoeffs,
+  traceTickBiquadCoeffs,
 } from "./fxShared";
 
 function driveCurve(x: number, type: number, gain: number, bias: number): number {
@@ -30,46 +32,55 @@ function driveCurve(x: number, type: number, gain: number, bias: number): number
   return 0.72 * sq + 0.28 * Math.tanh(Math.abs(u) * 2.2 - 0.5);
 }
 
-const DRIVE_MID_HUMP = [0, 4.5, 0, -3.0];
+function traceDriveCurve(dsp: DspTemplateTag, x: Expr, type: Expr, gain: Expr, bias: Expr): Expr {
+  const u = dsp`${x} * ${gain} + ${bias}`;
+  const tube = dsp`(${u} >= 0 ? tanh(${u} * 1.15) : tanh(${u} * 0.85)) - tanh(${bias})`;
+  const od = dsp`${2 / Math.PI} * (atan(${u} * 1.45) - atan(${bias} * 1.45))`;
+  const clipped = dsp`clamp(${u}, -0.85, 0.85)`;
+  const dist = dsp`${clipped} + 0.15 * tanh((${u} - ${clipped}) * 2.5)`;
+  const fuzz = dsp`0.72 * tanh(${u} * 3.4) + 0.28 * tanh(abs(${u}) * 2.2 - 0.5)`;
+  return dsp`${type} < 0.5 ? ${tube} : (${type} < 1.5 ? ${od} : (${type} < 2.5 ? ${dist} : ${fuzz}))`;
+}
 
-function buildDrive(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { p, sr } = ctx;
-  const toneL = createBiquad();
-  const toneR = createBiquad();
-  const midL = createBiquad();
-  const midR = createBiquad();
-  let lastTone = -1;
-  let lastType = -1;
-  let prevL = 0;
-  let prevR = 0;
-  let dcL = 0;
-  let dcR = 0;
+function traceDriveWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const prevLSt = ctx.state("drvPrL", 0, null);
+  const prevRSt = ctx.state("drvPrR", 0, null);
+  const dcLSt = ctx.state("drvDcL", 0, null);
+  const dcRSt = ctx.state("drvDcR", 0, null);
   const dcAlpha = 1 - Math.exp((-TAU * 18) / sr);
 
-  return (l: number, r: number) => {
-    if (p.Tone !== lastTone || p.Type !== lastType) {
-      lastTone = p.Tone;
-      lastType = p.Type;
-      setBiquadLowpass(toneL, 900 * 17 ** p.Tone, 0.72, sr);
-      setBiquadLowpass(toneR, 900 * 17 ** p.Tone, 0.72, sr);
-      const hump = DRIVE_MID_HUMP[p.Type] ?? 0;
-      setBiquadPeak(midL, 820, 1.0, hump, sr);
-      setBiquadPeak(midR, 820, 1.0, hump, sr);
-    }
-    const gain = 1 + 24 * p.Drive * p.Drive;
-    const bias = p.Bias * 0.45;
-    const ml = runBiquad(midL, l);
-    const mr = runBiquad(midR, r);
-    const halfL = (prevL + ml) * 0.5;
-    const halfR = (prevR + mr) * 0.5;
-    prevL = ml;
-    prevR = mr;
-    const sL = (driveCurve(halfL, p.Type, gain, bias) + driveCurve(ml, p.Type, gain, bias)) * 0.5;
-    const sR = (driveCurve(halfR, p.Type, gain, bias) + driveCurve(mr, p.Type, gain, bias)) * 0.5;
-    dcL += dcAlpha * (sL - dcL);
-    dcR += dcAlpha * (sR - dcR);
-    wet.l = runBiquad(toneL, sL - dcL) * p.Level;
-    wet.r = runBiquad(toneR, sR - dcR) * p.Level;
+  const toneCf = traceTickBiquadCoeffs(ctx, "drvTone", [p.Tone], () =>
+    traceBiquadLowpassCoeffs(dsp, sr, dsp`900 * pow(17, ${p.Tone})`, 0.72)
+  );
+  const midCf = traceTickBiquadCoeffs(ctx, "drvMid", [p.Type], () => {
+    const hump = dsp`${p.Type} > 0.5 ? (${p.Type} < 1.5 ? 4.5 : (${p.Type} > 2.5 ? -3.0 : 0)) : 0`;
+    return traceBiquadPeakCoeffs(dsp, sr, 820, 1.0, hump);
+  });
+
+  const gain = dsp`1 + 24 * ${p.Drive} * ${p.Drive}`;
+  const bias = dsp`${p.Bias} * 0.45`;
+  const ml = emitBiquad(ctx, "drvMidL", inL, midCf);
+  const mr = emitBiquad(ctx, "drvMidR", inR, midCf);
+  const halfL = dsp`(${prevLSt.read()} + ${ml}) * 0.5`;
+  const halfR = dsp`(${prevRSt.read()} + ${mr}) * 0.5`;
+  prevLSt.write(ml);
+  prevRSt.write(mr);
+
+  const sL = dsp`(${traceDriveCurve(dsp, halfL, p.Type, gain, bias)} + ${traceDriveCurve(dsp, ml, p.Type, gain, bias)}) * 0.5`;
+  const sR = dsp`(${traceDriveCurve(dsp, halfR, p.Type, gain, bias)} + ${traceDriveCurve(dsp, mr, p.Type, gain, bias)}) * 0.5`;
+  const dcL = dsp`${dcLSt.read()} + ${dcAlpha} * (${sL} - ${dcLSt.read()})`;
+  const dcR = dsp`${dcRSt.read()} + ${dcAlpha} * (${sR} - ${dcRSt.read()})`;
+  dcLSt.write(dcL);
+  dcRSt.write(dcR);
+
+  const hpL = dsp`${sL} - ${dcL}`;
+  const hpR = dsp`${sR} - ${dcR}`;
+  const postToneL = emitBiquad(ctx, "drvToneL", hpL, toneCf);
+  const postToneR = emitBiquad(ctx, "drvToneR", hpR, toneCf);
+  return {
+    l: dsp`${postToneL} * ${p.Level}`,
+    r: dsp`${postToneR} * ${p.Level}`,
   };
 }
 
@@ -104,56 +115,68 @@ const CAB_SPECS: readonly CabSpec[] = [
   { hpf: 25, lpf: 17500, resHz: 100, resDb: 0, scoopHz: 1000, scoopDb: 0 },
 ];
 
-function buildAmp(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { p, sr } = ctx;
-  const stages = Array.from({ length: 2 }, () => ({
-    hpf: createBiquad(),
-    bass: createBiquad(),
-    mid: createBiquad(),
-    treble: createBiquad(),
-    res: createBiquad(),
-    scoop: createBiquad(),
-    lpf: createBiquad(),
-    env: 0,
-  }));
-  let key = "";
+function selectCabField(dsp: DspTemplateTag, cab: Expr, field: keyof CabSpec): Expr {
+  const [c0, c1, c2, c3, c4] = CAB_SPECS.map((s) => s[field]);
+  return dsp`${cab} < 0.5 ? ${c0} : (${cab} < 1.5 ? ${c1} : (${cab} < 2.5 ? ${c2} : (${cab} < 3.5 ? ${c3} : ${c4})))`;
+}
 
-  return (l: number, r: number) => {
-    const nextKey = `${p.Cab}|${p.Bass.toFixed(3)}|${p.Mid.toFixed(3)}|${p.Treble.toFixed(3)}`;
-    if (nextKey !== key) {
-      key = nextKey;
-      const cab = CAB_SPECS[p.Cab] ?? CAB_SPECS[2];
-      for (const st of stages) {
-        setBiquadHighpass(st.hpf, cab.hpf, 0.72, sr);
-        setBiquadShelf(st.bass, 140, (p.Bass - 0.5) * 18, false, sr);
-        setBiquadPeak(st.mid, 720, 0.9, (p.Mid - 0.5) * 16, sr);
-        setBiquadShelf(st.treble, 2600, (p.Treble - 0.5) * 18, true, sr);
-        setBiquadPeak(st.res, cab.resHz, 2.2, cab.resDb, sr);
-        setBiquadPeak(st.scoop, cab.scoopHz, 1.3, cab.scoopDb, sr);
-        setBiquadLowpass(st.lpf, cab.lpf, 0.85, sr);
-      }
-    }
-    const drive = 1 + 18 * p.Gain * p.Gain;
-    const inputs = [l, r];
-    const outs = [0, 0];
-    for (let ch = 0; ch < 2; ch++) {
-      const st = stages[ch];
-      const pre = Math.tanh(inputs[ch] * drive + 0.08 * p.Gain) - Math.tanh(0.08 * p.Gain);
-      st.env += 0.002 * (Math.abs(pre) - st.env);
-      const sag = 1 / (1 + 0.45 * p.Gain * st.env);
-      let y = pre * sag;
-      y = runBiquad(st.bass, y);
-      y = runBiquad(st.mid, y);
-      y = runBiquad(st.treble, y);
-      y = Math.tanh(y * (1 + 1.4 * p.Gain));
-      y = runBiquad(st.hpf, y);
-      y = runBiquad(st.res, y);
-      y = runBiquad(st.scoop, y);
-      outs[ch] = runBiquad(st.lpf, y) * p.Level;
-    }
-    wet.l = outs[0];
-    wet.r = outs[1];
+function traceAmpWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const bassCf = traceTickBiquadCoeffs(ctx, "ampBass", [p.Bass], () =>
+    traceBiquadShelfCoeffs(dsp, sr, 140, dsp`(${p.Bass} - 0.5) * 18`, false)
+  );
+  const midCf = traceTickBiquadCoeffs(ctx, "ampMid", [p.Mid], () =>
+    traceBiquadPeakCoeffs(dsp, sr, 720, 0.9, dsp`(${p.Mid} - 0.5) * 16`)
+  );
+  const trebCf = traceTickBiquadCoeffs(ctx, "ampTreb", [p.Treble], () =>
+    traceBiquadShelfCoeffs(dsp, sr, 2600, dsp`(${p.Treble} - 0.5) * 18`, true)
+  );
+  const hpfCf = traceTickBiquadCoeffs(ctx, "ampHpf", [p.Cab], () =>
+    traceBiquadHighpassCoeffs(dsp, sr, selectCabField(dsp, p.Cab, "hpf"), 0.72)
+  );
+  const resCf = traceTickBiquadCoeffs(ctx, "ampRes", [p.Cab], () =>
+    traceBiquadPeakCoeffs(
+      dsp,
+      sr,
+      selectCabField(dsp, p.Cab, "resHz"),
+      2.2,
+      selectCabField(dsp, p.Cab, "resDb")
+    )
+  );
+  const scoopCf = traceTickBiquadCoeffs(ctx, "ampScoop", [p.Cab], () =>
+    traceBiquadPeakCoeffs(
+      dsp,
+      sr,
+      selectCabField(dsp, p.Cab, "scoopHz"),
+      1.3,
+      selectCabField(dsp, p.Cab, "scoopDb")
+    )
+  );
+  const lpfCf = traceTickBiquadCoeffs(ctx, "ampLpf", [p.Cab], () =>
+    traceBiquadLowpassCoeffs(dsp, sr, selectCabField(dsp, p.Cab, "lpf"), 0.85)
+  );
+
+  const drive = dsp`1 + 18 * ${p.Gain} * ${p.Gain}`;
+  const asymOff = dsp`tanh(0.08 * ${p.Gain})`;
+  const postDrive = dsp`1 + 1.4 * ${p.Gain}`;
+
+  const runSide = (side: "L" | "R", x: Expr): Expr => {
+    const envSt = ctx.state(`ampEnv${side}`, 0, null);
+    const pre = dsp`tanh(${x} * ${drive} + 0.08 * ${p.Gain}) - ${asymOff}`;
+    const env = dsp`${envSt.read()} + 0.002 * (abs(${pre}) - ${envSt.read()})`;
+    envSt.write(env);
+    let y: Expr = dsp`${pre} / (1 + 0.45 * ${p.Gain} * ${env})`;
+    y = emitBiquad(ctx, `ampBass${side}`, y, bassCf);
+    y = emitBiquad(ctx, `ampMid${side}`, y, midCf);
+    y = emitBiquad(ctx, `ampTreb${side}`, y, trebCf);
+    y = dsp`tanh(${y} * ${postDrive})`;
+    y = emitBiquad(ctx, `ampHpf${side}`, y, hpfCf);
+    y = emitBiquad(ctx, `ampRes${side}`, y, resCf);
+    y = emitBiquad(ctx, `ampScoop${side}`, y, scoopCf);
+    const postLpf = emitBiquad(ctx, `ampLpf${side}`, y, lpfCf);
+    return dsp`${postLpf} * ${p.Level}`;
   };
+  return { l: runSide("L", inL), r: runSide("R", inR) };
 }
 
 function ampPlot({ p, c, h, line }: FxPlotContext): void {
@@ -179,32 +202,30 @@ function ampPlot({ p, c, h, line }: FxPlotContext): void {
   c.fillText(`${label}  Gain ${Math.round(p.Gain * 100)}%`, 9, h - 7);
 }
 
-function buildWah(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { r: inputs, p, s, sr } = ctx;
-  const bpL = createBiquad();
-  const bpR = createBiquad();
+function traceWahWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, r, sr, connected } = ctx;
   const atk = 1 - Math.exp(-1 / (sr * 0.008));
   const rel = 1 - Math.exp(-1 / (sr * 0.14));
-  let env = 0;
-  let smoothHz = 800;
+  const envSt = ctx.state("wahEnv", 0, null);
+  const hzSt = ctx.state("wahHz", 800);
 
-  return (l: number, r: number) => {
-    const level = Math.max(Math.abs(l), Math.abs(r));
-    env += (level - env) * (level > env ? atk : rel);
-    const cvOffset = inputs.CV ? inputs.CV.v * 0.5 : 0;
-    const envDrive = clamp(env * 4.5 * p.Sens, 0, 1);
-    let pos = p.Pedal + cvOffset;
-    if (p.Mode === 0) pos += envDrive;
-    else if (p.Mode === 1) pos -= envDrive;
-    const targetHz = 260 * 11.5 ** clamp(pos, 0, 1);
-    smoothHz += 0.015 * (targetHz - smoothHz);
-    s.wahHz = smoothHz;
-    const q = 1.4 + 7.5 * p.Q;
-    setBiquadBandpass(bpL, smoothHz, q, sr);
-    setBiquadBandpass(bpR, smoothHz, q, sr);
-    const boost = 1.6 + 1.4 * p.Q;
-    wet.l = Math.tanh(runBiquad(bpL, l) * boost);
-    wet.r = Math.tanh(runBiquad(bpR, r) * boost);
+  const level = dsp`max(abs(${inL}), abs(${inR}))`;
+  const prevEnv = envSt.read();
+  const env = dsp`${prevEnv} + (${level} - ${prevEnv}) * (${level} > ${prevEnv} ? ${atk} : ${rel})`;
+  envSt.write(env);
+
+  const cvOffset = connected.CV ? dsp`${portScalar(r.CV)} * 0.5` : ctx.builder.constExpr(0);
+  const envDrive = dsp`clamp(${env} * 4.5 * ${p.Sens}, 0, 1)`;
+  const dir = dsp`${p.Mode} < 0.5 ? ${envDrive} : (${p.Mode} < 1.5 ? -${envDrive} : 0)`;
+  const targetHz = dsp`260 * pow(11.5, clamp(${p.Pedal} + ${cvOffset} + ${dir}, 0, 1))`;
+  const smoothHz = dsp`${hzSt.read()} + 0.015 * (${targetHz} - ${hzSt.read()})`;
+  hzSt.write(smoothHz);
+
+  const coeffs = traceBiquadBandpassCoeffs(dsp, sr, smoothHz, dsp`1.4 + 7.5 * ${p.Q}`);
+  const boost = dsp`1.6 + 1.4 * ${p.Q}`;
+  return {
+    l: dsp`tanh(${emitBiquad(ctx, "wahBpL", inL, coeffs)} * ${boost})`,
+    r: dsp`tanh(${emitBiquad(ctx, "wahBpR", inR, coeffs)} * ${boost})`,
   };
 }
 
@@ -240,7 +261,7 @@ export const guitarFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.01,
     render: drivePlot,
-    build: buildDrive,
+    traceWet: traceDriveWet,
   }),
   amp: makeStereoFx({
     name: "Amp & Cab",
@@ -258,7 +279,7 @@ export const guitarFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.01,
     render: ampPlot,
-    build: buildAmp,
+    traceWet: traceAmpWet,
   }),
   wah: makeStereoFx({
     name: "Auto-Wah",
@@ -276,6 +297,6 @@ export const guitarFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.02,
     render: wahPlot,
-    build: buildWah,
+    traceWet: traceWahWet,
   }),
 };

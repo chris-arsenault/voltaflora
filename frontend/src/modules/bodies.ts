@@ -1,11 +1,12 @@
-import type { Patch } from "../engine/model";
-// Time-domain waveguide and dissipative modal banks. Limit stored energy,
-// not just the summed output, so overloads don't leave a hidden ringing tail.
+import { emitDelayRead, emitDelayWrite, emitModalBank } from "../engine/dsp/solvers";
+import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
 import { clamp } from "../engine/values";
-const tau = 2 * Math.PI,
-  u = (x = 0.5) => [0, 1, x, "%"],
-  edge = ["gate", "trigger"],
-  cv = ["cv"];
+import { portScalar } from "./dspHelpers";
+
+const tau = 2 * Math.PI;
+const u = (x = 0.5) => [0, 1, x, "%"];
+const edge = ["gate", "trigger"];
+const cv = ["cv"];
 const hit = { Strike: edge, Gate: ["gate"], Velocity: ["velocity", "cv"] };
 const control = { Hardness: u(0.6), Pressure: u(0.55) };
 const play = {
@@ -16,71 +17,311 @@ const play = {
   Damping: u(0.35),
 };
 const defs = { Pitch: 48, Velocity: 1 };
+
 export const labels = {
   tuning: ["Musical", "Physical"],
   geometry: ["Closed", "Open", "Bottle", "Box"],
   shape2: ["Round", "Rectangle"],
   excitation: ["Impulse", "Pick", "Hammer", "Noise", "Friction", "Breath", "Bow"],
 };
-function source({ s, r, p, sr }: any, fixed?: any) {
-  s.noise ??= 192803;
-  s.age ??= 0;
-  return (feedback = 0) => {
-    const type = fixed ?? p.Type,
-      high = r.Strike.v > 0 || (!r.Strike.contract && r.Gate.v > 0);
-    const fresh = high && (!s.high || r.Strike.attack || r.Gate.attack);
-    if (fresh) {
-      s.age = 0;
-      s.vel = clamp(r.Velocity.v);
-      s.impulse = 1;
-    }
-    s.high = high;
-    const pressure = clamp(p.Pressure + (r.Pressure?.v || 0)),
-      hard = clamp(p.Hardness + (r.Hardness?.v || 0));
-    const sustain = type >= 4 && (r.Gate.v > 0 || high);
-    if (!sustain && !(s.impulse > 0.0001)) return 0;
-    s.noise = (Math.imul(s.noise, 1664525) + 1013904223) >>> 0;
-    const noise = s.noise / 2147483648 - 1;
-    const rough = clamp((p.Roughness ?? 0.28) + (r.Roughness?.v || 0));
-    const duration = (p.Duration ?? (type === 1 ? 7 : 14)) * 0.001;
-    const t = s.age++ / sr;
-    const k = 1 - Math.exp((-tau * (240 + hard ** 2 * 15000)) / sr);
-    s.lp = (s.lp || 0) + k * (noise - (s.lp || 0));
-    const impulse = s.impulse || 0;
-    s.impulse = sustain ? 1 : impulse * Math.exp(-6 / (duration * sr));
-    let x;
-    switch (type) {
-      case 0:
-        x = fresh ? 1 : 0;
-        break;
-      case 1:
-        x = 0.6 * s.lp + 0.45 * Math.sin(Math.min(Math.PI, t * Math.PI * (450 + hard * 1600)));
-        break;
-      case 2:
-        x = Math.sin(Math.min(Math.PI, t * Math.PI * (250 + hard * 1500))) + 0.19 * s.lp;
-        break;
-      case 3:
-        x = s.lp;
-        break;
-      case 4:
-        x = 0.18 * Math.tanh((s.lp + rough * noise) * 3);
-        break;
-      case 5:
-        x = 0.13 * (s.lp + rough * 0.25 * noise);
-        break;
-      case 6: {
-        const speed = pressure * 0.24 - feedback;
-        x = 0.15 * (speed * Math.exp(-7 * speed * speed) + rough * 0.25 * s.lp);
-        break;
-      }
-    }
-    return x * (type === 0 ? 1 : impulse) * (s.vel ?? clamp(r.Velocity.v)) * (0.25 + pressure);
+
+const CIRCLE_RATIOS = [1, 1.593, 2.136, 2.296, 2.653, 2.918, 3.156, 3.5, 3.599, 3.652, 4.06, 4.23];
+
+function readCvParam(ctx: ModuleTraceContext, key: string): Expr {
+  const { dsp, p, r } = ctx;
+  return r[key] ? dsp`clamp(${p[key]} + ${portScalar(r[key])}, 0, 1)` : p[key];
+}
+
+function readPitchHz(ctx: ModuleTraceContext): Expr {
+  const { dsp, p, r } = ctx;
+  return dsp`440 * exp2((clamp(${portScalar(r.Pitch)} + ${p.Tune}, 0, 127) - 69) / 12)`;
+}
+
+function readDecaySec(ctx: ModuleTraceContext): Expr {
+  const { dsp, p, r } = ctx;
+  return dsp`clamp(${p.Decay} * exp2(3 * ${portScalar(r.Decay)}), 0.025, 20)`;
+}
+
+function traceBodyExcite(
+  ctx: ModuleTraceContext,
+  feedback: Expr
+): { signal: Expr; noiseSample: Expr } {
+  const { dsp, p, r, sr, connected } = ctx;
+  const highSt = ctx.state("exHigh", 0, null);
+  const ageSt = ctx.state("exAge", 0, null);
+  const velSt = ctx.state("exVel", 1, null);
+  const impSt = ctx.state("exImp", 0, null);
+  const lpSt = ctx.state("exLp", 0, null);
+  const rngSt = ctx.state("exRng", 0, null);
+
+  const strikeIn = portScalar(r.Strike);
+  const gateIn = portScalar(r.Gate);
+  const high = connected.Strike
+    ? dsp`${strikeIn} > 0 ? 1 : 0`
+    : dsp`(${strikeIn} > 0 ? 1 : 0) + (${gateIn} > 0 ? 1 : 0) > 0.5 ? 1 : 0`;
+  const atk = dsp`${ctx.inputAttack("Strike")} + ${ctx.inputAttack("Gate")}`;
+  const fresh = dsp`${high} > 0.5 ? ((${highSt.read()} < 0.5 ? 1 : 0) + (${atk} > 0.5 ? 1 : 0) > 0.5 ? 1 : 0) : 0`;
+  highSt.write(high);
+
+  const velCur = dsp`clamp(${portScalar(r.Velocity)}, 0, 1)`;
+  const vel = dsp`${fresh} > 0.5 ? ${velCur} : ${velSt.read()}`;
+  velSt.write(vel);
+
+  const age = dsp`${fresh} > 0.5 ? 0 : ${ageSt.read()}`;
+  const imp0 = dsp`${fresh} > 0.5 ? 1 : ${impSt.read()}`;
+
+  const pressure = readCvParam(ctx, "Pressure");
+  const hard = readCvParam(ctx, "Hardness");
+  let rough: Expr = ctx.builder.constExpr(0.28);
+  if (p.Roughness) rough = readCvParam(ctx, "Roughness");
+  else if (r.Roughness) rough = dsp`clamp(0.28 + ${portScalar(r.Roughness)}, 0, 1)`;
+
+  const typeE = p.Type;
+  const gateOrHigh = dsp`(${gateIn} > 0 ? 1 : 0) + ${high} > 0.5 ? 1 : 0`;
+  const sustain = dsp`${typeE} >= 3.5 ? ${gateOrHigh} : 0`;
+  const active = dsp`(${sustain} > 0.5 ? 1 : 0) + (${imp0} > 0.0001 ? 1 : 0) > 0.5 ? 1 : 0`;
+
+  const noise = rngSt.noise();
+  const durMs = p.Duration ? p.Duration : dsp`abs(${typeE} - 1) < 0.5 ? 7 : 14`;
+  const duration = dsp`${durMs} * 0.001`;
+  const t = dsp`${age} / ${sr}`;
+  ageSt.write(dsp`${active} > 0.5 ? ${age} + 1 : ${age}`);
+
+  const k = dsp`1 - exp(${-tau / sr} * (240 + ${hard} * ${hard} * 15000))`;
+  const nextLp = dsp`${active} > 0.5 ? (${lpSt.read()} + ${k} * (${noise} - ${lpSt.read()})) : ${lpSt.read()}`;
+  lpSt.write(nextLp);
+
+  const nextImp = dsp`${sustain} > 0.5 ? 1 : (${active} > 0.5 ? ${imp0} * exp(-6 / max(1e-6, ${duration} * ${sr})) : ${imp0})`;
+  impSt.write(nextImp);
+
+  const x1 = dsp`0.6 * ${nextLp} + 0.45 * sin(min(${Math.PI}, ${t} * ${Math.PI} * (450 + ${hard} * 1600)))`;
+  const x2 = dsp`sin(min(${Math.PI}, ${t} * ${Math.PI} * (250 + ${hard} * 1500))) + 0.19 * ${nextLp}`;
+  const x4 = dsp`0.18 * tanh((${nextLp} + ${rough} * ${noise}) * 3)`;
+  const x5 = dsp`0.13 * (${nextLp} + ${rough} * 0.25 * ${noise})`;
+  const speed = dsp`${pressure} * 0.24 - ${feedback}`;
+  const x6 = dsp`0.15 * (${speed} * exp(-7 * ${speed} * ${speed}) + ${rough} * 0.25 * ${nextLp})`;
+
+  const xLow = dsp`${typeE} < 0.5 ? ${fresh} : (${typeE} < 1.5 ? ${x1} : (${typeE} < 2.5 ? ${x2} : ${nextLp}))`;
+  const xHigh = dsp`${typeE} < 4.5 ? ${x4} : (${typeE} < 5.5 ? ${x5} : ${x6})`;
+  const x = dsp`${typeE} < 3.5 ? ${xLow} : ${xHigh}`;
+  const out = dsp`${active} > 0.5 ? ${x} * (${typeE} < 0.5 ? 1 : ${imp0}) * ${vel} * (0.25 + ${pressure}) : 0`;
+  return { signal: out, noiseSample: noise };
+}
+
+function finishBodyOutputs(ctx: ModuleTraceContext, wet: Expr, bridge: Expr): void {
+  const { dsp, sr } = ctx;
+  const dcSt = ctx.state("dc", 0, null);
+  const energySt = ctx.state("energy", 0);
+  const nextDc = dsp`${dcSt.read()} + ((${wet} - ${dcSt.read()}) * 38) / ${sr}`;
+  dcSt.write(nextDc);
+  const outVal = dsp`0.92 * tanh(${wet} - ${nextDc})`;
+  const bridgeVal = dsp`0.92 * tanh(${bridge})`;
+  const nextEnergy = dsp`${energySt.read()} + (${outVal} * ${outVal} - ${energySt.read()}) * ${Math.min(1, 150 / sr)}`;
+  energySt.write(nextEnergy);
+  ctx.setOutput("Out", outVal);
+  ctx.setOutput("Bridge", bridgeVal);
+  ctx.setOutput("Energy", dsp`sqrt(max(0, ${nextEnergy}))`);
+}
+
+function traceStringBody(ctx: ModuleTraceContext): void {
+  const { dsp, p, r, sr } = ctx;
+  const len = Math.ceil(sr / 12) + 8;
+  const lineRing = { buf: ctx.stateBuffer("lineBuf", len + 1), cap: len };
+  const pluckRing = { buf: ctx.stateBuffer("pickBuf", len + 1), cap: len };
+  ctx.bindState("line", lineRing.buf, { get: (s) => s.subarray(1, 1 + len) });
+  ctx.bindState("pos", lineRing.buf, { get: (s) => s[0] ?? 0 });
+
+  const initSt = ctx.state("strInit", 0, null);
+  const periodSt = ctx.state("period", 100);
+  const lastSt = ctx.state("last", 0, null);
+  const memSt = ctx.state("memory", 0, null);
+
+  const tension = dsp`0.06 + ${readCvParam(ctx, "Tension")}`;
+  const density = dsp`0.06 + ${readCvParam(ctx, "Density")}`;
+  const tuneMult = dsp`${p.Tuning} > 0.5 ? sqrt(${tension} / ${density}) : 1`;
+  const f = dsp`clamp(${readPitchHz(ctx)} * ${tuneMult}, 12, ${sr * 0.22})`;
+  const stiff = readCvParam(ctx, "Stiffness");
+  const bright = readCvParam(ctx, "Brightness");
+  const ap = dsp`0.06 + 0.53 * ${stiff} + 0.1 * ${tension}`;
+  const loss = dsp`clamp(0.035 + 0.54 * ${readCvParam(ctx, "Damping")} + 0.28 * (1 - ${bright}) + 0.06 * ${density}, 0.02, 0.94)`;
+  const d = dsp`max(2.05, ${sr} / ${f} - ${loss} - (1 - ${ap}) / (1 + ${ap}))`;
+  const g = dsp`exp(${-Math.log(1000)} / (${f} * ${readDecaySec(ctx)}))`;
+  const at = dsp`0.02 + 0.96 * ${readCvParam(ctx, "Pluck")}`;
+  const pick = dsp`0.02 + 0.96 * ${readCvParam(ctx, "Pickup")}`;
+
+  const prevPeriod = dsp`${initSt.read()} < 0.5 ? ${d} : ${periodSt.read()}`;
+  initSt.write(1);
+  const period = dsp`${prevPeriod} + (${d} - ${prevPeriod}) * ${Math.min(1, 2100 / sr)}`;
+  periodSt.write(period);
+
+  const back = emitDelayRead(ctx, lineRing, period, 0);
+  const tapPick = emitDelayRead(ctx, lineRing, dsp`max(1, ${period} * ${pick})`, 0);
+  const tapAt = emitDelayRead(ctx, lineRing, dsp`max(1, ${period} * ${at})`, 0);
+
+  const low = dsp`lerp(${back}, ${lastSt.read()}, ${loss})`;
+  lastSt.write(back);
+  const dispersed = dsp`${ap} * ${low} + ${memSt.read()}`;
+  memSt.write(dsp`${low} - ${ap} * ${dispersed}`);
+
+  const { signal: strike } = traceBodyExcite(ctx, back);
+  const pluckLag = dsp`max(1, round(${period} * ${at}))`;
+  const pluckDelayed = emitDelayRead(ctx, pluckRing, pluckLag, 2);
+  emitDelayWrite(ctx, pluckRing, strike);
+  const direct = dsp`${strike} - 0.8 * ${pluckDelayed}`;
+
+  const inV = portScalar(r.In);
+  const injection = dsp`${direct} + tanh(${inV}) * ${p.Drive} * 0.12`;
+  const x = dsp`${dispersed} * ${g} + ${injection}`;
+  const absX = dsp`abs(${x})`;
+  const signX = dsp`${x} < 0 ? -1 : 1`;
+  const soft = dsp`${absX} < 0.72 ? ${x} : ${signX} * (0.72 + 0.28 * tanh((${absX} - 0.72) / 0.28))`;
+  emitDelayWrite(ctx, lineRing, soft);
+
+  const out = dsp`${tapPick} - ${back}`;
+  const bridge = dsp`${back} - ${tapAt}`;
+  const wet = dsp`(${out} * 0.56 + ${bridge} * 0.2 + ${back} * 0.13) * (1 + ${bright})`;
+  finishBodyOutputs(ctx, wet, bridge);
+}
+
+function computeDrumModeParams(ctx: ModuleTraceContext, baseF: Expr) {
+  const { dsp, p } = ctx;
+  const aspect = readCvParam(ctx, "Aspect");
+  const rim = readCvParam(ctx, "Rim");
+  const spread = readCvParam(ctx, "Spread");
+  const mass = readCvParam(ctx, "Mass");
+  const tension = readCvParam(ctx, "Tension");
+
+  const ratio = dsp`0.5 + ${aspect} * 1.5`;
+  const scatter = dsp`${spread} * 0.04 + ${rim} * 0.008`;
+  const filter = dsp`0.025 + (1 - ${rim}) * 0.14 + 0.1 * ${mass}`;
+  const loading = dsp`(0.75 + 0.5 * ${tension}) / (1 + 0.42 * ${mass})`;
+  const physScale = dsp`sqrt((0.08 + ${tension}) / (0.08 + ${mass})) * (0.86 + 0.28 * ${rim})`;
+  const f = dsp`${p.Tuning} > 0.5 ? ${baseF} * ${physScale} : ${baseF}`;
+  return {
+    guards: [aspect, rim, spread, mass, tension, p.Shape],
+    ratio,
+    scatter,
+    filter,
+    aperture: ctx.builder.constExpr(1),
+    loading,
+    f,
   };
 }
-function body(name: string, description: string, physical: any, prepare: any, type: number) {
+
+function computeCavityModeParams(ctx: ModuleTraceContext, baseF: Expr) {
+  const { dsp, p } = ctx;
+  const lenRaw = readCvParam(ctx, "Length");
+  const diamRaw = readCvParam(ctx, "Diameter");
+  const aperRaw = readCvParam(ctx, "Aperture");
+  const volRaw = readCvParam(ctx, "Volume");
+  const absRaw = readCvParam(ctx, "Absorption");
+
+  const length = dsp`0.08 + 2 * ${lenRaw}`;
+  const diam = dsp`0.015 + 0.3 * ${diamRaw}`;
+  const aperture = dsp`0.025 + 0.975 * ${aperRaw}`;
+  const volume = dsp`0.0003 + 0.08 * ${volRaw}`;
+  const ratio = dsp`clamp(${length} / ${diam}, 1, 7)`;
+  const filter = dsp`${absRaw} * 0.28 + (${diam} * 0.15) / ${length}`;
+  const loadExtra = dsp`${p.Geometry} >= 1.5 ? 0.16 - ${volume} * 2 : 0`;
+  const loading = dsp`0.68 + min(0.45, ${diam} / ${length}) + ${loadExtra}`;
+
+  const nat0 = dsp`343 / (4 * (${length} + 0.3 * ${diam}))`;
+  const nat1 = dsp`343 / (2 * (${length} + 0.6 * ${diam}))`;
+  const neckArea = dsp`${Math.PI * 0.25} * ${diam} * ${aperture} * ${diam} * ${aperture}`;
+  const nat2 = dsp`${343 / tau} * sqrt(${neckArea} / (${volume} * (${length} + 0.85 * ${diam})))`;
+  const nat3 = dsp`171.5 / pow(${volume}, ${1 / 3})`;
+  const natural = dsp`${p.Geometry} < 0.5 ? ${nat0} : (${p.Geometry} < 1.5 ? ${nat1} : (${p.Geometry} < 2.5 ? ${nat2} : ${nat3}))`;
+  const f = dsp`${p.Tuning} > 0.5 ? (${baseF} * ${natural}) / 130.81278265 : ${baseF}`;
+
+  return {
+    guards: [lenRaw, diamRaw, aperRaw, volRaw, absRaw, p.Geometry],
+    ratio,
+    scatter: ctx.builder.constExpr(0),
+    filter,
+    aperture,
+    loading,
+    f,
+  };
+}
+
+function traceModalBody(ctx: ModuleTraceContext, drum: boolean): void {
+  const { dsp, p, r, sr } = ctx;
+  const N = 12;
+  const modalSt = ctx.stateBuffer("modes", N * 6);
+  ctx.bindState("mX", modalSt, { get: (s) => s.subarray(0, N) });
+  ctx.bindState("mY", modalSt, { get: (s) => s.subarray(N, N * 2) });
+
+  const fundSt = ctx.state("fund", 110, null);
+  const bridgeSt = ctx.state("bridgePrev", 0, null);
+
+  const depth = readCvParam(ctx, "Damping");
+  const time = readDecaySec(ctx);
+  const at = dsp`0.025 + 0.95 * ${readCvParam(ctx, "Position")}`;
+  const baseF = readPitchHz(ctx);
+  const geom = drum ? computeDrumModeParams(ctx, baseF) : computeCavityModeParams(ctx, baseF);
+
+  ctx.tick16([depth, time, at, baseF, p.Tuning, ...geom.guards], () => {
+    const f = dsp`clamp(${geom.f}, 14, ${sr * 0.43})`;
+    fundSt.write(f);
+    const r2 = dsp`${geom.ratio} * ${geom.ratio}`;
+
+    for (let i = 0; i < N; i++) {
+      const m = (i % 4) + 1;
+      const l = 1 + (i >> 2);
+      const box = dsp`sqrt((${m * m} + ${r2} * ${l * l}) / (1 + ${r2}))`;
+      let mult: Expr;
+      if (drum) {
+        const base = dsp`${p.Shape} > 0.5 ? ${box} : ${CIRCLE_RATIOS[i]}`;
+        mult = i === 0 ? base : dsp`${base} * (1 + ${geom.scatter} * ${i})`;
+      } else {
+        const m2 = i === 0 ? ctx.builder.constExpr(1) : dsp`2 + ${i} * ${geom.ratio}`;
+        mult = dsp`${p.Geometry} < 0.5 ? ${2 * i + 1} : (${p.Geometry} < 1.5 ? ${i + 1} : (${p.Geometry} < 2.5 ? ${m2} : ${box}))`;
+      }
+      const freq = dsp`${f} * ${mult}`;
+      const cut = dsp`clamp((0.475 - ${freq} / ${sr}) * 20, 0, 1)`;
+      const turns = dsp`min(0.475, ${freq} / ${sr})`;
+      const radius = dsp`exp((-6.908 * (1 + ${depth} * ${i * 0.75} + ${geom.filter} * ${i * i})) / (${sr} * ${time}))`;
+      modalSt.writeScalar(N * 2 + i, dsp`${radius} * cosTurns(${turns})`);
+      modalSt.writeScalar(N * 3 + i, dsp`${radius} * sinTurns(${turns})`);
+      modalSt.writeScalar(
+        N * 4 + i,
+        dsp`${geom.loading} * sin(${Math.PI * (i + 1)} * ${at}) * ${cut}`
+      );
+
+      const baseOut = dsp`${cut} / ${1 + 0.49 * i}`;
+      if (drum || i === 0) {
+        modalSt.writeScalar(N * 5 + i, baseOut);
+      } else {
+        const bottleScale = dsp`abs(${p.Geometry} - 2) < 0.5 ? 0.24 : 1`;
+        modalSt.writeScalar(N * 5 + i, dsp`${baseOut} * ${geom.aperture} * ${bottleScale}`);
+      }
+    }
+  });
+
+  const { signal: exSig, noiseSample } = traceBodyExcite(ctx, bridgeSt.read());
+  const turb = drum
+    ? ctx.builder.constExpr(0)
+    : dsp`${noiseSample} * ${readCvParam(ctx, "Turbulence")} * 0.012 * (${portScalar(r.Gate)} > 0 ? 1 : 0)`;
+  const inDrive = dsp`tanh(${portScalar(r.In)})`;
+  const imp = dsp`(${exSig} * (0.025 + 0.025 * clamp(${fundSt.read()} / 950, 0, 1)) + ${inDrive} * ${p.Drive} * 0.003) * ${48000 / sr}`;
+  const drive = dsp`${imp} + ${turb}`;
+
+  const { sumIm: wet, sumRe: bridge } = emitModalBank(ctx, modalSt, N, drive, 0.36);
+  bridgeSt.write(bridge);
+  finishBodyOutputs(ctx, wet, bridge);
+}
+
+function makeBodyDef(
+  name: string,
+  description: string,
+  physical: Record<string, unknown>,
+  trace: (ctx: ModuleTraceContext) => void,
+  type: number
+) {
   const inputs: Record<string, string[]> = { In: ["audio"], Pitch: ["pitch"], ...hit };
-  for (const k of [...Object.keys(physical), "Damping", "Hardness", "Pressure", "Decay"])
+  for (const k of [...Object.keys(physical), "Damping", "Hardness", "Pressure", "Decay"]) {
     if (!["Geometry", "Shape"].includes(k)) inputs[k] = cv;
+  }
   return {
     name,
     description,
@@ -90,220 +331,13 @@ function body(name: string, description: string, physical: any, prepare: any, ty
     inputs,
     outputs: { Out: "audio", Bridge: "audio", Energy: "cv" },
     params: { ...play, ...physical, ...control, Type: [0, 6, type, "excitation", 1] },
-    prepare,
+    prepare: () => () => {},
+    trace,
     render: picture,
   };
 }
-const read = (r: any, p: any, key: string) => clamp(p[key] + r[key].v);
-const hz = (r: any, p: any) => 440 * 2 ** ((clamp(r.Pitch.v + p.Tune, 0, 127) - 69) / 12);
-const decay = (r: any, p: any) => clamp(p.Decay * 2 ** (3 * r.Decay.v), 0.025, 20);
-function finish(o: any, s: any, wet: any, bridge: any, sr: number) {
-  s.dc = (s.dc || 0) + ((wet - (s.dc || 0)) * 38) / sr;
-  o.Out.v = 0.92 * Math.tanh(wet - s.dc);
-  o.Bridge.v = 0.92 * Math.tanh(bridge);
-  s.energy = (s.energy || 0) + (o.Out.v ** 2 - (s.energy || 0)) * Math.min(1, 150 / sr);
-  o.Energy.v = Math.sqrt(s.energy);
-}
-function string(ctx: any) {
-  const { s, p, r, o, sr } = ctx,
-    excite = source(ctx);
-  const len = Math.ceil(sr / 12) + 8,
-    buf = (s.line ??= new Float64Array(len));
-  const pluck = (s.pickLine ??= new Float64Array(len));
-  let pos = s.pos || 0,
-    loss = 0,
-    d = 0,
-    g = 0,
-    ap = 0,
-    at = 0,
-    pick = 0,
-    bright = 0,
-    step = 0;
-  const tap = (delay: any) => {
-    let t = pos - delay;
-    if (t < 0) t += len;
-    const i = Math.floor(t),
-      k = t - i;
-    return buf[i] + (buf[i + 1 === len ? 0 : i + 1] - buf[i]) * k;
-  };
-  return () => {
-    if (!(step++ & 7)) {
-      const tension = 0.06 + read(r, p, "Tension"),
-        density = 0.06 + read(r, p, "Density");
-      const f = clamp(hz(r, p) * (p.Tuning ? Math.sqrt(tension / density) : 1), 12, sr * 0.22);
-      const stiff = read(r, p, "Stiffness");
-      bright = read(r, p, "Brightness");
-      ap = 0.06 + 0.53 * stiff + 0.1 * tension;
-      loss = clamp(
-        0.035 + 0.54 * read(r, p, "Damping") + 0.28 * (1 - bright) + 0.06 * density,
-        0.02,
-        0.94
-      );
-      // Account for group delay of the low-pass and dispersive all-pass.
-      d = Math.max(2.05, sr / f - loss - (1 - ap) / (1 + ap));
-      g = Math.exp(-Math.log(1000) / (f * decay(r, p)));
-      at = 0.02 + 0.96 * read(r, p, "Pluck");
-      pick = 0.02 + 0.96 * read(r, p, "Pickup");
-      s.period ??= d;
-    }
-    s.period += (d - s.period) * Math.min(1, 2100 / sr);
-    const period = s.period,
-      back = tap(period);
-    const low = back + ((s.last || 0) - back) * loss;
-    s.last = back;
-    const dispersed = ap * low + (s.memory || 0);
-    s.memory = low - ap * dispersed;
-    const strike = excite(back);
-    pluck[pos] = strike;
-    const direct = strike - 0.8 * pluck[(pos + len - Math.max(1, Math.round(period * at))) % len];
-    const injection = direct + (r.In.v === 0 ? 0 : Math.tanh(r.In.v)) * p.Drive * 0.12;
-    const x = dispersed * g + injection;
-    // Unity gain for quiet waves, a soft knee on overdriven recirculation.
-    buf[pos] =
-      Math.abs(x) < 0.72
-        ? x
-        : Math.sign(x) * (0.72 + 0.28 * Math.tanh((Math.abs(x) - 0.72) / 0.28));
-    const out = tap(Math.max(1, period * pick)) - back;
-    const bridge = back - tap(Math.max(1, period * at));
-    finish(o, s, (out * 0.56 + bridge * 0.2 + back * 0.13) * (1 + bright), bridge, sr);
-    s.pos = pos = (pos + 1) % len;
-  };
-}
-const circle = [1, 1.593, 2.136, 2.296, 2.653, 2.918, 3.156, 3.5, 3.599, 3.652, 4.06, 4.23];
-function sameVec(prev: Float64Array, next: Float64Array): boolean {
-  for (let i = 0; i < prev.length; i++) {
-    if (prev[i] !== next[i]) return false;
-  }
-  return true;
-}
-function modes(ctx: any) {
-  const { n, s, p, r, o, sr } = ctx,
-    drum = n.t === "membrane",
-    excite = source(ctx),
-    N = 12;
-  const x = (s.mX ??= new Float64Array(N)),
-    y = (s.mY ??= new Float64Array(N));
-  const a = new Float64Array(N),
-    b = a.slice(),
-    inGain = a.slice(),
-    outGain = a.slice(),
-    prevKey = new Float64Array(12).fill(Number.NaN),
-    nextKey = new Float64Array(12);
-  let tick = 0,
-    bridge = 0,
-    fundamental = 0;
-  return () => {
-    if (!(tick++ & 15)) {
-      const depth = read(r, p, "Damping"),
-        time = decay(r, p),
-        at = 0.025 + 0.95 * read(r, p, "Position");
-      let f = hz(r, p);
-      nextKey[0] = depth;
-      nextKey[1] = time;
-      nextKey[2] = f;
-      nextKey[3] = at;
-      nextKey[4] = p.Tuning;
-      nextKey[5] = drum ? p.Shape : p.Geometry;
-      nextKey[6] = drum ? read(r, p, "Aspect") : read(r, p, "Length");
-      nextKey[7] = drum ? read(r, p, "Rim") : read(r, p, "Diameter");
-      nextKey[8] = drum ? read(r, p, "Spread") : read(r, p, "Aperture");
-      nextKey[9] = drum ? read(r, p, "Mass") : read(r, p, "Volume");
-      nextKey[10] = drum ? read(r, p, "Tension") : read(r, p, "Absorption");
-      if (!sameVec(prevKey, nextKey)) {
-        prevKey.set(nextKey);
-        let ratio = 1,
-          scatter = 0,
-          filter = 0,
-          aperture = 1,
-          loading = 1;
-        if (drum) {
-          ratio = 0.5 + nextKey[6] * 1.5;
-          const rim = nextKey[7];
-          scatter = nextKey[8] * 0.04 + rim * 0.008;
-          const mass = nextKey[9],
-            tension = nextKey[10];
-          filter = 0.025 + (1 - rim) * 0.14 + 0.1 * mass;
-          loading = (0.75 + 0.5 * tension) / (1 + 0.42 * mass);
-          if (p.Tuning) f *= Math.sqrt((0.08 + tension) / (0.08 + mass)) * (0.86 + 0.28 * rim);
-        } else {
-          const length = 0.08 + 2 * nextKey[6],
-            diam = 0.015 + 0.3 * nextKey[7];
-          aperture = 0.025 + 0.975 * nextKey[8];
-          const volume = 0.0003 + 0.08 * nextKey[9];
-          ratio = clamp(length / diam, 1, 7);
-          filter = nextKey[10] * 0.28 + (diam * 0.15) / length;
-          loading =
-            0.68 + Math.min(0.45, diam / length) + (p.Geometry >= 2 ? 0.16 - volume * 2 : 0);
-          if (p.Tuning) {
-            const natural = [
-              343 / (4 * (length + 0.3 * diam)),
-              343 / (2 * (length + 0.6 * diam)),
-              (343 / tau) *
-                Math.sqrt(
-                  (Math.PI * ((diam * aperture) / 2) ** 2) / (volume * (length + 0.85 * diam))
-                ),
-              171.5 / Math.cbrt(volume),
-            ][p.Geometry];
-            f *= natural / 130.81278265;
-          }
-        }
-        fundamental = f = clamp(f, 14, sr * 0.43);
-        const needBox = drum ? Boolean(p.Shape) : p.Geometry >= 3;
-        for (let i = 0; i < N; i++) {
-          const m = (i % 4) + 1,
-            l = 1 + (i >> 2);
-          const box = needBox
-            ? Math.sqrt((m * m + ratio * ratio * l * l) / (1 + ratio * ratio))
-            : 1;
-          const mult = drum
-            ? (p.Shape ? box : circle[i]) * (1 + scatter * i)
-            : p.Geometry === 0
-              ? 2 * i + 1
-              : p.Geometry === 1
-                ? i + 1
-                : p.Geometry === 2
-                  ? i
-                    ? 2 + i * ratio
-                    : 1
-                  : box;
-          const freq = f * mult,
-            cut = clamp((0.475 - freq / sr) * 20);
-          const angle = tau * Math.min(0.475, freq / sr);
-          const radius = Math.exp((-6.908 * (1 + depth * i * 0.75 + filter * i * i)) / (sr * time));
-          a[i] = radius * Math.cos(angle);
-          b[i] = radius * Math.sin(angle);
-          inGain[i] = loading * Math.sin(Math.PI * at * (i + 1)) * cut;
-          outGain[i] =
-            (cut / (1 + 0.49 * i)) * (drum ? 1 : i ? aperture * (p.Geometry === 2 ? 0.24 : 1) : 1);
-        }
-      }
-    }
-    const noise = drum ? 0 : (s.noise / 2147483648 - 1) * read(r, p, "Turbulence") * 0.012;
-    const inDrive = r.In.v === 0 ? 0 : Math.tanh(r.In.v);
-    const impulse =
-      (excite(bridge) * (0.025 + 0.025 * clamp(fundamental / 950)) + inDrive * p.Drive * 0.003) *
-      (48000 / sr);
-    const drive = impulse + noise * (r.Gate.v > 0 ? 1 : 0);
-    let wet = 0;
-    bridge = 0;
-    for (let i = 0; i < N; i++) {
-      let u = a[i] * x[i] - b[i] * y[i] + inGain[i] * drive,
-        v = b[i] * x[i] + a[i] * y[i];
-      const power = u * u + v * v;
-      if (power > 0.36) {
-        const scale = 0.6 / Math.sqrt(power);
-        u *= scale;
-        v *= scale;
-      }
-      x[i] = u;
-      y[i] = v;
-      wet += outGain[i] * v;
-      bridge += outGain[i] * u;
-    }
-    finish(o, s, wet, bridge, sr);
-  };
-}
-function picture({ w, h, p, c, col, live, line, dot }: any) {
+
+function picture({ w, h, p, c, col, live, line, dot }: Record<string, any>) {
   const energy = live?.energy || 0;
   if (p.Pluck != null) {
     line(
@@ -315,7 +349,7 @@ function picture({ w, h, p, c, col, live, line, dot }: any) {
     for (const [v, k] of [
       [p.Pluck, "#ffe193"],
       [p.Pickup, "#81dfff"],
-    ]) {
+    ] as const) {
       c.fillStyle = k;
       c.fillRect(v * (w - 3), h * 0.19, 3, h * 0.62);
     }
@@ -335,8 +369,9 @@ function picture({ w, h, p, c, col, live, line, dot }: any) {
     dot(w * p.Position, h * 0.14, 3, col);
   }
 }
+
 export const bodies = {
-  string: body(
+  string: makeBodyDef(
     "String",
     "Fractional-delay string with a dispersive bridge. Gold marks the pluck, blue the pickup. Physical tuning follows tension and density.",
     {
@@ -347,10 +382,10 @@ export const bodies = {
       Pluck: u(0.22),
       Pickup: u(0.76),
     },
-    string,
+    traceStringBody,
     1
   ),
-  cavity: body(
+  cavity: makeBodyDef(
     "Cavity",
     "Closed or open air column, Helmholtz bottle or box. Switch to Physical for dimensions to set the fundamental. Feed In or strike the body.",
     {
@@ -363,10 +398,10 @@ export const bodies = {
       Position: u(0.29),
       Turbulence: u(0.08),
     },
-    modes,
+    (ctx) => traceModalBody(ctx, false),
     2
   ),
-  membrane: body(
+  membrane: makeBodyDef(
     "Membrane",
     "Twelve modes of a circular or rectangular skin. Strike near the center or edge. Physical tuning follows mass, rim and tension.",
     {
@@ -378,7 +413,7 @@ export const bodies = {
       Spread: u(0.18),
       Position: u(0.31),
     },
-    modes,
+    (ctx) => traceModalBody(ctx, true),
     2
   ),
   exciter: {
@@ -394,11 +429,10 @@ export const bodies = {
       Duration: [1, 700, 20, "ms", 0, true],
       Roughness: u(0.3),
     },
-    prepare(ctx: any) {
-      const drive = source(ctx);
-      return () => {
-        ctx.o.Out.v = drive(ctx.r.Feedback.v);
-      };
+    prepare: () => () => {},
+    trace(ctx: ModuleTraceContext) {
+      const { signal } = traceBodyExcite(ctx, portScalar(ctx.r.Feedback));
+      ctx.setOutput("Out", signal);
     },
   },
 };

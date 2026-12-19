@@ -1,161 +1,200 @@
-import type { KernelContext } from "../engine/model";
+import { emitModalBank, emitShiftLfsr } from "../engine/dsp/solvers";
+import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
 import { clamp } from "../engine/values";
+import { portScalar } from "./dspHelpers";
 
-const gate = ["gate", "trigger"],
-  unit = (v: any) => [0, 1, v, "%"],
-  ms = (v: any) => [0.5, 8000, v, "ms", 0, "log"];
+const gate = ["gate", "trigger"];
+const unit = (v: number) => [0, 1, v, "%"];
+const ms = (v: number) => [0.5, 8000, v, "ms", 0, "log"];
 const seed = [1, 65535, 137, "", 1];
-const tau = Math.PI * 2;
-function random(s: any) {
-  let x = s.random;
-  x ^= x << 13;
-  x ^= x >>> 17;
-  x ^= x << 5;
-  s.random = x >>> 0;
-  return s.random / 4294967296;
-}
-function reset(s: any, value: any) {
-  s.random = Math.imul(value, 2654435761) >>> 0 || 1;
-}
-function shape(x: number, bend: number) {
-  if (bend === 0) return 1 - (1 - x);
+const RATIOS = [1, 2.756, 5.404, 8.933];
+
+function shapePlot(x: number, bend: number): number {
+  if (bend === 0) return x;
   return bend > 0 ? x ** (1 + 3 * bend) : 1 - (1 - x) ** (1 - 3 * bend);
 }
-function slope({ o, r, p, s, sr, host }: KernelContext) {
-  s.level ??= 0;
-  s.stage ??= 0;
-  const step = 1000 / sr,
-    short = Math.max(1, Math.round(0.001 * sr));
-  return () => {
-    const rise = r.Trig.v > 0;
-    if ((rise && !s.z) || (p.Cycle && !s.stage)) {
-      s.stage = 1;
-      s.start = s.level;
-      s.progress = 0;
-      s.began = host?.familyClock ?? 0;
-    }
-    s.z = rise;
-    if (s.stage) {
-      const up = s.stage === 1;
-      s.progress = Math.min(1, s.progress + step / (up ? p.Rise : p.Fall));
-      const q = shape(s.progress, p.Bend);
-      s.level = up ? s.start + (1 - s.start) * q : 1 - q;
-      if (s.progress >= 1) {
-        if (up) s.eor = short;
-        else s.eoc = short;
-        s.progress = 0;
-        s.stage = up ? 2 : 0;
-      }
-    } else {
-      const diff = clamp(r.In.v, -1, 1) - s.level;
-      if (diff !== 0) {
-        const rate = step / (diff > 0 ? p.Rise : p.Fall);
-        s.level +=
-          Math.sign(diff) *
-          Math.min(Math.abs(diff), rate * Math.max(0.03, 1 + p.Bend * (1 - 2 * Math.abs(diff))));
-      }
-    }
-    o.Out.v = s.level;
-    o.Inv.v = -s.level;
-    o.EOR.v = +(s.eor > 0);
-    o.EOC.v = +(s.eoc > 0);
-    if (s.eor > 0) s.eor--;
-    if (s.eoc > 0) s.eoc--;
-  };
+
+function traceSlopeBendCurve(ctx: ModuleTraceContext, prog1: Expr): Expr {
+  const { dsp, p } = ctx;
+  if (!p.Bend.poly) {
+    const b = ctx.builder;
+    let absBendS1!: Expr;
+    b.beginSampleSegment(false, () => {
+      absBendS1 = dsp`abs(${p.Bend})`;
+    });
+    return b.emitLazyGtS1(
+      absBendS1,
+      b.constExpr(1e-12, false),
+      () =>
+        b.emitLazyGtS1(
+          p.Bend,
+          b.constExpr(0, false),
+          () => dsp`pow(max(0, ${prog1}), 1 + 3 * ${p.Bend})`,
+          () => dsp`1 - pow(max(0, 1 - ${prog1}), 1 - 3 * ${p.Bend})`
+        ),
+      () => prog1
+    );
+  }
+  const qPos = dsp`pow(max(0, ${prog1}), 1 + 3 * ${p.Bend})`;
+  const qNeg = dsp`1 - pow(max(0, 1 - ${prog1}), 1 - 3 * ${p.Bend})`;
+  return dsp`abs(${p.Bend}) < 1e-12 ? ${prog1} : (${p.Bend} > 0 ? ${qPos} : ${qNeg})`;
 }
-function turing({ o, r, p, s, sr }: KernelContext) {
-  const external = !!r.Clock.contract;
-  return () => {
-    const clear = r.Reset.v > 0;
-    if (s.seed !== p.Seed || (clear && !s.clear)) {
-      reset(s, (s.seed = p.Seed));
-      s.bits = (random(s) * 65536) | 0 || 1;
-      s.a = 0;
-      s.z = false;
-    }
-    s.clear = clear;
-    s.a = (s.a + p.Rate / sr) % 1;
-    const clock = external ? r.Clock.v > 0 : s.a < 0.5;
-    const mask = (1 << p.Length) - 1;
-    if (clock && !s.z) {
-      const old = (s.bits >>> (p.Length - 1)) & 1;
-      const bit = old ^ +(random(s) < p.Change);
-      s.bits = ((s.bits << 1) | bit) & 65535;
-      s.pulse = Math.max(1, Math.round(sr * 0.001));
-    }
-    s.z = clock;
-    const n = Math.min(8, p.Length),
-      value = (s.bits & ((1 << n) - 1)) / ((1 << n) - 1);
-    o.CV.v = (2 * value - 1) * p.Range;
-    o.Gate.v = +(clock && !!(s.bits & 1));
-    o.Step.v = +(s.pulse > 0);
-    if (s.pulse > 0) s.pulse--;
-    o.Word.v = s.bits & mask & 31;
-  };
+
+function traceSlope(ctx: ModuleTraceContext): void {
+  const { dsp, p, r, sr } = ctx;
+  const step = 1000 / sr;
+  const short = Math.max(1, Math.round(0.001 * sr));
+
+  const levelSt = ctx.state("level", 0);
+  const stageSt = ctx.state("stage", 0);
+  const startSt = ctx.state("start", 0);
+  const progSt = ctx.state("progress", 0);
+  const beganSt = ctx.state("began", 0);
+  const zSt = ctx.state("z", 0);
+  const eorSt = ctx.state("eor", 0, null);
+  const eocSt = ctx.state("eoc", 0, null);
+
+  const riseHigh = dsp`${portScalar(r.Trig)} > 0 ? 1 : 0`;
+  const riseEdge = dsp`${riseHigh} > 0.5 ? (${zSt.read()} < 0.5 ? 1 : 0) : 0`;
+  zSt.write(riseHigh);
+
+  const prevStage = stageSt.read();
+  const prevLevel = levelSt.read();
+  const cycleStart = dsp`${p.Cycle} > 0.5 ? (${prevStage} < 0.5 ? 1 : 0) : 0`;
+  const fire = dsp`(${riseEdge} + ${cycleStart}) > 0.5 ? 1 : 0`;
+
+  const stg0 = dsp`${fire} > 0.5 ? 1 : ${prevStage}`;
+  const start0 = dsp`${fire} > 0.5 ? ${prevLevel} : ${startSt.read()}`;
+  const prog0 = dsp`${fire} > 0.5 ? 0 : ${progSt.read()}`;
+  beganSt.write(dsp`${fire} > 0.5 ? ${ctx.extShared("host.familyClock")} : ${beganSt.read()}`);
+  startSt.write(start0);
+
+  // Active stage (stg0 == 1 or 2)
+  const isUp = dsp`abs(${stg0} - 1) < 0.5 ? 1 : 0`;
+  const dur = dsp`${isUp} > 0.5 ? ${p.Rise} : ${p.Fall}`;
+  const prog1 = dsp`min(1, ${prog0} + ${step} / ${dur})`;
+  const q = traceSlopeBendCurve(ctx, prog1);
+  const actLevel = dsp`${isUp} > 0.5 ? lerp(${start0}, 1, ${q}) : 1 - ${q}`;
+  const hitDone = dsp`${prog1} >= 1 ? 1 : 0`;
+  const actNextProg = dsp`${hitDone} > 0.5 ? 0 : ${prog1}`;
+  const actNextStg = dsp`${hitDone} > 0.5 ? (${isUp} > 0.5 ? 2 : 0) : ${stg0}`;
+
+  // Idle slew branch (stg0 == 0)
+  const diff = dsp`clamp(${portScalar(r.In)}, -1, 1) - ${prevLevel}`;
+  const absDiff = dsp`abs(${diff})`;
+  const slewRate = dsp`${step} / (${diff} > 0 ? ${p.Rise} : ${p.Fall})`;
+  const deltaMag = dsp`min(${absDiff}, ${slewRate} * max(0.03, 1 + ${p.Bend} * (1 - 2 * ${absDiff})))`;
+  const slewLevel = dsp`${prevLevel} + (${diff} < 0 ? -${deltaMag} : (${diff} > 0 ? ${deltaMag} : 0))`;
+
+  const active = dsp`${stg0} > 0.5 ? 1 : 0`;
+  const nextLevel = dsp`${active} > 0.5 ? ${actLevel} : ${slewLevel}`;
+  const nextProg = dsp`${active} > 0.5 ? ${actNextProg} : ${prog0}`;
+  const nextStage = dsp`${active} > 0.5 ? ${actNextStg} : 0`;
+
+  const eorCur = dsp`${active} > 0.5 ? (${hitDone} > 0.5 ? (${isUp} > 0.5 ? ${short} : ${eorSt.read()}) : ${eorSt.read()}) : ${eorSt.read()}`;
+  const eocCur = dsp`${active} > 0.5 ? (${hitDone} > 0.5 ? (${isUp} < 0.5 ? ${short} : ${eocSt.read()}) : ${eocSt.read()}) : ${eocSt.read()}`;
+
+  levelSt.write(nextLevel);
+  progSt.write(nextProg);
+  stageSt.write(nextStage);
+
+  ctx.setOutput("Out", nextLevel);
+  ctx.setOutput("Inv", dsp`-${nextLevel}`);
+  ctx.setOutput("EOR", dsp`${eorCur} > 0.5 ? 1 : 0`);
+  ctx.setOutput("EOC", dsp`${eocCur} > 0.5 ? 1 : 0`);
+
+  eorSt.write(dsp`max(0, ${eorCur} - 1)`);
+  eocSt.write(dsp`max(0, ${eocCur} - 1)`);
 }
-function bernoulli({ o, r, p, s }: KernelContext) {
-  return () => {
-    if (s.seed !== p.Seed) {
-      reset(s, (s.seed = p.Seed));
-      s.choice = false;
-      s.probability = null;
-    }
-    const on = r.In.v > 0;
-    s.chance = clamp(p.Chance + r.CV.v);
-    if (on && !s.z) {
-      s.probability = clamp(p.Chance + r.CV.v);
-      const a = random(s) < s.probability;
-      s.choice = p.Toggle ? (a ? !s.choice : s.choice) : a;
-    }
-    s.z = on;
-    o.A.v = +(on && s.choice);
-    o.B.v = +(on && !s.choice);
-  };
+
+function traceTuring(ctx: ModuleTraceContext): void {
+  const { dsp, p, r, connected } = ctx;
+  const st = ctx.stateBuffer("tur", 8);
+  ctx.bindState("bits", st, { get: (s) => s[3] ?? 0 });
+  const [rawCv, gateOut, stepOut, wordOut] = emitShiftLfsr(ctx, st, {
+    mode: 0,
+    extClk: Boolean(connected.Clock),
+    clk: portScalar(r.Clock),
+    rst: portScalar(r.Reset),
+    rateOrToggle: p.Rate,
+    len: p.Length,
+    changeOrProb: p.Change,
+    seed: p.Seed,
+  });
+  ctx.setOutput("CV", dsp`${rawCv} * ${p.Range}`);
+  ctx.setOutput("Gate", gateOut);
+  ctx.setOutput("Step", stepOut);
+  ctx.setOutput("Word", wordOut);
 }
-const ratios = [1, 2.756, 5.404, 8.933];
-function resonator({ o, r, p, s, sr, host }: KernelContext) {
-  // Four damped rotations. Pole magnitude fixes decay independently of pitch.
-  const re = (s.re ??= new Float64Array(4)),
-    im = (s.im ??= new Float64Array(4));
-  const a = new Float64Array(4),
-    b = new Float64Array(4);
-  let pitch: any, shape: any, ring: any, damp: any;
-  s.random ??= 0x63b6157;
-  return () => {
-    const note = clamp(r.Pitch.v + p.Tune, 0, 127);
-    if (note !== pitch || p.Shape !== shape || p.Ring !== ring || p.Damp !== damp) {
-      pitch = note;
-      shape = p.Shape;
-      ring = p.Ring;
-      damp = p.Damp;
-      const f = 440 * 2 ** ((pitch - 69) / 12);
-      for (let j = 0; j < 4; j++) {
-        const angle = tau * Math.min(0.465, (f * (1 + j + shape * (ratios[j] - 1 - j))) / sr);
-        const radius = Math.exp((-Math.log(1000) * (1 + damp * j * j)) / (sr * ring));
-        a[j] = radius * Math.cos(angle);
-        b[j] = radius * Math.sin(angle);
-      }
-    }
-    const hit = r.Strike.v > 0;
-    if (hit && (!s.z || (host.attack && r.Strike === host.signals["note.Trigger"]))) s.burst = 1;
-    s.z = hit;
-    const input = r.In.v;
-    const excite = input * 0.026 + (s.burst > 1e-4 ? (random(s) * 2 - 1) * s.burst * 0.3 : 0);
-    if (s.burst > 1e-4) s.burst *= 1 - 500 / sr;
-    let wet = 0;
+
+function traceBernoulli(ctx: ModuleTraceContext): void {
+  const { dsp, p, r } = ctx;
+  const st = ctx.stateBuffer("bern", 8);
+  ctx.bindState("choice", st, { get: (s) => Boolean((s[3] ?? 0) > 0.5) });
+  ctx.bindState("chance", st, { get: (s) => s[4] ?? 0.5 });
+  ctx.bindState("z", st, { get: (s) => Boolean((s[5] ?? 0) > 0.5) });
+  ctx.bindState("probability", st, {
+    get: (s) => ((s[0] ?? 0) === 0 || (s[7] ?? -1) < 0 ? null : s[7]),
+  });
+
+  const [outA, outB] = emitShiftLfsr(ctx, st, {
+    mode: 1,
+    extClk: true,
+    clk: portScalar(r.In),
+    rst: 0,
+    rateOrToggle: p.Toggle,
+    len: 8,
+    changeOrProb: dsp`clamp(${p.Chance} + ${portScalar(r.CV)}, 0, 1)`,
+    seed: p.Seed,
+  });
+  ctx.setOutput("A", outA);
+  ctx.setOutput("B", outB);
+}
+
+function traceResonator(ctx: ModuleTraceContext): void {
+  const { dsp, p, r, sr } = ctx;
+  const modalSt = ctx.stateBuffer("resModes", 24);
+  ctx.bindState("re", modalSt, { get: (s) => s.subarray(0, 4) });
+  ctx.bindState("im", modalSt, { get: (s) => s.subarray(4, 8) });
+
+  const zSt = ctx.state("z", 0);
+  const burstSt = ctx.state("burst", 0, null);
+  const rngSt = ctx.state("resRng", 0, null);
+
+  const note = dsp`clamp(${portScalar(r.Pitch)} + ${p.Tune}, 0, 127)`;
+  ctx.tick16([note, p.Shape, p.Ring, p.Damp], () => {
+    const f = dsp`440 * exp2((${note} - 69) / 12)`;
     for (let j = 0; j < 4; j++) {
-      const x = re[j],
-        y = im[j];
-      re[j] = a[j] * x - b[j] * y + excite;
-      im[j] = b[j] * x + a[j] * y;
-      wet += im[j] / (1 + j * 0.6);
+      const mult =
+        j === 0 ? ctx.builder.constExpr(1) : dsp`${1 + j} + ${p.Shape} * ${RATIOS[j] - 1 - j}`;
+      const turns = dsp`min(0.465, (${f} * ${mult}) / ${sr})`;
+      const radius = dsp`exp((${-Math.log(1000)} * (1 + ${p.Damp} * ${j * j})) / (${sr} * ${p.Ring}))`;
+      modalSt.writeScalar(8 + j, dsp`${radius} * cosTurns(${turns})`);
+      modalSt.writeScalar(12 + j, dsp`${radius} * sinTurns(${turns})`);
+      modalSt.writeScalar(16 + j, 1);
+      modalSt.writeScalar(20 + j, 1 / (1 + j * 0.6));
     }
-    o.Out.v = input + (Math.tanh(wet * 0.68) - input) * p.Mix;
-  };
+  });
+
+  const hit = dsp`${portScalar(r.Strike)} > 0 ? 1 : 0`;
+  const atk = ctx.inputAttack("Strike");
+  const retrig = dsp`${hit} > 0.5 ? ((${zSt.read()} < 0.5 ? 1 : 0) + (${atk} > 0.5 ? 1 : 0) > 0.5 ? 1 : 0) : 0`;
+  zSt.write(hit);
+
+  const burst = dsp`${retrig} > 0.5 ? 1 : ${burstSt.read()}`;
+  const noise = rngSt.noise();
+  const input = portScalar(r.In);
+  const burstActive = dsp`${burst} > 1e-4 ? 1 : 0`;
+  const excite = dsp`${input} * 0.026 + (${burstActive} > 0.5 ? ${noise} * ${burst} * 0.3 : 0)`;
+  burstSt.write(dsp`${burstActive} > 0.5 ? ${burst} * ${1 - 500 / sr} : ${burst}`);
+
+  const { sumIm: wet } = emitModalBank(ctx, modalSt, 4, excite, 0);
+  ctx.setOutput("Out", dsp`lerp(${input}, tanh(${wet} * 0.68), ${p.Mix})`);
 }
-function blocks({ c, w, h, live, p }: any) {
-  const bits = live?.bits ?? 0,
-    step = (w - 16) / p.Length;
+
+function blocks({ c, w, h, live, p }: Record<string, any>) {
+  const bits = live?.bits ?? 0;
+  const step = (w - 16) / p.Length;
   for (let j = 0; j < p.Length; j++) {
     const on = bits & (1 << (p.Length - 1 - j));
     c.globalAlpha = on ? 0.9 : 0.14;
@@ -168,62 +207,51 @@ function blocks({ c, w, h, live, p }: any) {
   }
   c.font = "11px monospace";
   c.fillStyle = "#ffdc81";
-  c.fillText(
-    p.Length +
-      " steps   " +
-      (p.Change === 0
-        ? "LOCKED"
-        : p.Change === 1
-          ? "INVERT"
-          : Math.round(p.Change * 100) + "% flip"),
-    9,
-    h * 0.85
-  );
+  const flipText =
+    p.Change === 0 ? "LOCKED" : p.Change === 1 ? "INVERT" : Math.round(p.Change * 100) + "% flip";
+  c.fillText(`${p.Length} steps   ${flipText}`, 9, h * 0.85);
 }
-function toss({ c, w, h, p, live, dot }: any) {
-  const width = w - 20,
-    prob = live?.probability ?? p.Chance;
+
+function toss({ c, w, h, p, live, dot }: Record<string, any>) {
+  const width = w - 20;
+  const prob = live?.probability ?? p.Chance;
   c.fillStyle = "#ffbf87";
   c.fillRect(10, h * 0.32, width * prob, h * 0.15);
   c.fillStyle = "#89d4f3";
   c.fillRect(10 + width * prob, h * 0.32, width * (1 - prob), h * 0.15);
   c.font = "bold 11px monospace";
   for (const [i, key] of ["A", "B"].entries()) {
-    const x = i ? w - 76 : 10,
-      cell = live?.ports[key];
+    const x = i ? w - 76 : 10;
+    const cell = live?.ports[key];
     c.fillStyle = cell?.flash || cell?.value ? "white" : i ? "#89d4f3" : "#ffbf87";
-    c.fillText(
-      (p.Toggle ? (i ? "Stay" : "Flip") : key) +
-        " " +
-        Math.round(100 * (i ? 1 - prob : prob)) +
-        "%",
-      x,
-      h * 0.77
-    );
+    const label = p.Toggle ? (i ? "Stay" : "Flip") : key;
+    c.fillText(`${label} ${Math.round(100 * (i ? 1 - prob : prob))}%`, x, h * 0.77);
   }
   if (live?.choice != null) {
     const side = live.choice ? "A" : "B";
     c.fillStyle = "white";
     c.fillText("Last " + side, 10, h * 0.21);
-    if (live.ports[side].flash || live.ports[side].value)
+    if (live.ports[side].flash || live.ports[side].value) {
       dot(w - 13, h * 0.16, 3, live.choice ? "#ffbf87" : "#89d4f3");
+    }
   }
 }
-function contour({ line, p, c, w, h, live, dot }: any) {
+
+function contour({ line, p, c, w, h, live, dot }: Record<string, any>) {
   const apex = p.Rise / (p.Rise + p.Fall);
-  const voices = live?.voices || [],
-    v = voices[0];
-  const slew = v?.stage === "Slew",
-    y = (x: number) => (slew ? 0.5 - 0.38 * x : 0.86 - 0.73 * x);
-  if (!slew)
+  const voices = live?.voices || [];
+  const v = voices[0];
+  const slew = v?.stage === "Slew";
+  const y = (x: number) => (slew ? 0.5 - 0.38 * x : 0.86 - 0.73 * x);
+  if (!slew) {
     line(
       (x: number) =>
-        y(x <= apex ? shape(x / apex, p.Bend) : 1 - shape((x - apex) / (1 - apex), p.Bend)),
+        y(x <= apex ? shapePlot(x / apex, p.Bend) : 1 - shapePlot((x - apex) / (1 - apex), p.Bend)),
       "#8ce4b4",
       1.8,
       true
     );
-  else {
+  } else {
     c.fillStyle = "#92dcb955";
     c.fillRect(0, h / 2, w, 1);
   }
@@ -237,9 +265,10 @@ function contour({ line, p, c, w, h, live, dot }: any) {
   c.fillRect(0, h * y(v.level), w, 1);
   dot(w * x, h * y(v.level), 3, "white");
 }
-function modes({ p, c, h, w, live }: any) {
+
+function modes({ p, c, h, w, live }: Record<string, any>) {
   for (let j = 0; j < 4; j++) {
-    const x = w * (0.08 + (0.82 * (j + p.Shape * (ratios[j] - 1 - j))) / 8);
+    const x = w * (0.08 + (0.82 * (j + p.Shape * (RATIOS[j] - 1 - j))) / 8);
     const height = (h * 0.68) / (1 + p.Damp * j * 0.4);
     if (live) {
       const amplitude = clamp((Math.log10(1e-5 + live.energy[j]) + 4) / 4);
@@ -257,6 +286,7 @@ function modes({ p, c, h, w, live }: any) {
   c.font = "11px monospace";
   c.fillText(p.Ring.toFixed(2) + " s", w - 58, 15);
 }
+
 export const rackInstruments = {
   slope: {
     name: "Function",
@@ -266,7 +296,8 @@ export const rackInstruments = {
     params: { Rise: ms(35), Fall: ms(375), Bend: [-1, 1, 0, ""], Cycle: [0, 1, 0, "switch", 1] },
     description:
       "Trigger a rise and fall, enable Cycle for an LFO, or slew In while idle. EOR and EOC pulse at the peak and end.",
-    prepare: slope,
+    prepare: () => () => {},
+    trace: traceSlope,
     render: contour,
   },
   turing: {
@@ -283,7 +314,8 @@ export const rackInstruments = {
     },
     description:
       "Loop a seeded bit pattern. Change sets the chance of flipping each returned bit. Zero locks it. External Clock overrides Rate. Feed CV into a quantizer.",
-    prepare: turing,
+    prepare: () => () => {},
+    trace: traceTuring,
     render: blocks,
   },
   bernoulli: {
@@ -294,7 +326,8 @@ export const rackInstruments = {
     params: { Chance: unit(0.5), Toggle: [0, 1, 0, "switch", 1], Seed: seed },
     description:
       "Route each incoming gate to A or B. Chance plus CV sets the probability of A. Toggle mode uses that probability to switch sides.",
-    prepare: bernoulli,
+    prepare: () => () => {},
+    trace: traceBernoulli,
     render: toss,
   },
   resonator: {
@@ -313,7 +346,8 @@ export const rackInstruments = {
     },
     description:
       "Drive four tuned modes with audio or a Strike pulse. Shape stretches harmonics toward bell-like ratios. Ring sets decay to −60 dB.",
-    prepare: resonator,
+    prepare: () => () => {},
+    trace: traceResonator,
     render: modes,
   },
 };

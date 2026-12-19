@@ -1,53 +1,50 @@
-import type { KernelContext, ModuleDefinition } from "../engine/model";
-import { clamp } from "../engine/values";
-import { divisions, secondsFor } from "./stereoFx";
+import { allocDelayRing, emitBiquad, emitDelayRead, emitDelayWrite } from "../engine/dsp/solvers";
+import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
+import type { ModuleDefinition } from "../engine/model";
+import { portScalar, portStereo } from "./dspHelpers";
 import {
   TAU,
   type FxPlotContext,
-  createBiquad,
-  makeDelayLine,
   makeStereoFx,
-  readDelayLinear,
-  runBiquad,
-  setBiquadLowpass,
+  traceBiquadLowpassCoeffs,
+  traceTickBiquadCoeffs,
 } from "./fxShared";
+import { divisions, secondsFor } from "./stereoFx";
 
 const GATE = ["trigger", "gate"];
+const DIVISION_BEATS = divisions.map((d) => d.beats);
 
 function divisionParam(label: string): [number, number, number, string, number] {
   return [0, divisions.length - 1, divisions.findIndex((d) => d.label === label), "division", 1];
 }
 
-function buildBitcrush(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { p, sr } = ctx;
-  const lpL = createBiquad();
-  const lpR = createBiquad();
-  let lastTone = -1;
-  let accum = 0;
-  let heldL = 0;
-  let heldR = 0;
-  let rng = 0x517cc1b7;
+function traceBitcrushWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const accumSt = ctx.state("bcAcc", 0, null);
+  const heldLSt = ctx.state("bcHL", 0, null);
+  const heldRSt = ctx.state("bcHR", 0, null);
+  const rngSt = ctx.state("bcRng", 0, null);
+  const lpCf = traceTickBiquadCoeffs(ctx, "bcLp", [p.Tone], () =>
+    traceBiquadLowpassCoeffs(dsp, sr, dsp`600 * pow(30, ${p.Tone})`, 0.72)
+  );
 
-  return (l: number, r: number) => {
-    if (p.Tone !== lastTone) {
-      lastTone = p.Tone;
-      setBiquadLowpass(lpL, 600 * 30 ** p.Tone, 0.72, sr);
-      setBiquadLowpass(lpR, 600 * 30 ** p.Tone, 0.72, sr);
-    }
-    rng ^= rng << 13;
-    rng ^= rng >>> 17;
-    rng ^= rng << 5;
-    const jitter = 1 + p.Jitter * 0.45 * ((rng >>> 0) / 2147483648 - 1);
-    const step = Math.min(1, Math.max(200, p.Rate * jitter) / sr);
-    accum += step;
-    if (accum >= 1) {
-      accum -= Math.floor(accum);
-      const levels = 2 ** Math.max(1, p.Bits - 1);
-      heldL = Math.round(clamp(l, -1, 1) * levels) / levels;
-      heldR = Math.round(clamp(r, -1, 1) * levels) / levels;
-    }
-    wet.l = runBiquad(lpL, heldL);
-    wet.r = runBiquad(lpR, heldR);
+  const jitter = dsp`1 + ${p.Jitter} * 0.45 * ${rngSt.noise()}`;
+  const step = dsp`min(1, max(200, ${p.Rate} * ${jitter}) / ${sr})`;
+  const accumNext = dsp`${accumSt.read()} + ${step}`;
+  const fire = dsp`${accumNext} >= 1 ? 1 : 0`;
+  accumSt.write(dsp`${fire} > 0.5 ? ${accumNext} - floor(${accumNext}) : ${accumNext}`);
+
+  const levels = dsp`exp2(max(1, ${p.Bits} - 1))`;
+  const qL = dsp`round(clamp(${inL}, -1, 1) * ${levels}) / ${levels}`;
+  const qR = dsp`round(clamp(${inR}, -1, 1) * ${levels}) / ${levels}`;
+  const heldL = dsp`${fire} > 0.5 ? ${qL} : ${heldLSt.read()}`;
+  const heldR = dsp`${fire} > 0.5 ? ${qR} : ${heldRSt.read()}`;
+  heldLSt.write(heldL);
+  heldRSt.write(heldR);
+
+  return {
+    l: emitBiquad(ctx, "bcLpL", heldL, lpCf),
+    r: emitBiquad(ctx, "bcLpR", heldR, lpCf),
   };
 }
 
@@ -67,80 +64,85 @@ function bitcrushPlot({ p, c, h, line }: FxPlotContext): void {
   c.fillText(`${p.Bits.toFixed(1)} bit  ${Math.round(p.Rate)} Hz`, 9, h - 7);
 }
 
-function stutterSliceEnv(readOff: number, gateLen: number): number {
-  if (readOff >= gateLen) return 0;
-  const fade = Math.min(48, gateLen * 0.2);
-  if (readOff < fade) return readOff / fade;
-  if (readOff > gateLen - fade) return (gateLen - readOff) / fade;
-  return 1;
-}
-
-function buildStutter(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { r: inputs, p, s, sr, host } = ctx;
+function traceStutterWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, r, sr } = ctx;
   const maxSec = secondsFor(divisions.length - 1, 35) + 0.05;
-  const bufL = makeDelayLine(sr, maxSec);
-  const bufR = makeDelayLine(sr, maxSec);
-  const lpL = createBiquad();
-  const lpR = createBiquad();
-  const st = {
-    writePos: 0,
-    recorded: 0,
-    freezeStart: 0,
-    readOff: 0,
-    repeats: 0,
-    frozen: false,
-    lastCut: -1,
-  };
+  const ringL = allocDelayRing(ctx, "stutL", maxSec);
+  const ringR = allocDelayRing(ctx, "stutR", maxSec);
+  const beatsTbl = ctx.stateBuffer("stutDivs", DIVISION_BEATS.length, DIVISION_BEATS, true);
 
-  function updateDamp(damp: number): void {
-    const cut = clamp(16000 * (1 - 0.72 * damp) ** Math.min(8, st.repeats), 350, sr * 0.44);
-    if (Math.abs(cut - st.lastCut) <= 40) return;
-    st.lastCut = cut;
-    setBiquadLowpass(lpL, cut, 0.72, sr);
-    setBiquadLowpass(lpR, cut, 0.72, sr);
-  }
+  const frozenSt = ctx.state("stutFrz", 0, null);
+  ctx.bindState("frozen", frozenSt, {
+    get: (s) => Boolean((s[0] ?? 0) > 0.5),
+    set: (s, v) => {
+      s[0] = v ? 1 : 0;
+    },
+  });
+  const recSt = ctx.state("stutRec", 0, null);
+  const sliceSt = ctx.state("stutSlc", 64, null);
+  const ageSt = ctx.state("stutAge", 0, null);
+  const readOffSt = ctx.state("stutOff", 0, null);
+  const repSt = ctx.state("stutRep", 0, null);
 
-  function updateFreezeState(trig: boolean, slice: number): void {
-    if (!trig) {
-      st.frozen = false;
-      return;
-    }
-    if (!st.frozen && st.recorded >= slice) {
-      st.frozen = true;
-      st.freezeStart = (st.writePos - slice + bufL.length) % bufL.length;
-      st.readOff = 0;
-      st.repeats = 0;
-    }
-  }
+  const dampCf = traceTickBiquadCoeffs(ctx, "stutLp", [p.Damp, repSt.read()], () => {
+    const cut = dsp`clamp(16000 * pow(1 - 0.72 * ${p.Damp}, min(8, ${repSt.read()})), 350, ${sr * 0.44})`;
+    return traceBiquadLowpassCoeffs(dsp, sr, cut, 0.72);
+  });
 
-  return (l: number, r: number) => {
-    const trig = p.Hold > 0.5 || Boolean(inputs.Freeze?.v);
-    const slice = clamp(
-      Math.round(sr * secondsFor(p.Division, host?.g?.bpm || 120)),
-      64,
-      bufL.length - 8
-    );
-    updateFreezeState(trig, slice);
-    s.frozen = st.frozen;
-    if (!st.frozen) {
-      bufL[st.writePos] = l;
-      bufR[st.writePos] = r;
-      st.writePos = (st.writePos + 1) % bufL.length;
-      st.recorded = Math.min(bufL.length, st.recorded + 1);
-      wet.l = l;
-      wet.r = r;
-      return;
-    }
-    const env = stutterSliceEnv(st.readOff, Math.max(32, slice * p.Gate));
-    updateDamp(p.Damp);
-    const readPos = (st.freezeStart + (st.readOff % slice)) % bufL.length;
-    wet.l = runBiquad(lpL, readDelayLinear(bufL, readPos, 0) * env);
-    wet.r = runBiquad(lpR, readDelayLinear(bufR, readPos, 0) * env);
-    st.readOff += 2 ** (p.Pitch / 12);
-    if (st.readOff >= slice) {
-      st.readOff -= slice;
-      st.repeats++;
-    }
+  const beats = beatsTbl.readAt(p.Division, 0, DIVISION_BEATS.length);
+  const bpm = dsp`max(1, ${ctx.extShared("host.bpm")})`;
+  const targetSlice = dsp`clamp(round(${sr} * (${beats} * 60) / ${bpm}), 64, ${ringL.cap - 8})`;
+
+  const trig = dsp`(${p.Hold} > 0.5 ? 1 : 0) + (${portScalar(r.Freeze)} != 0 ? 1 : 0) > 0.5 ? 1 : 0`;
+  const wasFrozen = frozenSt.read();
+  const recorded0 = recSt.read();
+  const canStart = dsp`${wasFrozen} < 0.5 ? (${recorded0} >= ${targetSlice} ? 1 : 0) : 0`;
+  const startFreeze = dsp`${trig} > 0.5 ? ${canStart} : 0`;
+  const nowFrozen = dsp`${trig} > 0.5 ? (${wasFrozen} > 0.5 ? 1 : ${startFreeze}) : 0`;
+  frozenSt.write(nowFrozen);
+
+  const slice = dsp`${startFreeze} > 0.5 ? ${targetSlice} : (${nowFrozen} > 0.5 ? ${sliceSt.read()} : ${targetSlice})`;
+  sliceSt.write(slice);
+  const age = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${ageSt.read()} : 0)`;
+  const readOff = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${readOffSt.read()} : 0)`;
+  const repeats = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${repSt.read()} : 0)`;
+
+  const recycL = emitDelayRead(ctx, ringL, slice, 2);
+  const recycR = emitDelayRead(ctx, ringR, slice, 2);
+  emitDelayWrite(ctx, ringL, dsp`${nowFrozen} > 0.5 ? ${recycL} : ${inL}`);
+  emitDelayWrite(ctx, ringR, dsp`${nowFrozen} > 0.5 ? ${recycR} : ${inR}`);
+  recSt.write(dsp`${nowFrozen} > 0.5 ? ${recorded0} : min(${ringL.cap}, ${recorded0} + 1)`);
+
+  const gateLen = dsp`max(32, ${slice} * ${p.Gate})`;
+  const fade = dsp`min(48, ${gateLen} * 0.2)`;
+  const envIn = dsp`${readOff} < ${fade} ? ${readOff} / ${fade} : (${readOff} > ${gateLen} - ${fade} ? (${gateLen} - ${readOff}) / ${fade} : 1)`;
+  const env = dsp`${readOff} >= ${gateLen} ? 0 : ${envIn}`;
+  const m = dsp`${readOff} % ${slice}`;
+  const lag = dsp`1 + ((${slice} + ${age} - ${m}) % ${slice})`;
+  const filtL = emitBiquad(
+    ctx,
+    "stutBqL",
+    dsp`${emitDelayRead(ctx, ringL, lag, 0)} * ${env}`,
+    dampCf
+  );
+  const filtR = emitBiquad(
+    ctx,
+    "stutBqR",
+    dsp`${emitDelayRead(ctx, ringR, lag, 0)} * ${env}`,
+    dampCf
+  );
+
+  const nextOff = dsp`${readOff} + exp2(${p.Pitch} / 12)`;
+  const wrapped = dsp`${nextOff} >= ${slice} ? 1 : 0`;
+  readOffSt.write(
+    dsp`${nowFrozen} > 0.5 ? (${wrapped} > 0.5 ? ${nextOff} - ${slice} : ${nextOff}) : 0`
+  );
+  repSt.write(dsp`${nowFrozen} > 0.5 ? (${wrapped} > 0.5 ? ${repeats} + 1 : ${repeats}) : 0`);
+  ageSt.write(dsp`${nowFrozen} > 0.5 ? (${age} + 1) % ${slice} : 0`);
+
+  return {
+    l: dsp`${nowFrozen} > 0.5 ? ${filtL} : ${inL}`,
+    r: dsp`${nowFrozen} > 0.5 ? ${filtR} : ${inR}`,
   };
 }
 
@@ -161,42 +163,31 @@ function stutterPlot({ p, c, w, h, live, bpm }: FxPlotContext): void {
   c.fillText(`${div.label}  ${ms} ms${frozen ? "  FROZEN" : ""}`, 9, h - 7);
 }
 
-export function prepareTranceGate(
-  ctx: KernelContext,
-  stepClock: (
-    ctx: KernelContext
-  ) => () => { index: number; phase: number; active: boolean; level: number }
-): () => void {
-  const { r, o, p, sr } = ctx;
-  const stereo = r.In.contract?.domain === "stereo";
-  const input = r.In;
-  const out = o.Out;
-  const monoOut = o.Mono;
-  const idxOut = o.Index;
-  const tickStep = stepClock(ctx);
-  let env = 0;
+export function traceTranceGate(
+  ctx: ModuleTraceContext,
+  step: { index: Expr; phase: Expr; active: Expr; level: Expr }
+): void {
+  const { dsp, p, r, sr } = ctx;
+  const envSt = ctx.state("tgEnv", 0, null);
+  ctx.setOutput("Index", step.index);
 
-  return () => {
-    const st = tickStep();
-    idxOut.v = st.index;
-    const open = st.active && st.phase < p.Width;
-    const target = open ? st.level : 0;
-    const alpha =
-      target > env
-        ? 1 - Math.exp(-1 / Math.max(1, sr * p.Attack * 0.001))
-        : 1 - Math.exp(-1 / Math.max(1, sr * p.Release * 0.001));
-    env += (target - env) * alpha;
+  const open = dsp`${step.active} > 0.5 ? (${step.phase} < ${p.Width} ? 1 : 0) : 0`;
+  const target = dsp`${open} > 0.5 ? ${step.level} : 0`;
+  const atk = dsp`1 - exp(-1 / max(1, ${sr * 0.001} * ${p.Attack}))`;
+  const rel = dsp`1 - exp(-1 / max(1, ${sr * 0.001} * ${p.Release}))`;
+  const prev = envSt.read();
+  const env = dsp`${prev} + (${target} - ${prev}) * (${target} > ${prev} ? ${atk} : ${rel})`;
+  envSt.write(env);
 
-    const l = stereo ? (input.l ?? 0) : input.v;
-    const right = stereo ? (input.r ?? 0) : input.v;
-    const panSide = (st.index & 1) === 0 ? 1 : -1;
-    const wetL = l * env * (1 + panSide * p.Bounce * 0.45);
-    const wetR = right * env * (1 - panSide * p.Bounce * 0.45);
-    out.l = l + (wetL - l) * p.Mix;
-    out.r = right + (wetR - right) * p.Mix;
-    out.v = (out.l + out.r) * 0.5;
-    if (monoOut) monoOut.v = out.v;
-  };
+  const dry = portStereo(ctx, r.In);
+  const even = dsp`(floor(${step.index}) % 2) < 0.5 ? 1 : -1`;
+  const wetL = dsp`${dry.l} * ${env} * (1 + ${even} * ${p.Bounce} * 0.45)`;
+  const wetR = dsp`${dry.r} * ${env} * (1 - ${even} * ${p.Bounce} * 0.45)`;
+  const outL = dsp`lerp(${dry.l}, ${wetL}, ${p.Mix})`;
+  const outR = dsp`lerp(${dry.r}, ${wetR}, ${p.Mix})`;
+  const mono = dsp`(${outL} + ${outR}) * 0.5`;
+  ctx.setStereoOutput("Out", outL, outR, mono);
+  ctx.setOutput("Mono", mono);
 }
 
 export const digitalFxModules: Record<string, ModuleDefinition> = {
@@ -215,7 +206,7 @@ export const digitalFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.01,
     render: bitcrushPlot,
-    build: buildBitcrush,
+    traceWet: traceBitcrushWet,
   }),
   stutter: makeStereoFx({
     name: "Beat Repeat",
@@ -234,6 +225,6 @@ export const digitalFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.05,
     render: stutterPlot,
-    build: buildStutter,
+    traceWet: traceStutterWet,
   }),
 };

@@ -1,5 +1,6 @@
-import type { KernelContext } from "../engine/model";
 import { register } from "../engine/bindings";
+import type { ModuleTraceContext } from "../engine/dsp/types";
+import { portStereo } from "./dspHelpers";
 
 export const effectTerminals = register({
   fxin: {
@@ -9,15 +10,13 @@ export const effectTerminals = register({
     outputs: { Stereo: "stereo", Mono: "audio" },
     params: {},
     description: "Stereo and mono inputs of a standalone effect rack.",
-    prepare({ o, host }: KernelContext) {
-      return () => {
-        const l = (host.fxL as number | undefined) ?? 0;
-        const r = (host.fxR as number | undefined) ?? 0;
-        o.Stereo.l = l;
-        o.Stereo.r = r;
-        o.Stereo.v = (l + r) * 0.5;
-        o.Mono.v = o.Stereo.v;
-      };
+    prepare: () => () => {},
+    trace(ctx: ModuleTraceContext) {
+      const l = ctx.extShared("host.fxL");
+      const r = ctx.extShared("host.fxR");
+      const mono = ctx.dsp`(${l} + ${r}) * 0.5`;
+      ctx.setStereoOutput("Stereo", l, r, mono);
+      ctx.setOutput("Mono", mono);
     },
   },
   fxout: {
@@ -28,14 +27,10 @@ export const effectTerminals = register({
     params: {},
     terminal: true,
     description: "Route a standalone effect rack to its return.",
-    prepare({ r, sink }: KernelContext) {
-      const src = r.In;
-      return () => {
-        const l = src.l ?? src.v ?? 0;
-        const right = src.r ?? src.v ?? 0;
-        sink.l = l;
-        sink.r = right;
-      };
+    prepare: () => () => {},
+    trace(ctx: ModuleTraceContext) {
+      const src = portStereo(ctx, ctx.r.In);
+      ctx.addSink(src.l, src.r);
     },
   },
 });

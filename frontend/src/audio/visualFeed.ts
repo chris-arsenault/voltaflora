@@ -1,132 +1,8 @@
+import { watchCellCols } from "../engine/dsp/partWatch";
 import type { ModuleNode } from "../engine/model";
 import { types } from "../modules/modules";
 import { polyPort } from "../engine/voices";
-
-// Tap only the visible rack and selected scope. All rings and dispatch
-// closures are allocated on subscription, never inside the sample loop.
-function ring(size: number) {
-  const data = new Float32Array(size);
-  let position = 0,
-    count = 0;
-  return {
-    push(value: number) {
-      data[position] = value;
-      if (++position === size) position = 0;
-      if (count < size) count++;
-    },
-    read() {
-      const result = new Float32Array(count);
-      if (!count) return result;
-      const start = (position + size - count) % size;
-      const firstLen = Math.min(count, size - start);
-      result.set(data.subarray(start, start + firstLen), 0);
-      if (firstLen < count) result.set(data.subarray(0, count - firstLen), firstLen);
-      return result;
-    },
-  };
-}
-function pushMonoAudioJob(
-  cell: { v: number },
-  left: ReturnType<typeof ring>,
-  jobs: Array<() => void>,
-  onPeak: (abs: number) => void
-): void {
-  jobs.push(() => {
-    const v = cell.v;
-    onPeak(v < 0 ? -v : v);
-    left.push(v);
-  });
-}
-function stream(cell: any, sr: number, jobs: any, percussion = false) {
-  cell.tapped = true;
-  const type = cell.contract.domain,
-    stereo = type === "stereo",
-    audio = type === "audio" || stereo;
-  const event = type === "event",
-    binary = type === "trigger" || type === "gate" || event;
-  const packet = ["notes", "buffer", "spectrum", "excitation"].includes(type);
-  const size = audio && !percussion ? 512 : 144;
-  const step = audio && !percussion ? 1 : Math.max(1, Math.round(sr / (percussion ? 240 : 120)));
-  const left = ring(size),
-    right = stereo ? ring(size) : null;
-  let peak = 0,
-    peakR = 0,
-    start = 0,
-    count = 0,
-    prev = false,
-    latched = 0,
-    frame = 0,
-    last = -Infinity;
-  let pitch: any, velocity: any;
-  const lanes = type === "excitation" ? new Float32Array(32) : null;
-  if (lanes)
-    jobs.push(() => {
-      for (let j = 0; j < cell.v; j++) lanes[j] = Math.max(lanes[j], Math.abs(cell.data[j]));
-    });
-  if (!packet && audio && !stereo && !percussion) {
-    pushMonoAudioJob(cell, left, jobs, (abs) => {
-      if (abs > peak) peak = abs;
-    });
-  } else if (!packet)
-    jobs.push(() => {
-      ++frame;
-      const v = stereo ? cell.l || 0 : cell.v;
-      if (audio) {
-        peak = Math.max(peak, Math.abs(v));
-        if (stereo) peakR = Math.max(peakR, Math.abs(cell.r || 0));
-        if (percussion) latched = Math.max(latched, Math.abs(v));
-      }
-      if (binary) {
-        const high = v > 0;
-        if (high && (!prev || (event && cell.changed))) {
-          count++;
-          last = frame;
-          latched = 1;
-          if (event) {
-            pitch = cell.pitch;
-            velocity = cell.vel;
-          }
-        }
-        prev = high;
-      }
-      if (++start >= step) {
-        left.push(percussion ? latched : binary ? +(prev || latched) : v);
-        if (stereo) right!.push(cell.r || 0);
-        start = latched = 0;
-      }
-    });
-  return (selected = true) => {
-    if (!selected) {
-      peak = peakR = 0;
-      lanes?.fill(0);
-      return;
-    }
-    const out: Record<string, any> = { type, value: cell.v, selected: cell.selected };
-    if (packet) {
-      if (lanes) {
-        out.data = lanes.slice(0, cell.v);
-        lanes.fill(0);
-      } else if (cell.data)
-        out.data = cell.data.slice(0, type === "notes" ? cell.v : cell.data.length);
-      if (type === "spectrum") out.binHz = cell.contract.binHz;
-      return out;
-    }
-    out.history = left.read();
-    if (stereo) out.right = right!.read();
-    if (audio) {
-      out.peak = peak;
-      out.peakR = peakR;
-      peak = peakR = 0;
-    }
-    if (binary) {
-      out.count = count;
-      out.flash = frame - last < sr * 0.09;
-      out.pitch = pitch;
-      out.velocity = velocity;
-    }
-    return out;
-  };
-}
+import { type BlockWatchJob, createVisualStream, type VisualCellLike } from "./visualFeedBlock";
 export function monitorVoice(part: any) {
   let active, tail, last;
   for (const v of part.stacks) {
@@ -285,12 +161,23 @@ function moduleState(n: ModuleNode, part: any, hosts: any, monitor: any) {
   return info;
 }
 export function visualFeed(part: any, { ids, probe }: any = {}) {
-  const jobs: any[] = [],
+  const jobs: Array<() => void> = [],
+    blockJobs: BlockWatchJob[] = [],
+    watchedCells: object[] = [],
     nodes: any[] = [],
+    watchedMap = new Map<string, boolean>(),
     first = part.stacks[0],
     sr = first.sr;
+  let hasCustomJob = false;
   const watch = (hosts: any, key: string, drum = false) => {
-    const readers = hosts.map((v: any) => stream(v.signals[key], sr, jobs, drum));
+    watchedMap.set(key, Boolean(watchedMap.get(key)) || hosts.length > 1);
+    const readers = hosts.map((v: any) => {
+      const cell = v.signals[key];
+      const prevLen = blockJobs.length;
+      const r = createVisualStream(cell, sr, jobs, blockJobs, drum);
+      if (blockJobs.length > prevLen) watchedCells.push(cell);
+      return r;
+    });
     return (monitor: any) => {
       const lane = hosts.length === 1 ? 0 : hosts.indexOf(monitor);
       for (let i = 0; i < readers.length; i++) if (i !== lane) readers[i](false);
@@ -308,12 +195,13 @@ export function visualFeed(part: any, { ids, probe }: any = {}) {
     const perVoice = polyPort(part.family.poly, probe);
     const hosts = perVoice ? part.stacks : [first];
     if (perVoice && first.signals[probe].contract.domain === "trigger") {
+      watchedMap.set(probe, true);
       // Superimpose pulse windows but count simultaneous edges separately.
       // Unison repeats one note input across multiple oscillator copies.
       const cells = hosts
         .filter((h: any) => probe !== "note.Trigger" || !h.copy)
         .map((h: any) => h.signals[probe]);
-      const combined: import("../engine/model").Signal = { v: 0, contract: cells[0].contract },
+      const combined: VisualCellLike = { v: 0, contract: cells[0].contract },
         high = new Uint8Array(cells.length);
       let count = 0,
         age = Infinity;
@@ -330,7 +218,8 @@ export function visualFeed(part: any, { ids, probe }: any = {}) {
           combined.v |= on;
         }
       });
-      const read = stream(combined, sr, jobs);
+      hasCustomJob = true;
+      const read = createVisualStream(combined, sr, jobs, []);
       scope = () => ({ ...read(), count, all: true, flash: age < sr * 0.09 });
     } else {
       const read = watch(hosts, probe);
@@ -364,8 +253,19 @@ export function visualFeed(part: any, { ids, probe }: any = {}) {
     });
   }
   return {
+    watchedPorts: Array.from(watchedMap, ([key, poly]) => ({ key, poly })),
     sample() {
       for (let i = 0; i < jobs.length; i++) jobs[i]();
+    },
+    sampleWatchBlock(watchView: Float64Array, wStride: number, frames: number): boolean {
+      if (hasCustomJob || frames <= 0) return false;
+      for (let i = 0; i < watchedCells.length; i++) {
+        if (!watchCellCols.has(watchedCells[i])) return false;
+      }
+      for (let i = 0; i < blockJobs.length; i++) {
+        blockJobs[i](watchView, wStride, frames, watchCellCols);
+      }
+      return true;
     },
     read(monitor = monitorVoice(part)) {
       const panels: Record<string, any> = {};

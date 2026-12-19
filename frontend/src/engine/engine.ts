@@ -1,8 +1,8 @@
 import { groove } from "../sequencing/groove";
-import { compile } from "./plan";
-export { laneValue } from "./plan";
-import { upgrade, schedule, count, seconds, drumSample } from "../sequencing/rhythm";
+export { laneValue } from "../sequencing/automation";
+import { SingleEngineController } from "./dsp/singleEngine";
 import type { Session, Signal } from "./model";
+
 export class Engine {
   sr: number;
   pos: number[];
@@ -44,6 +44,7 @@ export class Engine {
   clipPhase: number | undefined = undefined;
   kitL = 0;
   kitR = 0;
+  busIn = 0;
   inst: unknown = undefined;
   instSilent: unknown = undefined;
   length = 16;
@@ -63,6 +64,7 @@ export class Engine {
   r = 0;
   declare events: Uint8Array;
   declare groove: ReturnType<typeof groove>;
+  private singleDsp: SingleEngineController | null = null;
 
   constructor(sr: number) {
     this.sr = sr;
@@ -73,55 +75,24 @@ export class Engine {
     this.events = undefined as unknown as Uint8Array;
     this.groove = undefined as unknown as ReturnType<typeof groove>;
   }
+
   set(g: Session) {
-    upgrade(g);
-    compile(this, g);
-    this.events = schedule(g);
-    this.groove = groove(g);
-    this.length = count(g);
-    this.delta = 1 / (seconds(g) * this.sr);
+    this.singleDsp ??= new SingleEngineController(this.sr);
+    this.singleDsp.compileHost(this, g);
   }
+
   setKnob(id: string, k: string, value: number) {
-    const n = this.g.nodes.find((x) => x.id === id);
+    if (this.singleDsp) {
+      this.singleDsp.setKnob(this, id, k, value);
+      return;
+    }
+    const n = this.g?.nodes.find((x) => x.id === id);
     if (!n || !Object.hasOwn(n.p, k)) return;
     n.p[k] = value;
     this.setters[id + "." + k]?.(value);
   }
+
   render(L: Float32Array, R: Float32Array) {
-    const g = this.g;
-    if (!g) return;
-    for (let i = 0; i < L.length; i++) {
-      this.level += 0.005 * ((this.running ? g.volume : 0) - this.level);
-      if (!this.running && this.level < 0.0001) {
-        L[i] = R[i] = 0;
-        continue;
-      }
-      const m = this.mode,
-        wall = this.pos[m],
-        t = (this.phase = this.groove
-          ? this.groove.position(wall * this.length) / this.length
-          : wall),
-        st = Math.floor(t * this.events.length);
-      this.edit = m || g.clip;
-      if (this.step !== st) {
-        this.step = st;
-        for (let j = 0; j < 3; j++) if (!m && (this.events[st] >> j) & 1) this.dr[j] = 0;
-      }
-      this.performance.tick(m, this.edit, t * this.length, this.sr);
-      this.note = this.performance.pitch;
-      this.vel = this.performance.velocity;
-      this.gate = this.performance.gate;
-      this.l = this.r = 0;
-      for (let j = 0; j < this.ops.length; j++) this.ops[j]();
-      for (let j = 0; j < this.commits.length; j++) this.commits[j]();
-      let v = 0;
-      for (let j = 0; j < 3; j++) {
-        if (!m && this.dr[j] < 0.75) v += drumSample(g.drums[j].sound, this.dr[j])!;
-        this.dr[j] += 1 / this.sr;
-      }
-      L[i] = Math.tanh(this.l + v) * this.level;
-      R[i] = Math.tanh(this.r + v) * this.level;
-      if (this.running) this.pos[m] = (wall + this.delta) % 1;
-    }
+    this.singleDsp?.render(this, L, R);
   }
 }

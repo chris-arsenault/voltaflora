@@ -127,6 +127,9 @@ export function signature(t: any) {
     t.lanes.map((ls: any) => ls.filter((l: any) => l.on).map((l: Lane) => l.dest)),
   ]);
 }
+import { setPartKnob } from "../engine/ensemble";
+import { invalidateRestCheck } from "../engine/padSleep";
+
 export function apply(
   engine: import("../engine/ensemble").Ensemble,
   changes: import("./protocol").Change[]
@@ -137,16 +140,33 @@ export function apply(
     const track = i ? g.layers[i - 1] : g,
       part = engine.parts[i];
     if (op === "control") {
-      track.nodes.find((n) => n.id === k)!.p[v] = x;
-      for (const h of part.stacks) h.setKnob(k, v, x);
+      setPartKnob(part, k, v, x);
     } else if (op === "depth") {
       track.mods[k].depth = v;
       part.bound.mods[k].depth = v;
+      part.dsp.runtime.setModDepth(k, v);
+      invalidateRestCheck(part);
     } else if (op === "node") {
-      track.nodes[k][v] = x;
-      if (v === "curve" || v === "bypass" || v === "analog")
-        part.bound.nodes.find((n: ModuleNode) => n.id === track.nodes[k].id)[v] = x;
-      else refresh = true;
+      const targetNode = track.nodes[k];
+      targetNode[v] = x;
+      if (v === "curve" || v === "bypass" || v === "analog") {
+        const bound = part.bound.nodes.find((n: ModuleNode) => n.id === targetNode.id);
+        if (bound) bound[v] = x;
+        if (v === "bypass") {
+          part.dsp.runtime.setBypass(targetNode.id, Boolean(x));
+        } else if (v === "analog") {
+          part.dsp.runtime.setAnalog(
+            targetNode.id,
+            x,
+            targetNode.t === "filter" || targetNode.t === "stereofilter"
+          );
+        } else if (v === "curve" && Array.isArray(x)) {
+          part.dsp.runtime.updateLiveTable(targetNode.id, "curve", x);
+        }
+        invalidateRestCheck(part);
+      } else {
+        refresh = true;
+      }
     } else {
       track[k] = v;
       if (k === "volume" || ["level", "pan", "duck", "send", "sendB", "muted", "solo"].includes(k))
@@ -179,4 +199,5 @@ export function updateLanes(p: any, t: any) {
         const next = t.lanes[i].find((a: any) => a.on && a.dest === l.dest);
         Object.assign(l, next, { motion: next.motion });
       }
+  p.dsp?.invalidateLanes();
 }

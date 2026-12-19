@@ -1,185 +1,157 @@
-import type { KernelContext } from "../engine/model";
+import { allocDelayRing, emitDelayRead, emitDelayWrite } from "../engine/dsp/solvers";
+import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
+import type { KernelContext, ModuleNode } from "../engine/model";
 import { faderSpec } from "../engine/values";
-// Audio lanes are folded at the input, before a shared send or channel fader.
-// A shared source contributes once. A voice source includes release tails
-// and the instrument's unison placement, even if its gate is currently low.
-function inlet({ family, n, r, host }: any, key: string) {
-  const src = family?.inputs.get(n.id + "." + key);
-  const lane = src && family.poly.has(src.split(".")[0]) && !family.poly.single.has(src);
-  const stereo = src ? family.outputs[src] === "stereo" : r[key].contract?.domain === "stereo";
-  const input = r[key],
-    pair = { l: 0, r: 0, stereo: stereo || !!(lane && host.g?.settings?.unison > 1) };
-  if (!lane)
-    return () => {
-      pair.l = stereo ? input.l || 0 : input.v;
-      pair.r = stereo ? input.r || 0 : input.v;
-      return pair;
-    };
-  let cachedSize = 0,
-    norm = 1;
-  if (stereo) {
-    return () => {
-      if (family.size !== cachedSize) {
-        cachedSize = family.size;
-        norm = Math.sqrt(cachedSize);
-      }
-      let l = 0,
-        r = 0;
-      for (let i = 0; i < cachedSize; i++) {
-        const h = family.stacks[i];
-        const s = h.signals[src];
-        l += (s.l || 0) * h.left;
-        r += (s.r || 0) * h.right;
-      }
-      pair.l = l / norm;
-      pair.r = r / norm;
-      return pair;
-    };
-  }
-  return () => {
-    if (family.size !== cachedSize) {
-      cachedSize = family.size;
-      norm = Math.sqrt(cachedSize);
-    }
-    let l = 0,
-      r = 0;
-    for (let i = 0; i < cachedSize; i++) {
-      const h = family.stacks[i];
-      const v = h.signals[src].v;
-      l += v * h.left;
-      r += v * h.right;
-    }
-    pair.l = l / norm;
-    pair.r = r / norm;
-    return pair;
-  };
-}
-function put(out: any, l: any, r: any) {
-  out.l = l;
-  out.r = r;
-  out.v = (l + r) * 0.5;
-}
-const pan = [-1, 1, 0, "pan"],
-  audio = ["audio", "stereo"];
-// Mono uses a constant-power panorama. Stereo keeps unity at center,
-// progressively moving the far channel across instead of dropping it.
-function panCoefficients(c: any, x: number) {
-  c.panValue = x;
-  if (!c.stereo) {
-    const theta = ((x + 1) * Math.PI) / 4;
-    c.ll = x === 1 ? 0 : Math.cos(theta);
-    c.rr = x === -1 ? 0 : Math.sin(theta);
-    c.lr = c.rl = 0;
-  } else {
-    const theta = (x * Math.PI) / 2;
-    c.ll = x <= 0 ? 1 : x === 1 ? 0 : Math.cos(theta);
-    c.rr = x >= 0 ? 1 : x === -1 ? 0 : Math.cos(theta);
-    c.lr = x > 0 ? Math.sin(theta) : 0;
-    c.rl = x < 0 ? -Math.sin(theta) : 0;
-  }
-}
+import { portStereo } from "./dspHelpers";
+
+const pan = [-1, 1, 0, "pan"];
+const audio = ["audio", "stereo"];
+const sendGain = [0, 1, 0, "sendGain"];
+
 export const sources = ["Main", "Drums"];
+
 export interface StereoPair {
   l: number;
   r: number;
   stereo: boolean;
 }
-const silentPair: StereoPair = { l: 0, r: 0, stereo: false };
+
 export function isSourceChannel(key: string): boolean {
   return key === "Main" || key === "Drums" || /^Inst[2-4]$/.test(key);
 }
+
 export function isExtraChannel(key: string): boolean {
   return /^In[1-9]\d*$/.test(key);
 }
+
 export function activeSources(node: { sources?: unknown; [setting: string]: unknown }): string[] {
   return Array.isArray(node.sources) && node.sources.length ? (node.sources as string[]) : sources;
 }
+
 export function sourceInstrumentIndex(key: string): number {
   if (key === "Main") return 0;
   if (/^Inst[2-4]$/.test(key)) return Number(key.slice(4)) - 1;
   return -1;
 }
-function sourceReader(ctx: KernelContext, key: string): () => StereoPair {
-  const instIdx = ctx.n.t === "strips" ? sourceInstrumentIndex(key) : -1;
-  const hasWire = Boolean(ctx.family?.inputs?.has(ctx.n.id + "." + key));
-  const baseRead: () => StereoPair =
-    instIdx >= 1 && !hasWire
-      ? () => (ctx.host?.inst?.[instIdx] as StereoPair | undefined) ?? silentPair
-      : inlet(ctx, key);
-  if (instIdx < 0) return baseRead;
-  const gated: StereoPair = { l: 0, r: 0, stereo: false };
-  return () => {
-    const pair = baseRead();
-    if (!ctx.host?.instSilent?.[instIdx]) return pair;
-    gated.stereo = pair.stereo;
-    return gated;
+
+function registerStereoMeter(ctx: ModuleTraceContext, key: string, l: Expr, r: Expr): void {
+  const { dsp } = ctx;
+  ctx.registerMeter(`${key}L`, dsp`abs(${l})`);
+  ctx.registerMeter(`${key}R`, dsp`abs(${r})`);
+}
+
+function traceSourceRead(
+  ctx: ModuleTraceContext,
+  key: string
+): { l: Expr; r: Expr; isStereo: Expr } {
+  const { dsp, n } = ctx;
+  const instIdx = n.t === "strips" ? sourceInstrumentIndex(key) : -1;
+  const hasWire = Boolean(ctx.wireSource?.(key) || ctx.connected[key]);
+
+  let baseL: Expr;
+  let baseR: Expr;
+  let isStereo: Expr;
+  if (instIdx >= 1 && !hasWire) {
+    baseL = ctx.extShared(`host.instL${instIdx}`);
+    baseR = ctx.extShared(`host.instR${instIdx}`);
+    isStereo = ctx.extShared(`host.instStereo${instIdx}`);
+  } else {
+    const folded = ctx.foldPolyInput(key);
+    baseL = folded.l;
+    baseR = folded.r;
+    isStereo = ctx.builder.constExpr(folded.stereo ? 1 : 0, false);
+  }
+
+  if (instIdx < 0) return { l: baseL, r: baseR, isStereo };
+  const silent = ctx.extShared(`host.instSilent${instIdx}`);
+  return {
+    l: dsp`${silent} > 0.5 ? 0 : ${baseL}`,
+    r: dsp`${silent} > 0.5 ? 0 : ${baseR}`,
+    isStereo,
   };
 }
-const sendGain = [0, 1, 0, "sendGain"];
-function defMeter(
-  meters: Record<string, number>,
-  key: string,
-  get: () => number,
-  set: (v: number) => void
-) {
-  Object.defineProperty(meters, key, { enumerable: true, configurable: true, get, set });
+
+function tracePannedChannel(ctx: ModuleTraceContext, key: string): { l: Expr; r: Expr } {
+  const { dsp, p } = ctx;
+  const src = traceSourceRead(ctx, key);
+  registerStereoMeter(ctx, `in${key}`, src.l, src.r);
+
+  const x = p[`${key}Pan`];
+  const vol = p[`${key}Vol`];
+
+  const turnsM = dsp`(${x} + 1) * 0.125`;
+  const llM = dsp`${x} >= 1 ? 0 : cosTurns(${turnsM})`;
+  const rrM = dsp`${x} <= -1 ? 0 : sinTurns(${turnsM})`;
+
+  const turnsS = dsp`${x} * 0.25`;
+  const cosS = dsp`cosTurns(${turnsS})`;
+  const sinS = dsp`sinTurns(${turnsS})`;
+  const llS = dsp`${x} <= 0 ? 1 : (${x} >= 1 ? 0 : ${cosS})`;
+  const rrS = dsp`${x} >= 0 ? 1 : (${x} <= -1 ? 0 : ${cosS})`;
+  const lrS = dsp`${x} > 0 ? ${sinS} : 0`;
+  const rlS = dsp`${x} < 0 ? -${sinS} : 0`;
+
+  const outLMono = dsp`${vol} * (${src.l} * ${llM})`;
+  const outRMono = dsp`${vol} * (${src.r} * ${rrM})`;
+  const outLStereo = dsp`${vol} * (${src.l} * ${llS} + ${src.r} * ${rlS})`;
+  const outRStereo = dsp`${vol} * (${src.r} * ${rrS} + ${src.l} * ${lrS})`;
+
+  const l = dsp`${src.isStereo} > 0.5 ? ${outLStereo} : ${outLMono}`;
+  const r = dsp`${src.isStereo} > 0.5 ? ${outRStereo} : ${outRMono}`;
+  ctx.registerMeter(key, dsp`max(abs(${l}), abs(${r}))`);
+  return { l, r };
 }
-function peakPair(host: { meters?: Record<string, number> }, key: string) {
-  const meters = (host.meters ??= {}),
-    lKey = key + "L",
-    rKey = key + "R";
-  let lPeak = meters[lKey] || 0,
-    rPeak = meters[rKey] || 0;
-  defMeter(
-    meters,
-    lKey,
-    () => lPeak,
-    (v) => (lPeak = v)
-  );
-  defMeter(
-    meters,
-    rKey,
-    () => rPeak,
-    (v) => (rPeak = v)
-  );
-  return (l: number, r: number) => {
-    lPeak = Math.max(Math.abs(l), lPeak * 0.9997);
-    rPeak = Math.max(Math.abs(r), rPeak * 0.9997);
-  };
-}
-function channel(ctx: any, key: string) {
-  const meter = peakPair(ctx.host, "in" + key),
-    read = sourceReader(ctx, key),
-    c: Record<string, any> = { l: 0, r: 0 },
-    p = ctx.p,
-    meters = ctx.host.meters,
-    level = key + "Vol",
-    panKey = key + "Pan";
-  let outPeak = meters[key] || 0;
-  defMeter(
-    meters,
-    key,
-    () => outPeak,
-    (v) => (outPeak = v)
-  );
-  return () => {
-    const pair = read(),
-      x = p[panKey],
-      v = p[level];
-    meter(pair.l, pair.r);
-    if (x !== c.panValue || c.stereo !== pair.stereo) {
-      c.stereo = pair.stereo;
-      panCoefficients(c, x);
+
+function traceStrips(ctx: ModuleTraceContext): void {
+  const { dsp, n, p } = ctx;
+  const zero = ctx.builder.constExpr(0, false);
+  const buses = (n.channels as string[] | undefined) ?? [];
+  for (const k of activeSources(n)) {
+    const instIdx = sourceInstrumentIndex(k);
+    const hasWire = Boolean(ctx.wireSource?.(k) || ctx.connected[k]);
+    const live = hasWire || instIdx >= 1;
+    if (!live) {
+      ctx.setStereoOutput(`${k}Dry`, zero, zero, zero);
+      for (const bus of buses) ctx.setStereoOutput(`${k}${bus}`, zero, zero, zero);
+      continue;
     }
-    c.l = v * (pair.l * c.ll + pair.r * c.rl);
-    c.r = v * (pair.r * c.rr + pair.l * c.lr);
-    outPeak = Math.max(Math.abs(c.l), Math.abs(c.r), outPeak * 0.9997);
-    return c;
-  };
+    const ch = tracePannedChannel(ctx, k);
+    ctx.setStereoOutput(`${k}Dry`, ch.l, ch.r);
+    for (const bus of buses) {
+      const v = p[`${k}Send${bus}`];
+      ctx.setStereoOutput(`${k}${bus}`, dsp`${ch.l} * ${v}`, dsp`${ch.r} * ${v}`);
+    }
+  }
 }
+
+function traceSummer(ctx: ModuleTraceContext): void {
+  const { dsp, n } = ctx;
+  let sumL: Expr = ctx.builder.constExpr(0, false);
+  let sumR: Expr = ctx.builder.constExpr(0, false);
+  for (const k of (n.channels as string[] | undefined) ?? []) {
+    const ch = isSourceChannel(k) ? ctx.foldPolyInput(k) : tracePannedChannel(ctx, k);
+    sumL = dsp`${sumL} + ${ch.l}`;
+    sumR = dsp`${sumR} + ${ch.r}`;
+  }
+  ctx.setSpeakerSink(sumL, sumR);
+}
+
+function traceSendIn(ctx: ModuleTraceContext): void {
+  const { dsp, n } = ctx;
+  let sumL: Expr = ctx.builder.constExpr(0, false);
+  let sumR: Expr = ctx.builder.constExpr(0, false);
+  for (const k of activeSources(n)) {
+    const pair = ctx.foldPolyInput(k);
+    sumL = dsp`${sumL} + ${pair.l}`;
+    sumR = dsp`${sumR} + ${pair.r}`;
+  }
+  const mono = dsp`(${sumL} + ${sumR}) * 0.5`;
+  ctx.setStereoOutput("Stereo", sumL, sumR, mono);
+  ctx.setOutput("Mono", mono);
+  registerStereoMeter(ctx, n.id, sumL, sumR);
+}
+
 export const busTypes = {
-  // Keep source processing upstream of returns. Reading the terminal mixer
-  // to feed a send would introduce a feedback edge and a sample of delay.
   strips: {
     name: "Channels",
     color: "#92edc0",
@@ -187,64 +159,25 @@ export const busTypes = {
     outputs: {},
     params: {},
     description: "Independent post-fader stereo sends from Instrument and Drums.",
-    signature(n: any, d: any) {
+    signature(n: ModuleNode, d: Record<string, unknown>) {
       const list = activeSources(n);
-      const inputs: Record<string, string[]> = {},
-        outputs: Record<string, any> = {},
-        params: Record<string, any> = {};
+      const inputs: Record<string, string[]> = {};
+      const outputs: Record<string, string> = {};
+      const params: Record<string, unknown> = {};
       for (const k of list) {
         inputs[k] = audio;
         outputs[k + "Dry"] = "stereo";
         params[k + "Vol"] = faderSpec;
         params[k + "Pan"] = pan;
-        for (const bus of n.channels || []) {
+        for (const bus of (n.channels as string[] | undefined) || []) {
           outputs[k + bus] = "stereo";
           params[k + "Send" + bus] = sendGain;
         }
       }
       return { ...d, inputs, outputs, params };
     },
-    prepare(ctx: any) {
-      const { o, p, n } = ctx;
-      const allStrips = activeSources(n).map((k) => {
-        const instIdx = sourceInstrumentIndex(k);
-        const hasWire = Boolean(ctx.family?.inputs?.has(n.id + "." + k));
-        const live = hasWire || instIdx >= 1;
-        const read = channel(ctx, k);
-        const dry = o[k + "Dry"];
-        const taps = (n.channels || []).map((bus: any) => ({
-          out: o[k + bus],
-          key: k + "Send" + bus,
-        }));
-        if (!live) {
-          put(dry, 0, 0);
-          for (const tap of taps) put(tap.out, 0, 0);
-        }
-        return { live, read, dry, taps };
-      });
-      const strips = allStrips.filter((s) => s.live);
-      if (!strips.length) return () => {};
-      if (strips.length === 1 && !strips[0].taps.length) {
-        const read0 = strips[0].read,
-          dry0 = strips[0].dry;
-        return () => {
-          const c = read0();
-          put(dry0, c.l, c.r);
-        };
-      }
-      return () => {
-        for (let i = 0; i < strips.length; i++) {
-          const strip = strips[i],
-            c = strip.read();
-          put(strip.dry, c.l, c.r);
-          for (let j = 0; j < strip.taps.length; j++) {
-            const tap = strip.taps[j],
-              v = p[tap.key];
-            put(tap.out, c.l * v, c.r * v);
-          }
-        }
-      };
-    },
+    prepare: (_ctx?: any) => () => {},
+    trace: traceStrips,
   },
   summer: {
     name: "Mixer",
@@ -254,10 +187,10 @@ export const busTypes = {
     params: {},
     terminal: true,
     description: "Sums dry channels, returns and extra inputs into the speakers.",
-    signature(n: any, d: any) {
-      const inputs: Record<string, any> = {},
-        params: Record<string, any> = {};
-      for (const k of n.channels || []) {
+    signature(n: ModuleNode, d: Record<string, unknown>) {
+      const inputs: Record<string, string[]> = {};
+      const params: Record<string, unknown> = {};
+      for (const k of (n.channels as string[] | undefined) || []) {
         if (isSourceChannel(k)) {
           inputs[k] = ["stereo"];
           continue;
@@ -268,22 +201,8 @@ export const busTypes = {
       }
       return { ...d, inputs, params };
     },
-    prepare(ctx: any) {
-      const strips = (ctx.n.channels || []).map((k: any) =>
-        isSourceChannel(k) ? inlet(ctx, k) : channel(ctx, k)
-      );
-      return () => {
-        let l = 0,
-          r = 0;
-        for (let i = 0; i < strips.length; i++) {
-          const c = strips[i]();
-          l += c.l;
-          r += c.r;
-        }
-        ctx.sink.l = l;
-        ctx.sink.r = r;
-      };
-    },
+    prepare: (_ctx?: any) => () => {},
+    trace: traceSummer,
   },
   sendin: {
     name: "Send input",
@@ -296,23 +215,8 @@ export const busTypes = {
       const inputs = Object.fromEntries(activeSources(n).map((k) => [k, audio]));
       return { ...d, inputs };
     },
-    prepare(ctx: any) {
-      const readers = activeSources(ctx.n).map((k) => inlet(ctx, k)),
-        o = ctx.o,
-        meter = peakPair(ctx.host, ctx.n.id);
-      return () => {
-        let l = 0,
-          r = 0;
-        for (let i = 0; i < readers.length; i++) {
-          const pair = readers[i]();
-          l += pair.l;
-          r += pair.r;
-        }
-        put(o.Stereo, l, r);
-        o.Mono.v = o.Stereo.v;
-        meter(l, r);
-      };
-    },
+    prepare: (_ctx?: any) => () => {},
+    trace: traceSendIn,
   },
   instout: {
     name: "Instrument output",
@@ -322,16 +226,11 @@ export const busTypes = {
     params: {},
     terminal: true,
     description: "Route an instrument rack to its mixer channel.",
-    prepare(ctx: KernelContext) {
-      const read = inlet(ctx, "In"),
-        meter = peakPair(ctx.host, "inMain");
-      return () => {
-        const pair = read();
-        meter(pair.l, pair.r);
-        if (ctx.family) ctx.family.pair = pair;
-        ctx.sink.l = pair.l;
-        ctx.sink.r = pair.r;
-      };
+    prepare: (_ctx?: any) => () => {},
+    trace(ctx: ModuleTraceContext) {
+      const pair = ctx.foldPolyInput("In");
+      registerStereoMeter(ctx, "inMain", pair.l, pair.r);
+      ctx.setSpeakerSink(pair.l, pair.r);
     },
   },
   sendout: {
@@ -341,14 +240,11 @@ export const busTypes = {
     outputs: { Out: "stereo" },
     params: {},
     description: "Return the processed sound to the mixer.",
-    prepare(ctx: any) {
-      const read = inlet(ctx, "In"),
-        meter = peakPair(ctx.host, ctx.n.id);
-      return () => {
-        const c = read();
-        put(ctx.o.Out, c.l, c.r);
-        meter(c.l, c.r);
-      };
+    prepare: (_ctx?: any) => () => {},
+    trace(ctx: ModuleTraceContext) {
+      const c = ctx.foldPolyInput("In");
+      ctx.setStereoOutput("Out", c.l, c.r);
+      registerStereoMeter(ctx, ctx.n.id, c.l, c.r);
     },
   },
   kit: {
@@ -358,13 +254,14 @@ export const busTypes = {
     outputs: { Pair: "stereo", Mono: "audio" },
     params: {},
     description: "Stereo output of the modular drum kit.",
-    prepare: ({ o, host }: any) => {
-      const meter = peakPair(host, "kit");
-      return () => {
-        put(o.Pair, host.kitL || 0, host.kitR || 0);
-        o.Mono.v = o.Pair.v;
-        meter(o.Pair.l, o.Pair.r);
-      };
+    prepare: (_ctx?: any) => () => {},
+    trace(ctx: ModuleTraceContext) {
+      const l = ctx.extShared("host.kitL");
+      const r = ctx.extShared("host.kitR");
+      const mono = ctx.dsp`(${l} + ${r}) * 0.5`;
+      ctx.setStereoOutput("Pair", l, r, mono);
+      ctx.setOutput("Mono", mono);
+      registerStereoMeter(ctx, "kit", l, r);
     },
   },
   echo: {
@@ -378,21 +275,28 @@ export const busTypes = {
       Tone: [150, 18000, 7200, "Hz", 0, "log"],
     },
     description: "Wet stereo echoes with cross-feedback and a low-pass filter.",
-    prepare({ r, o, p, s, sr }: KernelContext) {
-      s.left ??= new Float32Array(sr);
-      s.right ??= new Float32Array(sr);
-      return () => {
-        const at = (s.a + sr - Math.round((p.Time * sr) / 1000)) % sr;
-        const l = s.left[at],
-          b = s.right[at],
-          alpha = 1 - Math.exp((-2 * Math.PI * p.Tone) / sr);
-        s.b += alpha * ((r.In.l || 0) + b * p.Feedback - s.b);
-        s.c += alpha * ((r.In.r || 0) + l * p.Feedback - s.c);
-        s.left[s.a] = Math.tanh(s.b);
-        s.right[s.a] = Math.tanh(s.c);
-        s.a = (s.a + 1) % sr;
-        put(o.Wet, l, b);
-      };
+    prepare: (_ctx?: any) => () => {},
+    trace(ctx: ModuleTraceContext) {
+      const { dsp, p, r, sr } = ctx;
+      const ringL = allocDelayRing(ctx, "echoL", 1.0);
+      const ringR = allocDelayRing(ctx, "echoR", 1.0);
+      const bSt = ctx.state("b", 0);
+      const cSt = ctx.state("c", 0);
+
+      const lag = dsp`round((${p.Time} * ${sr}) / 1000)`;
+      const l = emitDelayRead(ctx, ringL, lag, 2);
+      const rightTap = emitDelayRead(ctx, ringR, lag, 2);
+      const alpha = dsp`1 - exp((-${2 * Math.PI} * ${p.Tone}) / ${sr})`;
+
+      const inPair = portStereo(ctx, r.In);
+      const nextB = dsp`${bSt.read()} + ${alpha} * (${inPair.l} + ${rightTap} * ${p.Feedback} - ${bSt.read()})`;
+      const nextC = dsp`${cSt.read()} + ${alpha} * (${inPair.r} + ${l} * ${p.Feedback} - ${cSt.read()})`;
+      bSt.write(nextB);
+      cSt.write(nextC);
+
+      emitDelayWrite(ctx, ringL, dsp`tanh(${nextB})`);
+      emitDelayWrite(ctx, ringR, dsp`tanh(${nextC})`);
+      ctx.setStereoOutput("Wet", l, rightTap);
     },
   },
 };

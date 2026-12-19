@@ -1,12 +1,18 @@
-import type { KernelContext } from "../engine/model";
-import { createAnalogTracker, shapeAnalogOsc } from "./analog";
+import type { DspTemplateTag, Expr, ModuleTraceContext, SignalExpr } from "../engine/dsp/types";
+import { portScalar, traceAnalogDrift, traceShapeAnalogOsc } from "./dspHelpers";
+
 // Closed elliptical scan on a corrugated surface. The coordinate outputs
 // are bipolar control signals, while the height is the audio waveform.
-const tau = Math.PI * 2;
-export function height(x: number, y: number, fold: any) {
+export function height(x: number, y: number, fold: number): number {
   const grain = Math.sin(3 * x + 2 * y) * Math.cos(4 * y - x);
   return Math.sin(2.3 * x - 1.4 * y + fold * grain) * 0.78 + Math.sin(4 * y + 2 * x) * 0.22;
 }
+
+function traceHeight(dsp: DspTemplateTag, x: Expr, y: Expr, fold: Expr): SignalExpr {
+  const grain = dsp`sin(3 * ${x} + 2 * ${y}) * cos(4 * ${y} - ${x})`;
+  return dsp`sin(2.3 * ${x} - 1.4 * ${y} + ${fold} * ${grain}) * 0.78 + sin(4 * ${y} + 2 * ${x}) * 0.22`;
+}
+
 export const terrain = {
   name: "Canopy",
   color: "#ffa1cd",
@@ -17,27 +23,40 @@ export const terrain = {
   defaults: { Pitch: 48 },
   description:
     "Wave-terrain oscillator. Scan a contour with a pitched ellipse. X and Y offset its center. Relief warps the surface.",
-  prepare({ r, o, p, s, sr, n, host }: KernelContext) {
-    const tracker = createAnalogTracker(n.id, host, sr, false);
-    return () => {
-      const cfg = tracker.step(n.analog);
-      if (cfg.on && !s.analogInit) {
-        s.analogInit = 1;
-        s.a = (s.a + tracker.freePhase) % 1;
-      }
-      const hz = 440 * 2 ** ((r.Pitch.v + tracker.pitchSemitones() - 69) / 12);
-      s.a = (s.a + Math.min(0.42, hz / sr)) % 1;
-      s.cx = 0.55 * r.X.v;
-      s.cy = 0.55 * r.Y.v;
-      const x = Math.cos(tau * s.a) * p.Radius + s.cx;
-      const y = Math.sin(tau * s.a) * p.Radius * p.Tilt + s.cy;
-      o.Xpos.v = Math.tanh(x);
-      o.Ypos.v = Math.tanh(y);
-      const z = height(x, y, p.Relief);
-      // Reject DC from asymmetric paths.
-      s.b += ((z - s.b) * 80) / sr;
-      const raw = (z - s.b) * 0.8;
-      o.Out.v = cfg.on ? shapeAnalogOsc(raw, cfg.warmth) : raw;
-    };
+  prepare: () => () => {},
+  trace(ctx: ModuleTraceContext) {
+    const { dsp, p, r, sr } = ctx;
+    const drift = traceAnalogDrift(ctx, "terAna", false);
+    const { analog } = drift;
+    const aSt = ctx.state("a", 0);
+    const bSt = ctx.state("b", 0);
+    const cxSt = ctx.state("cx", 0);
+    const cySt = ctx.state("cy", 0);
+    const anaInitSt = ctx.state("analogInit", 0, null);
+
+    const needFree = dsp`${analog.on} > 0.5 ? (${anaInitSt.read()} < 0.5 ? 1 : 0) : 0`;
+    anaInitSt.write(dsp`${analog.on} > 0.5 ? 1 : ${anaInitSt.read()}`);
+    const basePh = dsp`${needFree} > 0.5 ? (${aSt.read()} + ${drift.freePhase}) % 1 : ${aSt.read()}`;
+
+    const hz = dsp`440 * exp2((${portScalar(r.Pitch)} + ${drift.pitchSemi} - 69) / 12)`;
+    const nextA = dsp`(${basePh} + min(0.42, ${hz} / ${sr})) % 1`;
+    aSt.write(nextA);
+
+    const cx = dsp`0.55 * ${portScalar(r.X)}`;
+    const cy = dsp`0.55 * ${portScalar(r.Y)}`;
+    cxSt.write(cx);
+    cySt.write(cy);
+
+    const x = dsp`cosTurns(${nextA}) * ${p.Radius} + ${cx}`;
+    const y = dsp`sinTurns(${nextA}) * ${p.Radius} * ${p.Tilt} + ${cy}`;
+    const z = traceHeight(dsp, x, y, p.Relief);
+    const nextB = dsp`${bSt.read()} + ((${z} - ${bSt.read()}) * 80) / ${sr}`;
+    bSt.write(nextB);
+
+    const raw = dsp`(${z} - ${nextB}) * 0.8`;
+
+    ctx.setOutput("Xpos", dsp`tanh(${x})`);
+    ctx.setOutput("Ypos", dsp`tanh(${y})`);
+    ctx.setOutput("Out", traceShapeAnalogOsc(dsp, raw, analog.warmth, analog.on));
   },
 };

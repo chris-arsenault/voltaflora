@@ -1,49 +1,111 @@
-import { make } from "../modules/modules";
+import { make, ports } from "../modules/modules";
+import type { ModuleNode, Patch, Session } from "./model";
+import { bindStacksToRuntime, getTracedRegistry } from "./dsp/partSignals";
+import { TracedGraphRuntime } from "./dsp/runtime";
 import { Engine } from "./engine";
-import { compile } from "./plan";
+import { resolve } from "./voices";
+
 export const effects = ["delay", "filter", "fold", "vca", "mix", "scope"];
-// Legacy insert rows are shorthand for a graph, compiled by the rack compiler.
-// Two mono instances keep filter and delay histories independent.
-function chain(nodes: any, sr: number, old: any) {
-  const host = old?.host || new Engine(sr);
-  const graph: any = {
+
+interface InsertNodeSpec extends Partial<ModuleNode> {
+  t: string;
+  uid?: string | number;
+  p?: Record<string, number>;
+}
+
+interface InsertChainRunner {
+  (x: number): number;
+  host: Engine;
+  runtime: TracedGraphRuntime;
+}
+
+function buildInsertPatch(nodes: InsertNodeSpec[]): { graph: Session; wire: string } {
+  const graph = {
     nodes: [make("busin")],
-    wires: [],
+    wires: [] as Array<[string, string]>,
     notes: [[], []],
     lanes: [[], []],
     mods: [],
-  };
+  } as unknown as Session;
   let wire = "busin.Out";
   for (const [i, n] of nodes.entries()) {
     if (!effects.includes(n.t)) throw Error("Unknown bus effect");
-    const id = n.t + "_" + (n.uid || i);
-    graph.nodes.push({ ...n, id });
-    graph.wires.push([wire, id + (n.t === "mix" ? ".A" : ".In")]);
+    const id = `${n.t}_${n.uid ?? i}`;
+    graph.nodes.push({ ...n, id, p: n.p ?? {}, scope: "auto" } as ModuleNode);
+    const inPort = n.t === "mix" ? ".A" : ".In";
+    graph.wires.push([wire, id + inPort]);
     wire = id + (n.t === "scope" ? ".Thru" : ".Out");
   }
-  compile(host, graph);
-  const out = host.signals[wire];
-  const run = (x: any) => {
+  return { graph, wire };
+}
+
+function chain(nodes: InsertNodeSpec[], sr: number, old?: InsertChainRunner): InsertChainRunner {
+  const host = old?.host ?? new Engine(sr);
+  const runtime = old?.runtime ?? new TracedGraphRuntime(sr);
+  const { graph, wire } = buildInsertPatch(nodes);
+  host.g = graph;
+  const outputs = ports(graph as Patch, "outputs");
+  const tape = runtime.compile(graph as Patch, {
+    activeLanes: 1,
+    partTag: "insert",
+    allowSpeaker: false,
+    registry: getTracedRegistry(),
+  });
+  bindStacksToRuntime({
+    runtime,
+    tape,
+    track: graph,
+    stacks: [host],
+    outputs,
+    poly: resolve(graph as Patch),
+  });
+  const outInfo = tape.signalRegs.get(wire);
+  const outReg = outInfo && !outInfo.poly ? outInfo.reg : -1;
+  const outCell = host.signals[wire];
+  const run = ((x: number) => {
     host.busIn = x;
-    for (let i = 0; i < host.ops.length; i++) host.ops[i]();
-    return out.v;
-  };
+    runtime.writeExternalShared("host.busL", x);
+    runtime.writeExternalShared("host.busR", x);
+    runtime.stepFrames(1);
+    const val = outReg >= 0 ? runtime.ensureKernel().regsS1View()[outReg] : 0;
+    if (outCell) outCell.v = val;
+    return val;
+  }) as InsertChainRunner;
   run.host = host;
+  run.runtime = runtime;
   return run;
 }
-const pass = (x: any) => x;
-export function stereo(nodes: any[] = [], sr: number, previous: any) {
-  const signature = nodes.map((n, i) => n.t + "_" + (n.uid || i)).join(",");
-  if (previous?.signature === signature) {
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      for (const k in n.p)
-        for (const run of previous) run.host.setKnob(n.t + "_" + (n.uid || i), k, n.p[k]);
+
+function syncInsertKnobs(nodes: InsertNodeSpec[], pair: InsertChainRunner[]): void {
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const nodeId = `${n.t}_${n.uid ?? i}`;
+    for (const [k, val] of Object.entries(n.p ?? {})) {
+      for (const run of pair) {
+        run.host.setKnob(nodeId, k, val);
+        run.runtime.setKnob(nodeId, k, val);
+      }
     }
+  }
+}
+
+const pass = (x: number) => x;
+
+export function stereo(
+  nodes: InsertNodeSpec[] = [],
+  sr: number,
+  previous?: Array<(x: number) => number> & { signature?: string }
+) {
+  const sig = nodes.map((n, i) => `${n.t}_${n.uid ?? i}`).join(",");
+  if (previous?.signature === sig) {
+    if (nodes.length > 0) syncInsertKnobs(nodes, previous as InsertChainRunner[]);
     return previous;
   }
   const pair = nodes.length
-    ? [chain(nodes, sr, previous?.[0]), chain(nodes, sr, previous?.[1])]
+    ? [
+        chain(nodes, sr, previous?.[0] as InsertChainRunner | undefined),
+        chain(nodes, sr, previous?.[1] as InsertChainRunner | undefined),
+      ]
     : [pass, pass];
-  return Object.assign(pair, { signature });
+  return Object.assign(pair, { signature: sig });
 }

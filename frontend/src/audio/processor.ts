@@ -8,6 +8,7 @@ import { apply } from "./updates";
 import { seconds } from "../sequencing/rhythm";
 import { Ensemble } from "../engine/ensemble";
 import { focusInstrumentIndex, type Focus, type RackCommand, type Preview } from "./protocol";
+import { registerWasmModule } from "./wasmInstance";
 
 function mergeConsoleModActivity(
   consoleMod: Record<string, number> | undefined,
@@ -56,8 +57,10 @@ class Rack extends AudioWorkletProcessor {
   watched: any;
   load = new RenderLoad();
   loadDetail: LoadDetail | null = null;
-  constructor() {
+  constructor(options?: { processorOptions?: { wasmModule?: WebAssembly.Module } }) {
     super();
+    const mod = options?.processorOptions?.wasmModule;
+    if (mod) registerWasmModule(mod);
     this.engine = new Ensemble(sampleRate);
     this.port.onmessage = ({ data }: MessageEvent<RackCommand>) => this.receive(data);
   }
@@ -281,7 +284,7 @@ class Rack extends AudioWorkletProcessor {
         Object.assign(report[2], consoleFirst?.scopes, first.scopes, monitor.scopes);
         Object.assign(report[3], consoleFirst?.effective, first.effective, monitor.effective);
         for (const k in first.networks)
-          report[4][k] = (monitor.networks[k] || first.networks[k]).phases;
+          report[4][k] = Float32Array.from((monitor.networks[k] || first.networks[k]).phases);
         report[12] = mergeConsoleModActivity(
           consoleFirst?.modActivity,
           first.modActivity,

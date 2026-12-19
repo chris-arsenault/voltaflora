@@ -1,4 +1,4 @@
-import type { Patch, ModuleNode, Mapping, KernelContext, ModuleDefinition } from "../engine/model";
+import type { Patch, ModuleNode, Mapping, ModuleDefinition } from "../engine/model";
 import { filterParams, filterPlot, filterDescription, delayParams } from "./tone";
 import { rackInstruments } from "./rackInstruments";
 import { percussion } from "./percussion";
@@ -7,11 +7,13 @@ import { busTypes } from "./summer";
 import { effectTerminals } from "./effectTerminals";
 import { extensions } from "./extensions";
 import { domains, compatible, contract } from "../engine/bindings";
-import { signature, resolve, voiceModules, dependencies } from "../engine/voices";
-import { instruments, initial, lfo } from "./synthesis";
+import { signature, resolve, voiceModules } from "../engine/voices";
+import { instruments, initial, traceLfo } from "./synthesis";
 import { expressionPorts, noteInput } from "../engine/expression";
 import { checkRoute, register } from "../engine/bindings";
-import { kernels } from "./kernels";
+import { kernelTraces } from "./kernels";
+import { createStandalonePrepareFromTrace } from "../engine/dsp/standalonePrepare";
+import { portScalar } from "./dspHelpers";
 import { terrain } from "./terrain";
 import { norm } from "../engine/values";
 export * from "../engine/values";
@@ -44,11 +46,14 @@ function selector(key: string, domain: string, accepted: any, fallback: any) {
       "Pass Clip during sequence or scratch playback, Gen during generative playback."
     ),
     defaults: { Clip: fallback, Gen: fallback },
-    prepare:
-      ({ host, r, o }: KernelContext) =>
-      () => {
-        o.Out.v = host.edit ? r.Clip.v : r.Gen.v;
-      },
+    prepare: () => () => {},
+    trace(ctx: import("../engine/dsp/types").ModuleTraceContext) {
+      const { dsp, r } = ctx;
+      ctx.setOutput(
+        "Out",
+        dsp`${ctx.extShared("host.edit")} > 0.5 ? ${portScalar(r.Clip)} : ${portScalar(r.Gen)}`
+      );
+    },
   };
 }
 import { bodies } from "./bodies";
@@ -235,13 +240,19 @@ const definitions: Record<string, any> = {
     "Scale and offset any continuous stream."
   ),
 };
-for (const [key, d] of Object.entries(definitions)) if (!d.prepare) d.prepare = kernels[key];
-definitions.lfo.prepare = lfo;
+definitions.lfo.trace = traceLfo;
 definitions.lfo.name = "Orbit LFO";
 definitions.osc.pitched = true;
 definitions.osc.defaults = { Pitch: 48 };
 definitions.out.defaults = { Gain: 1 };
 definitions.vca.defaults = { CV: 1 };
+for (const [key, d] of Object.entries(definitions)) {
+  if (!d.trace && kernelTraces[key]) d.trace = kernelTraces[key];
+  if (typeof d.trace !== "function") {
+    throw new Error(`Module '${key}' is missing a symbolic WASM trace(ctx) definition.`);
+  }
+  d.prepare = createStandalonePrepareFromTrace(key, d, d.trace);
+}
 export const generatorTypes: Record<string, string[]> = noteInput.inputs;
 import { bindDisplays } from "../components/visualSpec";
 bindDisplays(definitions);

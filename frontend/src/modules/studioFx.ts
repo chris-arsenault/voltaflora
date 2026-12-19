@@ -1,6 +1,21 @@
-import type { KernelContext, ModuleDefinition } from "../engine/model";
+import {
+  allocateDynamicSlabId,
+  releaseDynamicSlab,
+  updateDynamicSlab,
+} from "../audio/slabRegistry";
+import {
+  allocDelayRing,
+  emitBiquad,
+  emitDelayRead,
+  emitDelayWrite,
+  emitFftConvolver,
+  emitHilbertBranch,
+} from "../engine/dsp/solvers";
+import type { DspTemplateTag, Expr, ModuleTraceContext, StateBuffer } from "../engine/dsp/types";
+import type { ModuleDefinition } from "../engine/model";
 import { clamp } from "../engine/values";
-import { createStereoConvolver } from "./convolverIr";
+import { synthStereoConvolverIr } from "./convolverIr";
+import { portScalar, portStereo } from "./dspHelpers";
 import {
   CYAN,
   PINK,
@@ -8,51 +23,76 @@ import {
   type FxPlotContext,
   biquadMagDb,
   createBiquad,
-  makeDelayLine,
   makeStereoFx,
-  readDelayLinear,
-  runBiquad,
   setBiquadHighpass,
   setBiquadPeak,
   setBiquadShelf,
+  traceBiquadHighpassCoeffs,
+  traceBiquadPeakCoeffs,
+  traceBiquadShelfCoeffs,
+  traceTickBiquadCoeffs,
 } from "./fxShared";
 
-function buildConvolver(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { p, sr } = ctx;
-  const engine = createStereoConvolver(sr);
-  const preL = makeDelayLine(sr, 0.16);
-  const preR = makeDelayLine(sr, 0.16);
-  const convOut = { l: 0, r: 0 };
-  let prePos = 0;
-  let lastSpace = -1;
-  let lastSize = -1;
-  let lastDamp = -1;
-  let regenCooldown = 0;
+const convolverNodeSlabs = new WeakMap<object, number>();
+const convolverSlabCleanup =
+  typeof FinalizationRegistry !== "undefined"
+    ? new FinalizationRegistry<number>((slabId) => releaseDynamicSlab(slabId))
+    : null;
 
-  return (l: number, r: number) => {
+function getOrAllocConvolverSlab(node: object): number {
+  const existing = convolverNodeSlabs.get(node);
+  if (existing !== undefined) return existing;
+  const id = allocateDynamicSlabId();
+  convolverNodeSlabs.set(node, id);
+  convolverSlabCleanup?.register(node, id);
+  return id;
+}
+
+function traceConvolverWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, n, sr } = ctx;
+  const ringL = allocDelayRing(ctx, "cnvPreL", 0.16);
+  const ringR = allocDelayRing(ctx, "cnvPreR", 0.16);
+  const slabId = getOrAllocConvolverSlab(n);
+  const convIdx = ctx.allocConvolver("ir");
+
+  const spaceSlot = p.Space.paramSlot;
+  const sizeSlot = p.Size.paramSlot;
+  const dampSlot = p.Damp.paramSlot;
+  const initSpace = Math.round(clamp(Number(n.p?.Space ?? 3), 0, 5));
+  const initSize = clamp(Number(n.p?.Size ?? 0.58), 0, 1);
+  const initDamp = clamp(Number(n.p?.Damp ?? 0.38), 0, 1);
+  updateDynamicSlab(slabId, synthStereoConvolverIr(initSpace, initSize, initDamp, sr));
+
+  let lastSpace = initSpace;
+  let lastSize = initSize;
+  let lastDamp = initDamp;
+  let cooldown = 0;
+  ctx.onBeforeBlock(({ kernel, sr: blockSr, frames }) => {
+    const actual = kernel.actualParamsView();
+    const sp = Math.round(clamp(actual[spaceSlot] ?? lastSpace, 0, 5));
+    const sz = clamp(actual[sizeSlot] ?? lastSize, 0, 1);
+    const dm = clamp(actual[dampSlot] ?? lastDamp, 0, 1);
     const dirty =
-      p.Space !== lastSpace ||
-      Math.abs(p.Size - lastSize) > 0.015 ||
-      Math.abs(p.Damp - lastDamp) > 0.015;
-    if (dirty && regenCooldown <= 0) {
-      lastSpace = p.Space;
-      lastSize = p.Size;
-      lastDamp = p.Damp;
-      engine.configure(p.Space, p.Size, p.Damp);
-      regenCooldown = Math.round(sr * 0.06);
-    } else if (regenCooldown > 0) {
-      regenCooldown--;
+      sp !== lastSpace || Math.abs(sz - lastSize) > 0.015 || Math.abs(dm - lastDamp) > 0.015;
+    if (dirty && cooldown <= 0) {
+      lastSpace = sp;
+      lastSize = sz;
+      lastDamp = dm;
+      updateDynamicSlab(slabId, synthStereoConvolverIr(sp, sz, dm, blockSr));
+      cooldown = Math.round(blockSr * 0.06);
+    } else if (cooldown > 0) {
+      cooldown = Math.max(0, cooldown - frames);
     }
-    preL[prePos] = l;
-    preR[prePos] = r;
-    const lag = Math.max(1, (p.Pre * sr) / 1000);
-    const dl = readDelayLinear(preL, prePos, lag);
-    const dr = readDelayLinear(preR, prePos, lag);
-    prePos = prePos + 1 === preL.length ? 0 : prePos + 1;
-    engine.process(dl, dr, convOut);
-    wet.l = convOut.l;
-    wet.r = convOut.r;
-  };
+  });
+
+  emitDelayWrite(ctx, ringL, inL);
+  emitDelayWrite(ctx, ringR, inR);
+  const lag = dsp`max(1, (${p.Pre} * ${sr}) / 1000) + 1`;
+  const dl = emitDelayRead(ctx, ringL, lag);
+  const dr = emitDelayRead(ctx, ringR, lag);
+  const slabIdExpr = ctx.builder.constExpr(slabId, false);
+  const conv = emitFftConvolver(ctx, convIdx, slabIdExpr, dl, dr);
+  return { l: conv.outL, r: conv.outR };
 }
 
 function convolverEnv(space: number, size: number, t: number): number {
@@ -74,44 +114,37 @@ function convolverPlot({ p, c, w, h }: FxPlotContext): void {
   c.fillText(`${label}  Size ${Math.round(p.Size * 100)}%`, 9, h - 7);
 }
 
-function detectorPeak(
-  hasSide: boolean,
-  sideStereo: boolean,
-  sideIn: { v: number; l?: number; r?: number } | undefined,
-  l: number,
-  r: number
-): number {
-  if (!hasSide || !sideIn) return Math.max(Math.abs(l), Math.abs(r), 1e-5);
-  const sl = sideStereo ? (sideIn.l ?? 0) : sideIn.v;
-  const srVal = sideStereo ? (sideIn.r ?? 0) : sideIn.v;
-  return Math.max(Math.abs(sl), Math.abs(srVal), 1e-5);
-}
+function traceCompressorWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, r, sr, connected } = ctx;
+  const envDbSt = ctx.state("cmpEnvDb", -80, null);
+  const grDbSt = ctx.state("grDb", 0);
 
-function buildCompressor(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { r: inputs, p, s, sr } = ctx;
-  const sideIn = inputs.Side;
-  const hasSide = Boolean(sideIn?.contract);
-  const sideStereo = sideIn?.contract?.domain === "stereo";
-  let envDb = -80;
+  let detPeak: Expr;
+  if (connected.Side) {
+    const side = portStereo(ctx, r.Side);
+    detPeak = dsp`max(max(abs(${side.l}), abs(${side.r})), 1e-5)`;
+  } else {
+    detPeak = dsp`max(max(abs(${inL}), abs(${inR})), 1e-5)`;
+  }
 
-  return (l: number, r: number) => {
-    const inDb = 20 * Math.log10(detectorPeak(hasSide, sideStereo, sideIn, l, r));
-    const atk = 1 - Math.exp(-1 / Math.max(1, sr * p.Attack * 0.001));
-    const rel = 1 - Math.exp(-1 / Math.max(1, sr * p.Release * 0.001));
-    envDb += (inDb - envDb) * (inDb > envDb ? atk : rel);
-    const over = envDb - p.Thresh;
-    const knee = 4;
-    let grDb = 0;
-    if (over > knee * 0.5) {
-      grDb = over * (1 - 1 / p.Ratio);
-    } else if (over > -knee * 0.5) {
-      const k = over + knee * 0.5;
-      grDb = ((1 - 1 / p.Ratio) * k * k) / (2 * knee);
-    }
-    s.grDb = grDb;
-    const gain = 10 ** ((p.Makeup - grDb) / 20);
-    wet.l = Math.tanh(l * gain * 0.75) / 0.75;
-    wet.r = Math.tanh(r * gain * 0.75) / 0.75;
+  const inDb = dsp`20 * log10(${detPeak})`;
+  const atk = dsp`1 - exp(-1 / max(1, ${sr * 0.001} * ${p.Attack}))`;
+  const rel = dsp`1 - exp(-1 / max(1, ${sr * 0.001} * ${p.Release}))`;
+  const prevEnv = envDbSt.read();
+  const envDb = dsp`${prevEnv} + (${inDb} - ${prevEnv}) * (${inDb} > ${prevEnv} ? ${atk} : ${rel})`;
+  envDbSt.write(envDb);
+
+  const over = dsp`${envDb} - ${p.Thresh}`;
+  const slope = dsp`1 - 1 / ${p.Ratio}`;
+  const k = dsp`${over} + 2`;
+  const softGr = dsp`(${slope} * ${k} * ${k}) / 8`;
+  const grDb = dsp`${over} > 2 ? ${over} * ${slope} : (${over} > -2 ? ${softGr} : 0)`;
+  grDbSt.write(grDb);
+
+  const gain = dsp`pow(10, (${p.Makeup} - ${grDb}) / 20)`;
+  return {
+    l: dsp`tanh(${inL} * ${gain} * 0.75) / 0.75`,
+    r: dsp`tanh(${inR} * ${gain} * 0.75) / 0.75`,
   };
 }
 
@@ -137,38 +170,29 @@ function compressorPlot({ p, c, w, h, line, live }: FxPlotContext): void {
   c.fillText(`${Math.round(p.Thresh)} dB  ${p.Ratio.toFixed(1)}:1${grText}`, 9, h - 7);
 }
 
-function buildEq(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { p, sr } = ctx;
-  const pair = Array.from({ length: 2 }, () => ({
-    hpf: createBiquad(),
-    low: createBiquad(),
-    mid: createBiquad(),
-    high: createBiquad(),
-  }));
-  let sig = "";
+function traceEqWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const hpfCf = traceTickBiquadCoeffs(ctx, "eqHpf", [p.HPF], () =>
+    traceBiquadHighpassCoeffs(dsp, sr, p.HPF, 0.707)
+  );
+  const lowCf = traceTickBiquadCoeffs(ctx, "eqLow", [p.Low], () =>
+    traceBiquadShelfCoeffs(dsp, sr, 115, p.Low, false)
+  );
+  const midCf = traceTickBiquadCoeffs(ctx, "eqMid", [p.Freq, p.Q, p.Mid], () =>
+    traceBiquadPeakCoeffs(dsp, sr, p.Freq, p.Q, p.Mid)
+  );
+  const highCf = traceTickBiquadCoeffs(ctx, "eqHigh", [p.High], () =>
+    traceBiquadShelfCoeffs(dsp, sr, 4800, p.High, true)
+  );
 
-  return (l: number, r: number) => {
-    const next = `${p.HPF.toFixed(1)}|${p.Low.toFixed(2)}|${p.Mid.toFixed(2)}|${p.Freq.toFixed(1)}|${p.Q.toFixed(2)}|${p.High.toFixed(2)}`;
-    if (next !== sig) {
-      sig = next;
-      for (const ch of pair) {
-        setBiquadHighpass(ch.hpf, p.HPF, 0.707, sr);
-        setBiquadShelf(ch.low, 115, p.Low, false, sr);
-        setBiquadPeak(ch.mid, p.Freq, p.Q, p.Mid, sr);
-        setBiquadShelf(ch.high, 4800, p.High, true, sr);
-      }
-    }
-    const vals = [l, r];
-    for (let i = 0; i < 2; i++) {
-      let y = vals[i];
-      if (p.HPF > 22) y = runBiquad(pair[i].hpf, y);
-      y = runBiquad(pair[i].low, y);
-      y = runBiquad(pair[i].mid, y);
-      vals[i] = runBiquad(pair[i].high, y);
-    }
-    wet.l = vals[0];
-    wet.r = vals[1];
+  const runSide = (side: "L" | "R", x: Expr): Expr => {
+    const hp = emitBiquad(ctx, `eqHpf${side}`, x, hpfCf);
+    let y: Expr = dsp`${p.HPF} > 22 ? ${hp} : ${x}`;
+    y = emitBiquad(ctx, `eqLow${side}`, y, lowCf);
+    y = emitBiquad(ctx, `eqMid${side}`, y, midCf);
+    return emitBiquad(ctx, `eqHigh${side}`, y, highCf);
   };
+  return { l: runSide("L", inL), r: runSide("R", inR) };
 }
 
 function eqPlot({ p, c, h, line }: FxPlotContext): void {
@@ -204,41 +228,49 @@ function eqPlot({ p, c, h, line }: FxPlotContext): void {
   );
 }
 
-function buildPitchShift(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { p, sr } = ctx;
-  const lineL = makeDelayLine(sr, 0.16);
-  const lineR = makeDelayLine(sr, 0.16);
+function traceSampleGrain(
+  ctx: ModuleTraceContext,
+  dsp: DspTemplateTag,
+  ring: { buf: StateBuffer; cap: number },
+  phase: Expr,
+  grain: number
+): Expr {
+  const p2 = dsp`(${phase} + 0.5) % 1`;
+  const w1 = dsp`0.5 - 0.5 * cosTurns(${phase})`;
+  const w2 = dsp`0.5 - 0.5 * cosTurns(${p2})`;
+  const t1 = emitDelayRead(ctx, ring, dsp`5 + ${phase} * ${grain}`);
+  const t2 = emitDelayRead(ctx, ring, dsp`5 + ${p2} * ${grain}`);
+  return dsp`${t1} * ${w1} + ${t2} * ${w2}`;
+}
+
+function tracePitchShiftWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr } = ctx;
+  const ringL = allocDelayRing(ctx, "psL", 0.16);
+  const ringR = allocDelayRing(ctx, "psR", 0.16);
   const grain = Math.round(sr * 0.055);
-  let pos = 0;
-  let phMain = 0;
-  let phSub = 0;
-  let prevL = 0;
-  let prevR = 0;
+  const phMainSt = ctx.state("psPhM", 0, null);
+  const phSubSt = ctx.state("psPhS", 0, null);
+  const prevLSt = ctx.state("psPrL", 0, null);
+  const prevRSt = ctx.state("psPrR", 0, null);
 
-  function sampleGrain(line: Float32Array, phase: number): number {
-    const p2 = phase + 0.5 >= 1 ? phase - 0.5 : phase + 0.5;
-    const w1 = 0.5 - 0.5 * Math.cos(TAU * phase);
-    const w2 = 0.5 - 0.5 * Math.cos(TAU * p2);
-    return (
-      readDelayLinear(line, pos, 4 + phase * grain) * w1 +
-      readDelayLinear(line, pos, 4 + p2 * grain) * w2
-    );
-  }
+  emitDelayWrite(ctx, ringL, dsp`tanh(${inL} + ${prevLSt.read()} * ${p.Feedback})`);
+  emitDelayWrite(ctx, ringR, dsp`tanh(${inR} + ${prevRSt.read()} * ${p.Feedback})`);
 
-  return (l: number, r: number) => {
-    lineL[pos] = Math.tanh(l + prevL * p.Feedback);
-    lineR[pos] = Math.tanh(r + prevR * p.Feedback);
-    const ratio = 2 ** ((p.Semi + p.Fine / 100) / 12);
-    phMain = (phMain + (1 - ratio) / grain + 1) % 1;
-    phSub = (phSub + 0.5 / grain + 1) % 1;
-    const subL = p.Sub > 0 ? sampleGrain(lineL, phSub) : 0;
-    const subR = p.Sub > 0 ? sampleGrain(lineR, phSub) : 0;
-    wet.l = sampleGrain(lineL, phMain) + subL * p.Sub;
-    wet.r = sampleGrain(lineR, phMain) + subR * p.Sub;
-    prevL = wet.l;
-    prevR = wet.r;
-    pos = pos + 1 === lineL.length ? 0 : pos + 1;
-  };
+  const ratio = dsp`exp2((${p.Semi} + ${p.Fine} / 100) / 12)`;
+  const phMain = dsp`(${phMainSt.read()} + (1 - ${ratio}) / ${grain}) % 1`;
+  const phSub = dsp`(${phSubSt.read()} + ${0.5 / grain}) % 1`;
+  phMainSt.write(phMain);
+  phSubSt.write(phSub);
+
+  const mainL = traceSampleGrain(ctx, dsp, ringL, phMain, grain);
+  const mainR = traceSampleGrain(ctx, dsp, ringR, phMain, grain);
+  const subL = traceSampleGrain(ctx, dsp, ringL, phSub, grain);
+  const subR = traceSampleGrain(ctx, dsp, ringR, phSub, grain);
+  const wetL = dsp`${mainL} + (${p.Sub} > 0 ? ${subL} * ${p.Sub} : 0)`;
+  const wetR = dsp`${mainR} + (${p.Sub} > 0 ? ${subR} * ${p.Sub} : 0)`;
+  prevLSt.write(wetL);
+  prevRSt.write(wetR);
+  return { l: wetL, r: wetR };
 }
 
 function pitchPlot({ p, c, h, line }: FxPlotContext): void {
@@ -250,72 +282,40 @@ function pitchPlot({ p, c, h, line }: FxPlotContext): void {
   c.fillText(`${sign}${Math.round(p.Semi)} st  Sub ${Math.round(p.Sub * 100)}%`, 9, h - 7);
 }
 
-const HILB_A = [0.6923878, 0.9360654322959, 0.988229522686, 0.9987488452737];
-const HILB_B = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.9952884791278];
+function traceRingModWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, r, sr, connected } = ctx;
+  const phSt = ctx.state("rmPh", 0, null);
+  const zPrevL = ctx.state("rmZL", 0, null);
+  const zPrevR = ctx.state("rmZR", 0, null);
 
-interface HilbertChannel {
-  xA: Float64Array;
-  yA: Float64Array;
-  xB: Float64Array;
-  yB: Float64Array;
-  zPrev: number;
-}
+  const ph = phSt.read();
+  const cos = dsp`cosTurns(${ph})`;
+  const sin = dsp`sinTurns(${ph})`;
+  phSt.write(dsp`(${ph} + ${p.Freq} / ${sr}) % 1`);
 
-function createHilbert(): HilbertChannel {
-  const f = () => new Float64Array(8);
-  return { xA: f(), yA: f(), xB: f(), yB: f(), zPrev: 0 };
-}
+  const car = connected.Carrier ? portScalar(r.Carrier) : sin;
+  const ringL = dsp`${inL} * ${car}`;
+  const ringR = dsp`${inR} * ${car}`;
 
-function runAllpassChain(
-  xBuf: Float64Array,
-  yBuf: Float64Array,
-  coeffs: number[],
-  input: number
-): number {
-  let x = input;
-  for (let i = 0; i < 4; i++) {
-    const a = coeffs[i];
-    const idx = i * 2;
-    const y = a * (x + yBuf[idx + 1]) - xBuf[idx + 1];
-    xBuf[idx + 1] = xBuf[idx];
-    xBuf[idx] = x;
-    yBuf[idx + 1] = yBuf[idx];
-    yBuf[idx] = y;
-    x = y;
-  }
-  return x;
-}
+  const iL = emitHilbertBranch(ctx, "rmHLA", 0, inL);
+  const qL = zPrevL.read();
+  zPrevL.write(emitHilbertBranch(ctx, "rmHLB", 1, inL));
 
-function buildRingMod(ctx: KernelContext, wet: { l: number; r: number }) {
-  const { r: inputs, p, sr } = ctx;
-  const extCarrier = inputs.Carrier;
-  const hasExt = Boolean(extCarrier?.contract);
-  const hilbL = createHilbert();
-  const hilbR = createHilbert();
-  let phase = 0;
+  const iR = emitHilbertBranch(ctx, "rmHRA", 0, inR);
+  const qR = zPrevR.read();
+  zPrevR.write(emitHilbertBranch(ctx, "rmHRB", 1, inR));
 
-  return (l: number, r: number) => {
-    const cos = Math.cos(phase);
-    const sin = Math.sin(phase);
-    phase = (phase + (TAU * p.Freq) / sr) % TAU;
-    if (p.Mode === 0) {
-      const car = hasExt ? extCarrier.v : sin;
-      wet.l = l * car;
-      wet.r = r * car;
-      return;
-    }
-    const iL = runAllpassChain(hilbL.xA, hilbL.yA, HILB_A, l);
-    const qL = hilbL.zPrev;
-    hilbL.zPrev = runAllpassChain(hilbL.xB, hilbL.yB, HILB_B, l);
-    const iR = runAllpassChain(hilbR.xA, hilbR.yA, HILB_A, r);
-    const qR = hilbR.zPrev;
-    hilbR.zPrev = runAllpassChain(hilbR.xB, hilbR.yB, HILB_B, r);
-    const upL = iL * cos - qL * sin;
-    const dnL = iL * cos + qL * sin;
-    const upR = iR * cos - qR * sin;
-    const dnR = iR * cos + qR * sin;
-    wet.l = p.Mode === 2 ? dnL : upL;
-    wet.r = p.Mode === 1 ? upR : dnR;
+  const upL = dsp`${iL} * ${cos} - ${qL} * ${sin}`;
+  const dnL = dsp`${iL} * ${cos} + ${qL} * ${sin}`;
+  const upR = dsp`${iR} * ${cos} - ${qR} * ${sin}`;
+  const dnR = dsp`${iR} * ${cos} + ${qR} * ${sin}`;
+
+  const ssbL = dsp`${p.Mode} > 1.5 ? (${p.Mode} < 2.5 ? ${dnL} : ${upL}) : ${upL}`;
+  const ssbR = dsp`${p.Mode} < 1.5 ? ${upR} : ${dnR}`;
+  const isRing = dsp`${p.Mode} < 0.5 ? 1 : 0`;
+  return {
+    l: dsp`${isRing} > 0.5 ? ${ringL} : ${ssbL}`,
+    r: dsp`${isRing} > 0.5 ? ${ringR} : ${ssbR}`,
   };
 }
 
@@ -347,7 +347,7 @@ export const studioFxModules: Record<string, ModuleDefinition> = {
     },
     tailGap: 0.35,
     render: convolverPlot,
-    build: buildConvolver,
+    traceWet: traceConvolverWet,
   }),
   compressor: makeStereoFx({
     name: "Compressor",
@@ -366,7 +366,7 @@ export const studioFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.02,
     render: compressorPlot,
-    build: buildCompressor,
+    traceWet: traceCompressorWet,
   }),
   eq: makeStereoFx({
     name: "Parametric EQ",
@@ -383,7 +383,7 @@ export const studioFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.01,
     render: eqPlot,
-    build: buildEq,
+    traceWet: traceEqWet,
   }),
   pitchshift: makeStereoFx({
     name: "Pitch Shifter",
@@ -399,7 +399,7 @@ export const studioFxModules: Record<string, ModuleDefinition> = {
     },
     tailGap: 0.08,
     render: pitchPlot,
-    build: buildPitchShift,
+    traceWet: tracePitchShiftWet,
   }),
   ringmod: makeStereoFx({
     name: "Ring / Freq Shift",
@@ -415,6 +415,6 @@ export const studioFxModules: Record<string, ModuleDefinition> = {
     withMonoOut: true,
     tailGap: 0.01,
     render: ringPlot,
-    build: buildRingMod,
+    traceWet: traceRingModWet,
   }),
 };

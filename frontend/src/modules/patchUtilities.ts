@@ -1,5 +1,7 @@
-import type { KernelContext, ModuleDefinition, ModuleNode, Parameter } from "../engine/model";
+import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
+import type { ModuleDefinition, ModuleNode, Parameter } from "../engine/model";
 import { clamp } from "../engine/values";
+import { portScalar } from "./dspHelpers";
 
 export interface BusLane {
   name: string;
@@ -100,67 +102,36 @@ export function syncBusParams(node: ModuleNode): void {
   node.p = nextParams;
 }
 
-interface BoundBusInput {
-  cell: { v: number; l?: number; r?: number };
-  stereo: boolean;
-}
-
-interface BoundBusLane {
-  ins: BoundBusInput[];
-  outMono: { v: number };
-  outPair: { v: number; l?: number; r?: number };
-  levelKey: string;
-}
-
-function prepareBus({ n, r, o, p }: KernelContext): () => void {
+function traceBus(ctx: ModuleTraceContext): void {
+  const { dsp, n, r, p } = ctx;
   const lanes = normalizeBusLanes(n.lanes);
-  const bound: BoundBusLane[] = lanes.map((lane, idx) => {
+  const zero = ctx.builder.constExpr(0);
+  for (let idx = 0; idx < lanes.length; idx++) {
     const prefix = "L" + (idx + 1);
-    const ins: BoundBusInput[] = [];
-    for (let j = 1; j <= lane.inputs; j++) {
-      const cell = r[prefix + "In" + j];
-      if (cell) {
-        ins.push({ cell, stereo: cell.contract?.domain === "stereo" });
+    const gain = p[prefix + "Level"] ?? ctx.builder.constExpr(1);
+    let sumV: Expr = zero;
+    let sumL: Expr = zero;
+    let sumR: Expr = zero;
+    for (let j = 1; j <= lanes[idx].inputs; j++) {
+      const port = r[prefix + "In" + j];
+      if (!port) continue;
+      if (port.kind === "stereo") {
+        sumL = dsp`${sumL} + ${port.l}`;
+        sumR = dsp`${sumR} + ${port.r}`;
+        sumV = dsp`${sumV} + (${port.l} + ${port.r}) * 0.5`;
+      } else {
+        const v = portScalar(port);
+        sumV = dsp`${sumV} + ${v}`;
+        sumL = dsp`${sumL} + ${v}`;
+        sumR = dsp`${sumR} + ${v}`;
       }
     }
-    return {
-      ins,
-      outMono: o[prefix + "Out"],
-      outPair: o[prefix + "Pair"],
-      levelKey: prefix + "Level",
-    };
-  });
-
-  return () => {
-    for (let i = 0; i < bound.length; i++) {
-      const lane = bound[i];
-      const gain = p[lane.levelKey] ?? 1;
-      let sumV = 0;
-      let sumL = 0;
-      let sumR = 0;
-      for (let j = 0; j < lane.ins.length; j++) {
-        const src = lane.ins[j];
-        if (src.stereo) {
-          const l = src.cell.l ?? 0;
-          const right = src.cell.r ?? 0;
-          sumL += l;
-          sumR += right;
-          sumV += (l + right) * 0.5;
-        } else {
-          const v = src.cell.v;
-          sumV += v;
-          sumL += v;
-          sumR += v;
-        }
-      }
-      const outL = clamp(sumL * gain, -16, 16);
-      const outR = clamp(sumR * gain, -16, 16);
-      lane.outMono.v = clamp(sumV * gain, -16, 16);
-      lane.outPair.l = outL;
-      lane.outPair.r = outR;
-      lane.outPair.v = (outL + outR) * 0.5;
-    }
-  };
+    const outL = dsp`clamp(${sumL} * ${gain}, -16, 16)`;
+    const outR = dsp`clamp(${sumR} * ${gain}, -16, 16)`;
+    const outMono = dsp`clamp(${sumV} * ${gain}, -16, 16)`;
+    ctx.setOutput(prefix + "Out", outMono);
+    ctx.setStereoOutput(prefix + "Pair", outL, outR, dsp`(${outL} + ${outR}) * 0.5`);
+  }
 }
 
 const defaultBusPorts = busPortNames(DEFAULT_BUS_LANES);
@@ -177,6 +148,7 @@ export const patchUtilities: Record<string, ModuleDefinition> = {
     description:
       "Document a patch with Markdown notes. Edit plain ASCII text, render formatted headings and tables, and toggle single-card or full-row width.",
     prepare: () => () => {},
+    trace: () => {},
   },
   bus: {
     name: "Patch Bus",
@@ -190,6 +162,7 @@ export const patchUtilities: Record<string, ModuleDefinition> = {
     signature(n: ModuleNode, d: ModuleDefinition) {
       return { ...d, ...busPortNames(normalizeBusLanes(n.lanes)) };
     },
-    prepare: prepareBus,
+    prepare: () => () => {},
+    trace: traceBus,
   },
 };

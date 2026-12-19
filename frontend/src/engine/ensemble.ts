@@ -1,28 +1,40 @@
-import type { Session, ModuleNode, Mapping, DrumRow } from "./model";
-import { attachLane, signalBank, publishHit, publishLead, heldPrefix } from "./laneSignals";
+import { focusInstrumentIndex, type Focus } from "../audio/protocol";
+import { laneKey, signature, updateLanes } from "../audio/updates";
 import type { StereoPair } from "../modules/summer";
+import { order, ports, types, validate } from "../modules/modules";
+import { drumNumber } from "../sequencing/drumPatterns";
 import { groove } from "../sequencing/groove";
-import { rowSpan, drumNumber } from "../sequencing/drumPatterns";
-import { signature, laneKey, updateLanes } from "../audio/updates";
-import { polyPort } from "./voices";
+import { combineTies, q } from "../sequencing/music";
+import { count, seconds, upgrade } from "../sequencing/rhythm";
+import {
+  bindStacksToRuntime,
+  collectReferencedExternals,
+  getTracedRegistry,
+  resolveInstoutStereo,
+} from "./dsp/partSignals";
+import { type ManagedPart, PartDspController, type StepBlockTiming } from "./dsp/partStep";
+import type { FrameHostInputs } from "./dsp/partWatch";
+import { Engine } from "./engine";
 import { Events } from "./events";
 import { gateLength } from "./expression";
-import { stereo } from "./returns";
-import { q, combineTies, drumEvents } from "../sequencing/music";
-import { Engine } from "./engine";
-import { compile } from "./plan";
-import { resolve } from "./voices";
-import { types, ports, order, validate } from "../modules/modules";
-import { count, upgrade, seconds, drumSample } from "../sequencing/rhythm";
 import {
-  canSkipPadTrack,
-  computeQuietFrames,
-  invalidateRestCheck,
-  isVoiceIdleNow,
-  recordRestCheck,
-  resolveSleepMode,
-  stepSleepingPadTrack,
-} from "./padSleep";
+  buildKitRows,
+  captureGlobalPadFrame,
+  fastForwardSleepingPad,
+  hasActiveChokePads,
+  type KitRowSlot,
+  stepKitFrame,
+  tryFastForwardHitFreeKitBlock,
+  wouldChokePadFire,
+} from "./kitSchedule";
+import { heldPrefix, publishLead, signalBank } from "./laneSignals";
+import type { Mapping, ModuleNode, Session } from "./model";
+import { computeQuietFrames, invalidateRestCheck, resolveSleepMode } from "./padSleep";
+import { clamp } from "./values";
+import { polyPort, resolve } from "./voices";
+
+const MAX_BLOCK = 128;
+const fallbackPair: StereoPair = { l: 0, r: 0, stereo: false };
 
 export const defaults: Record<string, any> = {
   voices: 4,
@@ -34,6 +46,7 @@ export const defaults: Record<string, any> = {
   legato: false,
   steal: "Oldest",
 };
+
 export function prepareTrack(g: Session) {
   g.bars ??= 1;
   if (
@@ -46,8 +59,9 @@ export function prepareTrack(g: Session) {
     !Number.isInteger(g.offset ?? 0) ||
     (g.offset ?? 0) < 0 ||
     (g.offset ?? 0) > 64
-  )
+  ) {
     throw Error("Invalid clip length");
+  }
   g.settings ??= { ...defaults, voices: 1 };
   g.track ??= "main";
   g.label ??= "Instrument 1";
@@ -56,6 +70,7 @@ export function prepareTrack(g: Session) {
   g.locks ??= [];
   return g;
 }
+
 export function project(g: Session) {
   upgrade(g);
   prepareTrack(g);
@@ -64,15 +79,11 @@ export function project(g: Session) {
   return g;
 }
 
-// Assign a repeating phrase before entering the render loop. Adjacent slurs get
-// priority over idle slots. Stolen notes are truncated only in the render plan.
 export function allocate(notes: any, settings: any) {
   const slots: any[][] = Array.from({ length: settings.voices }, (): any[] => []);
   const ordered = combineTies(notes).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const last = (s: any) => s.at(-1),
-    end = (s: any) => (s.length ? q(last(s)[0] + last(s)[2]) : -1);
-  // Prefer a voice that has spent longest in release. Reserve outgoing
-  // slurs until their targets arrive, even when a chord starts at that tick.
+  const last = (s: any) => s.at(-1);
+  const end = (s: any) => (s.length ? q(last(s)[0] + last(s)[2]) : -1);
   const off = (s: any) => {
     const a = last(s);
     return a ? q(a[0] + gateLength(a[2], a[4], a[4]?.slur)) : -1;
@@ -85,18 +96,20 @@ export function allocate(notes: any, settings: any) {
         (s) => end(s) === t && last(s)[4]?.slur && (!last(s)[4].to || last(s)[4].to === note[4]?.id)
       )
       .sort(close)[0];
-    if (!slot && settings.legato)
+    if (!slot && settings.legato) {
       slot = slots
         .filter((s) => end(s) === t && !last(s)[4]?.staccato && !last(s)[4]?.to)
         .sort(close)[0];
-    if (!slot)
+    }
+    if (!slot) {
       slot = slots
         .filter((s) => off(s) < t || (off(s) === t && !last(s)?.[4]?.to))
         .sort((a, b) => off(a) - off(b))[0];
+    }
     if (slot && last(slot)?.[0] === t) slot.pop();
     if (slot && end(slot) > t) {
-      const a = last(slot),
-        release = off(slot);
+      const a = last(slot);
+      const release = off(slot);
       a[2] = q(t - a[0]);
       a[4] = { ...a[4], gate: (release - a[0]) / a[2] };
     }
@@ -119,72 +132,93 @@ export function allocate(notes: any, settings: any) {
       settings.legato &&
       last(slot)[4]?.gate == null &&
       !last(slot)[4]?.staccato
-    )
+    ) {
       last(slot)[4] = { ...last(slot)[4], slur: true };
+    }
     slot.push(note.slice());
   }
   return slots;
 }
 
-export function laneCount(track: any, mode: any) {
+export function laneCount(track: any, _mode?: any) {
   return Math.max(track.settings.voices, track.chord?.length || 1) * track.settings.unison;
 }
 
-function buildTrack(track: any, g: Session, previous: any, sr: number, clock: any, isPad = false) {
+function buildTrack(
+  track: any,
+  g: Session,
+  previous: ManagedPart | null | undefined,
+  sr: number,
+  clock: any,
+  partTag: string,
+  isPad = false
+): ManagedPart {
   validate(track);
-  const cfg = track.settings,
-    stacks: any[] = [];
+  const cfg = track.settings;
+  const stacks: Engine[] = [];
   const parts = track.notes.map((ns: any) =>
     track.nodes.some((n: ModuleNode) => n.t === "clip") ? allocate(ns, cfg) : []
   );
   const total = cfg.unison;
-  const family: any = {
+  const poly = resolve(track);
+  const inputs = new Map<string, string>(track.wires.map(([s, t]: any) => [t, s]));
+  const outputs = ports(track, "outputs");
+  const sleepMode = resolveSleepMode(track, isPad);
+  const family: ManagedPart["family"] = {
     stacks,
-    poly: resolve(track),
+    poly,
     nodes: order(track),
-    inputs: new Map(track.wires.map(([s, t]: any) => [t, s])),
-    outputs: ports(track, "outputs"),
+    inputs,
+    outputs,
     size: 1,
     l: 0,
     r: 0,
+    output: { l: 0, r: 0 },
+    speaker: track.nodes.some((n: ModuleNode) => n.t === "summer" || n.t === "instout"),
+    global: { ...clock.bank },
+    transport: clock,
+    sleep: sleepMode.sleep,
     clock: previous?.family.clock ?? 0,
   };
-  family.output = { l: 0, r: 0 };
-  family.speaker = track.nodes.some((n: ModuleNode) => n.t === "summer" || n.t === "instout");
-  family.global = { ...clock.bank };
-  family.transport = clock;
-  const sleepMode = resolveSleepMode(track, isPad);
-  const sleep = (family.sleep = sleepMode.sleep);
+
   const capacity = laneCount(track, 0) / total;
   const events =
     previous?.events.pool.length === capacity ? previous.events : new Events(track, capacity, sr);
   events.schedule(track, count(g), (sr * 15) / g.bpm);
+
   for (let i = 0; i < capacity; i++) {
     const notes = parts.map((ss: any) => ss[i] || []);
     for (let u = 0; u < total; u++) {
       const position = total === 1 ? 0 : (2 * u) / (total - 1) - 1;
       const host =
-        previous?.stacks.find((v: any) => v.slot === i && v.copy === u) ?? new Engine(sr);
+        (previous?.stacks.find((v: any) => v.slot === i && v.copy === u) as Engine | undefined) ??
+        new Engine(sr);
       host.slot = i;
       host.copy = u;
       host.interval = track.chord?.[i] || 0;
-      const seed = cfg.phase * (u / total),
-        change = seed - (host.seed || 0);
-      if (change)
+      const seed = cfg.phase * (u / total);
+      const change = seed - (host.seed || 0);
+      if (change) {
         for (const n of track.nodes) {
           const s = host.states[n.id];
-          if (!s || !family.poly.has(n.id) || !types[n.t].pitched) continue;
-          if (s.phases)
-            for (let k = 0; k < s.phases.length; k++) s.phases[k] = (s.phases[k] + change + 1) % 1;
-          else s.a = (s.a + change + 1) % 1;
+          if (!s || !poly.has(n.id) || !types[n.t].pitched) continue;
+          const ph = host.networks?.[n.id] as { phases?: Float64Array } | undefined;
+          if (ph?.phases) {
+            for (let k = 0; k < ph.phases.length; k++) {
+              ph.phases[k] = (ph.phases[k] + change + 1) % 1;
+            }
+          } else if (typeof s.a === "number") {
+            s.a = (s.a + change + 1) % 1;
+          }
         }
+      }
       host.seed = seed;
       host.detune = (position * cfg.detune) / 100;
       host.left = Math.sqrt(1 - position * cfg.width);
       host.right = Math.sqrt(1 + position * cfg.width);
       host.delta = 1 / (sr * seconds(g));
       host.slide = 1 / Math.max(1, sr * 0.001 * cfg.glide);
-      const doc = {
+      host.g = {
         ...track,
         generator: { ...track.generator, ...track.generators?.[i] },
         notes,
@@ -192,56 +226,47 @@ function buildTrack(track: any, g: Session, previous: any, sr: number, clock: an
         bpm: g.bpm,
         drums: g.drums,
       };
-      compile(host, doc, family);
-      host.sampleStates = track.nodes
-        .filter((n: ModuleNode) => n.t === "sampler")
-        .map((n: ModuleNode) => host.states[n.id])
-        .filter(Boolean);
       stacks.push(host);
     }
   }
-  // Node-major execution ensures that every voice has written a signal
-  // before a reduction runs, even if it broadcasts into a later poly stage.
-  const ops = [];
+
   family.size = stacks.length;
-  const commits = [];
-  const tails = track.wires
+  const dsp = previous?.dsp ?? new PartDspController(sr);
+  const trackWithTempo = { ...track, bpm: g.bpm, meter: g.meter, drums: g.drums };
+  const tape = dsp.runtime.compile(trackWithTempo, {
+    activeLanes: stacks.length,
+    partTag,
+    allowSpeaker: true,
+    registry: getTracedRegistry(),
+    externalInputs: collectReferencedExternals(track),
+  });
+  bindStacksToRuntime({
+    runtime: dsp.runtime,
+    tape,
+    track: trackWithTempo,
+    stacks,
+    outputs,
+    poly,
+    globalBank: family.global,
+  });
+  for (let lane = 0; lane < stacks.length; lane++) {
+    stacks[lane].performance.replace(stacks[lane].g.notes, stacks[lane].g);
+  }
+
+  const tailKeys = track.wires
     .filter(
       ([s, d]: any) =>
-        polyPort(family.poly, s) &&
-        !family.poly.has(d.split(".")[0]) &&
-        ["audio", "stereo"].includes(family.outputs[s])
+        polyPort(poly, s) && !poly.has(d.split(".")[0]) && ["audio", "stereo"].includes(outputs[s])
     )
-    .map(([s]: any) => s);
+    .map(([s]: any) => s as string);
   for (const h of stacks) {
     h.idleChecked = false;
     h.canSleep = false;
-    h.tail = tails.map((k: any) => h.signals[k]);
-    for (const commit of h.commits)
-      commits.push(
-        sleep && commit.poly
-          ? () => {
-              if (!h.idle) commit();
-            }
-          : commit
-      );
+    h.tail = tailKeys.map((k: string) => h.signals[k]);
   }
-  family.nodes.forEach((n: ModuleNode, i: any) => {
-    const instances = family.poly.has(n.id) ? stacks.length : 1;
-    for (let k = 0; k < instances; k++) {
-      const h = stacks[k],
-        tick = h.ops[i];
-      // Suspension is opt-in. A free-running modular voice can be a drone.
-      ops.push(
-        sleep && family.poly.has(n.id)
-          ? () => {
-              if (!h.idle) tick();
-            }
-          : tick
-      );
-    }
-  });
-  ops.push(...commits);
+  const instoutStereo = resolveInstoutStereo(track, poly, outputs, inputs, total);
+  dsp.configureAfterCompile(tape, tailKeys, instoutStereo, stacks.length);
+
   return {
     track,
     bound: { nodes: track.nodes, mods: track.mods, lanes: track.lanes },
@@ -249,58 +274,37 @@ function buildTrack(track: any, g: Session, previous: any, sr: number, clock: an
     stacks,
     events,
     family,
-    program: ops,
+    program: [],
+    pads: [],
+    a: 0,
+    b: 0,
     peak: previous?.peak || 0,
     prev: previous?.prev || 0,
     isPad,
     verifyAtRest: sleepMode.verifyAtRest,
-    quietFrames: computeQuietFrames(track, family.poly, g.bpm, sr, false),
-    sharedQuietFrames: computeQuietFrames(track, family.poly, g.bpm, sr, true),
+    quietFrames: computeQuietFrames(track, poly, g.bpm, sr, false),
+    sharedQuietFrames: computeQuietFrames(track, poly, g.bpm, sr, true),
     amp: 1 / Math.sqrt(stacks.length),
+    dsp,
   };
 }
 
-function runVoice(
-  h: any,
-  m: any,
-  edit: any,
-  t: any,
-  phase: number,
-  dr: any,
-  events: any,
-  sleep: any,
-  verifyAtRest = false
-) {
-  h.mode = m;
-  h.phase = phase;
-  h.edit = edit;
-  h.dr = dr;
-  if (!edit) h.performance.read(m, t);
-  h.idle = isVoiceIdleNow(
-    h,
-    events.pool[h.slot].state,
-    Boolean(sleep),
-    Boolean(edit),
-    verifyAtRest
-  );
-  if (h.idle && h.wasIdle && edit && !h.performance.pulse) {
-    h.l = h.r = 0;
-    return;
+export function setPartKnob(part: ManagedPart, id: string, k: string, v: number): void {
+  const n = part.track.nodes.find((x: ModuleNode) => x.id === id);
+  if (!n) return;
+  n.p[k] = v;
+  const boundNode = part.bound.nodes.find((x: ModuleNode) => x.id === id);
+  if (boundNode) boundNode.p[k] = v;
+  part.dsp.runtime.setKnob(id, k, v);
+  const dest = `${id}.${k}`;
+  const isModulated = part.track.mods.some((m: Mapping) => m.dest === dest);
+  if (!isModulated) {
+    const clamped = clamp(v);
+    for (const voice of part.stacks) voice.effective[dest] = clamped;
   }
-  h.wasIdle = h.idle;
-  events.publish(h);
-  const b = h.performance.bus,
-    goal = b.Pitch.v;
-  if (h.currentPitch === undefined || !h.previousGate || h.attack) h.currentPitch = goal;
-  else h.currentPitch += (goal - h.currentPitch) * h.slide;
-  h.previousGate = b.Gate.v;
-  b.Pitch.v = h.currentPitch;
-  h.l = h.r = 0;
+  invalidateRestCheck(part as any);
 }
 
-// One graph executes the instrument, parallel sends and terminal mixer.
-import { focusInstrumentIndex, type Focus } from "../audio/protocol";
-const fallbackPair: StereoPair = { l: 0, r: 0, stereo: false };
 export class Ensemble extends Engine {
   parts: any[];
   scratchInstrument = 0;
@@ -318,10 +322,36 @@ export class Ensemble extends Engine {
   declare monitor: any;
   declare bus: any;
 
+  private readonly transport10 = new Float64Array(MAX_BLOCK * 10);
+  private readonly phaseBuf = new Float64Array(MAX_BLOCK);
+  private readonly wallBuf = new Float64Array(MAX_BLOCK);
+  private readonly localMelodicBuf = new Float64Array(MAX_BLOCK);
+  private readonly localWallBuf = new Float64Array(MAX_BLOCK);
+  private readonly levelBuf = new Float64Array(MAX_BLOCK);
+  private readonly drBuf = new Float64Array(MAX_BLOCK * 3);
+  private readonly kitLBuf = new Float64Array(MAX_BLOCK);
+  private readonly kitRBuf = new Float64Array(MAX_BLOCK);
+  private readonly allFiredBits = new Uint32Array(MAX_BLOCK);
+  private readonly partPadMask = new Uint32Array(MAX_BLOCK);
+  private readonly instPairBufs: Array<Float64Array | null> = [
+    null,
+    new Float64Array(MAX_BLOCK * 2),
+    new Float64Array(MAX_BLOCK * 2),
+    new Float64Array(MAX_BLOCK * 2),
+  ];
+  private readonly instStereoFlags = [false, false, false, false];
+  private readonly globalSnapshots = new Map<string, Float64Array>();
+  private readonly kitStepScratch = { legacyL: 0, legacyR: 0, firedBits: 0 };
+  private cachedSnapshotKeys: Array<{ padKeys: string[]; preMainReadsMainHeld: boolean } | null> = [
+    null,
+    null,
+  ];
+
   constructor(sr: number) {
     super(sr);
     this.parts = [];
   }
+
   private syncLayerInputs(g: Session): void {
     if (g.layers.length > 3) throw Error("A project supports up to four instruments.");
     for (const layer of g.layers) {
@@ -329,6 +359,41 @@ export class Ensemble extends Engine {
       layer.notes = [layer.notes?.[0] ?? [], g.notes[1] ?? []];
     }
   }
+
+  private updateExistingPart(prev: ManagedPart, track: Session, g: Session): ManagedPart {
+    prev.track = track;
+    prev.events.track = track;
+    for (const n of track.nodes) {
+      const old = prev.bound.nodes.find((a: any) => a.id === n.id);
+      if (!old) continue;
+      if (old.curve !== n.curve) {
+        old.curve = n.curve;
+        if (Array.isArray(n.curve)) prev.dsp.runtime.updateLiveTable(n.id, "curve", n.curve);
+      }
+      if (old.bypass !== n.bypass) {
+        old.bypass = n.bypass;
+        prev.dsp.runtime.setBypass(n.id, Boolean(n.bypass));
+      }
+      if (old.analog !== n.analog) {
+        old.analog = n.analog;
+        prev.dsp.runtime.setAnalog(n.id, n.analog, n.t === "filter" || n.t === "stereofilter");
+      }
+      for (const k in n.p) setPartKnob(prev, n.id, k, n.p[k]);
+    }
+    track.mods.forEach((m: Mapping, i: number) => {
+      if (prev.bound.mods[i].depth !== m.depth) {
+        prev.bound.mods[i].depth = m.depth;
+        prev.dsp.runtime.setModDepth(i, m.depth);
+      }
+    });
+    updateLanes(prev, track);
+    invalidateRestCheck(prev as any);
+    if (prev.score !== JSON.stringify([track.notes, g.bpm, g.meter, track.bars, g.swing])) {
+      this.reschedule(prev);
+    }
+    return prev;
+  }
+
   set(g: Session) {
     project(g);
     this.g = g;
@@ -337,31 +402,25 @@ export class Ensemble extends Engine {
     this.delta = 1 / (this.sr * seconds(g));
     this.clock ??= { bank: signalBank(), turn: 0, loop: 0, epoch: 0 };
     this.syncLayerInputs(g);
-    const build = (track: Session, prev: any, isPad = false) => {
+
+    const build = (
+      track: Session,
+      prev: ManagedPart | null | undefined,
+      tag: string,
+      isPad = false
+    ) => {
       const key = signature(track);
-      if (prev && key === prev.signature) {
-        prev.track = track;
-        prev.events.track = track;
-        for (const n of track.nodes) {
-          const old = prev.bound.nodes.find((a: any) => a.id === n.id);
-          old.curve = n.curve;
-          old.bypass = n.bypass;
-          for (const k in n.p) for (const h of prev.stacks) h.setKnob(n.id, k, n.p[k]);
-        }
-        track.mods.forEach((m: Mapping, i) => (prev.bound.mods[i].depth = m.depth));
-        updateLanes(prev, track);
-        invalidateRestCheck(prev);
-        if (prev.score !== JSON.stringify([track.notes, g.bpm, g.meter, track.bars, g.swing]))
-          this.reschedule(prev);
-        return prev;
-      }
-      return Object.assign(buildTrack(track, g, prev, this.sr, this.clock, isPad), {
+      if (prev && key === prev.signature) return this.updateExistingPart(prev, track, g);
+      return Object.assign(buildTrack(track, g, prev, this.sr, this.clock, tag, isPad), {
         signature: key,
         score: JSON.stringify([track.notes, g.bpm, g.meter, track.bars, g.swing]),
       });
     };
-    this.parts = [g, ...g.layers].map((track, idx) => build(track, this.parts[idx]));
-    const local = (patch: any, prev: any, pads: any) => {
+
+    this.parts = [g, ...g.layers].map((track, idx) => build(track, this.parts[idx], `inst${idx}`));
+    let padBuildIdx = 0;
+    const local = (patch: any, prev: ManagedPart | null | undefined, pads: KitRowSlot[]) => {
+      const tag = pads.length > 0 ? `pad${padBuildIdx++}` : "bus";
       const p = build(
         {
           ...patch,
@@ -374,18 +433,16 @@ export class Ensemble extends Engine {
           swing: g.swing,
         },
         prev,
+        tag,
         pads.length > 0
       );
       p.pads = pads;
       return p;
     };
+
     this.bus = g.kit ? local(g.kit.bus, this.bus, []) : null;
-    for (let i = g.drums.length; i < (this.kit?.length || 0); i++) {
-      for (const cell of Object.values<any>(this.kit[i].signals)) cell.v = 0;
-    }
     this.bar ??= 0;
     if (!this.mode && g.loop && (this.bar < g.loop[0] || this.bar >= g.loop[1])) {
-      // The absolute transport may be several passes into the same bar.
       const sameBar = this.bar % g.bars === g.loop[0];
       this.bar = g.loop[0];
       if (!sameBar) {
@@ -397,59 +454,18 @@ export class Ensemble extends Engine {
         }
       }
     }
-    const solo = g.drums.some((r) => r.solo);
-    this.kit = g.drums.map((row: DrumRow, i: number) => {
-      const old = this.kit?.[i];
-      const patterns = g.drumPatterns
-        ? Object.entries<any>(g.drumPatterns.bank).map(([n, lanes]) => [n, lanes[i]])
-        : [[1, { hits: row.hits, steps: row.steps }]];
-      const key = JSON.stringify([
-        row.division,
-        row.span,
-        row.bars,
-        row.pitch,
-        row.sound,
-        this.length,
-        patterns,
-      ]);
-      const d = old ?? { event: { source: "pad", id: i * 1e9 }, age: 9, vol: 0 };
-      d.event.duration = Math.round((0.45 * this.sr * 15) / g.bpm);
-      if (key !== d.key) {
-        d.bank = { 0: [] };
-        for (const [n, seq] of patterns)
-          d.bank[n] = drumEvents(
-            { ...row, hits: seq.hits, steps: seq.steps },
-            g,
-            row.bars || 1,
-            true
-          );
-        d.number = -1;
-        d.next = 0;
-        d.prev = Infinity;
-        d.key = key;
-      }
-      d.row = row;
-      d.silent = row.muted || (solo && !row.solo);
-      d.span = rowSpan(row, this.length);
-      d.fx = stereo(row.insert, this.sr, d.fx);
-      const pad = g.kit?.pads[i];
-      d.signals = attachLane(this.clock.bank, i);
-      d.part = pad ? local(pad.patch, d.part, [d]) : null;
-      if (pad) {
-        d.event.duration = Math.max(1, Math.round((pad.gate * this.sr) / 1000));
-        d.choke = pad.choke;
-        d.left = pad.level * Math.sqrt(1 - pad.pan);
-        d.right = pad.level * Math.sqrt(1 + pad.pan);
-      }
-      return d;
-    });
-    for (const p of this.parts)
+    this.kit = buildKitRows(g, this.sr, this.length, this.clock.bank, this.kit, local);
+    for (const p of this.parts) {
       p.pads = this.kit.filter((d) => !d.part && d.row.target === p.track.track);
+    }
     this.monitor = this.parts[0].stacks[0];
+    this.cachedSnapshotKeys[0] = null;
+    this.cachedSnapshotKeys[1] = null;
   }
-  reschedule(p: any) {
-    const t = p.track,
-      g = this.g;
+
+  reschedule(p: ManagedPart) {
+    const t = p.track;
+    const g = this.g;
     p.score = JSON.stringify([t.notes, g.bpm, g.meter, t.bars, g.swing]);
     p.events.schedule(t, this.length, (this.sr * 15) / g.bpm);
     const parts = t.nodes.some((n: ModuleNode) => n.t === "clip")
@@ -460,102 +476,49 @@ export class Ensemble extends Engine {
       h.g.bpm = g.bpm;
       h.g.meter = g.meter;
       h.g.bars = t.bars;
-      if (parts)
+      if (parts) {
         h.performance.replace(
           parts.map((ss: any) => ss[h.slot] || []),
           h.g
         );
+      }
     }
+    p.dsp.runtime.writeExternalShared("host.bpm", g.bpm || 120);
+    p.dsp.runtime.writeExternalShared("host.delta", this.delta);
   }
-  partForFocus(focus: Focus = null) {
+
+  partForFocus(focus: Focus = null): ManagedPart | null | undefined {
     const instIdx = focusInstrumentIndex(focus);
     if (instIdx !== null) return this.parts[instIdx];
     if (focus === "sum") return this.bus;
     return typeof focus === "number" ? this.kit?.[focus]?.part : undefined;
   }
+
   setKnob(id: string, k: string, v: number, focus: Focus = null) {
     const part = this.partForFocus(focus);
-    const n = part?.track.nodes.find((n: ModuleNode) => n.id === id);
-    if (!n) return;
-    n.p[k] = v;
-    for (const voice of part.stacks) voice.setKnob(id, k, v);
-    invalidateRestCheck(part);
+    if (part) setPartKnob(part, id, k, v);
   }
+
   disturb(id: string, i: number, focus: Focus = null) {
     const part = this.partForFocus(focus);
     for (const voice of part?.stacks || []) {
-      const ph = voice.networks[id]?.phases;
+      const ph = (voice.networks[id] as { phases?: Float64Array } | undefined)?.phases;
       if (ph) ph[i] = (ph[i] + 0.43) % 1;
     }
   }
-  processTrack(part: any, phase: number, local: any, inputL: any, inputR: any, wall = local) {
-    const tr = part.track,
-      m = this.mode,
-      edit = m || tr.clip;
-    let a = 0,
-      b = 0;
-    const family = part.family,
-      size = family.size,
-      ops = part.program;
-    family.l = family.r = 0;
-    family.clock++;
-    const events = part.events;
-    events.begin(m, Math.floor(wall / this.delta + 1e-5), part);
-    if (!m)
-      for (let z = 0; z < part.pads.length; z++) {
-        const d = part.pads[z];
-        if (d.fired && !d.silent) events.on(d.event);
-      }
-    for (let k = 0; k < size; k++) {
-      const v = part.stacks[k];
-      v.familyClock = family.clock;
-      v.clipPhase = m ? phase : local / tr.bars;
-      v.kitL = inputL;
-      v.kitR = inputR;
-      runVoice(
-        v,
-        m,
-        edit,
-        local * this.length,
-        phase,
-        this.dr,
-        events,
-        family.sleep,
-        Boolean(part.verifyAtRest)
-      );
-      if (part === this.parts[0] && v.copy === 0 && (k === 0 || v.performance.bus.Gate.v))
-        this.monitor = v;
-    }
-    for (let k = 0; k < ops.length; k++) ops[k]();
-    for (let k = 0; k < size; k++) {
-      const v = part.stacks[k];
-      a += v.l * v.left;
-      b += v.r * v.right;
-    }
-    part.tap?.sample();
-    part.visuals?.sample();
-    events.finish(part);
-    const amp = part.amp;
-    part.a = family.speaker ? family.output.l : family.l + a * amp;
-    part.b = family.speaker ? family.output.r : family.r + b * amp;
-    part.peak = Math.max(Math.abs(part.a), Math.abs(part.b), part.peak * 0.9999);
-    recordRestCheck(part);
-  }
-  private computeSequenceSilence(count: number): void {
-    const anySolo = this.parts.some((p) => Boolean(p.track.solo));
-    for (let idx = 0; idx < count; idx++) {
-      const tr = this.parts[idx].track;
-      this.instSilent[idx] = Boolean(tr.muted) || (anySolo && !tr.solo);
-    }
-  }
+
   private prepareBlockSilence(): number {
-    const count = this.parts.length;
-    this.instSilent.length = count;
-    const target = Math.max(0, Math.min(this.scratchInstrument, count - 1));
+    const countParts = this.parts.length;
+    this.instSilent.length = countParts;
+    const target = Math.max(0, Math.min(this.scratchInstrument, countParts - 1));
     if (this.mode) {
-      for (let idx = 0; idx < count; idx++) this.instSilent[idx] = idx !== target;
+      for (let idx = 0; idx < countParts; idx++) this.instSilent[idx] = idx !== target;
     } else {
-      this.computeSequenceSilence(count);
+      const anySolo = this.parts.some((p) => Boolean(p.track.solo));
+      for (let idx = 0; idx < countParts; idx++) {
+        const tr = this.parts[idx].track;
+        this.instSilent[idx] = Boolean(tr.muted) || (anySolo && !tr.solo);
+      }
     }
     const consoleHost = this.parts[0]?.stacks?.[0];
     if (consoleHost) {
@@ -564,176 +527,642 @@ export class Ensemble extends Engine {
     }
     return target;
   }
-  private renderMelodicSample(
-    phase: number,
-    bar: number,
-    wall: number,
-    kitL: number,
-    kitR: number,
-    scratchTarget: number
-  ) {
-    const m = this.mode;
-    if (m) {
-      if (scratchTarget > 0) {
-        const focused = this.parts[scratchTarget];
-        this.processTrack(focused, phase, phase, 0, 0, wall);
-        this.instPairs[scratchTarget] = focused.family.pair ?? fallbackPair;
+
+  private registerGlobalPlanKey(key: string, isMain: boolean, padKeySet: Set<string>): boolean {
+    if (!this.globalSnapshots.has(key)) this.globalSnapshots.set(key, new Float64Array(MAX_BLOCK));
+    if (key.startsWith("pad")) {
+      padKeySet.add(key);
+      if (key.endsWith(".Event")) {
+        const pktKey = `${key}:pkt`;
+        if (!this.globalSnapshots.has(pktKey)) {
+          this.globalSnapshots.set(pktKey, new Float64Array(MAX_BLOCK * 7));
+        }
+        padKeySet.add(pktKey);
       }
-      const root = this.parts[0];
-      this.processTrack(root, phase, phase, 0, 0, wall);
-      publishLead(this.clock.bank, this.parts[scratchTarget], heldPrefix(scratchTarget), false);
-      return root;
     }
+    return !isMain && key.startsWith("mainHeld.");
+  }
+
+  private collectGlobalSnapshotKeys(mode: number): {
+    padKeys: string[];
+    preMainReadsMainHeld: boolean;
+  } {
+    const padKeySet = new Set<string>();
+    let preMainReadsMainHeld = false;
+    const allParts: Array<{ part: ManagedPart; isMain: boolean }> = this.parts.map((part, i) => ({
+      part,
+      isMain: i === 0,
+    }));
+    if (!mode && this.bus) {
+      allParts.push({ part: this.bus, isMain: false });
+      for (const d of this.kit) {
+        if (d.part) allParts.push({ part: d.part, isMain: false });
+      }
+    }
+    for (const { part, isMain } of allParts) {
+      for (const key of part.dsp.getExtPlan(part, mode).referencedGlobals) {
+        if (this.registerGlobalPlanKey(key, isMain, padKeySet)) preMainReadsMainHeld = true;
+      }
+    }
+    return { padKeys: [...padKeySet], preMainReadsMainHeld };
+  }
+
+  private getGlobalSnapshotKeys(mode: number): {
+    padKeys: string[];
+    preMainReadsMainHeld: boolean;
+  } {
+    const cached = this.cachedSnapshotKeys[mode];
+    if (cached) return cached;
+    const computed = this.collectGlobalSnapshotKeys(mode);
+    this.cachedSnapshotKeys[mode] = computed;
+    return computed;
+  }
+
+  render(L: Float32Array, R: Float32Array) {
+    if (!this.g) return;
+    const m = this.mode ? 1 : 0;
+    const scratchTarget = this.prepareBlockSilence();
+    const { padKeys, preMainReadsMainHeld } = this.getGlobalSnapshotKeys(m);
+    const total = L.length;
+    let cursor = 0;
+    while (cursor < total) {
+      if (!this.running && this.level < 0.0001) {
+        L.fill(0, cursor);
+        if (R !== L) R.fill(0, cursor);
+        return;
+      }
+      const maxFrames = !m && preMainReadsMainHeld ? 1 : Math.min(MAX_BLOCK, total - cursor);
+      const rendered = this.renderQuantum(L, R, cursor, maxFrames, m, scratchTarget, padKeys);
+      cursor += rendered;
+    }
+  }
+
+  private advanceTransportStep(wall: number, m: number): void {
+    if (!this.running) return;
+    const g = this.g;
+    const c = this.clock;
+    this.pos[m] = (wall + this.delta) % 1;
+    if (this.pos[m] >= wall) return;
+    c.turn++;
+    if (m) {
+      c.loop++;
+      return;
+    }
+    this.bar++;
+    if (g.loop && this.bar >= g.loop[1]) this.bar = g.loop[0];
+    if (g.loop ? this.bar === g.loop[0] : this.bar % g.bars === 0) c.loop++;
+  }
+
+  private recordTransportFrame(
+    f: number,
+    m: number,
+    wall: number,
+    t: number,
+    beat: number,
+    unit: number,
+    baseMainFrame: number,
+    padKeys: readonly string[],
+    patternOverride?: number
+  ): number {
+    const g = this.g;
+    const c = this.clock;
+    const phase = this.groove ? t / this.length : wall;
+    const bar = this.bar % g.bars;
+
+    c.time = c.turn * this.length + t;
+    c.straight = (c.turn + wall) * this.length;
+    c.bar = this.length;
+    c.beat = beat;
+    c.phase = phase;
+    c.running = this.running;
+    c.unit = unit;
+
+    const trOff = f * 10;
+    this.transport10[trOff] = this.running ? 1 : 0;
+    this.transport10[trOff + 1] = c.time;
+    this.transport10[trOff + 2] = c.straight;
+    this.transport10[trOff + 3] = c.bar;
+    this.transport10[trOff + 4] = beat;
+    this.transport10[trOff + 5] = unit;
+    this.transport10[trOff + 6] = c.epoch;
+    this.transport10[trOff + 7] = c.loop;
+    this.transport10[trOff + 8] = c.turn;
+    this.transport10[trOff + 9] = phase;
+
+    this.phaseBuf[f] = phase;
+    this.wallBuf[f] = wall;
+    this.localMelodicBuf[f] = m ? phase : bar + phase;
+    this.localWallBuf[f] = m ? wall : bar + wall;
+
+    let fired = 0;
+    if (!m) {
+      const step = stepKitFrame(
+        this.kit,
+        g,
+        this.sr,
+        this.bar,
+        t,
+        this.length,
+        this.dr,
+        baseMainFrame + f,
+        this.kitStepScratch,
+        patternOverride
+      );
+      this.kitLBuf[f] = step.legacyL;
+      this.kitRBuf[f] = step.legacyR;
+      this.allFiredBits[f] = step.firedBits;
+      fired = step.firedBits;
+      if (padKeys.length > 0) captureGlobalPadFrame(c.bank, padKeys, this.globalSnapshots, f);
+    } else {
+      this.kitLBuf[f] = 0;
+      this.kitRBuf[f] = 0;
+      this.allFiredBits[f] = 0;
+    }
+    this.drBuf[f * 3] = this.dr[0];
+    this.drBuf[f * 3 + 1] = this.dr[1];
+    this.drBuf[f * 3 + 2] = this.dr[2];
+    this.advanceTransportStep(wall, m);
+    return fired;
+  }
+
+  private fillFastTransportBuffers(
+    maxFrames: number,
+    wall0: number,
+    beat: number,
+    unit: number,
+    targetLevel: number
+  ): void {
+    const c = this.clock;
+    const barMod = this.bar % this.g.bars;
+    const { turn, epoch, loop } = c;
+    const { length, delta, transport10: tr } = this;
+    let lv = this.level;
+    let wall = wall0;
+    let lastTime = 0;
+    let lastWall = wall0;
+    for (let f = 0; f < maxFrames; f++) {
+      lv = lv + 0.005 * (targetLevel - lv);
+      this.levelBuf[f] = lv;
+      const time = (turn + wall) * length;
+      lastTime = time;
+      lastWall = wall;
+      const trOff = f * 10;
+      tr[trOff] = 1;
+      tr[trOff + 1] = time;
+      tr[trOff + 2] = time;
+      tr[trOff + 3] = length;
+      tr[trOff + 4] = beat;
+      tr[trOff + 5] = unit;
+      tr[trOff + 6] = epoch;
+      tr[trOff + 7] = loop;
+      tr[trOff + 8] = turn;
+      tr[trOff + 9] = wall;
+      this.phaseBuf[f] = wall;
+      this.wallBuf[f] = wall;
+      const local = barMod + wall;
+      this.localMelodicBuf[f] = local;
+      this.localWallBuf[f] = local;
+      wall += delta;
+    }
+    this.level = lv;
+    this.pos[0] = wall;
+    c.time = lastTime;
+    c.straight = lastTime;
+    c.bar = length;
+    c.beat = beat;
+    c.phase = lastWall;
+    c.running = true;
+    c.unit = unit;
+  }
+
+  private tryRecordFastTransportQuantum(
+    maxFrames: number,
+    beat: number,
+    unit: number,
+    targetLevel: number,
+    pattern: number
+  ): boolean {
+    const wall0 = this.pos[0];
+    if (wall0 + maxFrames * this.delta >= 1) return false;
+    let wallProbe = wall0;
+    for (let f = 1; f < maxFrames; f++) wallProbe += this.delta;
+    const absStart = (this.bar + wall0) * this.length;
+    const absEnd = (this.bar + wallProbe) * this.length;
+    const ok = tryFastForwardHitFreeKitBlock(
+      this.kit,
+      pattern,
+      this.sr,
+      absStart,
+      absEnd,
+      maxFrames,
+      this.dr,
+      this.drBuf,
+      this.kitLBuf,
+      this.kitRBuf,
+      this.allFiredBits
+    );
+    if (!ok) return false;
+    this.fillFastTransportBuffers(maxFrames, wall0, beat, unit, targetLevel);
+    return true;
+  }
+
+  private resolveWallTime(wall: number): number {
+    const raw = wall * this.length;
+    return this.groove ? this.groove.position(raw) : raw;
+  }
+
+  private recordSlowTransportQuantum(
+    L: Float32Array,
+    R: Float32Array,
+    offset: number,
+    maxFrames: number,
+    m: number,
+    beat: number,
+    unit: number,
+    targetLevel: number,
+    checkChoke: boolean,
+    padKeys: readonly string[]
+  ): { activeFrames: number; anyPadFiredBits: number; mutedSingle: boolean } {
+    const g = this.g;
+    const baseMainFrame = this.parts[0].events.frame;
+    let cachedBar = -1;
+    let cachedPattern = 1;
+    let activeFrames = 0;
+    let anyPadFiredBits = 0;
+    for (let f = 0; f < maxFrames; f++) {
+      const nextLevel = this.level + 0.005 * (targetLevel - this.level);
+      if (!this.running && nextLevel < 0.0001) {
+        if (activeFrames === 0) {
+          this.level = nextLevel;
+          L[offset] = R[offset] = 0;
+          return { activeFrames: 1, anyPadFiredBits: 0, mutedSingle: true };
+        }
+        break;
+      }
+      const wall = this.pos[m];
+      const t = this.resolveWallTime(wall);
+      if (!m && this.bar !== cachedBar) {
+        cachedBar = this.bar;
+        cachedPattern = drumNumber(g, cachedBar % g.bars);
+      }
+      if (
+        checkChoke &&
+        f > 0 &&
+        wouldChokePadFire(this.kit, g, this.bar, t, this.length, cachedPattern)
+      ) {
+        break;
+      }
+      this.level = nextLevel;
+      this.levelBuf[f] = nextLevel;
+      anyPadFiredBits |= this.recordTransportFrame(
+        f,
+        m,
+        wall,
+        t,
+        beat,
+        unit,
+        baseMainFrame,
+        padKeys,
+        m ? undefined : cachedPattern
+      );
+      activeFrames++;
+    }
+    return { activeFrames, anyPadFiredBits, mutedSingle: false };
+  }
+
+  private renderQuantum(
+    L: Float32Array,
+    R: Float32Array,
+    offset: number,
+    maxFrames: number,
+    m: number,
+    scratchTarget: number,
+    padKeys: readonly string[]
+  ): number {
+    const g = this.g;
+    const beat = 16 / g.meter[1];
+    const unit = (this.sr * 15) / g.bpm;
+    const targetLevel = this.running ? g.volume : 0;
+    const checkChoke = !m && hasActiveChokePads(this.kit);
+    let activeFrames = 0;
+    let anyPadFiredBits = 0;
+
+    const canTryFast =
+      !m && this.running && !this.groove && maxFrames >= 2 && padKeys.length === 0 && !checkChoke;
+    if (canTryFast) {
+      const pat = drumNumber(g, this.bar % g.bars);
+      if (this.tryRecordFastTransportQuantum(maxFrames, beat, unit, targetLevel, pat)) {
+        activeFrames = maxFrames;
+      }
+    }
+    if (activeFrames === 0) {
+      const slow = this.recordSlowTransportQuantum(
+        L,
+        R,
+        offset,
+        maxFrames,
+        m,
+        beat,
+        unit,
+        targetLevel,
+        checkChoke,
+        padKeys
+      );
+      if (slow.mutedSingle) return 1;
+      activeFrames = slow.activeFrames;
+      anyPadFiredBits = slow.anyPadFiredBits;
+    }
+
+    const baseHostIn: FrameHostInputs = {
+      transport10: this.transport10,
+      phaseBuf: this.phaseBuf,
+      clipPhaseBuf: this.phaseBuf,
+      editFlag: 1,
+      baseFamilyClock: 0,
+      drBuf: this.drBuf,
+      globalSnapshots: this.globalSnapshots,
+    };
+    if (!m && this.bus) this.renderKitAndBus(activeFrames, anyPadFiredBits, baseHostIn);
+    const rootOut = this.renderMelodicParts(activeFrames, m, scratchTarget, baseHostIn);
+    this.writeMasterOutput(L, R, offset, activeFrames, m, rootOut);
+    return activeFrames;
+  }
+
+  private mixDirectKitPair(a: number, b: number, f: number, muteMain: boolean): [number, number] {
+    const kl = this.kitLBuf[f];
+    const kr = this.kitRBuf[f];
+    return muteMain ? [kl, kr] : [a + kl, b + kr];
+  }
+
+  private writeMasterOutput(
+    L: Float32Array,
+    R: Float32Array,
+    offset: number,
+    frames: number,
+    m: number,
+    rootOut: ManagedPart
+  ): void {
+    const outL = rootOut.dsp.blockL;
+    const outR = rootOut.dsp.blockR;
+    const lvBuf = this.levelBuf;
+    const applyDirectKitMix = !m && !rootOut.family.speaker;
+    if (!applyDirectKitMix) {
+      for (let f = 0; f < frames; f++) {
+        const lv = lvBuf[f];
+        L[offset + f] = Math.tanh(outL[f]) * lv;
+        R[offset + f] = Math.tanh(outR[f]) * lv;
+      }
+      return;
+    }
+
+    const muteMain = this.instSilent[0];
+    const klBuf = this.kitLBuf;
+    const krBuf = this.kitRBuf;
+    for (let f = 0; f < frames; f++) {
+      const kl = klBuf[f];
+      const kr = krBuf[f];
+      const a = muteMain ? kl : outL[f] + kl;
+      const b = muteMain ? kr : outR[f] + kr;
+      const lv = lvBuf[f];
+      L[offset + f] = Math.tanh(a) * lv;
+      R[offset + f] = Math.tanh(b) * lv;
+    }
+    if (frames > 0) {
+      const last = frames - 1;
+      [rootOut.a, rootOut.b] = this.mixDirectKitPair(outL[last], outR[last], last, muteMain);
+    }
+  }
+
+  private fillPartPadFiredMask(part: ManagedPart, frames: number): Uint32Array | undefined {
+    if (!part.pads.length) return undefined;
+    for (let f = 0; f < frames; f++) {
+      const fired = this.allFiredBits[f];
+      let pMask = 0;
+      if (fired) {
+        for (let z = 0; z < part.pads.length; z++) {
+          const kitIdx = this.kit.indexOf(part.pads[z]);
+          if (kitIdx >= 0 && kitIdx < 32 && (fired >> kitIdx) & 1) {
+            pMask |= (1 << z) >>> 0;
+          }
+        }
+      }
+      this.partPadMask[f] = pMask;
+    }
+    return this.partPadMask;
+  }
+
+  private renderKitAndBus(
+    frames: number,
+    anyPadFiredBits: number,
+    baseHostIn: FrameHostInputs
+  ): void {
+    const endLocalWall = this.localWallBuf[frames - 1];
+    for (let j = 0; j < this.kit.length; j++) {
+      const d = this.kit[j];
+      const padPart = d.part;
+      if (!padPart) continue;
+      const firedInBlock = j < 32 ? Boolean((anyPadFiredBits >> j) & 1) : true;
+      if (!firedInBlock && fastForwardSleepingPad(padPart, frames, endLocalWall, this.delta)) {
+        continue;
+      }
+      const timing: StepBlockTiming = {
+        mode: 0,
+        frames,
+        length: this.length,
+        delta: this.delta,
+        phaseBuf: this.phaseBuf,
+        localBuf: this.localMelodicBuf,
+        wallBuf: this.localWallBuf,
+        drBuf: this.drBuf,
+        padFiredMask: this.fillPartPadFiredMask(padPart, frames),
+        hostIn: baseHostIn,
+      };
+      padPart.dsp.stepBlock(padPart, timing);
+      if (!d.silent && !d.choked) {
+        const pL = padPart.dsp.blockL;
+        const pR = padPart.dsp.blockR;
+        const gL = d.left ?? 1;
+        const gR = d.right ?? 1;
+        for (let f = 0; f < frames; f++) {
+          this.kitLBuf[f] += pL[f] * gL;
+          this.kitRBuf[f] += pR[f] * gR;
+        }
+      }
+    }
+
+    const busPart = this.bus!;
+    busPart.dsp.stepBlock(busPart, {
+      mode: 0,
+      frames,
+      length: this.length,
+      delta: this.delta,
+      phaseBuf: this.phaseBuf,
+      localBuf: this.localMelodicBuf,
+      wallBuf: this.localWallBuf,
+      drBuf: this.drBuf,
+      hostIn: { ...baseHostIn, kitLBuf: this.kitLBuf, kitRBuf: this.kitRBuf },
+    });
+    this.kitLBuf.set(busPart.dsp.blockL.subarray(0, frames), 0);
+    this.kitRBuf.set(busPart.dsp.blockR.subarray(0, frames), 0);
+  }
+
+  private fillSingleHeldSnapshot(
+    dst: Float64Array,
+    lead: Float64Array,
+    k: number,
+    frames: number,
+    initialPrev: number
+  ): void {
+    if (k < 2) {
+      for (let f = 0; f < frames; f++) dst[f] = lead[f * 4 + k];
+      return;
+    }
+    let prevVal = initialPrev;
+    for (let f = 0; f < frames; f++) {
+      if (lead[f * 4] > 0.5) prevVal = lead[f * 4 + k];
+      dst[f] = prevVal;
+    }
+  }
+
+  private captureHeldLeadSnapshots(
+    prefix: string,
+    part: ManagedPart,
+    frames: number,
+    silent: boolean
+  ): void {
+    const lead = part.dsp.leadSnap;
+    const fields = ["Gate", "Trigger", "Pitch", "Velocity"] as const;
+    for (let k = 0; k < 4; k++) {
+      const key = `${prefix}.${fields[k]}`;
+      const dst = this.globalSnapshots.get(key);
+      if (!dst) continue;
+      if (silent) {
+        if (k < 2) dst.fill(0, 0, frames);
+      } else {
+        this.fillSingleHeldSnapshot(dst, lead, k, frames, this.clock.bank[key]?.v ?? 0);
+      }
+    }
+    publishLead(this.clock.bank, part, prefix, silent);
+  }
+
+  private copyInstPairStream(idx: number, part: ManagedPart, frames: number): void {
+    const dst = this.instPairBufs[idx];
+    if (!dst) return;
+    if (part.dsp.instoutStereo === null) {
+      dst.fill(0, 0, frames * 2);
+      this.instStereoFlags[idx] = false;
+      this.instPairs[idx] = fallbackPair;
+      return;
+    }
+    const pL = part.dsp.blockL;
+    const pR = part.dsp.blockR;
+    for (let f = 0; f < frames; f++) {
+      dst[f * 2] = pL[f];
+      dst[f * 2 + 1] = pR[f];
+    }
+    this.instStereoFlags[idx] = part.dsp.instoutStereo;
+    this.instPairs[idx] = part.family.pair ?? fallbackPair;
+  }
+
+  private renderScratchMelodicParts(
+    frames: number,
+    scratchTarget: number,
+    baseHostIn: FrameHostInputs
+  ): ManagedPart {
+    if (scratchTarget > 0) {
+      const focused = this.parts[scratchTarget];
+      focused.dsp.stepBlock(focused, {
+        mode: 1,
+        frames,
+        length: this.length,
+        delta: this.delta,
+        phaseBuf: this.phaseBuf,
+        localBuf: this.phaseBuf,
+        wallBuf: this.wallBuf,
+        drBuf: this.drBuf,
+        hostIn: baseHostIn,
+      });
+      this.copyInstPairStream(scratchTarget, focused, frames);
+    }
+    const root = this.parts[0];
+    root.dsp.stepBlock(root, {
+      mode: 1,
+      frames,
+      length: this.length,
+      delta: this.delta,
+      phaseBuf: this.phaseBuf,
+      localBuf: this.phaseBuf,
+      wallBuf: this.wallBuf,
+      drBuf: this.drBuf,
+      hostIn: {
+        ...baseHostIn,
+        instPairsBuf: this.instPairBufs,
+        instStereoFlags: this.instStereoFlags,
+        instSilentFlags: this.instSilent,
+      },
+      onMainMonitor: (v: Record<string, any>) => {
+        this.monitor = v;
+      },
+    });
+    publishLead(this.clock.bank, this.parts[scratchTarget], heldPrefix(scratchTarget), false);
+    return root;
+  }
+
+  private renderMelodicParts(
+    frames: number,
+    m: number,
+    scratchTarget: number,
+    baseHostIn: FrameHostInputs
+  ): ManagedPart {
+    if (m) return this.renderScratchMelodicParts(frames, scratchTarget, baseHostIn);
+
     for (let idx = 1; idx < this.parts.length; idx++) {
       const extra = this.parts[idx];
-      this.processTrack(extra, phase, bar + phase, 0, 0, bar + wall);
-      this.instPairs[idx] = extra.family.pair ?? fallbackPair;
-      publishLead(this.clock.bank, extra, heldPrefix(idx), this.instSilent[idx]);
+      extra.dsp.stepBlock(extra, {
+        mode: 0,
+        frames,
+        length: this.length,
+        delta: this.delta,
+        phaseBuf: this.phaseBuf,
+        localBuf: this.localMelodicBuf,
+        wallBuf: this.localWallBuf,
+        drBuf: this.drBuf,
+        padFiredMask: this.fillPartPadFiredMask(extra, frames),
+        hostIn: baseHostIn,
+      });
+      this.copyInstPairStream(idx, extra, frames);
+      this.captureHeldLeadSnapshots(heldPrefix(idx), extra, frames, this.instSilent[idx]);
     }
     for (let idx = this.parts.length; idx < 4; idx++) {
       const prefix = heldPrefix(idx);
       this.clock.bank[prefix + ".Gate"].v = 0;
       this.clock.bank[prefix + ".Trigger"].v = 0;
     }
-    const part = this.parts[0];
-    this.processTrack(part, phase, bar + phase, kitL, kitR, bar + wall);
-    if (!part.family.speaker) {
-      if (this.instSilent[0]) {
-        part.a = kitL;
-        part.b = kitR;
-      } else {
-        part.a += kitL;
-        part.b += kitR;
-      }
-    }
-    publishLead(this.clock.bank, part, "mainHeld", this.instSilent[0]);
-    return part;
-  }
-  render(L: Float32Array, R: Float32Array) {
-    if (!this.g) return;
-    const g = this.g,
-      m = this.mode,
-      sr = this.sr,
-      scratchTarget = this.prepareBlockSilence();
-    for (let i = 0; i < L.length; i++) {
-      this.level += 0.005 * ((this.running ? g.volume : 0) - this.level);
-      if (!this.running && this.level < 0.0001) {
-        L[i] = R[i] = 0;
-        continue;
-      }
-      const wall = this.pos[m],
-        t = this.groove ? this.groove.position(wall * this.length) : wall * this.length;
-      const phase = this.groove ? t / this.length : wall,
-        bar = this.bar % g.bars;
-      const pattern = drumNumber(g, bar);
-      const c = this.clock;
-      c.time = c.turn * this.length + t;
-      c.straight = (c.turn + wall) * this.length;
-      c.bar = this.length;
-      c.beat = 16 / g.meter[1];
-      c.phase = phase;
-      c.running = this.running;
-      c.unit = (this.sr * 15) / g.bpm;
-      let l = 0,
-        r = 0;
-      if (!m)
-        for (let j = 0; j < this.kit.length; j++) {
-          const d = this.kit[j],
-            row = d.row,
-            time = (this.bar * this.length + t) % d.span;
-          if (pattern !== d.number) {
-            d.number = pattern;
-            d.events = d.bank[pattern] || d.bank[0];
-            d.prev = Infinity;
-          }
-          d.fired = false;
-          if (time < d.prev) {
-            d.next = 0;
-            while (d.next < d.events.length && d.events[d.next].start < time - 0.001) d.next++;
-          }
-          d.prev = time;
-          while (d.next < d.events.length && d.events[d.next].start <= time + 0.000001) {
-            const hit = d.events[d.next++];
-            if (hit.chance < 100) {
-              const cycle = Math.floor(
-                (this.bar * this.length + t) / (row.span || this.length * (row.bars || 1))
-              );
-              let seed =
-                Math.imul(cycle + 1, 2654435761) ^
-                Math.imul(hit.tick + 1, 2246822519) ^
-                (row.seed ?? j);
-              seed = Math.imul(seed ^ (seed >>> 16), 3266489917);
-              if ((seed >>> 0) / 4294967296 >= hit.chance / 100) continue;
-            }
-            if (!d.silent) {
-              d.strikes = (d.strikes || 0) + 1;
-              d.lastStrike = this.parts[0].events.frame;
-            }
-            d.event.sample = hit.sample;
-            d.hit = hit;
-            d.age = 0;
-            d.vol = hit.vel;
-            d.sound = hit.sound;
-            d.fired = true;
-            d.event.pitch = hit.pitch;
-            d.event.velocity = hit.vel;
-            d.event.id++;
-          }
-          if (j < 3) this.dr[j] = d.silent ? 9 : d.age;
-          publishHit(d, sr);
-          if (d.part && d.fired && !d.silent) {
-            d.choked = false;
-            if (d.choke)
-              for (const other of this.kit)
-                if (other !== d && other.choke === d.choke) {
-                  other.choked = true;
-                  for (const voice of other.part.stacks)
-                    for (const state of voice.sampleStates) state.playing = false;
-                }
-          }
-          if (!d.part && !d.silent && !row.target && (d.age < 0.75 || row.insert?.length)) {
-            const x = drumSample(d.sound ?? 7, d.age)! * d.vol * (row.level ?? 1);
-            const a = d.fx[0](x),
-              b = d.fx[1](x);
-            l += a;
-            r += b;
-          }
-          d.age += 1 / sr;
-        }
-      if (!m && this.bus) {
-        const localWall = bar + wall;
-        const localFrame = Math.floor(localWall / this.delta + 1e-5);
-        for (let j = 0; j < this.kit.length; j++) {
-          const d = this.kit[j];
-          if (canSkipPadTrack(d.part, Boolean(d.fired && !d.silent))) {
-            stepSleepingPadTrack(d.part, localFrame);
-            continue;
-          }
-          this.processTrack(d.part, phase, bar + phase, 0, 0, localWall);
-          if (!d.silent && !d.choked) {
-            l += d.part.a * d.left;
-            r += d.part.b * d.right;
-          }
-        }
-        this.processTrack(this.bus, phase, bar + phase, l, r, localWall);
-        l = this.bus.a;
-        r = this.bus.b;
-      }
-      const part = this.renderMelodicSample(phase, bar, wall, l, r, scratchTarget);
-      L[i] = Math.tanh(part.a) * this.level;
-      R[i] = Math.tanh(part.b) * this.level;
-      if (this.running) {
-        this.pos[m] = (wall + this.delta) % 1;
-        if (this.pos[m] < wall) {
-          c.turn++;
-          if (m) c.loop++;
-          else {
-            this.bar++;
-            if (g.loop && this.bar >= g.loop[1]) this.bar = g.loop[0];
-            if (g.loop ? this.bar === g.loop[0] : this.bar % g.bars === 0) c.loop++;
-          }
-        }
-      }
-    }
+
+    const root = this.parts[0];
+    root.dsp.stepBlock(root, {
+      mode: 0,
+      frames,
+      length: this.length,
+      delta: this.delta,
+      phaseBuf: this.phaseBuf,
+      localBuf: this.localMelodicBuf,
+      wallBuf: this.localWallBuf,
+      drBuf: this.drBuf,
+      padFiredMask: this.fillPartPadFiredMask(root, frames),
+      hostIn: {
+        ...baseHostIn,
+        kitLBuf: this.kitLBuf,
+        kitRBuf: this.kitRBuf,
+        instPairsBuf: this.instPairBufs,
+        instStereoFlags: this.instStereoFlags,
+        instSilentFlags: this.instSilent,
+      },
+      onMainMonitor: (v: Record<string, any>) => {
+        this.monitor = v;
+      },
+    });
+    this.captureHeldLeadSnapshots("mainHeld", root, frames, this.instSilent[0]);
+    return root;
   }
 }
