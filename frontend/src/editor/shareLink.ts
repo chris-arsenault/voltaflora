@@ -1,7 +1,14 @@
 import type { ModuleNode, Patch, Session } from "../engine/model";
 import { confirmLoad } from "../components/loadConfirm";
-import { fetchCatalogItemDocument, fetchSubComponentDocument } from "../catalog/client";
-import { isOidcCallbackUrl } from "../catalog/auth";
+import {
+  fetchCatalogItemDocument,
+  fetchSubComponentDocument,
+  saveCatalogItem,
+} from "../catalog/client";
+import { getCatalogAuthSnapshot, isOidcCallbackUrl, startSignIn } from "../catalog/auth";
+import { buildMarketplaceItemUrl, hasCatalogApi } from "../catalog/config";
+import { documentToAgentText, encodeGzippedAgentText, gzipText } from "../documents/agentGzip";
+import type { DocumentKind } from "../documents/documentKinds";
 import {
   documentOf,
   extractEffectsFromDocument,
@@ -9,7 +16,6 @@ import {
   partOf,
   prepare,
 } from "../documents/documents";
-import { decodeShareHash, encodeShareUrl, isShareHash } from "../documents/shareCodec";
 import { defaultEffectTarget, type EffectTarget } from "../library/effectRack";
 import { loadTarget } from "../views/fileDesk";
 import { safe } from "../views/studio";
@@ -101,11 +107,6 @@ function extraImportNotes(
   return extra;
 }
 
-function clearShareHash(): void {
-  if (!isShareHash(window.location.hash)) return;
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-}
-
 function clearOpenQueryParams(): void {
   const url = new URL(window.location.href);
   if (!url.searchParams.has("open")) return;
@@ -165,64 +166,156 @@ export function stageSharedDocument(
   confirmDialog?.addEventListener(
     "close",
     () => {
-      clearShareHash();
       if (options?.clearQueryOpen) clearOpenQueryParams();
     },
     { once: true }
   );
 }
 
-function showClipboardFallback(url: string, label: string): void {
-  modal(
-    "Share " + label.toLowerCase(),
-    `<label class="fileLabel">Copy this link to share<input id="shareUrlBox" readonly value="${safe(url)}"></label><p class="fileWarn">Contains the complete ${safe(label.toLowerCase())} in the URL fragment.</p>`
-  );
-  const input = document.querySelector<HTMLInputElement>("#shareUrlBox");
-  input?.focus();
-  input?.select();
+function snapshotStudioDoc(kind: DocumentKind, title: string): Record<string, unknown> {
+  const slot = clampActiveInstrument();
+  const fxTarget = kind === "fx" ? defaultEffectTarget(studioState.g, studioState.focusPad) : null;
+  return documentOf(
+    studioState.g,
+    kind,
+    title.trim() || undefined,
+    studioState.alternate as Patch | null,
+    studioState.bank,
+    slot,
+    fxTarget
+  ) as Record<string, unknown>;
 }
 
-export async function copyShareUrl(
-  doc: Record<string, unknown>,
-  baseHref = window.location.href
-): Promise<{ url: string; copied: boolean }> {
-  const url = await encodeShareUrl(doc, baseHref);
-  try {
-    await navigator.clipboard.writeText(url);
-    return { url, copied: true };
-  } catch {
-    return { url, copied: false };
+function downloadBlob(blob: Blob, filename: string): void {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+function marketActionMarkup(canPublish: boolean, configured: boolean): string {
+  if (canPublish) {
+    return `<button type="button" class="primary" id="sharePublishBtn">Publish &amp; copy Marketplace link</button>`;
   }
+  if (configured) {
+    return `<button type="button" class="primary" id="shareSignInBtn">Sign in to share via Marketplace link</button>`;
+  }
+  return `<p class="fileWarn">Sign-in is not configured in this environment. Use offline gzipped agent text below.</p>`;
+}
+
+function shareDialogMarkup(defaultTitle: string, canPublish: boolean, configured: boolean): string {
+  const marketAction = marketActionMarkup(canPublish, configured);
+  return `
+    <div class="cloudSaveCard">
+      <div class="cloudSaveHead"><strong>Share via Marketplace Link</strong></div>
+      <div class="cloudSaveGrid">
+        <label>What to share
+          <select id="shareKind">
+            <option value="project">Full Project</option>
+            <option value="patch">Current Patch</option>
+            <option value="fx">Effect Rack</option>
+            <option value="kit">Drum Kit</option>
+            <option value="sketch">Sequence</option>
+            <option value="notes">Notes</option>
+            <option value="drums">Drums</option>
+          </select>
+        </label>
+        <label>Title<input id="shareTitle" maxlength="96" value="${safe(defaultTitle)}"></label>
+        <label>Category<input id="shareCategory" maxlength="48" value="General"></label>
+      </div>
+      <label class="cloudSummaryField">Summary (optional)
+        <input id="shareSummary" maxlength="240" placeholder="Musical notes, macro tips, or inspiration…">
+      </label>
+      <div class="fileActions">${marketAction}</div>
+      <div id="shareStatus" class="fileStatus" role="status"></div>
+    </div>
+    <div class="cloudSaveCard">
+      <div class="cloudSaveHead"><strong>Send Offline Without Signing In</strong></div>
+      <p class="fileWarn">Copy or download compact gzipped agent text to paste into chat, email, or text messages.</p>
+      <div class="fileActions">
+        <button type="button" id="shareCopyGzBtn">Copy gzipped agent text</button>
+        <button type="button" id="shareDownloadGzBtn">Download .vf.gz</button>
+      </div>
+    </div>
+  `;
 }
 
 export async function shareCurrentProject(): Promise<void> {
-  try {
-    const doc = documentOf(
-      studioState.g,
-      "project",
-      undefined,
-      studioState.alternate as Patch | null,
-      studioState.bank
-    );
-    prepare(studioState.g, doc, studioState.alternate as Patch | null, studioState.bank, null);
-    const { url, copied } = await copyShareUrl(doc);
-    if (copied) toast("Project link copied · " + url.length + " chars");
-    else showClipboardFallback(url, "Project");
-  } catch (error) {
-    toast(error instanceof Error ? error.message : "Could not create share link.");
-  }
-}
+  const auth = getCatalogAuthSnapshot();
+  const canPublish = hasCatalogApi() && auth.authenticated;
+  const defaultTitle = studioState.g.projectName || studioState.g.name || "Untitled";
+  modal("Share", shareDialogMarkup(defaultTitle, canPublish, auth.configured));
 
-export async function openShareHashFromLocation(): Promise<void> {
-  const hash = window.location.hash;
-  if (!isShareHash(hash)) return;
-  try {
-    const doc = await decodeShareHash(hash);
-    stageSharedDocument(doc);
-  } catch (error) {
-    clearShareHash();
-    toast(error instanceof Error ? error.message : "Invalid share link.");
-  }
+  const kindEl = document.querySelector<HTMLSelectElement>("#shareKind")!;
+  const titleEl = document.querySelector<HTMLInputElement>("#shareTitle")!;
+  const catEl = document.querySelector<HTMLInputElement>("#shareCategory")!;
+  const sumEl = document.querySelector<HTMLInputElement>("#shareSummary")!;
+  const statusEl = document.querySelector<HTMLElement>("#shareStatus")!;
+
+  const setStatus = (msg: string, isErr = false) => {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle("error", isErr);
+  };
+
+  document.querySelector<HTMLButtonElement>("#shareSignInBtn")?.addEventListener("click", () => {
+    void startSignIn();
+  });
+
+  document
+    .querySelector<HTMLButtonElement>("#sharePublishBtn")
+    ?.addEventListener("click", async () => {
+      try {
+        setStatus("Publishing to Marketplace…");
+        const kind = kindEl.value as DocumentKind;
+        const doc = snapshotStudioDoc(kind, titleEl.value);
+        const created = await saveCatalogItem({
+          title: titleEl.value.trim() || String(doc.name || "Untitled"),
+          summary: sumEl.value.trim(),
+          category: catEl.value.trim() || "General",
+          visibility: "public",
+          tags: [],
+          doc,
+        });
+        const url = buildMarketplaceItemUrl(created.item.slug);
+        await navigator.clipboard.writeText(url).catch(() => undefined);
+        setStatus("Published & link copied: " + url);
+        toast("Marketplace link copied");
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : "Could not publish.", true);
+      }
+    });
+
+  document
+    .querySelector<HTMLButtonElement>("#shareCopyGzBtn")
+    ?.addEventListener("click", async () => {
+      try {
+        const doc = snapshotStudioDoc(kindEl.value as DocumentKind, titleEl.value);
+        const packed = await encodeGzippedAgentText(documentToAgentText(doc));
+        await navigator.clipboard.writeText(packed);
+        setStatus("Copied gzipped agent text (" + packed.length + " chars).");
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : "Could not copy gzipped text.", true);
+      }
+    });
+
+  document
+    .querySelector<HTMLButtonElement>("#shareDownloadGzBtn")
+    ?.addEventListener("click", async () => {
+      try {
+        const kind = kindEl.value as DocumentKind;
+        const doc = snapshotStudioDoc(kind, titleEl.value);
+        const gz = await gzipText(documentToAgentText(doc));
+        const safeName = (titleEl.value.trim() || "Voltaflora").replace(/[^\w.-]+/g, "_");
+        downloadBlob(
+          new Blob([gz as BlobPart], { type: "application/gzip" }),
+          `${safeName}.${kind}.vf.gz`
+        );
+        setStatus("Downloaded gzipped agent text.");
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : "Could not download file.", true);
+      }
+    });
 }
 
 export async function openCatalogRequestInStudio(req: {
@@ -262,9 +355,5 @@ export async function openCatalogParamFromLocation(): Promise<void> {
 }
 
 export function installShareHashRouter(): void {
-  void openShareHashFromLocation();
   void openCatalogParamFromLocation();
-  window.addEventListener("hashchange", () => {
-    void openShareHashFromLocation();
-  });
 }

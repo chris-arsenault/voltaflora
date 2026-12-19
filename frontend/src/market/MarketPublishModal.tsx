@@ -1,7 +1,7 @@
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { saveCatalogItem } from "../catalog/client";
 import type { CatalogItemDetail } from "../catalog/types";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import { parseUploadedInputToDocument } from "./format";
 import { readLiveStudioDocument } from "./marketBridge";
 import { PlayIcon } from "./MarketIcons";
@@ -100,10 +100,10 @@ function PublishSourceFields({
         <input type="file" accept=".txt,.json,.vf,text/plain,application/json" onChange={onFile} />
       </label>
       <label className="mkFullField">
-        Or paste a #v1. share link, recipe text, or JSON
+        Or paste gzipped agent text (vfgz:…), recipe text, or JSON
         <textarea
           rows={5}
-          placeholder='Paste https://voltaflora.ahara.io/#v1.... or Voltaflora patch 1 "My sound"...'
+          placeholder='Paste vfgz:... or Voltaflora patch 1 "My sound"...'
           value={rawSource}
           onChange={onSource}
         />

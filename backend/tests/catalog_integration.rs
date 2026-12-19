@@ -10,8 +10,8 @@ use testcontainers_modules::{
     testcontainers::{ImageExt, runners::AsyncRunner},
 };
 use voltaflora::{
+    agent_text::inspect_and_validate_bundle,
     api::{ApiState, handle_request},
-    codec::inspect_and_validate_bundle,
     db,
     models::{CatalogItemDetail, CatalogListResponse, ComponentBundle},
     store::CatalogStore,
@@ -19,8 +19,10 @@ use voltaflora::{
 
 const MIG_001: &str = include_str!("../../db/migrations/001_catalog.sql");
 const MIG_002: &str = include_str!("../../db/migrations/002_official_catalog.sql");
+const MIG_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
+const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
 
 fn make_jwt(sub: &str, username: &str, email: &str) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -77,6 +79,11 @@ async fn send(
 async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_001).execute(pool).await.expect("001 up");
     sqlx::raw_sql(MIG_002).execute(pool).await.expect("002 up");
+    sqlx::raw_sql(MIG_003).execute(pool).await.expect("003 up");
+    sqlx::raw_sql(ROLL_003)
+        .execute(pool)
+        .await
+        .expect("003 down");
     sqlx::raw_sql(ROLL_002)
         .execute(pool)
         .await
@@ -119,39 +126,34 @@ async fn verify_rust_ts_parity_across_all_official_items(pool: &PgPool, state: &
         .await;
         assert_eq!(b_status, StatusCode::OK, "bundle fetch for {}", item.slug);
         let bundle: ComponentBundle = serde_json::from_value(b_val).expect("bundle parse");
-        let (inspected, root_sha) = inspect_and_validate_bundle(&bundle)
+        let inspected = inspect_and_validate_bundle(&bundle)
             .unwrap_or_else(|e| panic!("Rust inspector failed on {}: {e}", item.slug));
         let root = inspected
+            .components
             .iter()
-            .find(|c| c.sha256_bytes == root_sha)
+            .find(|c| c.sha256 == inspected.root_sha256)
             .expect("root present");
 
         let db_row = sqlx::query(
-            "SELECT module_bits::text AS mb, bank_bits::text AS bb, feature_bits,
+            "SELECT module_slugs, bank_slugs,
                     instrument_count, voice_count, module_count, wire_count, mod_count,
                     pad_count, bars, bpm_x100, meter_packed, note_count
              FROM components WHERE sha256 = $1",
         )
-        .bind(&root_sha[..])
+        .bind(&inspected.root_sha256)
         .fetch_one(pool)
         .await
         .expect("db component row");
 
         assert_eq!(
-            root.module_bits,
-            db_row.get::<String, _>("mb"),
+            root.module_slugs,
+            db_row.get::<Vec<String>, _>("module_slugs"),
             "{}",
             item.slug
         );
         assert_eq!(
-            root.bank_bits,
-            db_row.get::<String, _>("bb"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.feature_bits,
-            db_row.get::<i16, _>("feature_bits"),
+            root.bank_slugs,
+            db_row.get::<Vec<String>, _>("bank_slugs"),
             "{}",
             item.slug
         );

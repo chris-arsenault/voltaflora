@@ -2,7 +2,7 @@ import { useCallback, type MouseEvent } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogFacets, CatalogItemSummary, CatalogQuery } from "../catalog/types";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import { buildHeadlineMetric, DEPARTMENTS, type DepartmentSpec } from "./artworkData";
 import { kindSingularLabel } from "./format";
 import { MarketArtwork } from "./MarketArtwork";

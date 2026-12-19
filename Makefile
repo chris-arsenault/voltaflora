@@ -38,9 +38,9 @@ test:
 	$(FRONTEND) exec vitest run --coverage --reporter=default --reporter=junit --outputFile=coverage/junit.xml
 	cargo test $(CARGO_MANIFEST)
 
-# Rewrite public/agent-reference.md, backend/schema/share-registry.json, and db/migrations/002_official_catalog.sql.
+# Rewrite public/agent-reference.md after module changes.
 reference:
-	UPDATE_OFFICIAL_SQL=1 $(FRONTEND) exec vitest run tests/reference.test.ts tests/officialCatalogSql.test.ts -u
+	$(FRONTEND) exec vitest run tests/reference.test.ts -u
 
 build: typecheck
 	$(FRONTEND) run build

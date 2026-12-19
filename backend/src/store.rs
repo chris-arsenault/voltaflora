@@ -1,13 +1,14 @@
+use crate::agent_text::{
+    InspectedComponent, bank_badge, encode_base64url, inspect_and_validate_bundle, kind_code,
+    kind_name, module_badge, parse_sha256_hex, role_index,
+};
 use crate::auth::{UserClaims, derive_base_handle};
-use crate::codec::{InspectedComponent, inspect_and_validate_bundle, parse_sha256_hex};
 use crate::error::{Error, Result};
 use crate::models::{
     CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CatalogListResponse, ComponentBundle,
     ComponentRecord, ComponentRef, CreateItemRequest, StarResponse, UpdateItemRequest, UserProfile,
 };
-use crate::registry::registry;
 use crate::store_query::{query_catalog_list, query_single_item_summary, query_sub_components};
-use crate::stream::encode_base64url;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -212,7 +213,6 @@ impl CatalogStore {
                 });
         }
 
-        let reg = registry();
         let components = rows
             .into_iter()
             .map(|row| {
@@ -221,10 +221,10 @@ impl CatalogStore {
                 let own_bytes: Vec<u8> = row.get("own_bytes");
                 let raw_size_i32: i32 = row.get("raw_size");
                 let mut refs = refs_by_parent.remove(&sha).unwrap_or_default();
-                refs.sort_by_key(|r| (reg.role_index(&r.role).unwrap_or(255), r.slot));
+                refs.sort_by_key(|r| (role_index(&r.role), r.slot));
                 ComponentRecord {
                     sha256: hex::encode(sha),
-                    kind: reg.kind_slug(kc).unwrap_or("patch").to_owned(),
+                    kind: kind_name(kc).to_owned(),
                     own_bytes_b64: encode_base64url(&own_bytes),
                     raw_size: usize::try_from(raw_size_i32).unwrap_or(0),
                     refs,
@@ -233,7 +233,7 @@ impl CatalogStore {
             .collect();
 
         Ok(ComponentBundle {
-            version: 1,
+            version: 2,
             root_sha256: hex::encode(root_bytes),
             name: name.to_owned(),
             components,
@@ -259,15 +259,16 @@ impl CatalogStore {
             .collect::<String>();
         let play_hint = req.play_hint.trim().chars().take(120).collect::<String>();
 
-        let (components, root_sha) = inspect_and_validate_bundle(&req.bundle)?;
-        let root_comp = components
+        let inspected = inspect_and_validate_bundle(&req.bundle)?;
+        let root_comp = inspected
+            .components
             .iter()
-            .find(|c| c.sha256_bytes == root_sha)
+            .find(|c| c.sha256 == inspected.root_sha256)
             .expect("root component validated");
         let search_text = build_search_text(root_comp, &tags, &user.handle);
 
         let mut tx = self.pool.begin().await?;
-        persist_components(&mut tx, &components).await?;
+        persist_components(&mut tx, &inspected.components).await?;
         let slug = allocate_unique_slug(&mut tx, &title, root_comp.kind_code).await?;
 
         let item_id: Uuid = sqlx::query_scalar(
@@ -280,7 +281,7 @@ impl CatalogStore {
         .bind(&slug)
         .bind(&user.sub)
         .bind(root_comp.kind_code)
-        .bind(&root_comp.sha256_bytes[..])
+        .bind(&root_comp.sha256)
         .bind(&title)
         .bind(&summary)
         .bind(&category)
@@ -498,10 +499,7 @@ fn slugify_title(title: &str, kind_code: i16) -> String {
         parts.push(current);
     }
     let base = if parts.is_empty() {
-        registry()
-            .kind_slug(kind_code)
-            .unwrap_or("sound")
-            .to_owned()
+        kind_name(kind_code).to_owned()
     } else {
         parts.join("-")
     };
@@ -542,25 +540,20 @@ async fn allocate_unique_slug(
 }
 
 fn build_search_text(comp: &InspectedComponent, tags: &[String], handle: &str) -> String {
-    let reg = registry();
     let mut parts: Vec<String> = tags.to_vec();
-    if let Some(k) = reg.kind_slug(comp.kind_code) {
-        parts.push(k.to_owned());
-    }
+    parts.push(kind_name(comp.kind_code).to_owned());
     parts.push(handle.to_owned());
-    for &code in &comp.module_codes {
-        if let Some(m) = reg.raw.modules.get(usize::try_from(code).unwrap_or(0)) {
-            parts.push(m.slug.clone());
-            parts.push(m.name.clone());
-            parts.push(m.family.clone());
-        }
+    for slug in &comp.module_slugs {
+        let badge = module_badge(slug);
+        parts.push(badge.slug);
+        parts.push(badge.name);
+        parts.push(badge.family);
     }
-    for &code in &comp.bank_codes {
-        if let Some(b) = reg.raw.sample_banks.get(usize::try_from(code).unwrap_or(0)) {
-            parts.push(b.slug.clone());
-            parts.push(b.name.clone());
-            parts.push(b.group.clone());
-        }
+    for slug in &comp.bank_slugs {
+        let badge = bank_badge(slug);
+        parts.push(badge.slug);
+        parts.push(badge.name);
+        parts.push(badge.group);
     }
     parts.join(" ")
 }
@@ -594,24 +587,23 @@ async fn persist_components(
         sqlx::query(
             "INSERT INTO components (
                 sha256, codec_version, kind_code, own_bytes, raw_size,
-                module_bits, bank_bits, feature_bits, instrument_count, voice_count,
+                module_slugs, bank_slugs, feature_bits, instrument_count, voice_count,
                 module_count, wire_count, mod_count, pad_count, bars,
                 bpm_x100, meter_packed, note_count
              ) VALUES (
-                $1, 1, $2, $3, $4,
-                ($5::text)::bit(128), ($6::text)::bit(64), $7, $8, $9,
-                $10, $11, $12, $13, $14,
-                $15, $16, $17
+                $1, 2, $2, $3, $4,
+                $5, $6, 0, $7, $8,
+                $9, $10, $11, $12, $13,
+                $14, $15, $16
              )
              ON CONFLICT (sha256) DO NOTHING",
         )
-        .bind(&comp.sha256_bytes[..])
+        .bind(&comp.sha256)
         .bind(comp.kind_code)
-        .bind(&comp.compressed_bytes)
+        .bind(&comp.own_bytes)
         .bind(comp.raw_size)
-        .bind(&comp.module_bits)
-        .bind(&comp.bank_bits)
-        .bind(comp.feature_bits)
+        .bind(&comp.module_slugs)
+        .bind(&comp.bank_slugs)
         .bind(comp.instrument_count)
         .bind(comp.voice_count)
         .bind(comp.module_count)
@@ -634,39 +626,16 @@ async fn persist_component_edges(
     tx: &mut Transaction<'_, Postgres>,
     comp: &InspectedComponent,
 ) -> Result<()> {
-    for cref in &comp.refs {
-        let child_bytes = parse_sha256_hex(&cref.child_sha256)?;
+    for (role, slot, child_bytes) in &comp.refs {
         sqlx::query(
             "INSERT INTO component_refs (parent_sha256, role, slot, child_sha256)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT DO NOTHING",
         )
-        .bind(&comp.sha256_bytes[..])
-        .bind(&cref.role)
-        .bind(i16::from(cref.slot))
-        .bind(&child_bytes[..])
-        .execute(&mut **tx)
-        .await?;
-    }
-    for &m_code in &comp.module_codes {
-        sqlx::query(
-            "INSERT INTO component_modules (component_sha256, module_code)
-             VALUES ($1, $2)
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(&comp.sha256_bytes[..])
-        .bind(m_code)
-        .execute(&mut **tx)
-        .await?;
-    }
-    for &b_code in &comp.bank_codes {
-        sqlx::query(
-            "INSERT INTO component_sample_banks (component_sha256, bank_code)
-             VALUES ($1, $2)
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(&comp.sha256_bytes[..])
-        .bind(b_code)
+        .bind(&comp.sha256)
+        .bind(role)
+        .bind(*slot)
+        .bind(child_bytes)
         .execute(&mut **tx)
         .await?;
     }
@@ -785,16 +754,17 @@ async fn resolve_updated_bundle(
     handle: &str,
 ) -> Result<(i16, Vec<u8>, String)> {
     let Some(bundle) = bundle else {
-        let kc = i16::from(registry().kind_code(&existing.kind).unwrap_or(1));
+        let kc = kind_code(&existing.kind).unwrap_or(1);
         let st = build_existing_search_text(existing, tags, handle);
         return Ok((kc, old_root_bytes, st));
     };
-    let (components, root_sha) = inspect_and_validate_bundle(bundle)?;
-    persist_components(tx, &components).await?;
-    let root_comp = components
+    let inspected = inspect_and_validate_bundle(bundle)?;
+    persist_components(tx, &inspected.components).await?;
+    let root_comp = inspected
+        .components
         .iter()
-        .find(|c| c.sha256_bytes == root_sha)
+        .find(|c| c.sha256 == inspected.root_sha256)
         .expect("root present");
     let st = build_search_text(root_comp, tags, handle);
-    Ok((root_comp.kind_code, root_sha.to_vec(), st))
+    Ok((root_comp.kind_code, inspected.root_sha256, st))
 }

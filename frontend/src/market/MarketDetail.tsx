@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildMarketplaceItemUrl, buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemDetail, CatalogItemSummary } from "../catalog/types";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import { DEPARTMENTS } from "./artworkData";
 import { exportDocumentJson, exportDocumentRecipeText, kindSingularLabel } from "./format";
 import { MarketArtwork } from "./MarketArtwork";

@@ -23,7 +23,7 @@ import {
   parseEffectTarget,
   type EffectTarget,
 } from "../library/effectRack";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { CatalogItemSummary } from "../catalog/types";
 import {
   buildFxTargetSelectHtml,
@@ -35,8 +35,8 @@ import {
   syncCloudStar,
   type DeskEntry,
 } from "../catalog/fileDeskCloud";
+import { documentToAgentText, encodeGzippedAgentText } from "../documents/agentGzip";
 import { readDocument, describe } from "../documents/recipe";
-import { encodeShareUrl } from "../documents/shareCodec";
 import { safe } from "./studio";
 import {
   extractInstrument,
@@ -327,12 +327,12 @@ export function files(api: any, mode = "open", kind = "patch") {
       slotForKind(kind),
       fxForKind(kind)
     );
-    const url = await encodeShareUrl(d, window.location.href);
+    const packed = await encodeGzippedAgentText(documentToAgentText(d as Record<string, unknown>));
     try {
-      await navigator.clipboard.writeText(url);
-      report(labels[kind] + " link copied (" + url.length + " chars).");
+      await navigator.clipboard.writeText(packed);
+      report(labels[kind] + " gzipped text copied (" + packed.length + " chars).");
     } catch {
-      report(url);
+      report(packed);
     }
   }
   function buildEntries() {

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { initCatalogAuth, isOidcCallbackUrl } from "../catalog/auth";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { EffectTarget } from "../library/effectRack";
 
 export type MarketSurface = "studio" | "drawer" | "full";

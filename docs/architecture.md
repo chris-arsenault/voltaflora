@@ -28,7 +28,7 @@ A node stores knob positions in `n.p` as normalized values. In [plan.ts](../fron
 
 For example, a base level of 0.25 plus velocity 0.8 at depth 0.65 gives 0.77. If automation holds that same control at 0.7, the sum reaches 1.22 and clamps to 1. This explains why some mappings flatten near the ends of a sweep.
 
-## Project ownership and compatibility
+## Project ownership and documents
 
 - [documents.ts](../frontend/src/documents/documents.ts) defines what each save owns. Follow `documentOf` when exporting and `prepare` when importing. Test replacement against a populated session so unintended changes to other parts are visible.
 - [recipe.ts](../frontend/src/documents/recipe.ts) reads and writes the text format with [rackText.ts](../frontend/src/documents/rackText.ts) and [musicText.ts](../frontend/src/documents/musicText.ts). The UI calls the music document **Sequence**. Its serialized kind is still `sketch`. Keep that distinction when editing labels.
@@ -56,7 +56,6 @@ From the repository root run `make install`, then `make ci`. The sample suite us
 | `rack` | Compares seeded renders with and without characteristic patch connections |
 | `samples` | Decodes the MP3 banks and exercises recorded zones and sampler playback |
 | `resonance` | Checks resonator excitation, tuning, numerical limits and oscillator sweeps |
-| `compatibility` | Saved documents and registered module IDs |
 | `multiInstrument` | 1–4 instrument racks, compositional sends/mixer isolation, Mute/Solo, `inst2Held..4Held`, multi-row patterns and round-trips |
 | `libraryBackup` | Legacy import, conflicts, quota failures and stale reviews |
 | `reference` | Compares `agent-reference.md` with the output generated from the module registry |
@@ -68,9 +67,9 @@ The unit suites exercise the engine outside the browser. For an editor or workle
 
 ## Migration status
 
-The TypeScript compiler runs with strict checking. React renders the workspace, transport, scratchpad controls, swing selector and sound browsers. Existing rack, sequencer, dialog and canvas interactions retain their imperative implementations.
+The TypeScript compiler runs with strict checking. React renders the workspace, transport, scratchpad controls, swing selector, sound browsers, and Marketplace. Existing rack, sequencer, dialog and canvas interactions retain their imperative implementations.
 
-The original engine and editor have extensive dynamic data and long functions. The migration records outstanding lint violations by file and rule in [the ESLint baseline](../frontend/eslint-suppressions.json). ESLint fails if a count increases or becomes stale. Run `pnpm --dir frontend exec eslint . --prune-suppressions` after removing violations. The initial baseline leaves type coverage and the Ahara complexity limits as follow-up work. The new React components, library transfer code, browser journeys and compatibility tests have no baseline entries.
+Outstanding lint violations are tracked by file and rule in [the ESLint baseline](../frontend/eslint-suppressions.json). ESLint fails if a count increases or becomes stale. Run `pnpm --dir frontend exec eslint . --prune-suppressions` after removing violations.
 
 ## Browser icons and link previews
 

@@ -1,6 +1,6 @@
 import type { Patch, Session } from "../../src/engine/model";
 import { documentOf } from "../../src/documents/documents";
-import type { ShareDocumentKind } from "../../src/documents/shareRegistry";
+import type { ShareDocumentKind } from "../../src/documents/documentKinds";
 import { extractSendEffect, replaceEffectRack } from "../../src/library/effectRack";
 import { ensureKit } from "../../src/library/kit";
 import { addSend, sketch } from "../../src/library/sketch";

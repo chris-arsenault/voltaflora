@@ -1,8 +1,8 @@
 import type { CatalogItemSummary, CatalogQuery, SubComponentSummary } from "../catalog/types";
+import { parseAnyDocumentInput } from "../documents/agentGzip";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import { labels, prepare } from "../documents/documents";
-import { describe, readDocument } from "../documents/recipe";
-import { decodeShareHash, isShareHash } from "../documents/shareCodec";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import { describe } from "../documents/recipe";
 import { starterSession } from "../editor/starter";
 import type { EffectTarget } from "../library/effectRack";
 
@@ -199,15 +199,5 @@ export function exportDocumentRecipeText(doc: Record<string, unknown>, title: st
 export async function parseUploadedInputToDocument(
   rawText: string
 ): Promise<Record<string, unknown>> {
-  const trimmed = rawText.trim();
-  if (!trimmed) throw Error("Paste a Voltaflora link, recipe text, or JSON document first.");
-
-  if (isShareHash(trimmed)) return decodeShareHash(trimmed);
-  if (trimmed.includes("#v1.")) {
-    return decodeShareHash(trimmed.slice(trimmed.indexOf("#v1.")));
-  }
-  const doc = readDocument(trimmed) as Record<string, unknown>;
-  const fxDest: EffectTarget | null = doc.kind === "fx" ? { kind: "send", bus: "A" } : null;
-  prepare(starterSession(), doc, null, "A", null, 0, fxDest);
-  return doc;
+  return parseAnyDocumentInput(rawText);
 }

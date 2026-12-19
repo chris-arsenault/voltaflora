@@ -7,6 +7,7 @@ use std::env;
 const RDS_CA_BUNDLE: &[u8] = include_bytes!("../certs/rds-global-bundle.pem");
 const MIGRATION_001: &str = include_str!("../../db/migrations/001_catalog.sql");
 const MIGRATION_002: &str = include_str!("../../db/migrations/002_official_catalog.sql");
+const MIGRATION_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
 
 pub fn install_rustls_provider() {
     #[allow(deprecated)]
@@ -58,7 +59,18 @@ pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
 
     if !exists {
         sqlx::raw_sql(MIGRATION_001).execute(pool).await?;
+        sqlx::raw_sql(MIGRATION_002).execute(pool).await?;
     }
-    sqlx::raw_sql(MIGRATION_002).execute(pool).await?;
+    let has_slugs: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'components' AND column_name = 'module_slugs'
+        )",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !has_slugs {
+        sqlx::raw_sql(MIGRATION_003).execute(pool).await?;
+    }
     Ok(())
 }

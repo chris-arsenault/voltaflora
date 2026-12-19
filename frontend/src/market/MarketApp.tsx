@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { CatalogItemDetail } from "../catalog/types";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import { useMarketBridge } from "./marketBridge";
 import { MarketCard, MarketCardSkeleton } from "./MarketCard";
 import { MarketDepartments, MarketSpotlight } from "./MarketDepartments";

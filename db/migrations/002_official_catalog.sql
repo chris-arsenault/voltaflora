@@ -94,26 +94,7 @@ INSERT INTO ref_modules (code, slug, name, family, is_builtin) VALUES
     (89, 'voicesum', 'Voice Sum', 'Voices', FALSE),
     (90, 'instout', 'Instrument output', 'System', TRUE),
     (91, 'fxin', 'Effect input', 'System', TRUE),
-    (92, 'fxout', 'Effect output', 'System', TRUE),
-    (93, 'notes', 'Patch Notes', 'Mix & routing', FALSE),
-    (94, 'bus', 'Patch Bus', 'Mix & routing', FALSE),
-    (95, 'lpg', 'Low-Pass Gate', 'Tone & dynamics', FALSE),
-    (96, 'ensemble', 'BBD Ensemble', 'Effects', FALSE),
-    (97, 'tape', 'Tape & Console', 'Effects', FALSE),
-    (98, 'drive', 'Drive', 'Tone & dynamics', FALSE),
-    (99, 'amp', 'Amp & Cab', 'Tone & dynamics', FALSE),
-    (100, 'wah', 'Auto-Wah', 'Effects', FALSE),
-    (101, 'flanger', 'Flanger', 'Effects', FALSE),
-    (102, 'tremolo', 'Tremolo', 'Effects', FALSE),
-    (103, 'rotary', 'Rotary', 'Effects', FALSE),
-    (104, 'convolver', 'Convolution', 'Effects', FALSE),
-    (105, 'compressor', 'Compressor', 'Tone & dynamics', FALSE),
-    (106, 'eq', 'Parametric EQ', 'Tone & dynamics', FALSE),
-    (107, 'pitchshift', 'Pitch Shifter', 'Effects', FALSE),
-    (108, 'ringmod', 'Ring / Freq Shift', 'Effects', FALSE),
-    (109, 'bitcrush', 'Bitcrusher', 'Effects', FALSE),
-    (110, 'trancegate', 'Trance Gate', 'Effects', FALSE),
-    (111, 'stutter', 'Beat Repeat', 'Effects', FALSE)
+    (92, 'fxout', 'Effect output', 'System', TRUE)
 ON CONFLICT (code) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name, family = EXCLUDED.family, is_builtin = EXCLUDED.is_builtin;
 
 INSERT INTO ref_sample_banks (code, slug, name, bank_group) VALUES

@@ -1,40 +1,19 @@
+use crate::agent_text::{bank_badge, kind_code, kind_name, module_badge};
 use crate::error::{Error, Result};
 use crate::models::{
     CatalogFacets, CatalogItemSummary, CatalogListQuery, CatalogListResponse, FacetBucket,
     ModuleBadge, SampleBankBadge, SubComponentSummary,
 };
-use crate::registry::registry;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
 use uuid::Uuid;
 
-pub fn decode_module_badges(bits: &str) -> Vec<ModuleBadge> {
-    let reg = registry();
-    bits.bytes()
-        .enumerate()
-        .filter(|(_, b)| *b == b'1')
-        .filter_map(|(code, _)| reg.raw.modules.get(code))
-        .filter(|m| !m.builtin)
-        .map(|m| ModuleBadge {
-            slug: m.slug.clone(),
-            name: m.name.clone(),
-            family: m.family.clone(),
-        })
-        .collect()
+pub fn decode_module_badges(slugs: &[String]) -> Vec<ModuleBadge> {
+    slugs.iter().map(|s| module_badge(s)).collect()
 }
 
-pub fn decode_bank_badges(bits: &str) -> Vec<SampleBankBadge> {
-    let reg = registry();
-    bits.bytes()
-        .enumerate()
-        .filter(|(_, b)| *b == b'1')
-        .filter_map(|(code, _)| reg.raw.sample_banks.get(code))
-        .map(|b| SampleBankBadge {
-            slug: b.slug.clone(),
-            name: b.name.clone(),
-            group: b.group.clone(),
-        })
-        .collect()
+pub fn decode_bank_badges(slugs: &[String]) -> Vec<SampleBankBadge> {
+    slugs.iter().map(|s| bank_badge(s)).collect()
 }
 
 pub fn unpack_meter(packed: i16) -> [u8; 2] {
@@ -43,40 +22,13 @@ pub fn unpack_meter(packed: i16) -> [u8; 2] {
     [num, den]
 }
 
-fn build_module_mask(module_slugs: &[String]) -> Result<Option<String>> {
-    if module_slugs.is_empty() {
-        return Ok(None);
-    }
-    let reg = registry();
-    let mut bits = vec![b'0'; 128];
-    for raw in module_slugs {
-        for slug in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            let &code = reg
-                .module_by_slug
-                .get(slug)
-                .ok_or_else(|| Error::BadRequest(format!("unknown module filter: {slug}")))?;
-            if code < 128 {
-                bits[code] = b'1';
-            }
-        }
-    }
-    Ok(Some(String::from_utf8(bits).expect("ASCII bit mask")))
-}
-
-fn build_bank_mask(bank_slug: Option<&str>) -> Result<Option<String>> {
-    let Some(slug) = bank_slug.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    let reg = registry();
-    let &code = reg
-        .bank_by_slug
-        .get(slug)
-        .ok_or_else(|| Error::BadRequest(format!("unknown sample bank filter: {slug}")))?;
-    let mut bits = vec![b'0'; 64];
-    if code < 64 {
-        bits[code] = b'1';
-    }
-    Ok(Some(String::from_utf8(bits).expect("ASCII bank mask")))
+fn normalize_slug_list(raw_list: &[String]) -> Vec<String> {
+    raw_list
+        .iter()
+        .flat_map(|raw| raw.split(','))
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 #[derive(Clone)]
@@ -85,23 +37,22 @@ struct ResolvedFilters {
     kind_code: Option<i16>,
     category: Option<String>,
     tag: Option<String>,
-    module_mask: Option<String>,
-    bank_mask: Option<String>,
+    module_slugs: Vec<String>,
+    bank_slug: Option<String>,
     author: Option<String>,
     scope: String,
 }
 
 fn resolve_filters(query: &CatalogListQuery, viewer_sub: Option<&str>) -> Result<ResolvedFilters> {
-    let reg = registry();
-    let kind_code = match query
+    let resolved_kind = match query
         .kind
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty() && *s != "all")
     {
-        Some(k) => Some(i16::from(reg.kind_code(k).ok_or_else(|| {
-            Error::BadRequest(format!("unknown document kind: {k}"))
-        })?)),
+        Some(k) => Some(
+            kind_code(k).ok_or_else(|| Error::BadRequest(format!("unknown document kind: {k}")))?,
+        ),
         None => None,
     };
     let scope = query
@@ -122,7 +73,7 @@ fn resolve_filters(query: &CatalogListQuery, viewer_sub: Option<&str>) -> Result
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
-        kind_code,
+        kind_code: resolved_kind,
         category: query
             .category
             .as_deref()
@@ -135,8 +86,13 @@ fn resolve_filters(query: &CatalogListQuery, viewer_sub: Option<&str>) -> Result
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_ascii_lowercase),
-        module_mask: build_module_mask(&query.modules)?,
-        bank_mask: build_bank_mask(query.bank.as_deref())?,
+        module_slugs: normalize_slug_list(&query.modules),
+        bank_slug: query
+            .bank
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase),
         author: query
             .author
             .as_deref()
@@ -209,19 +165,14 @@ fn push_facet_filters(
 }
 
 fn push_bitmask_and_author_filters(qb: &mut QueryBuilder<'_, Postgres>, filters: &ResolvedFilters) {
-    if let Some(mask) = &filters.module_mask {
-        qb.push(" AND (c.module_bits & (")
-            .push_bind(mask.clone())
-            .push("::text)::bit(128)) = (")
-            .push_bind(mask.clone())
-            .push("::text)::bit(128)");
+    if !filters.module_slugs.is_empty() {
+        qb.push(" AND c.module_slugs @> ")
+            .push_bind(filters.module_slugs.clone());
     }
-    if let Some(bmask) = &filters.bank_mask {
-        qb.push(" AND (c.bank_bits & (")
-            .push_bind(bmask.clone())
-            .push("::text)::bit(64)) = (")
-            .push_bind(bmask.clone())
-            .push("::text)::bit(64)");
+    if let Some(bank) = &filters.bank_slug {
+        qb.push(" AND c.bank_slugs @> ARRAY[")
+            .push_bind(bank.clone())
+            .push("]::text[]");
     }
     if let Some(author) = &filters.author {
         if author.eq_ignore_ascii_case("voltaflora") {
@@ -276,8 +227,8 @@ SELECT
     COALESCE(u.handle, CASE WHEN i.is_official THEN 'Voltaflora' ELSE 'Community' END) AS author_handle,
     (SELECT COUNT(*) FROM user_stars s WHERE s.item_id = i.id) AS star_count,
     COALESCE((SELECT array_agg(t.tag ORDER BY t.tag) FROM catalog_item_tags t WHERE t.item_id = i.id), ARRAY[]::text[]) AS tags,
-    c.module_bits::text AS module_bits,
-    c.bank_bits::text AS bank_bits,
+    c.module_slugs,
+    c.bank_slugs,
     c.packed_size,
     c.raw_size,
     c.feature_bits,
@@ -296,19 +247,16 @@ SELECT
 ";
 
 pub fn map_item_summary_row(row: &PgRow, viewer_sub: Option<&str>) -> CatalogItemSummary {
-    let kind_code: i16 = row.get("kind_code");
-    let kind = registry()
-        .kind_slug(kind_code)
-        .unwrap_or("patch")
-        .to_owned();
+    let kc: i16 = row.get("kind_code");
+    let kind = kind_name(kc).to_owned();
     let root_bytes: Vec<u8> = row.get("root_sha256");
     let owner_sub: Option<String> = row.get("owner_sub");
     let is_owner = match (viewer_sub, owner_sub.as_deref()) {
         (Some(v), Some(o)) => v == o,
         _ => false,
     };
-    let module_bits: String = row.get("module_bits");
-    let bank_bits: String = row.get("bank_bits");
+    let module_slugs: Vec<String> = row.get("module_slugs");
+    let bank_slugs: Vec<String> = row.get("bank_slugs");
     let bpm_x100: i32 = row.get("bpm_x100");
     let meter_packed: i16 = row.get("meter_packed");
     let created_at: DateTime<Utc> = row.get("created_at");
@@ -332,8 +280,8 @@ pub fn map_item_summary_row(row: &PgRow, viewer_sub: Option<&str>) -> CatalogIte
         starred: row.get("starred"),
         star_count: row.get("star_count"),
         tags: row.get("tags"),
-        modules: decode_module_badges(&module_bits),
-        sample_banks: decode_bank_badges(&bank_bits),
+        modules: decode_module_badges(&module_slugs),
+        sample_banks: decode_bank_badges(&bank_slugs),
         packed_size: row.get("packed_size"),
         raw_size: row.get("raw_size"),
         feature_bits: row.get("feature_bits"),
@@ -408,8 +356,6 @@ async fn query_facets(
     filters: &ResolvedFilters,
     viewer_sub: Option<&str>,
 ) -> Result<CatalogFacets> {
-    let reg = registry();
-
     let mut kind_qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
         "SELECT i.kind_code, COUNT(*) AS cnt FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
     );
@@ -419,14 +365,14 @@ async fn query_facets(
     let kind_rows = kind_qb.build().fetch_all(pool).await?;
     let kinds = kind_rows
         .into_iter()
-        .filter_map(|r| {
+        .map(|r| {
             let kc: i16 = r.get("kind_code");
-            let slug = reg.kind_slug(kc)?.to_owned();
-            Some(FacetBucket {
+            let slug = kind_name(kc).to_owned();
+            FacetBucket {
                 label: kind_display_label(&slug).to_owned(),
                 value: slug,
                 count: r.get("cnt"),
-            })
+            }
         })
         .collect();
 
@@ -486,24 +432,27 @@ async fn query_module_facets(
     viewer_sub: Option<&str>,
 ) -> Result<Vec<FacetBucket>> {
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT rm.slug, rm.name, COUNT(DISTINCT i.id) AS cnt
+        "SELECT mod_slug, COUNT(DISTINCT i.id) AS cnt
          FROM catalog_items i
          JOIN components c ON c.sha256 = i.root_sha256
-         JOIN component_modules cm ON cm.component_sha256 = i.root_sha256
-         JOIN ref_modules rm ON rm.code = cm.module_code
+         CROSS JOIN LATERAL unnest(c.module_slugs) AS mod_slug
          LEFT JOIN users u ON u.sub = i.owner_sub
-         WHERE rm.is_builtin = FALSE",
+         WHERE TRUE",
     );
     push_visibility_and_scope(&mut qb, filters, viewer_sub);
     push_facet_filters(&mut qb, filters, false);
-    qb.push(" GROUP BY rm.slug, rm.name ORDER BY cnt DESC, rm.name ASC LIMIT 32");
+    qb.push(" GROUP BY mod_slug ORDER BY cnt DESC, mod_slug ASC LIMIT 32");
     let rows = qb.build().fetch_all(pool).await?;
     Ok(rows
         .into_iter()
-        .map(|r| FacetBucket {
-            value: r.get("slug"),
-            label: r.get("name"),
-            count: r.get("cnt"),
+        .map(|r| {
+            let slug: String = r.get("mod_slug");
+            let badge = module_badge(&slug);
+            FacetBucket {
+                value: slug,
+                label: badge.name,
+                count: r.get("cnt"),
+            }
         })
         .collect())
 }
@@ -566,7 +515,7 @@ pub async fn query_sub_components(
             c.bpm_x100,
             c.note_count,
             c.packed_size,
-            c.module_bits::text AS module_bits,
+            c.module_slugs,
             linked.slug AS linked_slug,
             linked.title AS linked_title
         FROM tree t
@@ -584,17 +533,16 @@ pub async fn query_sub_components(
     .fetch_all(pool)
     .await?;
 
-    let reg = registry();
     Ok(rows
         .into_iter()
         .map(|row| {
             let sha_bytes: Vec<u8> = row.get("sha256");
             let kc: i16 = row.get("kind_code");
-            let bits: String = row.get("module_bits");
+            let slugs: Vec<String> = row.get("module_slugs");
             let bpm_x100: i32 = row.get("bpm_x100");
             SubComponentSummary {
                 sha256: hex::encode(sha_bytes),
-                kind: reg.kind_slug(kc).unwrap_or("patch").to_owned(),
+                kind: kind_name(kc).to_owned(),
                 role: row.get("role"),
                 slot: row.get("slot"),
                 depth: row.get("depth"),
@@ -605,7 +553,7 @@ pub async fn query_sub_components(
                 bpm: f64::from(bpm_x100) / 100.0,
                 note_count: row.get("note_count"),
                 packed_size: row.get("packed_size"),
-                modules: decode_module_badges(&bits),
+                modules: decode_module_badges(&slugs),
                 linked_item_slug: row.get("linked_slug"),
                 linked_item_title: row.get("linked_title"),
             }

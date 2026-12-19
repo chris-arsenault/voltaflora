@@ -19,7 +19,12 @@ import {
 import { checkProject } from "../src/documents/validation";
 import { documentOf, prepare } from "../src/documents/documents";
 import { describe, readDocument } from "../src/documents/recipe";
-import { decodeShareHash, encodeShareHash } from "../src/documents/shareCodec";
+import {
+  agentTextToDocument,
+  decodeGzippedAgentText,
+  documentToAgentText,
+  encodeGzippedAgentText,
+} from "../src/documents/agentGzip";
 import { placePattern, removeBar } from "../src/views/patternStrip";
 import { numberAt } from "../src/sequencing/patterns";
 import { midi, readMidi } from "../src/sequencing/midi";
@@ -316,9 +321,9 @@ test("round-trips 3-instrument project across JSON, Agent Text, and #v1. binary 
   expect(instrumentAt(fromText, 1).notes[0][0][1]).toBe(36);
   expect(getVariationSlot(fromText, 1, rootSlot).alternate?.name).toBe("Acid Sub");
 
-  // 3. #v1. Binary Share URL round-trip
-  const hash = await encodeShareHash(jsonDoc);
-  const decoded = await decodeShareHash(hash);
+  // 3. Gzipped agent text round-trip
+  const gz = await encodeGzippedAgentText(documentToAgentText(jsonDoc as Record<string, unknown>));
+  const decoded = agentTextToDocument(await decodeGzippedAgentText(gz));
   const fromShare = prepare(bloom(), decoded).g;
   expect(instrumentCount(fromShare)).toBe(3);
   expect(instrumentAt(fromShare, 1).name).toBe("Sub Bass");

@@ -3,7 +3,12 @@ import { Ensemble } from "../src/engine/ensemble";
 import { make, types } from "../src/modules/modules";
 import { renderMarkdown } from "../src/components/markdown";
 import { syncBusParams } from "../src/modules/patchUtilities";
-import { decodeShareHash, encodeShareHash } from "../src/documents/shareCodec";
+import {
+  agentTextToDocument,
+  decodeGzippedAgentText,
+  documentToAgentText,
+  encodeGzippedAgentText,
+} from "../src/documents/agentGzip";
 import { describe, readDocument } from "../src/documents/recipe";
 import { documentOf, prepare } from "../src/documents/documents";
 import { canBypass } from "../src/engine/bypass";
@@ -177,8 +182,8 @@ describeSuite("Patch Notes (notes) and Multi-Lane Horizontal Bus (bus)", () => {
     expect(busBack.lanes[0].inputs).toBe(3);
 
     const doc = documentOf(project, "patch", "Bus Notes Test");
-    const hash = await encodeShareHash(doc);
-    const decoded = await decodeShareHash(hash);
+    const gz = await encodeGzippedAgentText(documentToAgentText(doc as Record<string, unknown>));
+    const decoded = agentTextToDocument(await decodeGzippedAgentText(gz));
     const decodedBus = (decoded.patch as Session).nodes.find((n) => n.t === "bus")!;
     const decodedNotes = (decoded.patch as Session).nodes.find((n) => n.t === "notes")!;
     expect(decodedBus.lanes[0].name).toBe("Osc Mix");
@@ -231,8 +236,8 @@ describeSuite("All 17 new analog-glue, guitar, studio, and digital effects", () 
       expect(rms(dryOut.left)).toBeGreaterThan(0.05);
 
       const doc = documentOf(proj, "patch", `FX ${slug}`);
-      const hash = await encodeShareHash(doc);
-      const decoded = await decodeShareHash(hash);
+      const gz = await encodeGzippedAgentText(documentToAgentText(doc as Record<string, unknown>));
+      const decoded = agentTextToDocument(await decodeGzippedAgentText(gz));
       expect((decoded.patch as Session).nodes.some((n) => n.t === slug)).toBe(true);
     }
   );

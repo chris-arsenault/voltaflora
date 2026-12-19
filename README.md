@@ -1,6 +1,6 @@
 # Voltaflora
 
-Voltaflora is a browser-based modular synthesizer for building sounds and sketching short patterns, paired with an in-app cloud library and standalone free Marketplace (`https://market.voltaflora.ahara.io`). Play a phrase on repeat while you patch, let a sequencer inside the rack drive the instrument, route parallel Send A/B/C or Kit Bus effect racks, or pair a piano roll with a kit whose pads each have their own synthesis graph.
+Voltaflora is a browser-based modular synthesizer for building sounds and sketching short patterns, paired with an integrated Soundware Marketplace (`https://voltaflora.ahara.io/market`) and right-hand Studio browser drawer. Play a phrase on repeat while you patch, let a sequencer inside the rack drive the instrument, route parallel Send A/B/C or Kit Bus effect racks, or pair a piano roll with a kit whose pads each have their own synthesis graph.
 
 [Playing and patching](docs/playing.md) · [Engine and development](docs/architecture.md) · [Sample credits and licenses](frontend/public/audio/credits.txt)
 
@@ -13,9 +13,9 @@ make install
 make dev
 ```
 
-Open [localhost:8000](http://localhost:8000/) and press **Play**. To run the local Rust catalog API against a PostgreSQL 16 database, set `DATABASE_URL` and run `cargo run --manifest-path backend/Cargo.toml --bin voltaflora-dev`, and run the Marketplace dev server with `pnpm --dir frontend exec vite --config vite.market.config.ts`. Use a browser with Web Audio and AudioWorklet support. For a phone or another computer, use HTTPS. A plain HTTP LAN address can load the interface while leaving the audio worklet unavailable.
+Open [localhost:8000](http://localhost:8000/) and press **Play** (or visit `/market` for the full-screen Marketplace). To run the local Rust catalog API against a PostgreSQL 16 database, set `DATABASE_URL` and run `cargo run --manifest-path backend/Cargo.toml --bin voltaflora-dev`. Use a browser with Web Audio and AudioWorklet support. For a phone or another computer, use HTTPS. A plain HTTP LAN address can load the interface while leaving the audio worklet unavailable.
 
-Vite bundles the React and TypeScript synth workspace (`frontend/dist`), a separate AudioWorklet for the synth engine, and the standalone Marketplace SPA (`frontend/dist-market`).
+Vite bundles the unified code-split React and TypeScript workspace + Marketplace (`frontend/dist`) and a separate AudioWorklet for the synth engine.
 
 ## Try a sound in a minute
 
@@ -32,12 +32,12 @@ Use the main transport or press **Space** to play or pause. Choose **Next scene*
 
 ## Cloud catalog, Marketplace, and local saves
 
-All seven Voltaflora v1 document kinds—**Project**, **Patch**, **Effect** (`fx`), **Kit**, **Sequence** (`sketch`), **Notes**, and **Drums**—are stored in PostgreSQL as a normalized, content-addressed DAG of bit-packed components plus mixer data:
+All seven Voltaflora document kinds—**Project**, **Patch**, **Effect** (`fx`), **Kit**, **Sequence** (`sketch`), **Notes**, and **Drums**—are stored in PostgreSQL as a normalized, content-addressed DAG of gzipped agent-text components:
 
-- **Browse & live-audition**: Search by text, document kind, category, tag, or constituent module (`Resonator`, `Turing`, `Duplex`, etc.) and audition any item or sub-component live through Web Audio in both the in-app library (**Files → Open**) and the standalone Marketplace (`https://market.voltaflora.ahara.io`).
-- **Use in Voltaflora**: Every Marketplace item and normalized sub-component links to `https://voltaflora.ahara.io/?open=<slug>`, staging Voltaflora's non-destructive import review dialog so your active session is never overwritten without confirmation.
-- **Sign in, save & share**: Sign in with your Ahara account (shared Cognito PKCE across both sites) to save items as **Private** or **Shared** (public), star favorites, or publish `#v1.` links, `.txt` recipes, and `.json` files.
-- **Local browser saves & backups**: Use **Files → Save** to store items in browser storage or download `.json` / `.txt` / `.wav` files offline. Use **Back up library** and **Import file → Merge library** to migrate local browser storage across origins.
+- **Browse & live-audition**: Search by text, document kind, category, tag, or constituent module (`Resonator`, `Turing`, `Duplex`, etc.) and audition any item or sub-component live through Web Audio in both the right-hand Studio drawer and full-screen Marketplace (`https://voltaflora.ahara.io/market`).
+- **Use in Voltaflora**: Every Marketplace item and normalized sub-component loads directly into your live Studio session through Voltaflora's non-destructive import review dialog so your active session is never overwritten without confirmation.
+- **Sign in, save & share**: Click **Share** or **+ Publish** to sign in with your Ahara account, save or update items as **Private** or **Shared** (public), and share clean Marketplace links (`https://voltaflora.ahara.io/market/items/<slug>`). Without signing in, copy or download gzipped agent text (`vfgz:...` / `.vf.gz` / `.txt`) to send over chat or email.
+- **Local browser saves & backups**: Use **Files → Save** to store items in browser storage or download `.json` / `.txt` / `.vf.gz` / `.wav` files offline. Use **Back up library** and **Import file → Merge library** to migrate local browser storage across origins.
 
 To ask an agent to design a sound or effect rack, give it `/agent-guide.md` and `/agent-reference.md` (linked from **Files → Agent text**) as files or URLs.
 
@@ -45,6 +45,6 @@ To ask an agent to design a sound or effect rack, give it `/agent-guide.md` and 
 
 Run `make ci` with Rust, Docker, and Terraform installed, and `BROWSER=chromium make browser release` for end-to-end Playwright verification across both apps. See [engine checks](docs/architecture.md#run-the-checks) for browser dependencies and individual suites.
 
-Ahara's shared workflow checks pull requests and builds, migrates (`db/migrations`), and deploys `main` across `https://voltaflora.ahara.io`, `https://market.voltaflora.ahara.io`, and `https://api.voltaflora.ahara.io`. Deploy cross-repo registrations via CI in dependency order: `ahara-auth` → `ahara-infra` → `voltaflora` (followed by an `ahara-infra` apply to fold `/ahara/auth-trigger/clients/voltaflora` into the Cognito client map).
+Ahara's shared workflow checks pull requests and builds, migrates (`db/migrations`), and deploys `main` across `https://voltaflora.ahara.io` (Studio + `/market`) and `https://api.voltaflora.ahara.io`. Deploy cross-repo registrations via CI in dependency order: `ahara-auth` → `ahara-infra` → `voltaflora` (followed by an `ahara-infra` apply to fold `/ahara/auth-trigger/clients/voltaflora` into the Cognito client map).
 
 The bundled recordings have their own credits and licenses. Keep [credits.txt](frontend/public/audio/credits.txt) with redistributed recordings.

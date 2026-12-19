@@ -1,4 +1,4 @@
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 
 export interface ModuleBadge {
   slug: string;

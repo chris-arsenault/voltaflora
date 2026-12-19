@@ -1,4 +1,4 @@
-import type { Note, Patch } from "../engine/model";
+import type { Patch } from "../engine/model";
 import {
   extractKitBusEffect,
   extractSendEffect,
@@ -8,20 +8,21 @@ import {
   type SendBus,
 } from "../library/effectRack";
 import { normalizePureInstrument } from "../library/instrumentRack";
-import { normalSend, sends } from "../library/sketch";
 import {
-  classifyPadPatch,
-  encodeKitComposite,
-  encodeSketchComposite,
-  type KitPadHeader,
-} from "./componentPack";
-import { buildProjectMixerHeader, encodeProjectComposite } from "./componentProjectPack";
-import { labels } from "./documents";
-import { encodeShareBytes } from "./shareCodec";
-import { assertNoEmbeddedPcm, DOCUMENT_KINDS, type ShareDocumentKind } from "./shareRegistry";
-import { COMPONENT_ROLES, type ComponentRole } from "./shareSchema";
-import { deflateBytes, toBase64Url } from "./shareStream";
-export { composeDocument } from "./componentCompose";
+  agentTextToDocument,
+  documentToAgentText,
+  fromBase64Url,
+  gunzipText,
+  gzipText,
+  sha256HexFromText,
+  toBase64Url,
+} from "./agentGzip";
+import {
+  COMPONENT_ROLES,
+  DOCUMENT_KINDS,
+  type ComponentRole,
+  type DocumentKind,
+} from "./documentKinds";
 
 export interface ComponentRef {
   role: ComponentRole;
@@ -31,32 +32,17 @@ export interface ComponentRef {
 
 export interface ComponentRecord {
   sha256: string;
-  kind: ShareDocumentKind;
+  kind: DocumentKind;
   ownBytesB64: string;
   rawSize: number;
   refs: ComponentRef[];
 }
 
 export interface ComponentBundle {
-  version: 1;
+  version: 2;
   rootSha256: string;
   name: string;
   components: ComponentRecord[];
-}
-
-const HASH_MAGIC = [0x56, 0x43, 0x01] as const; // "VC\x01"
-
-function hexFromBytes(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, "0");
-  return out;
-}
-
-function bytesFromHex(hex: string): Uint8Array {
-  if (!/^[0-9a-f]{64}$/.test(hex)) throw Error("Invalid SHA-256 hex digest");
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
 }
 
 export function sortComponentRefs(refs: ComponentRef[]): ComponentRef[] {
@@ -67,326 +53,252 @@ export function sortComponentRefs(refs: ComponentRef[]): ComponentRef[] {
   });
 }
 
-export async function computeComponentSha256(
-  kind: ShareDocumentKind,
-  rawOwnBytes: Uint8Array,
-  refs: ComponentRef[]
+function assertNoEmbeddedPcm(doc: Record<string, unknown>): void {
+  const json = JSON.stringify(doc);
+  if (json.includes('"data:audio/')) {
+    throw Error("Embedded PCM audio data URLs cannot be uploaded to the catalog.");
+  }
+}
+
+interface DecomposeContext {
+  bySha: Map<string, ComponentRecord>;
+}
+
+async function addComponentFromDoc(
+  ctx: DecomposeContext,
+  kind: DocumentKind,
+  doc: Record<string, unknown>,
+  refs: ComponentRef[] = []
 ): Promise<string> {
-  const sorted = sortComponentRefs(refs);
-  const totalLen = 4 + 4 + rawOwnBytes.byteLength + 2 + sorted.length * 34;
-  const preimage = new Uint8Array(totalLen);
-  const view = new DataView(preimage.buffer);
-  preimage[0] = HASH_MAGIC[0];
-  preimage[1] = HASH_MAGIC[1];
-  preimage[2] = HASH_MAGIC[2];
-  preimage[3] = DOCUMENT_KINDS.indexOf(kind);
-  view.setUint32(4, rawOwnBytes.byteLength, true);
-  preimage.set(rawOwnBytes, 8);
-  let pos = 8 + rawOwnBytes.byteLength;
-  view.setUint16(pos, sorted.length, true);
-  pos += 2;
-  for (const ref of sorted) {
-    const roleIdx = COMPONENT_ROLES.indexOf(ref.role);
-    if (roleIdx < 0) throw Error("Unknown component role " + ref.role);
-    preimage[pos++] = roleIdx;
-    preimage[pos++] = ref.slot & 0xff;
-    preimage.set(bytesFromHex(ref.childSha256), pos);
-    pos += 32;
-  }
-  const digest = await crypto.subtle.digest("SHA-256", preimage);
-  return hexFromBytes(new Uint8Array(digest));
-}
-
-function sortNoteArray(notes: Note[]): Note[] {
-  return [...notes].sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
-}
-
-function canonicalizeNotesPiece(piece: Record<string, unknown>): Record<string, unknown> {
-  const copy = structuredClone(piece);
-  delete copy.notesName;
-  if (copy.patterns && typeof copy.patterns === "object") {
-    const pat = copy.patterns as { order: number[]; bank: Record<string, Note[]> };
-    const sortedBank: Record<string, Note[]> = {};
-    for (const k of Object.keys(pat.bank).sort((a, b) => Number(a) - Number(b))) {
-      sortedBank[k] = sortNoteArray(pat.bank[k]);
-    }
-    copy.patterns = { order: [...pat.order], bank: sortedBank };
-  } else if (Array.isArray(copy.notes)) {
-    copy.notes = sortNoteArray(copy.notes as Note[]);
-  }
-  return copy;
-}
-
-function canonicalizeDrumsPiece(piece: Record<string, unknown>): Record<string, unknown> {
-  const copy = structuredClone(piece);
-  delete copy.drumsName;
-  return copy;
-}
-
-function canonicalizePurePatch(raw: Patch): Patch {
-  const pure = normalizePureInstrument(raw);
-  pure.name = "_";
-  pure.label = "_";
-  delete pure.muted;
-  delete pure.solo;
-  delete pure.track;
-  return pure;
-}
-
-function canonicalizePureFx(raw: Patch): Patch {
-  const fx = normalizeEffectRack(raw);
-  fx.name = "_";
-  fx.label = "_";
-  return fx;
-}
-
-class BundleCollector {
-  private readonly records = new Map<string, ComponentRecord>();
-  private readonly ordered: ComponentRecord[] = [];
-
-  async add(
-    kind: ShareDocumentKind,
-    rawOwnBytes: Uint8Array,
-    refs: ComponentRef[]
-  ): Promise<string> {
-    const sortedRefs = sortComponentRefs(refs);
-    const sha256 = await computeComponentSha256(kind, rawOwnBytes, sortedRefs);
-    if (!this.records.has(sha256)) {
-      const compressed = await deflateBytes(rawOwnBytes);
-      const rec: ComponentRecord = {
-        sha256,
-        kind,
-        ownBytesB64: toBase64Url(compressed),
-        rawSize: rawOwnBytes.byteLength,
-        refs: sortedRefs,
-      };
-      this.records.set(sha256, rec);
-      this.ordered.push(rec);
-    }
-    return sha256;
-  }
-
-  finish(rootSha256: string, name: string): ComponentBundle {
-    return { version: 1, rootSha256, name, components: [...this.ordered] };
-  }
-}
-
-async function addPatchLeaf(c: BundleCollector, patch: Patch): Promise<string> {
-  const doc = { voltaflora: 1, kind: "patch", name: "_", patch: canonicalizePurePatch(patch) };
-  return c.add("patch", encodeShareBytes(doc), []);
-}
-
-async function addFxLeaf(c: BundleCollector, fx: Patch): Promise<string> {
-  const doc = { voltaflora: 1, kind: "fx", name: "_", fx: canonicalizePureFx(fx) };
-  return c.add("fx", encodeShareBytes(doc), []);
-}
-
-async function addNotesLeaf(
-  c: BundleCollector,
-  bars: number,
-  meter: number[],
-  notes: Record<string, unknown>
-): Promise<string> {
-  const doc = {
-    voltaflora: 1,
-    kind: "notes",
-    name: "_",
-    bars,
-    meter,
-    notes: canonicalizeNotesPiece(notes),
-  };
-  return c.add("notes", encodeShareBytes(doc), []);
-}
-
-async function addDrumsLeaf(
-  c: BundleCollector,
-  bars: number,
-  meter: number[],
-  drums: Record<string, unknown>
-): Promise<string> {
-  const doc = {
-    voltaflora: 1,
-    kind: "drums",
-    name: "_",
-    bars,
-    meter,
-    drums: canonicalizeDrumsPiece(drums),
-  };
-  return c.add("drums", encodeShareBytes(doc), []);
-}
-
-async function addSketchComposite(
-  c: BundleCollector,
-  sketch: Record<string, unknown>
-): Promise<string> {
-  const bars = sketch.bars as number;
-  const meter = sketch.meter as [number, number];
-  const mainNotes = sketch.notes as Record<string, unknown>;
-  const extraTracks = (sketch.tracks as Array<Record<string, unknown>> | undefined) ?? [];
-  const allTracks = [mainNotes, ...extraTracks];
-  const refs: ComponentRef[] = [];
-  const trackNames: string[] = [];
-  for (let idx = 0; idx < allTracks.length; idx++) {
-    const tr = allTracks[idx];
-    trackNames.push(typeof tr.notesName === "string" ? tr.notesName : "");
-    const sha = await addNotesLeaf(c, bars, meter, tr);
-    refs.push({ role: "notes_track", slot: idx, childSha256: sha });
-  }
-  const drumsPiece = sketch.drums as Record<string, unknown>;
-  const drumsSha = await addDrumsLeaf(c, bars, meter, drumsPiece);
-  refs.push({ role: "drums_track", slot: 0, childSha256: drumsSha });
-  const raw = encodeSketchComposite({
-    bars,
-    meter,
-    bpm: sketch.bpm as number,
-    trackNames,
-    drumsName: typeof drumsPiece.drumsName === "string" ? drumsPiece.drumsName : undefined,
-    swing: sketch.swing as { feel: string; amount: number } | undefined,
-    loop: sketch.loop as [number, number] | undefined,
-    scratch: sortNoteArray((sketch.scratch as Note[] | undefined) ?? []),
-    loops: sketch.loops as Array<{ notes: Note[]; lanes: import("../engine/model").Lane[] }>,
-  });
-  return c.add("sketch", raw, refs);
-}
-
-async function addKitComposite(c: BundleCollector, kit: Record<string, unknown>): Promise<string> {
-  const rawPads = kit.pads as Array<{
-    patch: Patch;
-    level: number;
-    pan: number;
-    gate: number;
-    choke: number;
-  }>;
-  const refs: ComponentRef[] = [];
-  const pads: KitPadHeader[] = [];
-  for (let idx = 0; idx < rawPads.length; idx++) {
-    const pad = rawPads[idx];
-    const storage = classifyPadPatch(pad.patch);
-    if (storage.mode === 2) {
-      const sha = await addPatchLeaf(c, pad.patch);
-      refs.push({ role: "kit_pad", slot: idx, childSha256: sha });
-    }
-    pads.push({
-      name: pad.patch.name || "Pad " + (idx + 1),
-      level: pad.level,
-      pan: pad.pan,
-      gate: pad.gate,
-      choke: pad.choke,
-      storage,
+  const canonicalText = documentToAgentText({ ...doc, kind }, "Component");
+  const sha256 = await sha256HexFromText(canonicalText);
+  if (!ctx.bySha.has(sha256)) {
+    const rawSize = new TextEncoder().encode(canonicalText).byteLength;
+    const gz = await gzipText(canonicalText);
+    ctx.bySha.set(sha256, {
+      sha256,
+      kind,
+      ownBytesB64: toBase64Url(gz),
+      rawSize,
+      refs: sortComponentRefs(refs),
     });
   }
-  const busPatch = kit.bus as Patch | undefined;
-  const hasBusFx = hasEffectModules(busPatch);
-  if (hasBusFx) {
-    const busSha = await addFxLeaf(c, extractKitBusEffect(kit));
-    refs.push({ role: "kit_bus", slot: 0, childSha256: busSha });
-  }
-  const raw = encodeKitComposite({
-    hasBusFx,
-    busName: busPatch?.name || "Kit bus",
-    pads,
-  });
-  return c.add("kit", raw, refs);
+  return sha256;
 }
 
-async function addProjectInstruments(
-  c: BundleCollector,
+function isMultiModuleSynthPad(pad: Record<string, unknown>): boolean {
+  const patch = pad.patch as Patch | undefined;
+  if (!patch || !Array.isArray(patch.nodes)) return false;
+  const userNodes = patch.nodes.filter((n) => n.t !== "out" && n.t !== "instout");
+  return userNodes.length > 1 || (userNodes.length === 1 && userNodes[0].t !== "sampler");
+}
+
+async function decomposeKitChildren(
+  ctx: DecomposeContext,
+  kit: Record<string, unknown>
+): Promise<ComponentRef[]> {
+  const refs: ComponentRef[] = [];
+  const pads = Array.isArray(kit.pads) ? (kit.pads as Array<Record<string, unknown>>) : [];
+  for (let slot = 0; slot < pads.length; slot++) {
+    const pad = pads[slot];
+    if (!isMultiModuleSynthPad(pad)) continue;
+    const patch = pad.patch as Patch;
+    const sha = await addComponentFromDoc(ctx, "patch", {
+      kind: "patch",
+      version: 1,
+      name: patch.name || `Pad ${slot + 1}`,
+      patch: normalizePureInstrument(patch),
+    });
+    refs.push({ role: "kit_pad", slot, childSha256: sha });
+  }
+  const bus = kit.bus as Patch | undefined;
+  if (bus && hasEffectModules(bus)) {
+    const fx = extractKitBusEffect(kit, bus.name || "Kit Bus");
+    const sha = await addComponentFromDoc(ctx, "fx", {
+      kind: "fx",
+      version: 1,
+      name: fx.name || "Kit Bus",
+      fx: normalizeEffectRack(fx),
+    });
+    refs.push({ role: "kit_bus", slot: 0, childSha256: sha });
+  }
+  return refs;
+}
+
+async function decomposeSketchNoteSlot(
+  ctx: DecomposeContext,
+  sketch: Record<string, unknown>,
+  row: unknown[],
+  track: Record<string, unknown> | undefined,
+  slot: number
+): Promise<ComponentRef | null> {
+  if (row.length === 0 && !track) return null;
+  const notesPayload: Record<string, unknown> = {
+    bars: sketch.bars,
+    meter: sketch.meter,
+    notes: [row],
+  };
+  if (track) notesPayload.patterns = track.patterns;
+  const sha = await addComponentFromDoc(ctx, "notes", {
+    kind: "notes",
+    name: `Track ${slot + 1}`,
+    notes: notesPayload,
+  });
+  return { role: "notes_track", slot, childSha256: sha };
+}
+
+async function decomposeSketchChildren(
+  ctx: DecomposeContext,
+  sketch: Record<string, unknown>
+): Promise<ComponentRef[]> {
+  const refs: ComponentRef[] = [];
+  const notesRows = Array.isArray(sketch.notes) ? sketch.notes : [];
+  const tracks = Array.isArray(sketch.tracks) ? sketch.tracks : [];
+  const count = Math.max(1, tracks.length, notesRows.length);
+  for (let slot = 0; slot < count; slot++) {
+    const row = Array.isArray(notesRows[slot]) ? notesRows[slot] : [];
+    const ref = await decomposeSketchNoteSlot(
+      ctx,
+      sketch,
+      row,
+      tracks[slot] as Record<string, unknown> | undefined,
+      slot
+    );
+    if (ref) refs.push(ref);
+  }
+  if (Array.isArray(sketch.drums) && sketch.drums.length > 0) {
+    const drumsPayload: Record<string, unknown> = {
+      bars: sketch.bars,
+      meter: sketch.meter,
+      drums: sketch.drums,
+    };
+    if (sketch.drumPatterns) drumsPayload.drumPatterns = sketch.drumPatterns;
+    const sha = await addComponentFromDoc(ctx, "drums", {
+      kind: "drums",
+      name: "Drums",
+      drums: drumsPayload,
+    });
+    refs.push({ role: "drums_track", slot: 0, childSha256: sha });
+  }
+  return refs;
+}
+
+async function decomposeProjectPatches(
+  ctx: DecomposeContext,
   doc: Record<string, unknown>,
   refs: ComponentRef[]
 ): Promise<void> {
-  const mainPatch = doc.patch as Patch;
-  const extra =
-    (doc.instruments as Array<{ patch: Patch; bank?: string; alternate?: Patch }>) ?? [];
-  const mainSha = await addPatchLeaf(c, mainPatch);
-  refs.push({ role: "inst_a", slot: 0, childSha256: mainSha });
-  if (doc.alternate) {
-    const alt0Sha = await addPatchLeaf(c, doc.alternate as Patch);
-    refs.push({ role: "inst_b", slot: 0, childSha256: alt0Sha });
+  const mainPatch = doc.patch as Patch | undefined;
+  if (mainPatch) {
+    const sha = await addComponentFromDoc(ctx, "patch", {
+      kind: "patch",
+      name: mainPatch.name || "Instrument 1",
+      patch: normalizePureInstrument(mainPatch),
+    });
+    refs.push({ role: "inst_a", slot: 0, childSha256: sha });
   }
-  for (let i = 0; i < extra.length; i++) {
-    const slot = i + 1;
-    const shaA = await addPatchLeaf(c, extra[i].patch);
-    refs.push({ role: "inst_a", slot, childSha256: shaA });
-    if (extra[i].alternate) {
-      const shaB = await addPatchLeaf(c, extra[i].alternate!);
-      refs.push({ role: "inst_b", slot, childSha256: shaB });
-    }
+  if (doc.alternate) {
+    const alt = doc.alternate as Patch;
+    const sha = await addComponentFromDoc(ctx, "patch", {
+      kind: "patch",
+      name: alt.name || "Instrument 1 B",
+      patch: normalizePureInstrument(alt),
+    });
+    refs.push({ role: "inst_b", slot: 0, childSha256: sha });
+  }
+  const layers = Array.isArray(doc.layers) ? (doc.layers as Array<Record<string, unknown>>) : [];
+  for (let i = 0; i < layers.length; i++) {
+    const layer = layers[i];
+    const sha = await addComponentFromDoc(ctx, "patch", {
+      kind: "patch",
+      name: String(layer.name || `Instrument ${i + 2}`),
+      patch: normalizePureInstrument(layer as unknown as Patch),
+    });
+    refs.push({ role: "inst_a", slot: i + 1, childSha256: sha });
   }
 }
 
-async function addProjectComposite(
-  c: BundleCollector,
-  doc: Record<string, unknown>
-): Promise<string> {
-  const mainPatch = doc.patch as Patch;
-  const refs: ComponentRef[] = [];
-  await addProjectInstruments(c, doc, refs);
-
-  const activeBuses = mainPatch.nodes.some((n) => n.t === "summer")
-    ? (sends(mainPatch) as SendBus[])
-    : [];
-  const sendHasFx: Record<SendBus, boolean> = { A: false, B: false, C: false };
-  for (const bus of activeBuses) {
-    if (!normalSend(mainPatch, bus)) continue;
-    const fx = extractSendEffect(mainPatch, bus);
-    if (hasEffectModules(fx)) {
-      sendHasFx[bus] = true;
-      const fxSha = await addFxLeaf(c, fx);
-      refs.push({ role: "send_fx", slot: SEND_BUSES.indexOf(bus), childSha256: fxSha });
-    }
+async function decomposeProjectSends(
+  ctx: DecomposeContext,
+  mainPatch: Patch | undefined,
+  refs: ComponentRef[]
+): Promise<void> {
+  if (!mainPatch) return;
+  for (let s = 0; s < SEND_BUSES.length; s++) {
+    const bus: SendBus = SEND_BUSES[s];
+    const fx = extractSendEffect(mainPatch as never, bus);
+    if (!fx || !hasEffectModules(fx)) continue;
+    const sha = await addComponentFromDoc(ctx, "fx", {
+      kind: "fx",
+      name: fx.name || `Send ${bus}`,
+      fx: normalizeEffectRack(fx),
+    });
+    refs.push({ role: "send_fx", slot: s, childSha256: sha });
   }
+}
 
+async function decomposeProjectChildren(
+  ctx: DecomposeContext,
+  doc: Record<string, unknown>
+): Promise<ComponentRef[]> {
+  const refs: ComponentRef[] = [];
+  await decomposeProjectPatches(ctx, doc, refs);
+  await decomposeProjectSends(ctx, doc.patch as Patch | undefined, refs);
   if (doc.kit) {
-    const kitSha = await addKitComposite(c, doc.kit as Record<string, unknown>);
+    const kit = doc.kit as Record<string, unknown>;
+    const kitRefs = await decomposeKitChildren(ctx, kit);
+    const kitSha = await addComponentFromDoc(
+      ctx,
+      "kit",
+      { kind: "kit", name: String(kit.kitName || "Kit"), kit },
+      kitRefs
+    );
     refs.push({ role: "kit", slot: 0, childSha256: kitSha });
   }
-  const sketchSha = await addSketchComposite(c, doc.sketch as Record<string, unknown>);
-  refs.push({ role: "sketch", slot: 0, childSha256: sketchSha });
-
-  const mixerHeader = buildProjectMixerHeader(doc, sendHasFx);
-  return c.add("project", encodeProjectComposite(mixerHeader), refs);
-}
-
-const DECOMPOSERS: Record<
-  ShareDocumentKind,
-  (c: BundleCollector, doc: Record<string, unknown>) => Promise<string>
-> = {
-  patch: (c, doc) => addPatchLeaf(c, doc.patch as Patch),
-  fx: (c, doc) => addFxLeaf(c, doc.fx as Patch),
-  notes: (c, doc) =>
-    addNotesLeaf(
-      c,
-      doc.bars as number,
-      doc.meter as number[],
-      doc.notes as Record<string, unknown>
-    ),
-  drums: (c, doc) =>
-    addDrumsLeaf(
-      c,
-      doc.bars as number,
-      doc.meter as number[],
-      doc.drums as Record<string, unknown>
-    ),
-  sketch: (c, doc) => addSketchComposite(c, doc.sketch as Record<string, unknown>),
-  kit: (c, doc) => addKitComposite(c, doc.kit as Record<string, unknown>),
-  project: addProjectComposite,
-};
-
-function assertValidDocHeader(doc: Record<string, unknown>): ShareDocumentKind {
-  const valid =
-    doc.voltaflora === 1 &&
-    typeof doc.kind === "string" &&
-    Object.hasOwn(labels, doc.kind) &&
-    typeof doc.name === "string" &&
-    Boolean(doc.name.trim());
-  if (!valid) throw Error("Invalid Voltaflora document");
-  return doc.kind as ShareDocumentKind;
+  if (doc.sketch && typeof doc.sketch === "object") {
+    const sketchObj = doc.sketch as Record<string, unknown>;
+    const sketchRefs = await decomposeSketchChildren(ctx, sketchObj);
+    const sketchSha = await addComponentFromDoc(
+      ctx,
+      "sketch",
+      { kind: "sketch", name: String(sketchObj.sketchName || "Sequence"), sketch: sketchObj },
+      sketchRefs
+    );
+    refs.push({ role: "sketch", slot: 0, childSha256: sketchSha });
+  }
+  return refs;
 }
 
 export async function decomposeDocument(doc: Record<string, unknown>): Promise<ComponentBundle> {
-  const kind = assertValidDocHeader(doc);
   assertNoEmbeddedPcm(doc);
-  const c = new BundleCollector();
-  const rootSha = await DECOMPOSERS[kind](c, doc);
-  return c.finish(rootSha, (doc.name as string).trim());
+  const kind = String(doc.kind) as DocumentKind;
+  if (!DOCUMENT_KINDS.includes(kind)) throw Error("Unsupported document kind: " + String(doc.kind));
+  const ctx: DecomposeContext = { bySha: new Map() };
+  let refs: ComponentRef[] = [];
+  if (kind === "project") refs = await decomposeProjectChildren(ctx, doc);
+  else if (kind === "kit" && doc.kit) {
+    refs = await decomposeKitChildren(ctx, doc.kit as Record<string, unknown>);
+  } else if (kind === "sketch" && doc.sketch) {
+    refs = await decomposeSketchChildren(ctx, doc.sketch as Record<string, unknown>);
+  }
+
+  const rootSha256 = await addComponentFromDoc(ctx, kind, doc, refs);
+  const name = typeof doc.name === "string" && doc.name.trim() ? doc.name : "Untitled";
+  return {
+    version: 2,
+    rootSha256,
+    name,
+    components: [...ctx.bySha.values()],
+  };
+}
+
+export async function composeDocument(
+  bundle: ComponentBundle,
+  targetSha256: string = bundle.rootSha256,
+  titleOverride?: string
+): Promise<Record<string, unknown>> {
+  const target = bundle.components.find((c) => c.sha256 === targetSha256);
+  if (!target) throw Error("Component missing from bundle: " + targetSha256);
+  const text = await gunzipText(fromBase64Url(target.ownBytesB64));
+  return agentTextToDocument(text, titleOverride ?? bundle.name);
 }

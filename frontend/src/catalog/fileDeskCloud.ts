@@ -1,6 +1,6 @@
 import type { Session } from "../engine/model";
 import { labels, nameOf } from "../documents/documents";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import {
   formatEffectTarget,
   SEND_BUSES,

@@ -1,5 +1,5 @@
 import type { CatalogItemSummary } from "../catalog/types";
-import type { ShareDocumentKind } from "../documents/shareRegistry";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 
 export interface DepartmentSpec {
   value: ShareDocumentKind | "all";

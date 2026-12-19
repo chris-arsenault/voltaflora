@@ -68,8 +68,8 @@ const fileHelp = JSON.stringify({
   gestures: [["Ctrl/⌘ + S", "Open Save"]],
 });
 const shareHelp = JSON.stringify({
-  title: "Share project",
-  body: "Copy a self-contained URL encoding the current project.",
+  title: "Share",
+  body: "Publish to get a Marketplace link or copy/download gzipped agent text.",
 });
 export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
   return (
