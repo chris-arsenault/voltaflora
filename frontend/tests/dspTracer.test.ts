@@ -21,7 +21,7 @@ const TEST_REGISTRY: Record<string, TracedRegistryEntry> = {
         Level: [0, 1, 0.8, "%"],
       },
       description: "Traced test oscillator",
-      prepare: () => () => {},
+      trace: () => {},
     },
     trace(ctx) {
       const { dsp, p, r, sr } = ctx;
@@ -59,7 +59,7 @@ const TEST_REGISTRY: Record<string, TracedRegistryEntry> = {
         Depth: [0, 1, 1, "%"],
       },
       description: "Traced shared LFO",
-      prepare: () => () => {},
+      trace: () => {},
     },
     trace(ctx) {
       const { dsp, p, sr } = ctx;
@@ -77,7 +77,7 @@ const TEST_REGISTRY: Record<string, TracedRegistryEntry> = {
       outputs: { Out: "audio" },
       params: {},
       description: "Equal-power voice sum",
-      prepare: () => () => {},
+      trace: () => {},
     },
     trace(ctx) {
       ctx.setOutput("Out", ctx.reduceVoices(scalar(ctx.r.In), REDUCE_EQUAL_POWER));
@@ -94,7 +94,7 @@ const TEST_REGISTRY: Record<string, TracedRegistryEntry> = {
         Mix: [0, 1, 1, "%"],
       },
       description: "Shared wavefolder supporting live 6 ms bypass",
-      prepare: () => () => {},
+      trace: () => {},
     },
     trace(ctx) {
       const { dsp, p, r } = ctx;
@@ -112,7 +112,7 @@ const TEST_REGISTRY: Record<string, TracedRegistryEntry> = {
       outputs: {},
       params: { Level: [0, 1, 0.8, "%"] },
       description: "Sink output",
-      prepare: () => () => {},
+      trace: () => {},
     },
     trace(ctx) {
       const { dsp, p, r } = ctx;

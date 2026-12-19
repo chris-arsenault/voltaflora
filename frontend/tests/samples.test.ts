@@ -2,9 +2,10 @@ import ffmpeg from "@ffmpeg-installer/ffmpeg";
 import { test } from "vitest";
 import { execFileSync } from "node:child_process";
 import { banks, asset, installBank } from "../src/samples/sampleBanks";
-import { make, types } from "../src/modules/modules";
+import { make } from "../src/modules/modules";
 import { blankRack, prepare } from "../src/documents/documents";
 import { readDocument, describe } from "../src/documents/recipe";
+import { traceModule } from "./traceModule";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 test("sample-check", async () => {
@@ -31,8 +32,7 @@ test("sample-check", async () => {
     );
     const left = new Float32Array(data.buffer, data.byteOffset, data.length / 4);
     installBank(key, { left, right: left, rate });
-    const n = make("sampler"),
-      d = types.sampler;
+    const n = make("sampler");
     n.sample = { bank: key, name: bank.name, version: 1 };
     const g = blankRack();
     g.nodes.push(n);
@@ -41,30 +41,33 @@ test("sample-check", async () => {
       prepare(blankRack(), saved).g.nodes.find((x: any) => x.t === "sampler").sample,
       n.sample
     );
-    const p = Object.fromEntries(Object.entries<any>(d.params).map(([k, v]) => [k, v[2]]));
-    const cells = (table: any) =>
-      Object.fromEntries<any>(Object.keys(table).map((k) => [k, { v: 0 }]));
-    const r = cells(d.inputs),
-      o = cells(d.outputs),
-      s: Record<string, any> = {};
-    const play = d.prepare({ n, p, r, o, s, sr: 48000, host: {} });
-    r.Trigger.contract = { domain: "trigger" };
-    r.Rate.v = 1;
-    r.Gate.v = 1;
-    r.Select.contract = { domain: "integer" };
+    const zonePlay = traceModule("sampler", {
+      node: n,
+      sr: 48000,
+      inputs: {
+        Pitch: true,
+        Velocity: true,
+        Rate: true,
+        Gate: true,
+        Trigger: "trigger",
+        Select: "integer",
+      },
+    });
+    zonePlay.setInput("Rate", 1);
+    zonePlay.setInput("Gate", 1);
     for (const [i, z] of bank.zones.entries()) {
       const buf = asset(key, i)!;
       assert(Math.abs(buf.left.length - z.duration * rate) < 2, key);
-      r.Pitch.v = z.root;
-      r.Velocity.v = 0.85;
-      r.Select.v = i;
-      r.Trigger.v = 0;
-      play();
-      r.Trigger.v = 1;
+      zonePlay.setInput("Pitch", z.root);
+      zonePlay.setInput("Velocity", 0.85);
+      zonePlay.setInput("Select", i);
+      zonePlay.setInput("Trigger", 0);
+      zonePlay.step();
+      zonePlay.setInput("Trigger", 1);
       let sum = 0;
       for (let j = 0; j < 9000; j++) {
-        play();
-        const x = o.Mono.v;
+        zonePlay.step();
+        const x = zonePlay.out("Mono");
         assert(Number.isFinite(x), key);
         peak = Math.max(peak, Math.abs(x));
         sum += x * x;
@@ -72,24 +75,30 @@ test("sample-check", async () => {
       assert(sum > 0.00001, key + " silent " + i);
       total++;
     }
+    zonePlay.destroy();
     if (bank.group === "Keys") {
-      delete r.Select.contract;
-      p.Blend = 1;
-      p.Crossfade = 12;
-      p.Mode = 2;
+      const keysPlay = traceModule("sampler", {
+        node: n,
+        sr: 48000,
+        params: { Blend: 1, Crossfade: 12, Mode: 2 },
+        inputs: { Pitch: true, Velocity: true, Rate: true, Gate: true, Trigger: "trigger" },
+      });
+      keysPlay.setInput("Rate", 1);
+      keysPlay.setInput("Gate", 1);
       for (let key = 21; key <= 108; key += 3)
         for (const vel of [0.2, 0.68, 1]) {
-          r.Pitch.v = key;
-          r.Velocity.v = vel;
-          r.Trigger.v = 0;
-          play();
-          r.Trigger.v = 1;
-          play();
-          const z = bank.zones[s.zone];
+          keysPlay.setInput("Pitch", key);
+          keysPlay.setInput("Velocity", vel);
+          keysPlay.setInput("Trigger", 0);
+          keysPlay.step();
+          keysPlay.setInput("Trigger", 1);
+          keysPlay.step();
+          const z = bank.zones[Number(keysPlay.state.zone)];
           assert(z.lo <= key && key <= z.hi);
           assert.equal(z.layer, Math.round(vel * (bank.layers - 1)));
-          assert(Number.isFinite(o.Stereo.l));
+          assert(Number.isFinite(keysPlay.outL("Stereo")));
         }
+      keysPlay.destroy();
     }
   }
   console.log("Passed", total, "recorded zones in", Object.keys(banks).length, "banks. Peak", peak);

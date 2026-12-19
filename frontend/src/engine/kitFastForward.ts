@@ -1,5 +1,5 @@
 import type { ManagedPart } from "./dsp/partStep";
-import { num } from "./dsp/standalonePackets";
+import { num } from "./dsp/packets";
 import type { KitRowSlot } from "./kitSchedule";
 import { publishHit } from "./laneSignals";
 import type { Signal } from "./model";

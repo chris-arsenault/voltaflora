@@ -176,7 +176,6 @@ export const busTypes = {
       }
       return { ...d, inputs, outputs, params };
     },
-    prepare: (_ctx?: any) => () => {},
     trace: traceStrips,
   },
   summer: {
@@ -201,7 +200,6 @@ export const busTypes = {
       }
       return { ...d, inputs, params };
     },
-    prepare: (_ctx?: any) => () => {},
     trace: traceSummer,
   },
   sendin: {
@@ -215,7 +213,6 @@ export const busTypes = {
       const inputs = Object.fromEntries(activeSources(n).map((k) => [k, audio]));
       return { ...d, inputs };
     },
-    prepare: (_ctx?: any) => () => {},
     trace: traceSendIn,
   },
   instout: {
@@ -226,7 +223,6 @@ export const busTypes = {
     params: {},
     terminal: true,
     description: "Route an instrument rack to its mixer channel.",
-    prepare: (_ctx?: any) => () => {},
     trace(ctx: ModuleTraceContext) {
       const pair = ctx.foldPolyInput("In");
       registerStereoMeter(ctx, "inMain", pair.l, pair.r);
@@ -240,7 +236,6 @@ export const busTypes = {
     outputs: { Out: "stereo" },
     params: {},
     description: "Return the processed sound to the mixer.",
-    prepare: (_ctx?: any) => () => {},
     trace(ctx: ModuleTraceContext) {
       const c = ctx.foldPolyInput("In");
       ctx.setStereoOutput("Out", c.l, c.r);
@@ -254,7 +249,6 @@ export const busTypes = {
     outputs: { Pair: "stereo", Mono: "audio" },
     params: {},
     description: "Stereo output of the modular drum kit.",
-    prepare: (_ctx?: any) => () => {},
     trace(ctx: ModuleTraceContext) {
       const l = ctx.extShared("host.kitL");
       const r = ctx.extShared("host.kitR");
@@ -275,7 +269,6 @@ export const busTypes = {
       Tone: [150, 18000, 7200, "Hz", 0, "log"],
     },
     description: "Wet stereo echoes with cross-feedback and a low-pass filter.",
-    prepare: (_ctx?: any) => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r, sr } = ctx;
       const ringL = allocDelayRing(ctx, "echoL", 1.0);

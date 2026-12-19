@@ -1,31 +1,13 @@
-#![cfg_attr(target_arch = "wasm32", no_std)]
-
 extern crate alloc;
 
-#[cfg(target_arch = "wasm32")]
-mod alloc_wasm;
-pub mod block_vm;
-pub mod fast_rec;
 pub mod math;
 pub mod opcodes;
-pub mod opt;
-pub mod opt_peel;
 pub mod simd;
 pub mod solvers;
 pub mod vm;
 
 use alloc::boxed::Box;
 use vm::KernelInstance;
-
-#[cfg(target_arch = "wasm32")]
-#[global_allocator]
-static ALLOCATOR: alloc_wasm::WasmFreeListAlloc = alloc_wasm::WasmFreeListAlloc::new();
-
-#[cfg(target_arch = "wasm32")]
-#[panic_handler]
-fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
-    core::arch::wasm32::unreachable()
-}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kernel_create(sample_rate: f64) -> *mut KernelInstance {
@@ -192,31 +174,6 @@ pub unsafe extern "C" fn kernel_commit_watch_targets(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kernel_watch_stream_ptr(ptr: *mut KernelInstance) -> *const f64 {
     unsafe { ptr.as_ref() }.map_or(core::ptr::null(), |i| i.watch_stream.as_ptr())
-}
-
-/// # Safety
-/// `ptr` must be a valid `KernelInstance` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kernel_prepare_end_sync(ptr: *mut KernelInstance, pair_count: usize) {
-    if let Some(inst) = unsafe { ptr.as_mut() } {
-        inst.prepare_end_sync(pair_count);
-    }
-}
-
-/// # Safety
-/// `ptr` must be a valid `KernelInstance` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kernel_end_sync_ptr(ptr: *mut KernelInstance) -> *mut u32 {
-    unsafe { ptr.as_mut() }.map_or(core::ptr::null_mut(), |i| i.end_sync_words.as_mut_ptr())
-}
-
-/// # Safety
-/// `ptr` must be a valid `KernelInstance` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn kernel_commit_end_sync(ptr: *mut KernelInstance, pair_count: usize) {
-    if let Some(inst) = unsafe { ptr.as_mut() } {
-        inst.commit_end_sync(pair_count);
-    }
 }
 
 /// # Safety
@@ -505,7 +462,6 @@ mod tests {
     #[test]
     fn zero_domain_catalog_identifiers_in_rust_kernel() {
         let sources: &[(&str, &str)] = &[
-            ("alloc_wasm.rs", include_str!("alloc_wasm.rs")),
             ("math.rs", include_str!("math.rs")),
             ("opcodes.rs", include_str!("opcodes.rs")),
             ("simd.rs", include_str!("simd.rs")),
@@ -517,10 +473,6 @@ mod tests {
             ("solvers/convolver.rs", include_str!("solvers/convolver.rs")),
             ("solvers/sampler.rs", include_str!("solvers/sampler.rs")),
             ("solvers/routing.rs", include_str!("solvers/routing.rs")),
-            ("opt.rs", include_str!("opt.rs")),
-            ("opt_peel.rs", include_str!("opt_peel.rs")),
-            ("fast_rec.rs", include_str!("fast_rec.rs")),
-            ("block_vm.rs", include_str!("block_vm.rs")),
         ];
         // Prohibited Voltaflora module catalog IDs: Rust must remain a closed, domain-agnostic DSP hyperkernel.
         let banned_catalog_ids = [
@@ -585,7 +537,6 @@ mod tests {
                 circuit_f: -1.0,
                 warmth_f: 0.0,
             },
-            true,
         );
         assert!(lp_clean.is_finite() && hi_clean.is_finite() && bp_clean.is_finite());
         assert!(lp_clean > 0.0);
@@ -603,7 +554,6 @@ mod tests {
                     circuit_f: c as f64,
                     warmth_f: 0.4,
                 },
-                true,
             );
             assert!(out.is_finite());
         }
@@ -748,96 +698,5 @@ mod tests {
             },
         );
         assert!((mean_held - 20.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn unified_segment_flag_survives_second_merge_after_tick16_hoist() {
-        let mut inst = KernelInstance::new(48_000.0);
-        let consts = vec![0.0_f64, 1.0, 0.25];
-        let words = vec![
-            PROGRAM_MAGIC,
-            1, // num_params
-            0, // num_mods
-            2, // num_v4
-            4, // num_s1
-            3, // active_lanes (1 SIMD group, 3 voices)
-            3, // out_l_reg = S1[3]
-            3, // out_r_reg = S1[3]
-            2, // 2 state slots (6 words each: key_lo, key_hi, is_poly, stride, init_off, init_len)
-            0x0000_0001,
-            0x0000_1111,
-            0,
-            1,
-            0,
-            0,
-            0x0000_0001,
-            0x0000_2222,
-            0,
-            1,
-            0,
-            0,
-            // param 0 (5 words: flags, min_idx, max_idx, base_idx, out_reg=S1[0])
-            TAPER_LINEAR,
-            0,
-            1,
-            2,
-            0,
-            // mod_routes group_count = 0
-            0,
-            // 4 segments: shared-sample, shared-tick16, shared-sample, poly-sample
-            4,
-            SEG_SHARED_SAMPLE,
-            0,
-            0,
-            2,
-            OP_STATE_READ_S1,
-            0,
-            0,
-            1,
-            OP_STATE_WRITE_S1,
-            0,
-            0,
-            1,
-            SEG_SHARED_TICK16,
-            0,
-            0,
-            1,
-            OP_STATE_WRITE_S1,
-            1,
-            0,
-            0,
-            SEG_SHARED_SAMPLE,
-            0,
-            0,
-            1,
-            S1_BINARY_BASE + BINARY_ADD,
-            0,
-            1,
-            2,
-            SEG_POLY_SAMPLE,
-            0,
-            0,
-            2,
-            OP_SPLAT_S1_TO_V4,
-            2,
-            0,
-            OP_REDUCE_V4_TO_S1,
-            0,
-            REDUCE_SUM,
-            3,
-        ];
-        assert!(inst.load_program(&words, &consts));
-        assert!(
-            inst.segments
-                .iter()
-                .any(|s| !s.tick16 && s.domain == crate::vm::SegDomain::Unified),
-            "expected post-hoist merged sample segment to retain SegDomain::Unified"
-        );
-        inst.render(64);
-        assert!(
-            (inst.out_l_f64[0] - 0.75).abs() < 1e-12,
-            "expected 3 * 0.25 = 0.75, got {}",
-            inst.out_l_f64[0]
-        );
     }
 }

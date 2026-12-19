@@ -201,7 +201,6 @@ export const instruments = {
     },
     description:
       "Two oscillators. A bipolar modulator drives the carrier frequency through zero. Blend the folded and clean carrier.",
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r, sr, n } = ctx;
       const drift = traceAnalogDrift(ctx, "cmpAna", false);
@@ -260,7 +259,6 @@ export const instruments = {
     params: { A: amount(0.3), B: amount(0.55), C: amount(0.4), D: amount(0.27) },
     description:
       "Four named controls. Drag each output to any number of parameters or use it to scale a modulation route.",
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       ctx.setOutput("A", ctx.p.A);
       ctx.setOutput("B", ctx.p.B);
@@ -276,7 +274,6 @@ export const instruments = {
     params: { Time: [0.04, 8, 1.25, "s", 0, "log"], Depth: amount(1) },
     description:
       "Multistage envelope. Draw breakpoints and curvature, hold or cycle a segment while gated, then play its release.",
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r, sr, n } = ctx;
       const pts: number[][] =
@@ -367,7 +364,6 @@ export const instruments = {
     },
     description:
       "32 locally coupled oscillators. Voices accepts a Voice Exciter bank starting at East. Draw links, disturb individual phases and listen to a neighborhood. Order measures phase coherence.",
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r, n, poly, activeLanes, unison } = ctx;
       const cfgArr = buildMyceliumConfig(n);

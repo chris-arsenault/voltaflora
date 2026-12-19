@@ -1,6 +1,5 @@
 import type { Recording } from "../audio/protocol";
-import { registerRecordingSlab } from "../audio/slabRegistry";
-import { registerSampleLockSlabResolver } from "../engine/dsp/standaloneSync";
+import { registerRecordingSlab, registerSampleLockSlabResolver } from "../audio/slabRegistry";
 import { asset, mapping } from "../samples/sampleBanks";
 
 export const sounds = ["Kick", "Snare", "Closed hat", "Open hat", "Tom", "Clap", "Rim", "Silent"];

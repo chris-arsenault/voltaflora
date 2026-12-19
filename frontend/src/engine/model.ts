@@ -82,7 +82,6 @@ export interface ModuleDefinition {
   inputs: Record<string, string[]>;
   outputs: Record<string, string>;
   params: Record<string, Parameter>;
-  prepare: (context: KernelContext) => () => void;
-  trace?: import("./dsp/types").TracedModuleFn;
+  trace: import("./dsp/types").TracedModuleFn;
   [field: string]: any;
 }

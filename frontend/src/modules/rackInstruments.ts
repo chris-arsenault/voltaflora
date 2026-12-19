@@ -296,7 +296,6 @@ export const rackInstruments = {
     params: { Rise: ms(35), Fall: ms(375), Bend: [-1, 1, 0, ""], Cycle: [0, 1, 0, "switch", 1] },
     description:
       "Trigger a rise and fall, enable Cycle for an LFO, or slew In while idle. EOR and EOC pulse at the peak and end.",
-    prepare: () => () => {},
     trace: traceSlope,
     render: contour,
   },
@@ -314,7 +313,6 @@ export const rackInstruments = {
     },
     description:
       "Loop a seeded bit pattern. Change sets the chance of flipping each returned bit. Zero locks it. External Clock overrides Rate. Feed CV into a quantizer.",
-    prepare: () => () => {},
     trace: traceTuring,
     render: blocks,
   },
@@ -326,7 +324,6 @@ export const rackInstruments = {
     params: { Chance: unit(0.5), Toggle: [0, 1, 0, "switch", 1], Seed: seed },
     description:
       "Route each incoming gate to A or B. Chance plus CV sets the probability of A. Toggle mode uses that probability to switch sides.",
-    prepare: () => () => {},
     trace: traceBernoulli,
     render: toss,
   },
@@ -346,7 +343,6 @@ export const rackInstruments = {
     },
     description:
       "Drive four tuned modes with audio or a Strike pulse. Shape stretches harmonics toward bell-like ratios. Ring sets decay to −60 dB.",
-    prepare: () => () => {},
     trace: traceResonator,
     render: modes,
   },

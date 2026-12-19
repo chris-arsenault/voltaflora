@@ -277,7 +277,6 @@ export function makeStereoFx(opts: {
     params: opts.params,
     tailGap: opts.tailGap ?? 0.04,
     ...(opts.render ? { render: opts.render } : {}),
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r } = ctx;
       const dry = portStereo(ctx, r.In);

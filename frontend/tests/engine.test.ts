@@ -3,7 +3,8 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { make, ports, types, validate, order } from "../src/modules/modules";
 import { factory, pollen, preset } from "./fixtures/presets";
-import { Engine, laneValue } from "../src/engine/engine";
+import { Ensemble } from "../src/engine/ensemble";
+import { laneValue } from "../src/sequencing/automation";
 import { response, register } from "../src/engine/bindings";
 import { Performance } from "../src/engine/expression";
 import {
@@ -31,7 +32,7 @@ test("validate and render patches, expression sources, clock, drums and scratchp
     ],
   });
   assert.equal(laneValue(g.lanes[0][0], 0.36), 0.58);
-  let engine = new Engine(48000);
+  let engine = new Ensemble(48000);
   engine.running = true;
   function render() {
     const l = new Float32Array(48000),
@@ -55,7 +56,9 @@ test("validate and render patches, expression sources, clock, drums and scratchp
   g.lanes[0][0].on = true;
   engine.set(JSON.parse(JSON.stringify(g)));
   render();
-  for (const k in types) if (!g.nodes.some((n: ModuleNode) => n.t === k)) g.nodes.push(make(k));
+  for (const k in types)
+    if (k !== "instout" && k !== "summer" && !g.nodes.some((n: ModuleNode) => n.t === k))
+      g.nodes.push(make(k));
   g.wires.push(["filter.High", "osc.FM"]);
   assert.equal(order(g).length, g.nodes.length);
   engine.set(g);
@@ -96,7 +99,7 @@ test("validate and render patches, expression sources, clock, drums and scratchp
   assert.equal(response(36, "pitch", { center: 48, span: 24, curve: 1 }), -0.5);
   assert.equal(response(0.5, "velocity", { low: 0.25, high: 0.75, curve: 2 }), 0.25);
   assert.throws(() =>
-    register({ bad: { inputs: { A: ["bogus"] }, outputs: {}, params: {}, prepare() {} } })
+    register({ bad: { inputs: { A: ["bogus"] }, outputs: {}, params: {}, trace() {} } })
   );
   assert.throws(() => validate({ ...patch, generator: { pitch: "eu.Pulse" } }));
   assert.throws(() => validate({ ...patch, wires: [["note.Velocity", "terrain.Pitch"]] }));
@@ -112,22 +115,23 @@ test("validate and render patches, expression sources, clock, drums and scratchp
     for (const dest in ports(patch, "params"))
       validate({ ...patch, mods: [{ src: "note." + src, dest, depth: -0.4, curve: 0.5 }] });
   }
-  engine = new Engine(48000);
+  engine = new Ensemble(48000);
   engine.set(patch);
   engine.running = true;
   const a = new Float32Array(128);
   engine.render(a, a);
-  assert.equal(engine.effective["terrain.Relief"], patch.nodes[4].p.Relief + 0.48 * 0.45 ** 2);
-  assert.equal(engine.states.env.c, 1);
+  const v0 = engine.parts[0].stacks[0];
+  assert.equal(v0.effective["terrain.Relief"], patch.nodes[4].p.Relief + 0.48 * 0.45 ** 2);
+  assert.equal(v0.states.env.c, 1);
   engine.setKnob("out", "Level", 0.23);
-  assert.equal(engine.effective["out.Level"], 0.23);
-  const before = engine.effective["terrain.Radius"];
+  assert.equal(v0.effective["out.Level"], 0.23);
+  const before = v0.effective["terrain.Radius"];
   engine.mode = 1;
   engine.render(a, a);
-  assert.ok(engine.effective["terrain.Radius"] < before);
+  assert.ok(v0.effective["terrain.Radius"] < before);
   engine.mode = 0;
   render();
-  const clone = new Engine(44100);
+  const clone = new Ensemble(44100);
   clone.set(patch);
   clone.running = true;
   const buffer = new Float32Array(128);
@@ -202,7 +206,7 @@ test("validate and render patches, expression sources, clock, drums and scratchp
     drums: [0, 0, 0] as unknown as DrumRow[],
   });
   drums.drums[0] = { hits: [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80], sound: 7, division: "1/8T" };
-  const seq = new Engine(48000);
+  const seq = new Ensemble(48000);
   seq.set(drums);
   seq.running = true;
   let edges = [],
@@ -211,7 +215,7 @@ test("validate and render patches, expression sources, clock, drums and scratchp
   for (let i = 0; i < 84005; i++) {
     seq.render(one, one);
     assert.equal(one[0], 0);
-    const v = seq.signals["clip.Kick"].v;
+    const v = seq.parts[0].stacks[0].signals["clip.Kick"].v;
     if (v && !prior) edges.push(i);
     prior = v;
   }

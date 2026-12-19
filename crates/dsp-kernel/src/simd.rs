@@ -19,9 +19,6 @@ mod imp {
     #[repr(C, align(16))]
     pub struct U64x4(pub v128, pub v128);
 
-    const MAGIC_F64_TO_I64: f64 = 6_755_399_441_055_744.0; // 1.5 * 2^52
-    const MAGIC_BITS: u64 = 0x4338_0000_0000_0000;
-
     impl F64x4 {
         #[inline(always)]
         pub fn splat(v: f64) -> Self {
@@ -180,26 +177,8 @@ mod imp {
         }
 
         #[inline(always)]
-        pub fn to_bits(self) -> U64x4 {
-            U64x4(self.0, self.1)
-        }
-
-        #[inline(always)]
         pub fn from_bits(bits: U64x4) -> Self {
             Self(bits.0, bits.1)
-        }
-
-        /// Converts integer-valued `f64` lanes in `[-2^51, 2^51 - 1]` to signed `i64` bit patterns.
-        #[inline(always)]
-        pub fn round_to_i64(self) -> U64x4 {
-            let shifted = self.round() + Self::splat(MAGIC_F64_TO_I64);
-            shifted.to_bits().sub_i64(U64x4::splat(MAGIC_BITS))
-        }
-
-        /// Converts signed `i64` integers in `[-2^51, 2^51 - 1]` to `F64x4`.
-        #[inline(always)]
-        pub fn from_i64_small(ints: U64x4) -> Self {
-            Self::from_bits(ints.add_i64(U64x4::splat(MAGIC_BITS))) - Self::splat(MAGIC_F64_TO_I64)
         }
     }
 
@@ -245,39 +224,9 @@ mod imp {
 
     impl Mask4 {
         #[inline(always)]
-        pub fn and(self, rhs: Self) -> Self {
-            Self(v128_and(self.0, rhs.0), v128_and(self.1, rhs.1))
-        }
-
-        #[inline(always)]
-        pub fn or(self, rhs: Self) -> Self {
-            Self(v128_or(self.0, rhs.0), v128_or(self.1, rhs.1))
-        }
-
-        #[inline(always)]
         pub fn all_true(self) -> bool {
             i64x2_all_true(v128_and(self.0, self.1))
         }
-
-        #[inline(always)]
-        pub fn any_true(self) -> bool {
-            v128_any_true(v128_or(self.0, self.1))
-        }
-    }
-
-    #[inline(always)]
-    pub fn scalar_floor(v: f64) -> f64 {
-        f64x2_extract_lane::<0>(f64x2_floor(f64x2_splat(v)))
-    }
-
-    #[inline(always)]
-    pub fn scalar_round_nearest(v: f64) -> f64 {
-        f64x2_extract_lane::<0>(f64x2_nearest(f64x2_splat(v)))
-    }
-
-    #[inline(always)]
-    pub fn scalar_sqrt(v: f64) -> f64 {
-        f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(v)))
     }
 
     impl U64x4 {
@@ -293,16 +242,6 @@ mod imp {
         }
 
         #[inline(always)]
-        pub fn add_i64(self, rhs: Self) -> Self {
-            Self(i64x2_add(self.0, rhs.0), i64x2_add(self.1, rhs.1))
-        }
-
-        #[inline(always)]
-        pub fn sub_i64(self, rhs: Self) -> Self {
-            Self(i64x2_sub(self.0, rhs.0), i64x2_sub(self.1, rhs.1))
-        }
-
-        #[inline(always)]
         pub fn shl<const N: u32>(self) -> Self {
             Self(u64x2_shl(self.0, N), u64x2_shl(self.1, N))
         }
@@ -310,11 +249,6 @@ mod imp {
         #[inline(always)]
         pub fn shr_u<const N: u32>(self) -> Self {
             Self(u64x2_shr(self.0, N), u64x2_shr(self.1, N))
-        }
-
-        #[inline(always)]
-        pub fn bit_and(self, rhs: Self) -> Self {
-            Self(v128_and(self.0, rhs.0), v128_and(self.1, rhs.1))
         }
 
         #[inline(always)]
@@ -344,53 +278,6 @@ mod imp {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     #[repr(C, align(16))]
     pub struct U64x4(pub [u64; 4]);
-
-    fn libm_free_floor(v: f64) -> f64 {
-        if v.is_nan() || v.is_infinite() || v.abs() >= 4_503_599_627_370_496.0 {
-            return v;
-        }
-        let t = (v as i64) as f64;
-        if t > v { t - 1.0 } else { t }
-    }
-
-    fn round_ties_even(v: f64) -> f64 {
-        let floor = libm_free_floor(v);
-        let diff = v - floor;
-        if diff < 0.5 {
-            floor
-        } else if diff > 0.5 {
-            floor + 1.0
-        } else {
-            let i = floor as i64;
-            if (i & 1) == 0 { floor } else { floor + 1.0 }
-        }
-    }
-
-    fn libm_free_sqrt(v: f64) -> f64 {
-        if v <= 0.0 {
-            return if v == 0.0 { 0.0 } else { f64::NAN };
-        }
-        let mut y = f64::from_bits((v.to_bits() >> 1) + 0x1ff8_0000_0000_0000);
-        for _ in 0..6 {
-            y = 0.5 * (y + v / y);
-        }
-        y
-    }
-
-    #[inline(always)]
-    pub fn scalar_floor(v: f64) -> f64 {
-        libm_free_floor(v)
-    }
-
-    #[inline(always)]
-    pub fn scalar_round_nearest(v: f64) -> f64 {
-        round_ties_even(v)
-    }
-
-    #[inline(always)]
-    pub fn scalar_sqrt(v: f64) -> f64 {
-        libm_free_sqrt(v)
-    }
 
     impl F64x4 {
         #[inline(always)]
@@ -465,17 +352,17 @@ mod imp {
 
         #[inline(always)]
         pub fn sqrt(self) -> Self {
-            Self(self.0.map(libm_free_sqrt))
+            Self(self.0.map(f64::sqrt))
         }
 
         #[inline(always)]
         pub fn floor(self) -> Self {
-            Self(self.0.map(libm_free_floor))
+            Self(self.0.map(f64::floor))
         }
 
         #[inline(always)]
         pub fn round(self) -> Self {
-            Self(self.0.map(round_ties_even))
+            Self(self.0.map(f64::round_ties_even))
         }
 
         #[inline(always)]
@@ -622,23 +509,8 @@ mod imp {
         }
 
         #[inline(always)]
-        pub fn to_bits(self) -> U64x4 {
-            U64x4(self.0.map(f64::to_bits))
-        }
-
-        #[inline(always)]
         pub fn from_bits(bits: U64x4) -> Self {
             Self(bits.0.map(f64::from_bits))
-        }
-
-        #[inline(always)]
-        pub fn round_to_i64(self) -> U64x4 {
-            U64x4(self.round().0.map(|v| (v as i64) as u64))
-        }
-
-        #[inline(always)]
-        pub fn from_i64_small(ints: U64x4) -> Self {
-            Self(ints.0.map(|u| (u as i64) as f64))
         }
     }
 
@@ -704,33 +576,8 @@ mod imp {
 
     impl Mask4 {
         #[inline(always)]
-        pub fn and(self, rhs: Self) -> Self {
-            Self([
-                self.0[0] && rhs.0[0],
-                self.0[1] && rhs.0[1],
-                self.0[2] && rhs.0[2],
-                self.0[3] && rhs.0[3],
-            ])
-        }
-
-        #[inline(always)]
-        pub fn or(self, rhs: Self) -> Self {
-            Self([
-                self.0[0] || rhs.0[0],
-                self.0[1] || rhs.0[1],
-                self.0[2] || rhs.0[2],
-                self.0[3] || rhs.0[3],
-            ])
-        }
-
-        #[inline(always)]
         pub fn all_true(self) -> bool {
             self.0[0] && self.0[1] && self.0[2] && self.0[3]
-        }
-
-        #[inline(always)]
-        pub fn any_true(self) -> bool {
-            self.0[0] || self.0[1] || self.0[2] || self.0[3]
         }
     }
 
@@ -746,26 +593,6 @@ mod imp {
         }
 
         #[inline(always)]
-        pub fn add_i64(self, rhs: Self) -> Self {
-            Self([
-                self.0[0].wrapping_add(rhs.0[0]),
-                self.0[1].wrapping_add(rhs.0[1]),
-                self.0[2].wrapping_add(rhs.0[2]),
-                self.0[3].wrapping_add(rhs.0[3]),
-            ])
-        }
-
-        #[inline(always)]
-        pub fn sub_i64(self, rhs: Self) -> Self {
-            Self([
-                self.0[0].wrapping_sub(rhs.0[0]),
-                self.0[1].wrapping_sub(rhs.0[1]),
-                self.0[2].wrapping_sub(rhs.0[2]),
-                self.0[3].wrapping_sub(rhs.0[3]),
-            ])
-        }
-
-        #[inline(always)]
         pub fn shl<const N: u32>(self) -> Self {
             Self(self.0.map(|x| x << N))
         }
@@ -773,16 +600,6 @@ mod imp {
         #[inline(always)]
         pub fn shr_u<const N: u32>(self) -> Self {
             Self(self.0.map(|x| x >> N))
-        }
-
-        #[inline(always)]
-        pub fn bit_and(self, rhs: Self) -> Self {
-            Self([
-                self.0[0] & rhs.0[0],
-                self.0[1] & rhs.0[1],
-                self.0[2] & rhs.0[2],
-                self.0[3] & rhs.0[3],
-            ])
         }
 
         #[inline(always)]
@@ -807,7 +624,7 @@ mod imp {
     }
 }
 
-pub use imp::{F64x4, Mask4, U64x4, scalar_floor, scalar_round_nearest, scalar_sqrt};
+pub use imp::{F64x4, Mask4, U64x4};
 
 impl F64x4 {
     #[inline(always)]

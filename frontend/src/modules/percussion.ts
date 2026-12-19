@@ -197,7 +197,6 @@ const sampler = {
     Crossfade: [0, 200, 0, "ms"],
     Damper: unit(0.25),
   },
-  prepare: () => () => {},
   trace: traceSampler,
 };
 
@@ -242,7 +241,6 @@ function drum(name: string, kind: number) {
       Sweep: [0, 36, 0, "st"],
       Drive: [1, 8, 1, "×"],
     },
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r, sr } = ctx;
       const highSt = ctx.state("high", 0);

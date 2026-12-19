@@ -12,7 +12,6 @@ import { instruments, initial, traceLfo } from "./synthesis";
 import { expressionPorts, noteInput } from "../engine/expression";
 import { checkRoute, register } from "../engine/bindings";
 import { kernelTraces } from "./kernels";
-import { createStandalonePrepareFromTrace } from "../engine/dsp/standalonePrepare";
 import { portScalar } from "./dspHelpers";
 import { terrain } from "./terrain";
 import { norm } from "../engine/values";
@@ -46,7 +45,6 @@ function selector(key: string, domain: string, accepted: any, fallback: any) {
       "Pass Clip during sequence or scratch playback, Gen during generative playback."
     ),
     defaults: { Clip: fallback, Gen: fallback },
-    prepare: () => () => {},
     trace(ctx: import("../engine/dsp/types").ModuleTraceContext) {
       const { dsp, r } = ctx;
       ctx.setOutput(
@@ -251,7 +249,6 @@ for (const [key, d] of Object.entries(definitions)) {
   if (typeof d.trace !== "function") {
     throw new Error(`Module '${key}' is missing a symbolic WASM trace(ctx) definition.`);
   }
-  d.prepare = createStandalonePrepareFromTrace(key, d, d.trace);
 }
 export const generatorTypes: Record<string, string[]> = noteInput.inputs;
 import { bindDisplays } from "../components/visualSpec";

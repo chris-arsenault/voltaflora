@@ -221,18 +221,6 @@ export class DspKernelHandle {
     return sliceStreamView(buf, this.cachedWatchStream, ptr, this.watchTargetCount * frames);
   }
 
-  configureEndSync(pairs: Uint32Array): void {
-    const pairCount = (pairs.length / 2) | 0;
-    const ex = this.exports;
-    ex.kernel_prepare_end_sync(this.ptr, pairCount);
-    if (pairCount > 0) {
-      new Uint32Array(ex.memory.buffer, ex.kernel_end_sync_ptr(this.ptr) >>> 0, pairCount * 2).set(
-        pairs.subarray(0, pairCount * 2)
-      );
-    }
-    ex.kernel_commit_end_sync(this.ptr, pairCount);
-  }
-
   uploadSlab(slabId: number, sampleRate: number, left: Float32Array, right?: Float32Array): void {
     const stereo = Boolean(right && right !== left && right.length === left.length);
     const channels = stereo ? 2 : 1;

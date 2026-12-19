@@ -7,8 +7,7 @@ pub mod modal;
 pub mod routing;
 pub mod sampler;
 
-use alloc::collections::BTreeMap;
-use alloc::vec::Vec;
+use std::collections::BTreeMap;
 
 use crate::opcodes::*;
 use crate::simd::F64x4;
@@ -31,7 +30,6 @@ pub struct BiquadOp {
 
 #[derive(Clone, Copy, Debug)]
 pub struct SvfZdfOp {
-    pub is_poly: bool,
     pub slot: usize,
     pub offset: usize,
     pub x: usize,
@@ -44,8 +42,6 @@ pub struct SvfZdfOp {
     pub dst_high: usize,
     pub dst_band: usize,
     pub dst_notch: usize,
-    pub aux_used: bool,
-    pub aux_watched: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -190,59 +186,33 @@ pub struct SolverArena {
 
 #[derive(Clone, Copy, Debug)]
 pub enum SolverOp {
-    TableLerpV4 {
+    TableLerp {
         table_slot: usize,
         offset: usize,
         len: usize,
         pos: usize,
         dst: usize,
     },
-    TableLerpS1 {
-        table_slot: usize,
-        offset: usize,
-        len: usize,
-        pos: usize,
-        dst: usize,
-    },
-    PiecewiseCurveV4 {
+    PiecewiseCurve {
         table_slot: usize,
         count: usize,
         x: usize,
         dst: usize,
     },
-    PiecewiseCurveS1 {
-        table_slot: usize,
-        count: usize,
-        x: usize,
-        dst: usize,
-    },
-    DelayReadV4 {
+    DelayRead {
         slot: usize,
         cap: usize,
         lag: usize,
         interp: u32,
         dst: usize,
     },
-    DelayReadS1 {
-        slot: usize,
-        cap: usize,
-        lag: usize,
-        interp: u32,
-        dst: usize,
-    },
-    DelayWriteV4 {
+    DelayWrite {
         slot: usize,
         cap: usize,
         src: usize,
     },
-    DelayWriteS1 {
-        slot: usize,
-        cap: usize,
-        src: usize,
-    },
-    BiquadV4(usize),
-    BiquadS1(usize),
-    Allpass1ChainV4 {
+    Biquad(usize),
+    Allpass1Chain {
         slot: usize,
         offset: usize,
         stages: usize,
@@ -250,31 +220,15 @@ pub enum SolverOp {
         k: usize,
         dst: usize,
     },
-    Allpass1ChainS1 {
-        slot: usize,
-        offset: usize,
-        stages: usize,
-        x: usize,
-        k: usize,
-        dst: usize,
-    },
-    Allpass2ChainV4 {
+    Allpass2Chain {
         slot: usize,
         offset: usize,
         branch: u32,
         x: usize,
         dst: usize,
     },
-    Allpass2ChainS1 {
-        slot: usize,
-        offset: usize,
-        branch: u32,
-        x: usize,
-        dst: usize,
-    },
-    SvfZdfV4(usize),
-    SvfZdfS1(usize),
-    ModalBankV4 {
+    SvfZdf(usize),
+    ModalBank {
         slot: usize,
         modes: usize,
         drive: usize,
@@ -282,33 +236,16 @@ pub enum SolverOp {
         dst_im: usize,
         dst_re: usize,
     },
-    ModalBankS1 {
-        slot: usize,
-        modes: usize,
-        drive: usize,
-        power_limit: f64,
-        dst_im: usize,
-        dst_re: usize,
-    },
-    HarmonicBankV4 {
+    HarmonicBank {
         slot: usize,
         max_partials: usize,
         count: usize,
         sync: usize,
         dst: usize,
     },
-    HarmonicBankS1 {
-        slot: usize,
-        max_partials: usize,
-        count: usize,
-        sync: usize,
-        dst: usize,
-    },
-    CoupledNetV4(usize),
-    CoupledNetS1(usize),
-    Fdn8V4(usize),
-    Fdn8S1(usize),
-    FftConvolverV4 {
+    CoupledNet(usize),
+    Fdn8(usize),
+    FftConvolver {
         conv_idx: usize,
         slab_reg: usize,
         in_l: usize,
@@ -316,16 +253,8 @@ pub enum SolverOp {
         dst_l: usize,
         dst_r: usize,
     },
-    FftConvolverS1 {
-        conv_idx: usize,
-        slab_reg: usize,
-        in_l: usize,
-        in_r: usize,
-        dst_l: usize,
-        dst_r: usize,
-    },
-    SamplePlayV4(usize),
-    SamplePlayS1(usize),
+    SamplePlay(usize),
+    ShiftLfsr(usize),
     FramePushS1 {
         slot: usize,
         src: usize,
@@ -381,8 +310,6 @@ pub enum SolverOp {
     SeqTimerS1(usize),
     SeqAxisS1(usize),
     ChordArpS1(usize),
-    ShiftLfsrV4(usize),
-    ShiftLfsrS1(usize),
 }
 
 const HILB_A: [f64; 4] = [
@@ -400,6 +327,10 @@ const HILB_B: [f64; 4] = [
 
 fn check_reg(b: &Bounds, poly: bool, r: usize) -> Option<usize> {
     if poly { b.check_v4(r) } else { b.check_s1(r) }
+}
+
+fn require_domain(poly: bool, seg_poly: bool) -> Option<bool> {
+    (poly == seg_poly).then_some(poly)
 }
 
 fn decode_biquad_op(
@@ -423,69 +354,43 @@ fn decode_biquad_op(
     };
     let idx = arena.biquads.len();
     arena.biquads.push(desc);
-    Some(if poly {
-        SolverOp::BiquadV4(idx)
-    } else {
-        SolverOp::BiquadS1(idx)
-    })
+    Some(SolverOp::Biquad(idx))
 }
 
-fn decode_allpass_op(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<SolverOp> {
+fn decode_allpass_op(
+    op: u32,
+    seg_poly: bool,
+    cur: &mut WordCursor<'_>,
+    b: &Bounds,
+) -> Option<SolverOp> {
     match op {
         OP_ALLPASS1_CHAIN_V4 | OP_ALLPASS1_CHAIN_S1 => {
-            let poly = op == OP_ALLPASS1_CHAIN_V4;
+            let poly = require_domain(op == OP_ALLPASS1_CHAIN_V4, seg_poly)?;
             let slot_in = cur.next_usize()?;
             let off_in = cur.next_usize()?;
             let stages = cur.next_usize()?.clamp(1, 16);
             let width = if poly { stages * 4 } else { stages };
             let (slot, offset) = b.check_state(slot_in, off_in, width, poly)?;
-            let x = check_reg(b, poly, cur.next_usize()?)?;
-            let k = check_reg(b, poly, cur.next_usize()?)?;
-            let dst = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::Allpass1ChainV4 {
-                    slot,
-                    offset,
-                    stages,
-                    x,
-                    k,
-                    dst,
-                }
-            } else {
-                SolverOp::Allpass1ChainS1 {
-                    slot,
-                    offset,
-                    stages,
-                    x,
-                    k,
-                    dst,
-                }
+            Some(SolverOp::Allpass1Chain {
+                slot,
+                offset,
+                stages,
+                x: check_reg(b, poly, cur.next_usize()?)?,
+                k: check_reg(b, poly, cur.next_usize()?)?,
+                dst: check_reg(b, poly, cur.next_usize()?)?,
             })
         }
         OP_ALLPASS2_CHAIN_V4 | OP_ALLPASS2_CHAIN_S1 => {
-            let poly = op == OP_ALLPASS2_CHAIN_V4;
+            let poly = require_domain(op == OP_ALLPASS2_CHAIN_V4, seg_poly)?;
             let width = if poly { 64 } else { 16 };
             let (slot, offset) =
                 b.check_state(cur.next_usize()?, cur.next_usize()?, width, poly)?;
-            let branch = cur.next_u32()?;
-            let x = check_reg(b, poly, cur.next_usize()?)?;
-            let dst = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::Allpass2ChainV4 {
-                    slot,
-                    offset,
-                    branch,
-                    x,
-                    dst,
-                }
-            } else {
-                SolverOp::Allpass2ChainS1 {
-                    slot,
-                    offset,
-                    branch,
-                    x,
-                    dst,
-                }
+            Some(SolverOp::Allpass2Chain {
+                slot,
+                offset,
+                branch: cur.next_u32()?,
+                x: check_reg(b, poly, cur.next_usize()?)?,
+                dst: check_reg(b, poly, cur.next_usize()?)?,
             })
         }
         _ => None,
@@ -505,7 +410,6 @@ fn decode_svf_zdf_op(
     };
     let (slot, offset) = b.check_state(cur.next_usize()?, cur.next_usize()?, width, poly)?;
     let desc = SvfZdfOp {
-        is_poly: poly,
         slot,
         offset,
         x: check_reg(b, poly, cur.next_usize()?)?,
@@ -518,92 +422,81 @@ fn decode_svf_zdf_op(
         dst_high: check_reg(b, poly, cur.next_usize()?)?,
         dst_band: check_reg(b, poly, cur.next_usize()?)?,
         dst_notch: check_reg(b, poly, cur.next_usize()?)?,
-        aux_used: true,
-        aux_watched: false,
     };
     let idx = arena.svf_zdfs.len();
     arena.svf_zdfs.push(desc);
-    Some(if poly {
-        SolverOp::SvfZdfV4(idx)
-    } else {
-        SolverOp::SvfZdfS1(idx)
-    })
+    Some(SolverOp::SvfZdf(idx))
 }
 
 fn decode_filter_solver(
     op: u32,
+    seg_poly: bool,
     cur: &mut WordCursor<'_>,
     b: &Bounds,
     arena: &mut SolverArena,
 ) -> Option<SolverOp> {
     match op {
-        OP_BIQUAD_V4 | OP_BIQUAD_S1 => decode_biquad_op(op == OP_BIQUAD_V4, cur, b, arena),
+        OP_BIQUAD_V4 | OP_BIQUAD_S1 => {
+            decode_biquad_op(require_domain(op == OP_BIQUAD_V4, seg_poly)?, cur, b, arena)
+        }
         OP_ALLPASS1_CHAIN_V4 | OP_ALLPASS1_CHAIN_S1 | OP_ALLPASS2_CHAIN_V4
-        | OP_ALLPASS2_CHAIN_S1 => decode_allpass_op(op, cur, b),
-        OP_SVF_ZDF_V4 | OP_SVF_ZDF_S1 => decode_svf_zdf_op(op == OP_SVF_ZDF_V4, cur, b, arena),
+        | OP_ALLPASS2_CHAIN_S1 => decode_allpass_op(op, seg_poly, cur, b),
+        OP_SVF_ZDF_V4 | OP_SVF_ZDF_S1 => decode_svf_zdf_op(
+            require_domain(op == OP_SVF_ZDF_V4, seg_poly)?,
+            cur,
+            b,
+            arena,
+        ),
         _ => None,
     }
 }
 
-fn decode_table_solver(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<SolverOp> {
+fn decode_table_solver(
+    op: u32,
+    seg_poly: bool,
+    cur: &mut WordCursor<'_>,
+    b: &Bounds,
+) -> Option<SolverOp> {
     match op {
         OP_TABLE_LERP_V4 | OP_TABLE_LERP_S1 => {
-            let poly = op == OP_TABLE_LERP_V4;
+            let poly = require_domain(op == OP_TABLE_LERP_V4, seg_poly)?;
             let slot_in = cur.next_usize()?;
             let offset_in = cur.next_usize()?;
             let len = cur.next_usize()?.max(1);
             let (table_slot, offset) = b.check_state(slot_in, offset_in, len, false)?;
-            let pos = check_reg(b, poly, cur.next_usize()?)?;
-            let dst = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::TableLerpV4 {
-                    table_slot,
-                    offset,
-                    len,
-                    pos,
-                    dst,
-                }
-            } else {
-                SolverOp::TableLerpS1 {
-                    table_slot,
-                    offset,
-                    len,
-                    pos,
-                    dst,
-                }
+            Some(SolverOp::TableLerp {
+                table_slot,
+                offset,
+                len,
+                pos: check_reg(b, poly, cur.next_usize()?)?,
+                dst: check_reg(b, poly, cur.next_usize()?)?,
             })
         }
         OP_PIECEWISE_CURVE_V4 | OP_PIECEWISE_CURVE_S1 => {
-            let poly = op == OP_PIECEWISE_CURVE_V4;
+            let poly = require_domain(op == OP_PIECEWISE_CURVE_V4, seg_poly)?;
             let slot_in = cur.next_usize()?;
             let count = cur.next_usize()?.max(2);
             let (table_slot, _) = b.check_state(slot_in, 0, count * 3, false)?;
-            let x = check_reg(b, poly, cur.next_usize()?)?;
-            let dst = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::PiecewiseCurveV4 {
-                    table_slot,
-                    count,
-                    x,
-                    dst,
-                }
-            } else {
-                SolverOp::PiecewiseCurveS1 {
-                    table_slot,
-                    count,
-                    x,
-                    dst,
-                }
+            Some(SolverOp::PiecewiseCurve {
+                table_slot,
+                count,
+                x: check_reg(b, poly, cur.next_usize()?)?,
+                dst: check_reg(b, poly, cur.next_usize()?)?,
             })
         }
         _ => None,
     }
 }
 
-fn decode_delay_ring_solver(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<SolverOp> {
+fn decode_delay_ring_solver(
+    op: u32,
+    seg_poly: bool,
+    cur: &mut WordCursor<'_>,
+    b: &Bounds,
+) -> Option<SolverOp> {
     match op {
         OP_DELAY_READ_V4 | OP_DELAY_READ_S1 => {
-            let poly = op == OP_DELAY_READ_V4;
+            let poly = require_domain(op == OP_DELAY_READ_V4, seg_poly)?;
             let slot_in = cur.next_usize()?;
             let cap = cur.next_usize()?.max(2);
             let width = if poly { (cap + 1) * 4 } else { cap + 1 };
@@ -611,36 +504,22 @@ fn decode_delay_ring_solver(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Op
             let lag = check_reg(b, poly, cur.next_usize()?)?;
             let interp = cur.next_u32()?;
             let dst = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::DelayReadV4 {
-                    slot,
-                    cap,
-                    lag,
-                    interp,
-                    dst,
-                }
-            } else {
-                SolverOp::DelayReadS1 {
-                    slot,
-                    cap,
-                    lag,
-                    interp,
-                    dst,
-                }
+            Some(SolverOp::DelayRead {
+                slot,
+                cap,
+                lag,
+                interp,
+                dst,
             })
         }
         OP_DELAY_WRITE_V4 | OP_DELAY_WRITE_S1 => {
-            let poly = op == OP_DELAY_WRITE_V4;
+            let poly = require_domain(op == OP_DELAY_WRITE_V4, seg_poly)?;
             let slot_in = cur.next_usize()?;
             let cap = cur.next_usize()?.max(2);
             let width = if poly { (cap + 1) * 4 } else { cap + 1 };
             let (slot, _) = b.check_state(slot_in, 0, width, poly)?;
             let src = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::DelayWriteV4 { slot, cap, src }
-            } else {
-                SolverOp::DelayWriteS1 { slot, cap, src }
-            })
+            Some(SolverOp::DelayWrite { slot, cap, src })
         }
         _ => None,
     }
@@ -648,18 +527,19 @@ fn decode_delay_ring_solver(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Op
 
 fn decode_delay_table_solver(
     op: u32,
+    seg_poly: bool,
     cur: &mut WordCursor<'_>,
     b: &Bounds,
     arena: &mut SolverArena,
 ) -> Option<SolverOp> {
-    if let Some(res) = decode_table_solver(op, cur, b) {
+    if let Some(res) = decode_table_solver(op, seg_poly, cur, b) {
         return Some(res);
     }
-    if let Some(res) = decode_delay_ring_solver(op, cur, b) {
+    if let Some(res) = decode_delay_ring_solver(op, seg_poly, cur, b) {
         return Some(res);
     }
     if matches!(op, OP_FDN8_V4 | OP_FDN8_S1) {
-        let poly = op == OP_FDN8_V4;
+        let poly = require_domain(op == OP_FDN8_V4, seg_poly)?;
         let (slot, _) = b.check_state(cur.next_usize()?, 0, 32, poly)?;
         let desc = Fdn8Op {
             slot,
@@ -674,78 +554,47 @@ fn decode_delay_table_solver(
         };
         let idx = arena.fdn8s.len();
         arena.fdn8s.push(desc);
-        return Some(if poly {
-            SolverOp::Fdn8V4(idx)
-        } else {
-            SolverOp::Fdn8S1(idx)
-        });
+        return Some(SolverOp::Fdn8(idx));
     }
     None
 }
 
 fn decode_bank_solver(
     op: u32,
+    seg_poly: bool,
     cur: &mut WordCursor<'_>,
     b: &Bounds,
     consts: &[f64],
 ) -> Option<SolverOp> {
     match op {
         OP_MODAL_BANK_V4 | OP_MODAL_BANK_S1 => {
-            let poly = op == OP_MODAL_BANK_V4;
+            let poly = require_domain(op == OP_MODAL_BANK_V4, seg_poly)?;
             let slot_in = cur.next_usize()?;
             let modes = cur.next_usize()?.clamp(1, 32);
             let width = if poly { modes * 6 * 4 } else { modes * 6 };
             let (slot, _) = b.check_state(slot_in, 0, width, poly)?;
-            let drive = check_reg(b, poly, cur.next_usize()?)?;
-            let power_limit = consts[b.check_const(cur.next_usize()?)?];
-            let dst_im = check_reg(b, poly, cur.next_usize()?)?;
-            let dst_re = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::ModalBankV4 {
-                    slot,
-                    modes,
-                    drive,
-                    power_limit,
-                    dst_im,
-                    dst_re,
-                }
-            } else {
-                SolverOp::ModalBankS1 {
-                    slot,
-                    modes,
-                    drive,
-                    power_limit,
-                    dst_im,
-                    dst_re,
-                }
+            Some(SolverOp::ModalBank {
+                slot,
+                modes,
+                drive: check_reg(b, poly, cur.next_usize()?)?,
+                power_limit: consts[b.check_const(cur.next_usize()?)?],
+                dst_im: check_reg(b, poly, cur.next_usize()?)?,
+                dst_re: check_reg(b, poly, cur.next_usize()?)?,
             })
         }
         OP_HARMONIC_BANK_V4 | OP_HARMONIC_BANK_S1 => {
-            let poly = op == OP_HARMONIC_BANK_V4;
+            let poly = require_domain(op == OP_HARMONIC_BANK_V4, seg_poly)?;
             let slot_in = cur.next_usize()?;
             let max_partials = cur.next_usize()?.clamp(1, 128);
             let per_lane = max_partials * 3 + 1;
             let width = if poly { per_lane * 4 } else { per_lane };
             let (slot, _) = b.check_state(slot_in, 0, width, poly)?;
-            let count = check_reg(b, poly, cur.next_usize()?)?;
-            let sync = check_reg(b, poly, cur.next_usize()?)?;
-            let dst = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::HarmonicBankV4 {
-                    slot,
-                    max_partials,
-                    count,
-                    sync,
-                    dst,
-                }
-            } else {
-                SolverOp::HarmonicBankS1 {
-                    slot,
-                    max_partials,
-                    count,
-                    sync,
-                    dst,
-                }
+            Some(SolverOp::HarmonicBank {
+                slot,
+                max_partials,
+                count: check_reg(b, poly, cur.next_usize()?)?,
+                sync: check_reg(b, poly, cur.next_usize()?)?,
+                dst: check_reg(b, poly, cur.next_usize()?)?,
             })
         }
         _ => None,
@@ -790,11 +639,7 @@ fn decode_coupled_net_op(
     };
     let idx = arena.coupled_nets.len();
     arena.coupled_nets.push(desc);
-    Some(if poly {
-        SolverOp::CoupledNetV4(idx)
-    } else {
-        SolverOp::CoupledNetS1(idx)
-    })
+    Some(SolverOp::CoupledNet(idx))
 }
 
 fn decode_shift_lfsr_op(
@@ -824,28 +669,29 @@ fn decode_shift_lfsr_op(
     };
     let idx = arena.shift_lfsrs.len();
     arena.shift_lfsrs.push(desc);
-    Some(if poly {
-        SolverOp::ShiftLfsrV4(idx)
-    } else {
-        SolverOp::ShiftLfsrS1(idx)
-    })
+    Some(SolverOp::ShiftLfsr(idx))
 }
 
 fn decode_modal_acoustic_solver(
     op: u32,
+    seg_poly: bool,
     cur: &mut WordCursor<'_>,
     b: &Bounds,
     consts: &[f64],
     arena: &mut SolverArena,
 ) -> Option<SolverOp> {
-    if let Some(res) = decode_bank_solver(op, cur, b, consts) {
+    if let Some(res) = decode_bank_solver(op, seg_poly, cur, b, consts) {
         return Some(res);
     }
     match op {
-        OP_COUPLED_NET_V4 | OP_COUPLED_NET_S1 => {
-            decode_coupled_net_op(op == OP_COUPLED_NET_V4, cur, b, arena)
-        }
+        OP_COUPLED_NET_V4 | OP_COUPLED_NET_S1 => decode_coupled_net_op(
+            require_domain(op == OP_COUPLED_NET_V4, seg_poly)?,
+            cur,
+            b,
+            arena,
+        ),
         OP_FRAME_PUSH_S1 => {
+            require_domain(false, seg_poly)?;
             let (slot, _) = b.check_state(cur.next_usize()?, 0, 258, false)?;
             Some(SolverOp::FramePushS1 {
                 slot,
@@ -854,6 +700,7 @@ fn decode_modal_acoustic_solver(
             })
         }
         OP_HANN_DFT32_S1 => {
+            require_domain(false, seg_poly)?;
             let (frame_slot, _) = b.check_state(cur.next_usize()?, 0, 258, false)?;
             let (spec_slot, _) = b.check_state(cur.next_usize()?, 0, 33, false)?;
             if frame_slot == spec_slot {
@@ -865,9 +712,12 @@ fn decode_modal_acoustic_solver(
                 dst: b.check_s1(cur.next_usize()?)?,
             })
         }
-        OP_SHIFT_LFSR_V4 | OP_SHIFT_LFSR_S1 => {
-            decode_shift_lfsr_op(op == OP_SHIFT_LFSR_V4, cur, b, arena)
-        }
+        OP_SHIFT_LFSR_V4 | OP_SHIFT_LFSR_S1 => decode_shift_lfsr_op(
+            require_domain(op == OP_SHIFT_LFSR_V4, seg_poly)?,
+            cur,
+            b,
+            arena,
+        ),
         _ => None,
     }
 }
@@ -928,15 +778,12 @@ fn decode_sample_play_op(
         dst_pos,
         dst_end,
     });
-    Some(if poly {
-        SolverOp::SamplePlayV4(idx)
-    } else {
-        SolverOp::SamplePlayS1(idx)
-    })
+    Some(SolverOp::SamplePlay(idx))
 }
 
 fn decode_slab_solver(
     op: u32,
+    seg_poly: bool,
     cur: &mut WordCursor<'_>,
     b: &Bounds,
     num_convolvers: usize,
@@ -944,7 +791,7 @@ fn decode_slab_solver(
 ) -> Option<SolverOp> {
     match op {
         OP_FFT_CONVOLVER_V4 | OP_FFT_CONVOLVER_S1 => {
-            let poly = op == OP_FFT_CONVOLVER_V4;
+            let poly = require_domain(op == OP_FFT_CONVOLVER_V4, seg_poly)?;
             let conv_idx = cur.next_usize()?;
             let needed = if poly {
                 conv_idx.checked_add(b.active_lanes.div_ceil(4) * 4)?
@@ -954,70 +801,77 @@ fn decode_slab_solver(
             if needed > num_convolvers {
                 return None;
             }
-            let slab_reg = b.check_s1(cur.next_usize()?)?;
-            let in_l = check_reg(b, poly, cur.next_usize()?)?;
-            let in_r = check_reg(b, poly, cur.next_usize()?)?;
-            let dst_l = check_reg(b, poly, cur.next_usize()?)?;
-            let dst_r = check_reg(b, poly, cur.next_usize()?)?;
-            Some(if poly {
-                SolverOp::FftConvolverV4 {
-                    conv_idx,
-                    slab_reg,
-                    in_l,
-                    in_r,
-                    dst_l,
-                    dst_r,
-                }
-            } else {
-                SolverOp::FftConvolverS1 {
-                    conv_idx,
-                    slab_reg,
-                    in_l,
-                    in_r,
-                    dst_l,
-                    dst_r,
-                }
+            Some(SolverOp::FftConvolver {
+                conv_idx,
+                slab_reg: b.check_s1(cur.next_usize()?)?,
+                in_l: check_reg(b, poly, cur.next_usize()?)?,
+                in_r: check_reg(b, poly, cur.next_usize()?)?,
+                dst_l: check_reg(b, poly, cur.next_usize()?)?,
+                dst_r: check_reg(b, poly, cur.next_usize()?)?,
             })
         }
-        OP_SAMPLE_PLAY_V4 | OP_SAMPLE_PLAY_S1 => {
-            decode_sample_play_op(op == OP_SAMPLE_PLAY_V4, cur, b, arena)
+        OP_SAMPLE_PLAY_V4 | OP_SAMPLE_PLAY_S1 => decode_sample_play_op(
+            require_domain(op == OP_SAMPLE_PLAY_V4, seg_poly)?,
+            cur,
+            b,
+            arena,
+        ),
+        _ => None,
+    }
+}
+
+fn decode_lane_reduce_solver(
+    op: u32,
+    seg_poly: bool,
+    cur: &mut WordCursor<'_>,
+    b: &Bounds,
+) -> Option<SolverOp> {
+    match op {
+        OP_REDUCE_MASKED_V4_TO_S1 => {
+            require_domain(false, seg_poly)?;
+            Some(SolverOp::ReduceMaskedV4ToS1 {
+                src: b.check_v4(cur.next_usize()?)?,
+                gate: b.check_v4(cur.next_usize()?)?,
+                key: b.check_v4(cur.next_usize()?)?,
+                mode: cur.next_u32()?,
+                arg: cur.next_usize()?,
+                dst_val: b.check_s1(cur.next_usize()?)?,
+                dst_sel: b.check_s1(cur.next_usize()?)?,
+            })
+        }
+        OP_PACK_ALL_LANES => {
+            require_domain(false, seg_poly)?;
+            Some(SolverOp::PackAllLanes {
+                src: b.check_v4(cur.next_usize()?)?,
+                pkt_slot: b.check_state(cur.next_usize()?, 0, 33, false)?.0,
+                dst_count: b.check_s1(cur.next_usize()?)?,
+            })
+        }
+        OP_PACK_HELD_LANES => {
+            require_domain(false, seg_poly)?;
+            Some(SolverOp::PackHeldLanes {
+                unison: cur.next_usize()?.max(1),
+                val: b.check_v4(cur.next_usize()?)?,
+                gate: b.check_v4(cur.next_usize()?)?,
+                vel: b.check_v4(cur.next_usize()?)?,
+                age: b.check_v4(cur.next_usize()?)?,
+                pkt_slot: b.check_state(cur.next_usize()?, 0, 97, false)?.0,
+                dst_count: b.check_s1(cur.next_usize()?)?,
+            })
         }
         _ => None,
     }
 }
 
-fn decode_lane_reduce_solver(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<SolverOp> {
-    match op {
-        OP_REDUCE_MASKED_V4_TO_S1 => Some(SolverOp::ReduceMaskedV4ToS1 {
-            src: b.check_v4(cur.next_usize()?)?,
-            gate: b.check_v4(cur.next_usize()?)?,
-            key: b.check_v4(cur.next_usize()?)?,
-            mode: cur.next_u32()?,
-            arg: cur.next_usize()?,
-            dst_val: b.check_s1(cur.next_usize()?)?,
-            dst_sel: b.check_s1(cur.next_usize()?)?,
-        }),
-        OP_PACK_ALL_LANES => Some(SolverOp::PackAllLanes {
-            src: b.check_v4(cur.next_usize()?)?,
-            pkt_slot: b.check_state(cur.next_usize()?, 0, 33, false)?.0,
-            dst_count: b.check_s1(cur.next_usize()?)?,
-        }),
-        OP_PACK_HELD_LANES => Some(SolverOp::PackHeldLanes {
-            unison: cur.next_usize()?.max(1),
-            val: b.check_v4(cur.next_usize()?)?,
-            gate: b.check_v4(cur.next_usize()?)?,
-            vel: b.check_v4(cur.next_usize()?)?,
-            age: b.check_v4(cur.next_usize()?)?,
-            pkt_slot: b.check_state(cur.next_usize()?, 0, 97, false)?.0,
-            dst_count: b.check_s1(cur.next_usize()?)?,
-        }),
-        _ => None,
-    }
-}
-
-fn decode_event_voice_solver(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<SolverOp> {
+fn decode_event_voice_solver(
+    op: u32,
+    seg_poly: bool,
+    cur: &mut WordCursor<'_>,
+    b: &Bounds,
+) -> Option<SolverOp> {
     match op {
         OP_EVENT_TRANSFORM_S1 => {
+            require_domain(false, seg_poly)?;
             let in_slot = b.check_state(cur.next_usize()?, 0, 70, false)?.0;
             let out_slot = b.check_state(cur.next_usize()?, 0, 70, false)?.0;
             if in_slot == out_slot {
@@ -1033,6 +887,7 @@ fn decode_event_voice_solver(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> O
             })
         }
         OP_VOICE_ALLOCATE_V4 => {
+            require_domain(true, seg_poly)?;
             let capacity = cur.next_usize()?.clamp(1, 32);
             let unison = cur.next_usize()?.max(1);
             let steal_mode = cur.next_u32()?;
@@ -1172,53 +1027,63 @@ fn decode_chord_arp_op(
 
 fn decode_routing_solver(
     op: u32,
+    seg_poly: bool,
     cur: &mut WordCursor<'_>,
     b: &Bounds,
     consts: &[f64],
     arena: &mut SolverArena,
 ) -> Option<SolverOp> {
-    if let Some(res) = decode_lane_reduce_solver(op, cur, b) {
+    if let Some(res) = decode_lane_reduce_solver(op, seg_poly, cur, b) {
         return Some(res);
     }
-    if let Some(res) = decode_event_voice_solver(op, cur, b) {
+    if let Some(res) = decode_event_voice_solver(op, seg_poly, cur, b) {
         return Some(res);
     }
     match op {
-        OP_SEQ_TIMER_S1 => decode_seq_timer_op(cur, b, consts, arena),
-        OP_SEQ_AXIS_S1 => decode_seq_axis_op(cur, b, arena),
-        OP_CHORD_ARP_S1 => decode_chord_arp_op(cur, b, arena),
+        OP_SEQ_TIMER_S1 => {
+            require_domain(false, seg_poly)?;
+            decode_seq_timer_op(cur, b, consts, arena)
+        }
+        OP_SEQ_AXIS_S1 => {
+            require_domain(false, seg_poly)?;
+            decode_seq_axis_op(cur, b, arena)
+        }
+        OP_CHORD_ARP_S1 => {
+            require_domain(false, seg_poly)?;
+            decode_chord_arp_op(cur, b, arena)
+        }
         _ => None,
     }
 }
 
 pub fn decode_solver_op(
     op: u32,
+    seg_poly: bool,
     cur: &mut WordCursor<'_>,
     b: &Bounds,
     consts: &[f64],
     num_convolvers: usize,
     arena: &mut SolverArena,
 ) -> Option<SolverOp> {
-    if let Some(res) = decode_delay_table_solver(op, cur, b, arena) {
+    if let Some(res) = decode_delay_table_solver(op, seg_poly, cur, b, arena) {
         return Some(res);
     }
-    if let Some(res) = decode_filter_solver(op, cur, b, arena) {
+    if let Some(res) = decode_filter_solver(op, seg_poly, cur, b, arena) {
         return Some(res);
     }
-    if let Some(res) = decode_modal_acoustic_solver(op, cur, b, consts, arena) {
+    if let Some(res) = decode_modal_acoustic_solver(op, seg_poly, cur, b, consts, arena) {
         return Some(res);
     }
-    if let Some(res) = decode_slab_solver(op, cur, b, num_convolvers, arena) {
+    if let Some(res) = decode_slab_solver(op, seg_poly, cur, b, num_convolvers, arena) {
         return Some(res);
     }
-    decode_routing_solver(op, cur, b, consts, arena)
+    decode_routing_solver(op, seg_poly, cur, b, consts, arena)
 }
 
 pub struct SolverExecCtx<'a> {
     pub sr: f64,
     pub frame_counter: u64,
     pub active_lanes: usize,
-    pub need_all_outputs: bool,
     pub fdn8_layout: &'a delays::Fdn8Layout,
     pub arena: &'a SolverArena,
     pub slabs: &'a BTreeMap<u32, SampleSlab>,
@@ -1235,509 +1100,6 @@ pub(crate) fn split_two_mut(states: &mut [StateSlot], a: usize, b: usize) -> (&m
         let (left, right) = states.split_at_mut(a);
         (&mut right[0].data, &left[b].data)
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_poly_delay_read(
-    slot: usize,
-    cap: usize,
-    lag: usize,
-    interp: u32,
-    dst: usize,
-    group: usize,
-    active_mask: u8,
-    v4: &mut [F64x4],
-    states: &mut [StateSlot],
-) {
-    let stride = cap + 1;
-    let base = group * states[slot].group_stride;
-    if active_mask.count_ones() == 1 {
-        let sub = active_mask.trailing_zeros() as usize;
-        let off = base + sub * stride;
-        let val = delays::delay_read(
-            &states[slot].data[off..off + stride],
-            cap,
-            v4[lag].lane(sub),
-            interp,
-        );
-        v4[dst] = F64x4::zero().with_lane(sub, val);
-        return;
-    }
-    let lags = v4[lag].to_array();
-    let mut outs = [0.0; 4];
-    for sub in 0..4 {
-        if (active_mask >> sub) & 1 != 0 {
-            let off = base + sub * stride;
-            outs[sub] = delays::delay_read(
-                &states[slot].data[off..off + stride],
-                cap,
-                lags[sub],
-                interp,
-            );
-        }
-    }
-    v4[dst] = F64x4::from_array(outs);
-}
-
-fn run_poly_delay_write(
-    slot: usize,
-    cap: usize,
-    src: usize,
-    group: usize,
-    active_mask: u8,
-    v4: &[F64x4],
-    states: &mut [StateSlot],
-) {
-    let stride = cap + 1;
-    let base = group * states[slot].group_stride;
-    if active_mask.count_ones() == 1 {
-        let sub = active_mask.trailing_zeros() as usize;
-        let off = base + sub * stride;
-        delays::delay_write(
-            &mut states[slot].data[off..off + stride],
-            cap,
-            v4[src].lane(sub),
-        );
-        return;
-    }
-    let vals = v4[src].to_array();
-    for (sub, &val) in vals.iter().enumerate() {
-        if (active_mask >> sub) & 1 != 0 {
-            let off = base + sub * stride;
-            delays::delay_write(&mut states[slot].data[off..off + stride], cap, val);
-        }
-    }
-}
-
-fn run_poly_biquad(
-    d: BiquadOp,
-    group: usize,
-    active_mask: u8,
-    v4: &mut [F64x4],
-    states: &mut [StateSlot],
-) {
-    let base = group * states[d.slot].group_stride + d.offset;
-    if active_mask.count_ones() == 1 {
-        let sub = active_mask.trailing_zeros() as usize;
-        let z = &mut states[d.slot].data[base..base + 8];
-        let x = v4[d.x].lane(sub);
-        let y = v4[d.b0].lane(sub) * x + z[sub];
-        z[sub] = v4[d.b1].lane(sub) * x - v4[d.a1].lane(sub) * y + z[4 + sub];
-        z[4 + sub] = v4[d.b2].lane(sub) * x - v4[d.a2].lane(sub) * y;
-        v4[d.dst] = F64x4::zero().with_lane(sub, y);
-    } else {
-        v4[d.dst] = filters::biquad_v4(
-            &mut states[d.slot].data[base..base + 8],
-            v4[d.x],
-            v4[d.b0],
-            v4[d.b1],
-            v4[d.b2],
-            v4[d.a1],
-            v4[d.a2],
-        );
-    }
-}
-
-pub fn run_poly_solver(
-    sop: SolverOp,
-    group: usize,
-    active_mask: u8,
-    v4: &mut [F64x4],
-    s1: &[f64],
-    states: &mut [StateSlot],
-    ctx: &mut SolverExecCtx<'_>,
-) {
-    if active_mask == 0 {
-        return;
-    }
-    match sop {
-        SolverOp::TableLerpV4 {
-            table_slot,
-            offset,
-            len,
-            pos,
-            dst,
-        } => {
-            let tbl = &states[table_slot].data[offset..offset + len];
-            if active_mask == 1 {
-                v4[dst].set_lane0(delays::table_lerp(tbl, v4[pos].lane0()));
-            } else {
-                let p = v4[pos].to_array();
-                v4[dst] = F64x4::from_array(p.map(|x| delays::table_lerp(tbl, x)));
-            }
-        }
-        SolverOp::PiecewiseCurveV4 {
-            table_slot,
-            count,
-            x,
-            dst,
-        } => {
-            let tbl = &states[table_slot].data[..count * 3];
-            if active_mask == 1 {
-                v4[dst].set_lane0(delays::piecewise_curve(tbl, count, v4[x].lane0()));
-            } else {
-                let xs = v4[x].to_array();
-                v4[dst] = F64x4::from_array(xs.map(|u| delays::piecewise_curve(tbl, count, u)));
-            }
-        }
-        SolverOp::DelayReadV4 {
-            slot,
-            cap,
-            lag,
-            interp,
-            dst,
-        } => run_poly_delay_read(slot, cap, lag, interp, dst, group, active_mask, v4, states),
-        SolverOp::DelayWriteV4 { slot, cap, src } => {
-            run_poly_delay_write(slot, cap, src, group, active_mask, v4, states)
-        }
-        SolverOp::BiquadV4(idx) => {
-            run_poly_biquad(ctx.arena.biquads[idx], group, active_mask, v4, states)
-        }
-        SolverOp::Allpass1ChainV4 {
-            slot,
-            offset,
-            stages,
-            x,
-            k,
-            dst,
-        } => {
-            let base = group * states[slot].group_stride + offset;
-            v4[dst] = filters::allpass1_chain_v4(
-                &mut states[slot].data[base..base + stages * 4],
-                stages,
-                v4[x],
-                v4[k],
-            );
-        }
-        SolverOp::Allpass2ChainV4 {
-            slot,
-            offset,
-            branch,
-            x,
-            dst,
-        } => {
-            let base = group * states[slot].group_stride + offset;
-            let coeffs = if branch == 0 { &HILB_A } else { &HILB_B };
-            v4[dst] =
-                filters::allpass2_chain_v4(&mut states[slot].data[base..base + 64], v4[x], coeffs);
-        }
-        SolverOp::SvfZdfV4(idx) => {
-            let d = ctx.arena.svf_zdfs[idx];
-            run_poly_svf_zdf(
-                d,
-                group,
-                active_mask,
-                d.aux_used || ctx.need_all_outputs,
-                v4,
-                states,
-                ctx.sr,
-            );
-        }
-        SolverOp::ModalBankV4 {
-            slot,
-            modes,
-            drive,
-            power_limit,
-            dst_im,
-            dst_re,
-        } => {
-            let per_lane = modes * 6;
-            let base = group * states[slot].group_stride;
-            let dr = v4[drive].to_array();
-            let mut out_im = [0.0; 4];
-            let mut out_re = [0.0; 4];
-            for sub in 0..4 {
-                if (active_mask >> sub) & 1 == 0 {
-                    continue;
-                }
-                let off = base + sub * per_lane;
-                let (im, re) = modal::step_modal_bank_lane(
-                    &mut states[slot].data[off..off + per_lane],
-                    modes,
-                    dr[sub],
-                    power_limit,
-                );
-                out_im[sub] = im;
-                out_re[sub] = re;
-            }
-            v4[dst_im] = F64x4::from_array(out_im);
-            v4[dst_re] = F64x4::from_array(out_re);
-        }
-        SolverOp::HarmonicBankV4 {
-            slot,
-            max_partials,
-            count,
-            sync,
-            dst,
-        } => {
-            let per_lane = max_partials * 3 + 1;
-            let base = group * states[slot].group_stride;
-            let cs = v4[count].to_array();
-            let ss = v4[sync].to_array();
-            let mut outs = [0.0; 4];
-            for sub in 0..4 {
-                if (active_mask >> sub) & 1 == 0 {
-                    continue;
-                }
-                let off = base + sub * per_lane;
-                outs[sub] = modal::step_harmonic_bank_lane(
-                    &mut states[slot].data[off..off + per_lane],
-                    max_partials,
-                    cs[sub],
-                    ss[sub],
-                );
-            }
-            v4[dst] = F64x4::from_array(outs);
-        }
-        SolverOp::CoupledNetV4(idx) => {
-            run_poly_coupled_net(
-                ctx.arena.coupled_nets[idx],
-                group,
-                active_mask,
-                v4,
-                states,
-                ctx.sr,
-            );
-        }
-        SolverOp::Fdn8V4(idx) => run_poly_fdn8(
-            ctx.arena.fdn8s[idx],
-            group,
-            active_mask,
-            v4,
-            states,
-            ctx.sr,
-            ctx.fdn8_layout,
-        ),
-        SolverOp::FftConvolverV4 {
-            conv_idx,
-            slab_reg,
-            in_l,
-            in_r,
-            dst_l,
-            dst_r,
-        } => {
-            let slab_id = crate::math::round_js_s(s1[slab_reg]) as u32;
-            let sgen = ctx.slab_gens.get(&slab_id).copied().unwrap_or(0);
-            let slab = ctx.slabs.get(&slab_id);
-            let ls = v4[in_l].to_array();
-            let rs = v4[in_r].to_array();
-            let mut ol = [0.0; 4];
-            let mut or_arr = [0.0; 4];
-            for sub in 0..4 {
-                if (active_mask >> sub) & 1 == 0 {
-                    continue;
-                }
-                let lane = group * 4 + sub;
-                if lane >= ctx.active_lanes {
-                    break;
-                }
-                let conv = &mut ctx.convolvers[conv_idx + lane];
-                conv.sync_slab(slab_id, sgen, slab);
-                let (wl, wr) = conv.step(ls[sub], rs[sub]);
-                ol[sub] = wl;
-                or_arr[sub] = wr;
-            }
-            v4[dst_l] = F64x4::from_array(ol);
-            v4[dst_r] = F64x4::from_array(or_arr);
-        }
-        SolverOp::SamplePlayV4(idx) => {
-            run_poly_sample_play(
-                ctx.arena.sample_plays[idx],
-                group,
-                active_mask,
-                v4,
-                states,
-                ctx,
-            );
-        }
-        SolverOp::VoiceAllocateV4 {
-            pool_slot,
-            event_slot,
-            capacity,
-            unison,
-            steal_mode,
-            dst_pitch,
-            dst_vel,
-            dst_gate,
-            dst_trig,
-        } => {
-            if group == 0 {
-                let (pool, ev) = split_two_mut(states, pool_slot, event_slot);
-                routing::update_voice_allocator_pool(
-                    pool,
-                    ev,
-                    ctx.frame_counter,
-                    capacity,
-                    steal_mode,
-                );
-            }
-            let pool = &states[pool_slot].data;
-            let mut p_out = [60.0; 4];
-            let mut v_out = [0.0; 4];
-            let mut g_out = [0.0; 4];
-            let mut t_out = [0.0; 4];
-            for sub in 0..4 {
-                let lane = group * 4 + sub;
-                let slot = (lane / unison.max(1)).min(capacity - 1);
-                let b = 4 + slot * 5;
-                p_out[sub] = pool[b];
-                v_out[sub] = pool[b + 1];
-                g_out[sub] = pool[b + 3];
-                t_out[sub] = pool[b + 4];
-            }
-            v4[dst_pitch] = F64x4::from_array(p_out);
-            v4[dst_vel] = F64x4::from_array(v_out);
-            v4[dst_gate] = F64x4::from_array(g_out);
-            v4[dst_trig] = F64x4::from_array(t_out);
-        }
-        SolverOp::ShiftLfsrV4(idx) => {
-            run_poly_shift_lfsr(
-                ctx.arena.shift_lfsrs[idx],
-                group,
-                active_mask,
-                v4,
-                states,
-                ctx.sr,
-            );
-        }
-        _ => {}
-    }
-}
-
-fn run_poly_svf_zdf(
-    d: SvfZdfOp,
-    group: usize,
-    active_mask: u8,
-    need_aux: bool,
-    v4: &mut [F64x4],
-    states: &mut [StateSlot],
-    sr: f64,
-) {
-    let base = group * states[d.slot].group_stride + d.offset;
-    if active_mask.count_ones() == 1 {
-        let sub = active_mask.trailing_zeros() as usize;
-        let off = base + sub * filters::SVF_ZDF_STRIDE;
-        let (out, hi, bp, nt) = filters::eval_svf_zdf_lane(
-            &mut states[d.slot].data[off..off + filters::SVF_ZDF_STRIDE],
-            sr,
-            filters::SvfZdfInputs {
-                x: v4[d.x].lane(sub),
-                cut_hz: v4[d.cut].lane(sub),
-                res_raw: v4[d.res].lane(sub),
-                mode_f: v4[d.mode].lane(sub),
-                circuit_f: v4[d.circuit].lane(sub),
-                warmth_f: v4[d.warmth].lane(sub),
-            },
-            need_aux,
-        );
-        v4[d.dst_out] = F64x4::zero().with_lane(sub, out);
-        if need_aux {
-            v4[d.dst_high] = F64x4::zero().with_lane(sub, hi);
-            v4[d.dst_band] = F64x4::zero().with_lane(sub, bp);
-            v4[d.dst_notch] = F64x4::zero().with_lane(sub, nt);
-        }
-        return;
-    }
-    let xs = v4[d.x].to_array();
-    let cs = v4[d.cut].to_array();
-    let rs = v4[d.res].to_array();
-    let ms = v4[d.mode].to_array();
-    let cir = v4[d.circuit].to_array();
-    let ws = v4[d.warmth].to_array();
-    let mut o_out = [0.0; 4];
-    let mut o_hi = [0.0; 4];
-    let mut o_bp = [0.0; 4];
-    let mut o_nt = [0.0; 4];
-    for sub in 0..4 {
-        if (active_mask >> sub) & 1 == 0 {
-            continue;
-        }
-        let off = base + sub * filters::SVF_ZDF_STRIDE;
-        let (out, hi, bp, nt) = filters::eval_svf_zdf_lane(
-            &mut states[d.slot].data[off..off + filters::SVF_ZDF_STRIDE],
-            sr,
-            filters::SvfZdfInputs {
-                x: xs[sub],
-                cut_hz: cs[sub],
-                res_raw: rs[sub],
-                mode_f: ms[sub],
-                circuit_f: cir[sub],
-                warmth_f: ws[sub],
-            },
-            need_aux,
-        );
-        o_out[sub] = out;
-        o_hi[sub] = hi;
-        o_bp[sub] = bp;
-        o_nt[sub] = nt;
-    }
-    v4[d.dst_out] = F64x4::from_array(o_out);
-    if need_aux {
-        v4[d.dst_high] = F64x4::from_array(o_hi);
-        v4[d.dst_band] = F64x4::from_array(o_bp);
-        v4[d.dst_notch] = F64x4::from_array(o_nt);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_poly_fdn8(
-    d: Fdn8Op,
-    group: usize,
-    active_mask: u8,
-    v4: &mut [F64x4],
-    states: &mut [StateSlot],
-    sr: f64,
-    layout: &delays::Fdn8Layout,
-) {
-    let per_lane = states[d.slot].group_stride / 4;
-    let base = group * states[d.slot].group_stride;
-    if active_mask.count_ones() == 1 {
-        let sub = active_mask.trailing_zeros() as usize;
-        let off = base + sub * per_lane;
-        let (wl, wr) = delays::step_fdn8_lane(
-            &mut states[d.slot].data[off..off + per_lane],
-            sr,
-            layout,
-            v4[d.in_l].lane(sub),
-            v4[d.in_r].lane(sub),
-            v4[d.pre_ms].lane(sub),
-            v4[d.decay_s].lane(sub),
-            v4[d.damp_alpha].lane(sub),
-            v4[d.width].lane(sub),
-        );
-        v4[d.out_l] = F64x4::zero().with_lane(sub, wl);
-        v4[d.out_r] = F64x4::zero().with_lane(sub, wr);
-        return;
-    }
-    let ls = v4[d.in_l].to_array();
-    let rs = v4[d.in_r].to_array();
-    let ps = v4[d.pre_ms].to_array();
-    let ds = v4[d.decay_s].to_array();
-    let as_arr = v4[d.damp_alpha].to_array();
-    let ws = v4[d.width].to_array();
-    let mut ol = [0.0; 4];
-    let mut or_arr = [0.0; 4];
-    for sub in 0..4 {
-        if (active_mask >> sub) & 1 == 0 {
-            continue;
-        }
-        let off = base + sub * per_lane;
-        let (wl, wr) = delays::step_fdn8_lane(
-            &mut states[d.slot].data[off..off + per_lane],
-            sr,
-            layout,
-            ls[sub],
-            rs[sub],
-            ps[sub],
-            ds[sub],
-            as_arr[sub],
-            ws[sub],
-        );
-        ol[sub] = wl;
-        or_arr[sub] = wr;
-    }
-    v4[d.out_l] = F64x4::from_array(ol);
-    v4[d.out_r] = F64x4::from_array(or_arr);
 }
 
 fn split_mut_and_two_refs(
@@ -1793,35 +1155,177 @@ pub(crate) fn split_two_mut_and_ref(
     }
 }
 
-fn run_poly_coupled_net(
-    d: CoupledNetOp,
-    group: usize,
-    active_mask: u8,
-    v4: &mut [F64x4],
+/// Uniform lane-register view for executing dual-domain solvers across 4 poly lanes or 1 shared lane.
+enum LaneRegs<'a> {
+    Poly {
+        v4: &'a mut [F64x4],
+        group: usize,
+        active_mask: u8,
+    },
+    Shared {
+        s1: &'a mut [f64],
+    },
+}
+
+impl LaneRegs<'_> {
+    #[inline(always)]
+    fn is_poly(&self) -> bool {
+        matches!(self, Self::Poly { .. })
+    }
+
+    #[inline(always)]
+    fn group(&self) -> usize {
+        match *self {
+            Self::Poly { group, .. } => group,
+            Self::Shared { .. } => 0,
+        }
+    }
+
+    #[inline(always)]
+    fn lane_count(&self) -> usize {
+        match *self {
+            Self::Poly { .. } => 4,
+            Self::Shared { .. } => 1,
+        }
+    }
+
+    #[inline(always)]
+    fn lane_active(&self, sub: usize) -> bool {
+        match *self {
+            Self::Poly { active_mask, .. } => (active_mask >> sub) & 1 != 0,
+            Self::Shared { .. } => sub == 0,
+        }
+    }
+
+    #[inline(always)]
+    fn read(&self, reg: usize, sub: usize) -> f64 {
+        match self {
+            Self::Poly { v4, .. } => v4[reg].lane(sub),
+            Self::Shared { s1 } => s1[reg],
+        }
+    }
+
+    #[inline(always)]
+    fn write_all(&mut self, reg: usize, vals: [f64; 4]) {
+        match self {
+            Self::Poly { v4, .. } => v4[reg] = F64x4::from_array(vals),
+            Self::Shared { s1 } => s1[reg] = vals[0],
+        }
+    }
+}
+
+fn run_biquad(d: BiquadOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot]) {
+    match regs {
+        LaneRegs::Poly { v4, group, .. } => {
+            let base = *group * states[d.slot].group_stride + d.offset;
+            v4[d.dst] = filters::biquad_v4(
+                &mut states[d.slot].data[base..base + 8],
+                v4[d.x],
+                v4[d.b0],
+                v4[d.b1],
+                v4[d.b2],
+                v4[d.a1],
+                v4[d.a2],
+            );
+        }
+        LaneRegs::Shared { s1 } => {
+            s1[d.dst] = filters::biquad_s1(
+                &mut states[d.slot].data[d.offset..d.offset + 2],
+                s1[d.x],
+                s1[d.b0],
+                s1[d.b1],
+                s1[d.b2],
+                s1[d.a1],
+                s1[d.a2],
+            );
+        }
+    }
+}
+
+fn run_svf_zdf(d: SvfZdfOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot], sr: f64) {
+    let base = regs.group() * states[d.slot].group_stride + d.offset;
+    let mut o_out = [0.0; 4];
+    let mut o_hi = [0.0; 4];
+    let mut o_bp = [0.0; 4];
+    let mut o_nt = [0.0; 4];
+    for sub in 0..regs.lane_count() {
+        if !regs.lane_active(sub) {
+            continue;
+        }
+        let off = base + sub * filters::SVF_ZDF_STRIDE;
+        let (out, hi, bp, nt) = filters::eval_svf_zdf_lane(
+            &mut states[d.slot].data[off..off + filters::SVF_ZDF_STRIDE],
+            sr,
+            filters::SvfZdfInputs {
+                x: regs.read(d.x, sub),
+                cut_hz: regs.read(d.cut, sub),
+                res_raw: regs.read(d.res, sub),
+                mode_f: regs.read(d.mode, sub),
+                circuit_f: regs.read(d.circuit, sub),
+                warmth_f: regs.read(d.warmth, sub),
+            },
+        );
+        o_out[sub] = out;
+        o_hi[sub] = hi;
+        o_bp[sub] = bp;
+        o_nt[sub] = nt;
+    }
+    regs.write_all(d.dst_out, o_out);
+    regs.write_all(d.dst_high, o_hi);
+    regs.write_all(d.dst_band, o_bp);
+    regs.write_all(d.dst_notch, o_nt);
+}
+
+fn run_fdn8(
+    d: Fdn8Op,
+    regs: &mut LaneRegs<'_>,
     states: &mut [StateSlot],
     sr: f64,
+    layout: &delays::Fdn8Layout,
 ) {
-    let group_stride = states[d.state_slot].group_stride;
-    let base = group * group_stride;
+    let stride = states[d.slot].group_stride;
+    let per_lane = if regs.is_poly() { stride / 4 } else { stride };
+    let base = regs.group() * stride;
+    let mut ol = [0.0; 4];
+    let mut or_arr = [0.0; 4];
+    for sub in 0..regs.lane_count() {
+        if !regs.lane_active(sub) {
+            continue;
+        }
+        let off = base + sub * per_lane;
+        let (wl, wr) = delays::step_fdn8_lane(
+            &mut states[d.slot].data[off..off + per_lane],
+            sr,
+            layout,
+            regs.read(d.in_l, sub),
+            regs.read(d.in_r, sub),
+            regs.read(d.pre_ms, sub),
+            regs.read(d.decay_s, sub),
+            regs.read(d.damp_alpha, sub),
+            regs.read(d.width, sub),
+        );
+        ol[sub] = wl;
+        or_arr[sub] = wr;
+    }
+    regs.write_all(d.out_l, ol);
+    regs.write_all(d.out_r, or_arr);
+}
+
+fn run_coupled_net(d: CoupledNetOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot], sr: f64) {
+    let base = regs.group() * states[d.state_slot].group_stride;
     let (st_data, cfg, ex_slice) =
         split_mut_and_two_refs(states, d.state_slot, d.cfg_slot, d.excite_slot);
-    let hzs = v4[d.base_hz].to_array();
-    let scs = v4[d.scatter].to_array();
-    let pls = v4[d.pull].to_array();
-    let cps = v4[d.couple].to_array();
-    let dss = v4[d.disturb].to_array();
-    let ins = v4[d.inject].to_array();
     let mut o_sum = [0.0; 4];
     let mut o_tap = [0.0; 4];
     let mut o_east = [0.0; 4];
     let mut o_west = [0.0; 4];
     let mut o_ord = [0.0; 4];
-    for sub in 0..4 {
-        if (active_mask >> sub) & 1 == 0 {
+    for sub in 0..regs.lane_count() {
+        if !regs.lane_active(sub) {
             continue;
         }
         let off = base + sub * 100;
-        let lane_slot = (group * 4 + sub) / d.unison.max(1);
+        let lane_slot = (regs.group() * 4 + sub) / d.unison.max(1);
         let (s, t, e, w, ord) = modal::step_coupled_net_lane(
             &mut st_data[off..off + 100],
             cfg,
@@ -1829,12 +1333,12 @@ fn run_poly_coupled_net(
             lane_slot,
             sr,
             modal::CoupledNetInputs {
-                base_hz: hzs[sub],
-                scatter: scs[sub],
-                pull: pls[sub],
-                couple: cps[sub],
-                disturb: dss[sub],
-                inject: ins[sub],
+                base_hz: regs.read(d.base_hz, sub),
+                scatter: regs.read(d.scatter, sub),
+                pull: regs.read(d.pull, sub),
+                couple: regs.read(d.couple, sub),
+                disturb: regs.read(d.disturb, sub),
+                inject: regs.read(d.inject, sub),
             },
         );
         o_sum[sub] = s;
@@ -1843,62 +1347,60 @@ fn run_poly_coupled_net(
         o_west[sub] = w;
         o_ord[sub] = ord;
     }
-    v4[d.dst_sum] = F64x4::from_array(o_sum);
-    v4[d.dst_tap] = F64x4::from_array(o_tap);
-    v4[d.dst_east] = F64x4::from_array(o_east);
-    v4[d.dst_west] = F64x4::from_array(o_west);
-    v4[d.dst_order] = F64x4::from_array(o_ord);
+    regs.write_all(d.dst_sum, o_sum);
+    regs.write_all(d.dst_tap, o_tap);
+    regs.write_all(d.dst_east, o_east);
+    regs.write_all(d.dst_west, o_west);
+    regs.write_all(d.dst_order, o_ord);
 }
 
-fn run_poly_sample_play(
+fn run_sample_play(
     d: SamplePlayOp,
-    group: usize,
-    active_mask: u8,
-    v4: &mut [F64x4],
+    regs: &mut LaneRegs<'_>,
     states: &mut [StateSlot],
     ctx: &SolverExecCtx<'_>,
 ) {
     let mut rr_val = states[d.rr_slot].data[0];
-    let base = group * states[d.state_slot].group_stride;
+    let base = regs.group() * states[d.state_slot].group_stride;
     let (st_data, cfg) = split_two_mut(states, d.state_slot, d.cfg_slot);
     let mut ol = [0.0; 4];
     let mut or_arr = [0.0; 4];
     let mut op = [0.0; 4];
     let mut oe = [0.0; 4];
-    for sub in 0..4 {
-        if (active_mask >> sub) & 1 == 0 {
+    for sub in 0..regs.lane_count() {
+        if !regs.lane_active(sub) {
             continue;
         }
-        let lane = group * 4 + sub;
+        let lane = regs.group() * 4 + sub;
         if lane >= ctx.active_lanes {
             break;
         }
         let is_primary = lane.is_multiple_of(d.unison.max(1));
         let inp = SamplePlayInputs {
-            trig: v4[d.trig].lane(sub),
-            gate: v4[d.gate].lane(sub),
-            attack: v4[d.attack].lane(sub),
-            pitch: v4[d.pitch].lane(sub),
-            vel: v4[d.vel].lane(sub),
-            start_cv: v4[d.start_cv].lane(sub),
-            rate_cv: v4[d.rate_cv].lane(sub),
-            select_cv: v4[d.select_cv].lane(sub),
-            sample_lock_slab: v4[d.lock_slab].lane(sub),
-            p_start: v4[d.params[0]].lane(sub),
-            p_end: v4[d.params[1]].lane(sub),
-            p_root: v4[d.params[2]].lane(sub),
-            p_fine: v4[d.params[3]].lane(sub),
-            p_attack: v4[d.params[4]].lane(sub),
-            p_release: v4[d.params[5]].lane(sub),
-            p_gain: v4[d.params[6]].lane(sub),
-            p_pan: v4[d.params[7]].lane(sub),
-            p_mode: v4[d.params[8]].lane(sub),
-            p_reverse: v4[d.params[9]].lane(sub),
-            p_tracking: v4[d.params[10]].lane(sub),
-            p_dynamics: v4[d.params[11]].lane(sub),
-            p_blend: v4[d.params[12]].lane(sub),
-            p_crossfade: v4[d.params[13]].lane(sub),
-            p_damper: v4[d.params[14]].lane(sub),
+            trig: regs.read(d.trig, sub),
+            gate: regs.read(d.gate, sub),
+            attack: regs.read(d.attack, sub),
+            pitch: regs.read(d.pitch, sub),
+            vel: regs.read(d.vel, sub),
+            start_cv: regs.read(d.start_cv, sub),
+            rate_cv: regs.read(d.rate_cv, sub),
+            select_cv: regs.read(d.select_cv, sub),
+            sample_lock_slab: regs.read(d.lock_slab, sub),
+            p_start: regs.read(d.params[0], sub),
+            p_end: regs.read(d.params[1], sub),
+            p_root: regs.read(d.params[2], sub),
+            p_fine: regs.read(d.params[3], sub),
+            p_attack: regs.read(d.params[4], sub),
+            p_release: regs.read(d.params[5], sub),
+            p_gain: regs.read(d.params[6], sub),
+            p_pan: regs.read(d.params[7], sub),
+            p_mode: regs.read(d.params[8], sub),
+            p_reverse: regs.read(d.params[9], sub),
+            p_tracking: regs.read(d.params[10], sub),
+            p_dynamics: regs.read(d.params[11], sub),
+            p_blend: regs.read(d.params[12], sub),
+            p_crossfade: regs.read(d.params[13], sub),
+            p_damper: regs.read(d.params[14], sub),
         };
         let off = base + sub * SAMPLER_STATE_STRIDE;
         let (l, r, pos, end) = sampler::step_sample_play_lane(
@@ -1916,27 +1418,20 @@ fn run_poly_sample_play(
         oe[sub] = end;
     }
     states[d.rr_slot].data[0] = rr_val;
-    v4[d.dst_l] = F64x4::from_array(ol);
-    v4[d.dst_r] = F64x4::from_array(or_arr);
-    v4[d.dst_pos] = F64x4::from_array(op);
-    v4[d.dst_end] = F64x4::from_array(oe);
+    regs.write_all(d.dst_l, ol);
+    regs.write_all(d.dst_r, or_arr);
+    regs.write_all(d.dst_pos, op);
+    regs.write_all(d.dst_end, oe);
 }
 
-fn run_poly_shift_lfsr(
-    d: ShiftLfsrOp,
-    group: usize,
-    active_mask: u8,
-    v4: &mut [F64x4],
-    states: &mut [StateSlot],
-    sr: f64,
-) {
-    let base = group * states[d.slot].group_stride;
+fn run_shift_lfsr(d: ShiftLfsrOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot], sr: f64) {
+    let base = regs.group() * states[d.slot].group_stride;
     let mut o0 = [0.0; 4];
     let mut o1 = [0.0; 4];
     let mut o2 = [0.0; 4];
     let mut o3 = [0.0; 4];
-    for sub in 0..4 {
-        if (active_mask >> sub) & 1 == 0 {
+    for sub in 0..regs.lane_count() {
+        if !regs.lane_active(sub) {
             continue;
         }
         let off = base + sub * 8;
@@ -1944,23 +1439,348 @@ fn run_poly_shift_lfsr(
             &mut states[d.slot].data[off..off + 8],
             d.mode,
             sr,
-            v4[d.clk].lane(sub),
-            v4[d.rst].lane(sub),
+            regs.read(d.clk, sub),
+            regs.read(d.rst, sub),
             d.ext_clk,
-            v4[d.rate_or_toggle].lane(sub),
-            v4[d.len_reg].lane(sub),
-            v4[d.change_or_prob].lane(sub),
-            v4[d.seed_reg].lane(sub),
+            regs.read(d.rate_or_toggle, sub),
+            regs.read(d.len_reg, sub),
+            regs.read(d.change_or_prob, sub),
+            regs.read(d.seed_reg, sub),
         );
         o0[sub] = a;
         o1[sub] = b;
         o2[sub] = c;
         o3[sub] = w;
     }
-    v4[d.dst0] = F64x4::from_array(o0);
-    v4[d.dst1] = F64x4::from_array(o1);
-    v4[d.dst2] = F64x4::from_array(o2);
-    v4[d.dst3] = F64x4::from_array(o3);
+    regs.write_all(d.dst0, o0);
+    regs.write_all(d.dst1, o1);
+    regs.write_all(d.dst2, o2);
+    regs.write_all(d.dst3, o3);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_fft_convolver(
+    conv_idx: usize,
+    slab_reg: usize,
+    in_l: usize,
+    in_r: usize,
+    dst_l: usize,
+    dst_r: usize,
+    regs: &mut LaneRegs<'_>,
+    s1_ro: &[f64],
+    ctx: &mut SolverExecCtx<'_>,
+) {
+    let slab_val = match regs {
+        LaneRegs::Poly { .. } => s1_ro[slab_reg],
+        LaneRegs::Shared { s1 } => s1[slab_reg],
+    };
+    let slab_id = crate::math::round_js_s(slab_val) as u32;
+    let sgen = ctx.slab_gens.get(&slab_id).copied().unwrap_or(0);
+    let slab = ctx.slabs.get(&slab_id);
+    let mut ol = [0.0; 4];
+    let mut or_arr = [0.0; 4];
+    for sub in 0..regs.lane_count() {
+        if !regs.lane_active(sub) {
+            continue;
+        }
+        let lane = regs.group() * 4 + sub;
+        if lane >= ctx.active_lanes {
+            break;
+        }
+        let conv = &mut ctx.convolvers[conv_idx + lane];
+        conv.sync_slab(slab_id, sgen, slab);
+        let (wl, wr) = conv.step(regs.read(in_l, sub), regs.read(in_r, sub));
+        ol[sub] = wl;
+        or_arr[sub] = wr;
+    }
+    regs.write_all(dst_l, ol);
+    regs.write_all(dst_r, or_arr);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_table_or_delay_op(sop: SolverOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot]) -> bool {
+    match sop {
+        SolverOp::TableLerp {
+            table_slot,
+            offset,
+            len,
+            pos,
+            dst,
+        } => {
+            let tbl = &states[table_slot].data[offset..offset + len];
+            let mut outs = [0.0; 4];
+            for (sub, out) in outs.iter_mut().take(regs.lane_count()).enumerate() {
+                if regs.lane_active(sub) {
+                    *out = delays::table_lerp(tbl, regs.read(pos, sub));
+                }
+            }
+            regs.write_all(dst, outs);
+            true
+        }
+        SolverOp::PiecewiseCurve {
+            table_slot,
+            count,
+            x,
+            dst,
+        } => {
+            let tbl = &states[table_slot].data[..count * 3];
+            let mut outs = [0.0; 4];
+            for (sub, out) in outs.iter_mut().take(regs.lane_count()).enumerate() {
+                if regs.lane_active(sub) {
+                    *out = delays::piecewise_curve(tbl, count, regs.read(x, sub));
+                }
+            }
+            regs.write_all(dst, outs);
+            true
+        }
+        SolverOp::DelayRead {
+            slot,
+            cap,
+            lag,
+            interp,
+            dst,
+        } => {
+            let stride = cap + 1;
+            let base = regs.group() * states[slot].group_stride;
+            let mut outs = [0.0; 4];
+            for (sub, out) in outs.iter_mut().take(regs.lane_count()).enumerate() {
+                if regs.lane_active(sub) {
+                    let off = base + sub * stride;
+                    *out = delays::delay_read(
+                        &states[slot].data[off..off + stride],
+                        cap,
+                        regs.read(lag, sub),
+                        interp,
+                    );
+                }
+            }
+            regs.write_all(dst, outs);
+            true
+        }
+        SolverOp::DelayWrite { slot, cap, src } => {
+            let stride = cap + 1;
+            let base = regs.group() * states[slot].group_stride;
+            for sub in 0..regs.lane_count() {
+                if regs.lane_active(sub) {
+                    let off = base + sub * stride;
+                    delays::delay_write(
+                        &mut states[slot].data[off..off + stride],
+                        cap,
+                        regs.read(src, sub),
+                    );
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+fn run_bank_op(sop: SolverOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot]) -> bool {
+    match sop {
+        SolverOp::ModalBank {
+            slot,
+            modes,
+            drive,
+            power_limit,
+            dst_im,
+            dst_re,
+        } => {
+            let per_lane = modes * 6;
+            let base = regs.group() * states[slot].group_stride;
+            let mut out_im = [0.0; 4];
+            let mut out_re = [0.0; 4];
+            for sub in 0..regs.lane_count() {
+                if !regs.lane_active(sub) {
+                    continue;
+                }
+                let off = base + sub * per_lane;
+                let (im, re) = modal::step_modal_bank_lane(
+                    &mut states[slot].data[off..off + per_lane],
+                    modes,
+                    regs.read(drive, sub),
+                    power_limit,
+                );
+                out_im[sub] = im;
+                out_re[sub] = re;
+            }
+            regs.write_all(dst_im, out_im);
+            regs.write_all(dst_re, out_re);
+            true
+        }
+        SolverOp::HarmonicBank {
+            slot,
+            max_partials,
+            count,
+            sync,
+            dst,
+        } => {
+            let per_lane = max_partials * 3 + 1;
+            let base = regs.group() * states[slot].group_stride;
+            let mut outs = [0.0; 4];
+            for (sub, out) in outs.iter_mut().take(regs.lane_count()).enumerate() {
+                if regs.lane_active(sub) {
+                    let off = base + sub * per_lane;
+                    *out = modal::step_harmonic_bank_lane(
+                        &mut states[slot].data[off..off + per_lane],
+                        max_partials,
+                        regs.read(count, sub),
+                        regs.read(sync, sub),
+                    );
+                }
+            }
+            regs.write_all(dst, outs);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn run_dual_solver(
+    sop: SolverOp,
+    regs: &mut LaneRegs<'_>,
+    s1_ro: &[f64],
+    states: &mut [StateSlot],
+    ctx: &mut SolverExecCtx<'_>,
+) {
+    if run_table_or_delay_op(sop, regs, states) || run_bank_op(sop, regs, states) {
+        return;
+    }
+    match sop {
+        SolverOp::Biquad(idx) => run_biquad(ctx.arena.biquads[idx], regs, states),
+        SolverOp::Allpass1Chain {
+            slot,
+            offset,
+            stages,
+            x,
+            k,
+            dst,
+        } => match regs {
+            LaneRegs::Poly { v4, group, .. } => {
+                let base = *group * states[slot].group_stride + offset;
+                v4[dst] = filters::allpass1_chain_v4(
+                    &mut states[slot].data[base..base + stages * 4],
+                    stages,
+                    v4[x],
+                    v4[k],
+                );
+            }
+            LaneRegs::Shared { s1 } => {
+                s1[dst] = filters::allpass1_chain_s1(
+                    &mut states[slot].data[offset..offset + stages],
+                    stages,
+                    s1[x],
+                    s1[k],
+                );
+            }
+        },
+        SolverOp::Allpass2Chain {
+            slot,
+            offset,
+            branch,
+            x,
+            dst,
+        } => {
+            let coeffs = if branch == 0 { &HILB_A } else { &HILB_B };
+            match regs {
+                LaneRegs::Poly { v4, group, .. } => {
+                    let base = *group * states[slot].group_stride + offset;
+                    v4[dst] = filters::allpass2_chain_v4(
+                        &mut states[slot].data[base..base + 64],
+                        v4[x],
+                        coeffs,
+                    );
+                }
+                LaneRegs::Shared { s1 } => {
+                    s1[dst] = filters::allpass2_chain_s1(
+                        &mut states[slot].data[offset..offset + 16],
+                        s1[x],
+                        coeffs,
+                    );
+                }
+            }
+        }
+        SolverOp::SvfZdf(idx) => run_svf_zdf(ctx.arena.svf_zdfs[idx], regs, states, ctx.sr),
+        SolverOp::CoupledNet(idx) => {
+            run_coupled_net(ctx.arena.coupled_nets[idx], regs, states, ctx.sr)
+        }
+        SolverOp::Fdn8(idx) => {
+            run_fdn8(ctx.arena.fdn8s[idx], regs, states, ctx.sr, ctx.fdn8_layout)
+        }
+        SolverOp::FftConvolver {
+            conv_idx,
+            slab_reg,
+            in_l,
+            in_r,
+            dst_l,
+            dst_r,
+        } => run_fft_convolver(
+            conv_idx, slab_reg, in_l, in_r, dst_l, dst_r, regs, s1_ro, ctx,
+        ),
+        SolverOp::SamplePlay(idx) => {
+            run_sample_play(ctx.arena.sample_plays[idx], regs, states, ctx)
+        }
+        SolverOp::ShiftLfsr(idx) => {
+            run_shift_lfsr(ctx.arena.shift_lfsrs[idx], regs, states, ctx.sr)
+        }
+        _ => {}
+    }
+}
+
+pub fn run_poly_solver(
+    sop: SolverOp,
+    group: usize,
+    active_mask: u8,
+    v4: &mut [F64x4],
+    s1: &[f64],
+    states: &mut [StateSlot],
+    ctx: &mut SolverExecCtx<'_>,
+) {
+    if active_mask == 0 {
+        return;
+    }
+    if let SolverOp::VoiceAllocateV4 {
+        pool_slot,
+        event_slot,
+        capacity,
+        unison,
+        steal_mode,
+        dst_pitch,
+        dst_vel,
+        dst_gate,
+        dst_trig,
+    } = sop
+    {
+        if group == 0 {
+            let (pool, ev) = split_two_mut(states, pool_slot, event_slot);
+            routing::update_voice_allocator_pool(pool, ev, ctx.frame_counter, capacity, steal_mode);
+        }
+        let pool = &states[pool_slot].data;
+        let mut p_out = [60.0; 4];
+        let mut v_out = [0.0; 4];
+        let mut g_out = [0.0; 4];
+        let mut t_out = [0.0; 4];
+        for sub in 0..4 {
+            let lane = group * 4 + sub;
+            let slot = (lane / unison.max(1)).min(capacity - 1);
+            let b = 4 + slot * 5;
+            p_out[sub] = pool[b];
+            v_out[sub] = pool[b + 1];
+            g_out[sub] = pool[b + 3];
+            t_out[sub] = pool[b + 4];
+        }
+        v4[dst_pitch] = F64x4::from_array(p_out);
+        v4[dst_vel] = F64x4::from_array(v_out);
+        v4[dst_gate] = F64x4::from_array(g_out);
+        v4[dst_trig] = F64x4::from_array(t_out);
+        return;
+    }
+    let mut regs = LaneRegs::Poly {
+        v4,
+        group,
+        active_mask,
+    };
+    run_dual_solver(sop, &mut regs, s1, states, ctx);
 }
 
 pub fn run_shared_solver(
@@ -1972,169 +1792,6 @@ pub fn run_shared_solver(
     ctx: &mut SolverExecCtx<'_>,
 ) {
     match sop {
-        SolverOp::TableLerpS1 {
-            table_slot,
-            offset,
-            len,
-            pos,
-            dst,
-        } => {
-            s1[dst] = delays::table_lerp(&states[table_slot].data[offset..offset + len], s1[pos]);
-        }
-        SolverOp::PiecewiseCurveS1 {
-            table_slot,
-            count,
-            x,
-            dst,
-        } => {
-            s1[dst] = delays::piecewise_curve(&states[table_slot].data[..count * 3], count, s1[x]);
-        }
-        SolverOp::DelayReadS1 {
-            slot,
-            cap,
-            lag,
-            interp,
-            dst,
-        } => {
-            s1[dst] = delays::delay_read(&states[slot].data[..=cap], cap, s1[lag], interp);
-        }
-        SolverOp::DelayWriteS1 { slot, cap, src } => {
-            delays::delay_write(&mut states[slot].data[..=cap], cap, s1[src]);
-        }
-        SolverOp::BiquadS1(idx) => {
-            let d = ctx.arena.biquads[idx];
-            s1[d.dst] = filters::biquad_s1(
-                &mut states[d.slot].data[d.offset..d.offset + 2],
-                s1[d.x],
-                s1[d.b0],
-                s1[d.b1],
-                s1[d.b2],
-                s1[d.a1],
-                s1[d.a2],
-            );
-        }
-        SolverOp::Allpass1ChainS1 {
-            slot,
-            offset,
-            stages,
-            x,
-            k,
-            dst,
-        } => {
-            s1[dst] = filters::allpass1_chain_s1(
-                &mut states[slot].data[offset..offset + stages],
-                stages,
-                s1[x],
-                s1[k],
-            );
-        }
-        SolverOp::Allpass2ChainS1 {
-            slot,
-            offset,
-            branch,
-            x,
-            dst,
-        } => {
-            let coeffs = if branch == 0 { &HILB_A } else { &HILB_B };
-            s1[dst] = filters::allpass2_chain_s1(
-                &mut states[slot].data[offset..offset + 16],
-                s1[x],
-                coeffs,
-            );
-        }
-        SolverOp::SvfZdfS1(idx) => {
-            let d = ctx.arena.svf_zdfs[idx];
-            let need_aux = d.aux_used || ctx.need_all_outputs;
-            let (out, hi, bp, nt) = filters::eval_svf_zdf_lane(
-                &mut states[d.slot].data[d.offset..d.offset + filters::SVF_ZDF_STRIDE],
-                ctx.sr,
-                filters::SvfZdfInputs {
-                    x: s1[d.x],
-                    cut_hz: s1[d.cut],
-                    res_raw: s1[d.res],
-                    mode_f: s1[d.mode],
-                    circuit_f: s1[d.circuit],
-                    warmth_f: s1[d.warmth],
-                },
-                need_aux,
-            );
-            s1[d.dst_out] = out;
-            if need_aux {
-                s1[d.dst_high] = hi;
-                s1[d.dst_band] = bp;
-                s1[d.dst_notch] = nt;
-            }
-        }
-        SolverOp::ModalBankS1 {
-            slot,
-            modes,
-            drive,
-            power_limit,
-            dst_im,
-            dst_re,
-        } => {
-            let (im, re) = modal::step_modal_bank_lane(
-                &mut states[slot].data[..modes * 6],
-                modes,
-                s1[drive],
-                power_limit,
-            );
-            s1[dst_im] = im;
-            s1[dst_re] = re;
-        }
-        SolverOp::HarmonicBankS1 {
-            slot,
-            max_partials,
-            count,
-            sync,
-            dst,
-        } => {
-            s1[dst] = modal::step_harmonic_bank_lane(
-                &mut states[slot].data[..max_partials * 3 + 1],
-                max_partials,
-                s1[count],
-                s1[sync],
-            );
-        }
-        SolverOp::CoupledNetS1(idx) => {
-            run_shared_coupled_net(ctx.arena.coupled_nets[idx], s1, states, ctx.sr)
-        }
-        SolverOp::Fdn8S1(idx) => {
-            let d = ctx.arena.fdn8s[idx];
-            let (wl, wr) = delays::step_fdn8_lane(
-                &mut states[d.slot].data,
-                ctx.sr,
-                ctx.fdn8_layout,
-                s1[d.in_l],
-                s1[d.in_r],
-                s1[d.pre_ms],
-                s1[d.decay_s],
-                s1[d.damp_alpha],
-                s1[d.width],
-            );
-            s1[d.out_l] = wl;
-            s1[d.out_r] = wr;
-        }
-        SolverOp::FftConvolverS1 {
-            conv_idx,
-            slab_reg,
-            in_l,
-            in_r,
-            dst_l,
-            dst_r,
-        } => {
-            let slab_id = crate::math::round_js_s(s1[slab_reg]) as u32;
-            let sgen = ctx.slab_gens.get(&slab_id).copied().unwrap_or(0);
-            let slab = ctx.slabs.get(&slab_id);
-            let conv = &mut ctx.convolvers[conv_idx];
-            conv.sync_slab(slab_id, sgen, slab);
-            let (wl, wr) = conv.step(s1[in_l], s1[in_r]);
-            s1[dst_l] = wl;
-            s1[dst_r] = wr;
-        }
-        SolverOp::SamplePlayS1(idx) => {
-            run_shared_sample_play(ctx.arena.sample_plays[idx], s1, states, ctx)
-        }
         SolverOp::FramePushS1 { slot, src, dst } => {
             s1[dst] = modal::step_frame_push_s1(&mut states[slot].data, s1[src]);
         }
@@ -2146,113 +1803,6 @@ pub fn run_shared_solver(
             let (spec, frame) = split_two_mut(states, spec_slot, frame_slot);
             s1[dst] = modal::step_hann_dft32_s1(frame, spec);
         }
-        SolverOp::ShiftLfsrS1(idx) => {
-            let d = ctx.arena.shift_lfsrs[idx];
-            let (a, b, c, w) = modal::step_shift_lfsr_lane(
-                &mut states[d.slot].data[..8],
-                d.mode,
-                ctx.sr,
-                s1[d.clk],
-                s1[d.rst],
-                d.ext_clk,
-                s1[d.rate_or_toggle],
-                s1[d.len_reg],
-                s1[d.change_or_prob],
-                s1[d.seed_reg],
-            );
-            s1[d.dst0] = a;
-            s1[d.dst1] = b;
-            s1[d.dst2] = c;
-            s1[d.dst3] = w;
-        }
-        _ => run_shared_routing_solver(sop, num_v4, all_v4, s1, states, ctx),
-    }
-}
-
-fn run_shared_coupled_net(d: CoupledNetOp, s1: &mut [f64], states: &mut [StateSlot], sr: f64) {
-    let (st_data, cfg, ex_slice) =
-        split_mut_and_two_refs(states, d.state_slot, d.cfg_slot, d.excite_slot);
-    let (sum, tap, east, west, ord) = modal::step_coupled_net_lane(
-        &mut st_data[..100],
-        cfg,
-        ex_slice,
-        0,
-        sr,
-        modal::CoupledNetInputs {
-            base_hz: s1[d.base_hz],
-            scatter: s1[d.scatter],
-            pull: s1[d.pull],
-            couple: s1[d.couple],
-            disturb: s1[d.disturb],
-            inject: s1[d.inject],
-        },
-    );
-    s1[d.dst_sum] = sum;
-    s1[d.dst_tap] = tap;
-    s1[d.dst_east] = east;
-    s1[d.dst_west] = west;
-    s1[d.dst_order] = ord;
-}
-
-fn run_shared_sample_play(
-    d: SamplePlayOp,
-    s1: &mut [f64],
-    states: &mut [StateSlot],
-    ctx: &SolverExecCtx<'_>,
-) {
-    let mut rr_val = states[d.rr_slot].data[0];
-    let (st_data, cfg) = split_two_mut(states, d.state_slot, d.cfg_slot);
-    let inp = SamplePlayInputs {
-        trig: s1[d.trig],
-        gate: s1[d.gate],
-        attack: s1[d.attack],
-        pitch: s1[d.pitch],
-        vel: s1[d.vel],
-        start_cv: s1[d.start_cv],
-        rate_cv: s1[d.rate_cv],
-        select_cv: s1[d.select_cv],
-        sample_lock_slab: s1[d.lock_slab],
-        p_start: s1[d.params[0]],
-        p_end: s1[d.params[1]],
-        p_root: s1[d.params[2]],
-        p_fine: s1[d.params[3]],
-        p_attack: s1[d.params[4]],
-        p_release: s1[d.params[5]],
-        p_gain: s1[d.params[6]],
-        p_pan: s1[d.params[7]],
-        p_mode: s1[d.params[8]],
-        p_reverse: s1[d.params[9]],
-        p_tracking: s1[d.params[10]],
-        p_dynamics: s1[d.params[11]],
-        p_blend: s1[d.params[12]],
-        p_crossfade: s1[d.params[13]],
-        p_damper: s1[d.params[14]],
-    };
-    let (l, r, pos, end) = sampler::step_sample_play_lane(
-        &mut st_data[..SAMPLER_STATE_STRIDE],
-        cfg,
-        &mut rr_val,
-        ctx.slabs,
-        ctx.sr,
-        true,
-        &inp,
-    );
-    states[d.rr_slot].data[0] = rr_val;
-    s1[d.dst_l] = l;
-    s1[d.dst_r] = r;
-    s1[d.dst_pos] = pos;
-    s1[d.dst_end] = end;
-}
-
-fn run_shared_routing_solver(
-    sop: SolverOp,
-    num_v4: usize,
-    all_v4: &[F64x4],
-    s1: &mut [f64],
-    states: &mut [StateSlot],
-    ctx: &SolverExecCtx<'_>,
-) {
-    match sop {
         SolverOp::ReduceMaskedV4ToS1 {
             src,
             gate,
@@ -2407,6 +1957,9 @@ fn run_shared_routing_solver(
             s1[d.dst_pitch] = pitch;
             s1[d.dst_vel] = vel;
         }
-        _ => {}
+        other => {
+            let mut regs = LaneRegs::Shared { s1 };
+            run_dual_solver(other, &mut regs, &[], states, ctx);
+        }
     }
 }

@@ -14,7 +14,7 @@ import {
 } from "./dsp/partSignals";
 import { type ManagedPart, PartDspController, type StepBlockTiming } from "./dsp/partStep";
 import type { FrameHostInputs } from "./dsp/partWatch";
-import { Engine } from "./engine";
+import { VoiceHost } from "./voiceHost";
 import { Events } from "./events";
 import { gateLength } from "./expression";
 import {
@@ -155,7 +155,7 @@ function buildTrack(
 ): ManagedPart {
   validate(track);
   const cfg = track.settings;
-  const stacks: Engine[] = [];
+  const stacks: VoiceHost[] = [];
   const parts = track.notes.map((ns: any) =>
     track.nodes.some((n: ModuleNode) => n.t === "clip") ? allocate(ns, cfg) : []
   );
@@ -191,8 +191,8 @@ function buildTrack(
     for (let u = 0; u < total; u++) {
       const position = total === 1 ? 0 : (2 * u) / (total - 1) - 1;
       const host =
-        (previous?.stacks.find((v: any) => v.slot === i && v.copy === u) as Engine | undefined) ??
-        new Engine(sr);
+        (previous?.stacks.find((v: any) => v.slot === i && v.copy === u) as
+          VoiceHost | undefined) ?? new VoiceHost(sr);
       host.slot = i;
       host.copy = u;
       host.interval = track.chord?.[i] || 0;
@@ -305,7 +305,17 @@ export function setPartKnob(part: ManagedPart, id: string, k: string, v: number)
   invalidateRestCheck(part as any);
 }
 
-export class Ensemble extends Engine {
+export class Ensemble {
+  sr: number;
+  pos: number[];
+  running = false;
+  mode = 0;
+  level = 0;
+  dr = [9, 9, 9];
+  delta = 0;
+  length = 16;
+  declare g: Session;
+  declare groove: ReturnType<typeof groove>;
   parts: any[];
   scratchInstrument = 0;
   instPairs: StereoPair[] = [];
@@ -348,7 +358,10 @@ export class Ensemble extends Engine {
   ];
 
   constructor(sr: number) {
-    super(sr);
+    this.sr = sr;
+    this.pos = [0, 0];
+    this.g = undefined as unknown as Session;
+    this.groove = undefined as unknown as ReturnType<typeof groove>;
     this.parts = [];
   }
 

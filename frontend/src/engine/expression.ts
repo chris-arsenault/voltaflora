@@ -164,6 +164,7 @@ export const noteInput = register({
       gate: ["gate", "trigger"],
       velocity: ["velocity", "cv"],
     },
-    prepare: ({ host }) => new Performance(host.g, host.signals),
+    prepare: ({ host }: { host: { g: Session; signals: Record<string, Signal> } }) =>
+      new Performance(host.g, host.signals),
   },
 }).note;

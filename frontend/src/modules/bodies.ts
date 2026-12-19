@@ -331,7 +331,6 @@ function makeBodyDef(
     inputs,
     outputs: { Out: "audio", Bridge: "audio", Energy: "cv" },
     params: { ...play, ...physical, ...control, Type: [0, 6, type, "excitation", 1] },
-    prepare: () => () => {},
     trace,
     render: picture,
   };
@@ -429,7 +428,6 @@ export const bodies = {
       Duration: [1, 700, 20, "ms", 0, true],
       Roughness: u(0.3),
     },
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { signal } = traceBodyExcite(ctx, portScalar(ctx.r.Feedback));
       ctx.setOutput("Out", signal);

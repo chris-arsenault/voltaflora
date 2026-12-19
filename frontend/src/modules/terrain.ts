@@ -23,7 +23,6 @@ export const terrain = {
   defaults: { Pitch: 48 },
   description:
     "Wave-terrain oscillator. Scan a contour with a pitched ellipse. X and Y offset its center. Relief warps the surface.",
-  prepare: () => () => {},
   trace(ctx: ModuleTraceContext) {
     const { dsp, p, r, sr } = ctx;
     const drift = traceAnalogDrift(ctx, "terAna", false);

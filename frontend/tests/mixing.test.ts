@@ -1,71 +1,82 @@
 import type { ModuleNode } from "../src/engine/model";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { make, types } from "../src/modules/modules";
+import { make } from "../src/modules/modules";
 import { bloom } from "./fixtures/presets";
+import { traceModule } from "./traceModule";
 
 test("mixer gain, silence, equal-power mono and stereo fold tests", async () => {
   const { faderSpec, faderLabel, faderPosition, actual } = await import("../src/engine/values");
-  const { busTypes } = await import("../src/modules/summer");
   const close = (a: any, b: any) => assert(Math.abs(a - b) < 1e-9, a + " != " + b);
   assert.equal(faderLabel(0), "−∞ dB");
   assert.equal(faderLabel(1), "+6.0 dB");
   assert.equal(faderLabel(faderPosition(1)), "0.0 dB");
   for (const gain of [0, 0.0001, 0.1, 0.5, 1, 10 ** 0.3])
     close(actual(faderSpec, faderPosition(gain)), gain);
-  const sink: Record<string, any> = {},
-    p = { TestVol: 1, TestPan: 0 };
-  const processor = (signal: any) =>
-    busTypes.summer.prepare({ n: { channels: ["Test"] }, r: { Test: signal }, p, sink, host: {} });
-  const mono = processor({ v: 1 });
-  mono();
-  close(sink.l, Math.SQRT1_2);
-  close(sink.r, Math.SQRT1_2);
+
+  const summerNode = () =>
+    ({ ...make("summer"), id: "summer", channels: ["Test"] }) as unknown as ModuleNode;
+  const mono = traceModule("summer", {
+    node: summerNode(),
+    params: { TestVol: 1, TestPan: 0 },
+    inputs: { Test: "audio" },
+    allowSpeaker: true,
+  });
+  mono.setInput("Test", 1);
+  mono.step();
+  close(mono.sink().l, Math.SQRT1_2);
+  close(mono.sink().r, Math.SQRT1_2);
   for (const pan of [-1, -0.75, -0.25, 0, 0.5, 1]) {
-    p.TestPan = pan;
-    mono();
-    close(sink.l ** 2 + sink.r ** 2, 1);
-    close(sink.r, Math.sin(((pan + 1) * Math.PI) / 4));
+    mono.setParam("TestPan", pan);
+    mono.step();
+    const s = mono.sink();
+    close(s.l ** 2 + s.r ** 2, 1);
+    close(s.r, Math.sin(((pan + 1) * Math.PI) / 4));
   }
-  const stereo = processor({ contract: { domain: "stereo" }, l: 0.2, r: 0.6 });
+  mono.destroy();
+
+  const stereo = traceModule("summer", {
+    node: summerNode(),
+    params: { TestVol: 1, TestPan: 0 },
+    inputs: { Test: "stereo" },
+    allowSpeaker: true,
+  });
+  stereo.setStereo("Test", 0.2, 0.6);
   for (const [pan, l, r] of [
     [0, 0.2, 0.6],
     [-1, 0.8, 0],
     [1, 0, 0.8],
     [-0.5, 0.2 + 0.6 * Math.SQRT1_2, 0.6 * Math.SQRT1_2],
   ]) {
-    p.TestPan = pan;
-    stereo();
-    close(sink.l, l);
-    close(sink.r, r);
+    stereo.setParam("TestPan", pan);
+    stereo.step();
+    close(stereo.sink().l, l);
+    close(stereo.sink().r, r);
   }
-  p.TestVol = 0;
-  stereo();
-  close(sink.l, 0);
-  close(sink.r, 0);
-  const family = {
-    inputs: new Map([["summer.Test", "osc.Out"]]),
-    outputs: { "osc.Out": "audio" },
-    size: 2,
-    poly: Object.assign(new Set(["osc"]), { single: new Set() }),
-    stacks: [
-      { signals: { "osc.Out": { v: 0 } }, left: Math.SQRT2, right: 0 },
-      { signals: { "osc.Out": { v: 1 } }, left: 0, right: Math.SQRT2 },
-    ],
-  };
-  p.TestVol = 1;
-  p.TestPan = -1;
-  const spread = busTypes.summer.prepare({
-    n: { id: "summer", channels: ["Test"] },
-    r: { Test: {} },
-    p,
-    sink,
-    host: { g: { settings: { unison: 2 } } },
-    family,
+  stereo.setParam("TestVol", 0);
+  stereo.step();
+  close(stereo.sink().l, 0);
+  close(stereo.sink().r, 0);
+  stereo.destroy();
+
+  const spread = traceModule("summer", {
+    node: summerNode(),
+    params: { TestVol: 1, TestPan: -1 },
+    polyInputs: { Test: { extKey: "note.Test", domain: "audio" } },
+    activeLanes: 2,
+    unison: 2,
+    allowSpeaker: true,
   });
-  spread();
-  close(sink.l, 1);
-  close(sink.r, 0);
+  spread.setVoice("note.__left", 0, Math.SQRT2);
+  spread.setVoice("note.__right", 0, 0);
+  spread.setVoice("note.Test", 0, 0);
+  spread.setVoice("note.__left", 1, 0);
+  spread.setVoice("note.__right", 1, Math.SQRT2);
+  spread.setVoice("note.Test", 1, 1);
+  spread.step();
+  close(spread.sink().l, 1);
+  close(spread.sink().r, 0);
+  spread.destroy();
   console.log("Passed mixer gain, silence, equal-power mono and stereo fold tests.");
 });
 
@@ -153,40 +164,39 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
   const { resolve } = await import("../src/engine/voices");
   const index = (label: string) => divisions.findIndex((d) => d.label === label);
   const impulse = (
-    t: any,
+    t: string,
     sr: number,
     bpm: number,
-    patch: Record<string, any> = {},
+    patch: Record<string, number> = {},
     stereo = true
-  ) => {
-    const In = { contract: { domain: stereo ? "stereo" : "audio" }, l: 0, r: 0, v: 0 },
-      Out: import("../src/engine/model").Signal = { v: 0 };
-    const p = Object.fromEntries(Object.entries<any>(types[t].params).map(([k, d]) => [k, d[2]]));
-    Object.assign(p, { Mix: 1 }, patch);
-    const host = { g: { bpm } },
-      s = { a: 0, b: 0, c: 0 };
-    const tick = types[t].prepare({ n: make(t), host, sr, s, p, r: { In }, o: { Out } });
-    return { In, Out, p, tick, host };
-  };
+  ) =>
+    traceModule(t, {
+      sr,
+      bpm,
+      params: { Mix: 1, ...patch },
+      inputs: { In: stereo ? "stereo" : "audio" },
+    });
   for (const sr of [44100, 48000]) {
     for (const t of Object.keys(stereoFx)) {
-      const { In, Out, p, tick } = impulse(t, sr, 120);
-      p.Mix = 0;
-      In.l = 0.47;
-      In.r = -0.22;
-      tick();
-      assert.equal(Out.l, 0.47);
-      assert.equal(Out.r, -0.22);
-      p.Mix = 1;
-      In.l = In.r = 0;
+      const m = impulse(t, sr, 120);
+      m.setParam("Mix", 0);
+      m.setStereo("In", 0.47, -0.22);
+      m.step();
+      assert.equal(m.outL("Out"), 0.47);
+      assert.equal(m.outR("Out"), -0.22);
+      m.setParam("Mix", 1);
+      m.setStereo("In", 0, 0);
       let power = 0,
         side = 0;
       for (let i = 0; i < sr; i++) {
-        tick();
-        power += Out.l ** 2 + Out.r ** 2;
-        side += (Out.l - Out.r) ** 2;
+        m.step();
+        const l = m.outL("Out");
+        const r = m.outR("Out");
+        power += l ** 2 + r ** 2;
+        side += (l - r) ** 2;
       }
       assert(Number.isFinite(power) && power > 0.00001 && side > 0.00001, t);
+      m.destroy();
       const g = bloom(),
         n = make(t);
       g.nodes.push(n);
@@ -205,7 +215,7 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
       );
     }
     for (const bpm of [90, 120, 175]) {
-      const { In, Out, tick } = impulse(
+      const m = impulse(
         "syncdelay",
         sr,
         bpm,
@@ -217,15 +227,18 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
         le = 0,
         re = 0;
       for (let i = 0; i < sr; i++) {
-        In.v = +(i === 0);
-        tick();
-        l += i * Out.l;
-        r += i * Out.r;
-        le += Out.l;
-        re += Out.r;
+        m.setInput("In", +(i === 0));
+        m.step();
+        const ol = m.outL("Out");
+        const or = m.outR("Out");
+        l += i * ol;
+        r += i * or;
+        le += ol;
+        re += or;
       }
       assert(Math.abs(l - (sr * 45) / bpm) < 1e-6 && Math.abs(r - (sr * 40) / bpm) < 1e-6);
       assert(Math.abs(le - 1) < 1e-6 && Math.abs(re - 1) < 1e-6);
+      m.destroy();
     }
   }
   const test = impulse("syncdelay", 48000, 120, {
@@ -234,25 +247,26 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
     Feedback: 0.5,
     Cross: 1,
   });
-  test.In.l = 1;
-  test.tick();
-  test.In.l = 0;
+  test.setStereo("In", 1, 0);
+  test.step();
+  test.setStereo("In", 0, 0);
   for (let i = 1; i <= 24000; i++) {
-    test.tick();
+    test.step();
     if (i === 12000) {
-      assert.equal(test.Out.l, 1);
-      assert.equal(test.Out.r, 0);
+      assert.equal(test.outL("Out"), 1);
+      assert.equal(test.outR("Out"), 0);
     }
   }
-  assert.equal(test.Out.l, 0);
-  assert.equal(test.Out.r, 0.5);
-  test.host.g.bpm = 60;
-  for (let i = 0; i < 1000; i++) test.tick();
-  test.In.l = 1;
-  test.tick();
-  test.In.l = 0;
-  for (let i = 0; i < 24000; i++) test.tick();
-  assert(test.Out.l >= 1);
+  assert.equal(test.outL("Out"), 0);
+  assert(Math.abs(test.outR("Out") - 0.5) < 1e-12);
+  test.setHost("host.bpm", 60);
+  for (let i = 0; i < 1000; i++) test.step();
+  test.setStereo("In", 1, 0);
+  test.step();
+  test.setStereo("In", 0, 0);
+  for (let i = 0; i < 24000; i++) test.step();
+  assert(test.outL("Out") >= 1);
+  test.destroy();
   assert.equal(secondsFor(index("1/1."), 35), 360 / 35);
   const g = bloom();
   addSend(g, 0.3, "reverb");

@@ -128,16 +128,18 @@ export function checkRoute(m: Mapping) {
 export function register<
   T extends Record<
     string,
-    Omit<ModuleDefinition, "prepare"> & {
+    Omit<ModuleDefinition, "trace"> & {
       inputs: Record<string, string[]>;
       outputs: Record<string, string>;
       params: Record<string, Parameter>;
-      prepare: (context: any) => unknown;
+      trace?: (context: never) => unknown;
+      prepare?: (context: never) => unknown;
     }
   >,
 >(registry: T) {
   for (const [id, d] of Object.entries(registry)) {
-    if (typeof d.prepare !== "function") throw Error("Missing processor " + id);
+    if (typeof d.trace !== "function" && typeof d.prepare !== "function")
+      throw Error("Missing processor " + id);
     for (const types of Object.values(d.inputs))
       if (!types.length || !types.every((k) => Object.hasOwn(domains, k)))
         throw Error("Invalid input " + id);

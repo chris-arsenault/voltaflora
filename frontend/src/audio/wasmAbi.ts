@@ -166,9 +166,6 @@ export interface DspWasmExports extends WebAssembly.Exports {
   kernel_watch_targets_ptr(ptr: number): number;
   kernel_commit_watch_targets(ptr: number, targetCount: number): void;
   kernel_watch_stream_ptr(ptr: number): number;
-  kernel_prepare_end_sync(ptr: number, pairCount: number): void;
-  kernel_end_sync_ptr(ptr: number): number;
-  kernel_commit_end_sync(ptr: number, pairCount: number): void;
   kernel_params_ptr(ptr: number): number;
   kernel_baselines_ptr(ptr: number): number;
   kernel_use_baseline_ptr(ptr: number): number;

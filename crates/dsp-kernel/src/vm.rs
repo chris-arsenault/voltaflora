@@ -243,17 +243,10 @@ pub enum DecodedOp {
     Solver(SolverOp),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SegDomain {
-    Shared,
-    Poly,
-    Unified,
-}
-
 #[derive(Clone, Debug)]
 pub struct Segment {
     pub tick16: bool,
-    pub domain: SegDomain,
+    pub poly: bool,
     pub guard_s1: Vec<usize>,
     pub guard_v4: Vec<usize>,
     pub prev_s1: Vec<u64>,
@@ -398,7 +391,6 @@ pub struct KernelInstance {
     pub mod_smooth: Vec<F64x4>,
     pub regs_v4: Vec<F64x4>,
     pub regs_s1: Vec<f64>,
-    pub init_consts_s1: Vec<(usize, f64)>,
     pub init_consts_v4: Vec<(usize, f64)>,
     pub state_slots: Vec<StateSlot>,
     pub state_keys: Vec<u64>,
@@ -409,25 +401,13 @@ pub struct KernelInstance {
     pub fdn8_layout: crate::solvers::delays::Fdn8Layout,
     pub solver_arena: SolverArena,
     pub segments: Vec<Segment>,
-    pub block_plan: Option<crate::opt::BlockPlan>,
-    pub lane_base_blk: Vec<[f64; crate::opt::BLK]>,
-    pub s1_blk: Vec<[f64; crate::opt::BLK]>,
-    pub v4_blk: Vec<[f64; crate::opt::BLK]>,
-    pub rec_loc: [f64; crate::fast_rec::MAX_REC_LOCALS],
-    pub rec_seeds: [u64; crate::fast_rec::MAX_REC_SEEDS],
     pub ext_targets: Vec<ExtStreamTarget>,
     pub ext_target_words: Vec<u32>,
-    pub ext_kind2_cols: Vec<(usize, usize, usize)>,
-    pub ext_kind2_slots: Vec<bool>,
     pub ext_stream: Vec<f64>,
     pub ext_frames: usize,
     pub watch_targets: Vec<ExtStreamTarget>,
     pub watch_target_words: Vec<u32>,
     pub watch_stream: Vec<f64>,
-    pub end_sync_configured: bool,
-    pub end_sync_words: Vec<u32>,
-    pub end_sync_s1: Vec<usize>,
-    pub end_sync_v4: Vec<usize>,
     pub out_l_reg: Option<usize>,
     pub out_r_reg: Option<usize>,
     pub out_l: Vec<f32>,
@@ -1110,6 +1090,7 @@ fn decode_s1_op(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<Decoded
 
 fn decode_one_op(
     cur: &mut WordCursor<'_>,
+    seg_poly: bool,
     b: &Bounds,
     consts: &[f64],
     arena: &mut SolverArena,
@@ -1123,7 +1104,7 @@ fn decode_one_op(
         decode_s1_op(op, cur, b)
     } else {
         Some(DecodedOp::Solver(decode_solver_op(
-            op, cur, b, consts, 256, arena,
+            op, seg_poly, cur, b, consts, 256, arena,
         )?))
     }
 }
@@ -1159,34 +1140,6 @@ fn eval_mod_response_v4(raw: F64x4, r: &ModRoute) -> F64x4 {
     }
 }
 
-#[inline(always)]
-pub(crate) fn eval_mod_response_s1(raw: f64, r: &ModRoute) -> f64 {
-    let mut v = match r.src_kind as u32 {
-        MOD_SRC_PITCH => ((raw - r.param_a) / r.param_b.max(1e-12)).clamp(-1.0, 1.0),
-        MOD_SRC_VEL_RANGE => ((raw - r.param_a) / r.param_b.max(1e-12)).clamp(0.0, 1.0),
-        MOD_SRC_INTEGER => raw * (1.0 / 32.0),
-        MOD_SRC_HZ => raw * (1.0 / 20_000.0),
-        _ => raw,
-    };
-    let unipolar_native = matches!(
-        r.src_kind as u32,
-        MOD_SRC_UNIPOLAR | MOD_SRC_VEL_RANGE | MOD_SRC_INTEGER | MOD_SRC_HZ
-    );
-    if r.polarity as u32 == POLARITY_BIPOLAR && unipolar_native {
-        v = v * 2.0 - 1.0;
-    } else if r.polarity as u32 == POLARITY_POSITIVE && !unipolar_native {
-        v = (v + 1.0) * 0.5;
-    }
-    if (r.curve - 1.0).abs() < 1e-12 {
-        v
-    } else if (r.curve - 2.0).abs() < 1e-12 {
-        if v < 0.0 { -(v * v) } else { v * v }
-    } else {
-        let mag = math::pow_s(v.abs(), r.curve);
-        if v < 0.0 { -mag } else { mag }
-    }
-}
-
 impl KernelInstance {
     pub fn new(sample_rate: f64) -> Self {
         let sr = sample_rate.max(800.0);
@@ -1213,7 +1166,6 @@ impl KernelInstance {
             mod_smooth: Vec::new(),
             regs_v4: Vec::new(),
             regs_s1: Vec::new(),
-            init_consts_s1: Vec::new(),
             init_consts_v4: Vec::new(),
             state_slots: Vec::new(),
             state_keys: Vec::new(),
@@ -1224,25 +1176,13 @@ impl KernelInstance {
             fdn8_layout: crate::solvers::delays::compute_fdn8_layout(sr),
             solver_arena: SolverArena::default(),
             segments: Vec::new(),
-            block_plan: None,
-            lane_base_blk: Vec::new(),
-            s1_blk: Vec::new(),
-            v4_blk: Vec::new(),
-            rec_loc: [0.0; crate::fast_rec::MAX_REC_LOCALS],
-            rec_seeds: [0; crate::fast_rec::MAX_REC_SEEDS],
             ext_targets: Vec::new(),
             ext_target_words: Vec::new(),
-            ext_kind2_cols: Vec::new(),
-            ext_kind2_slots: Vec::new(),
             ext_stream: Vec::new(),
             ext_frames: 0,
             watch_targets: Vec::new(),
             watch_target_words: Vec::new(),
             watch_stream: Vec::new(),
-            end_sync_configured: false,
-            end_sync_words: Vec::new(),
-            end_sync_s1: Vec::new(),
-            end_sync_v4: Vec::new(),
             out_l_reg: None,
             out_r_reg: None,
             out_l: vec![0.0; 128],
@@ -1268,9 +1208,6 @@ impl KernelInstance {
 
     pub fn commit_ext_targets(&mut self, target_count: usize) {
         self.ext_targets.clear();
-        self.ext_kind2_cols.clear();
-        self.ext_kind2_slots.clear();
-        self.ext_kind2_slots.resize(self.state_slots.len(), false);
         for i in 0..target_count {
             let b = i * 3;
             if b + 2 >= self.ext_target_words.len() {
@@ -1279,12 +1216,6 @@ impl KernelInstance {
             let kind = self.ext_target_words[b] as u8;
             let target = self.ext_target_words[b + 1] as usize;
             let sub = self.ext_target_words[b + 2] as usize;
-            if kind == 2 {
-                self.ext_kind2_cols.push((i, target, sub));
-                if let Some(flag) = self.ext_kind2_slots.get_mut(target) {
-                    *flag = true;
-                }
-            }
             self.ext_targets.push(ExtStreamTarget { kind, target, sub });
         }
     }
@@ -1307,48 +1238,6 @@ impl KernelInstance {
                 target: self.watch_target_words[b + 1] as usize,
                 sub: self.watch_target_words[b + 2] as usize,
             });
-        }
-        for d in &mut self.solver_arena.svf_zdfs {
-            let want_kind = u8::from(d.is_poly);
-            d.aux_watched = self.watch_targets.iter().any(|wt| {
-                wt.kind == want_kind
-                    && (wt.target == d.dst_high
-                        || wt.target == d.dst_band
-                        || wt.target == d.dst_notch)
-            });
-        }
-        if let Some(plan) = self.block_plan.as_mut() {
-            plan.update_targets(&self.watch_targets, &self.end_sync_s1, &self.end_sync_v4);
-        }
-    }
-
-    pub fn prepare_end_sync(&mut self, pair_count: usize) {
-        self.end_sync_words.resize(pair_count * 2, 0);
-    }
-
-    pub fn commit_end_sync(&mut self, pair_count: usize) {
-        self.end_sync_s1.clear();
-        self.end_sync_v4.clear();
-        for i in 0..pair_count {
-            let b = i * 2;
-            if b + 1 >= self.end_sync_words.len() {
-                break;
-            }
-            let kind = self.end_sync_words[b];
-            let reg = self.end_sync_words[b + 1] as usize;
-            if kind == 0 && reg < self.regs_s1.len() {
-                self.end_sync_s1.push(reg);
-            } else if kind == 1 && reg < self.num_v4_per_group {
-                self.end_sync_v4.push(reg);
-            }
-        }
-        self.end_sync_s1.sort_unstable();
-        self.end_sync_s1.dedup();
-        self.end_sync_v4.sort_unstable();
-        self.end_sync_v4.dedup();
-        self.end_sync_configured = true;
-        if let Some(plan) = self.block_plan.as_mut() {
-            plan.update_targets(&self.watch_targets, &self.end_sync_s1, &self.end_sync_v4);
         }
     }
 
@@ -1498,23 +1387,6 @@ impl KernelInstance {
             return false;
         };
 
-        let opt = crate::opt::optimize_program(
-            segments,
-            &mut solver_arena,
-            &param_specs,
-            &modulated_params,
-            out_l_reg,
-            out_r_reg,
-            num_groups,
-            num_s1,
-            num_v4,
-            state_slots.len(),
-        );
-        let segments = opt.segments;
-        let init_consts_s1 = opt.init_s1;
-        let init_consts_v4 = opt.init_v4;
-        let block_plan = opt.block_plan;
-
         let mut is_mod = vec![false; num_params];
         for mp in &modulated_params {
             is_mod[mp.param_idx] = true;
@@ -1540,36 +1412,31 @@ impl KernelInstance {
         self.mod_smooth = vec![F64x4::zero(); num_mods * num_groups];
         self.regs_v4 = vec![F64x4::zero(); num_v4 * num_groups];
         self.regs_s1 = vec![0.0; num_s1];
-        for &(dst, val) in &init_consts_s1 {
-            self.regs_s1[dst] = val;
-        }
-        for g in 0..num_groups {
-            let g_base = g * num_v4;
-            for &(dst, val) in &init_consts_v4 {
-                self.regs_v4[g_base + dst] = F64x4::splat(val);
+        self.init_consts_v4.clear();
+        for seg in &segments {
+            for &op in &seg.ops {
+                match op {
+                    DecodedOp::ConstS1 { dst, val } => self.regs_s1[dst] = val,
+                    DecodedOp::ConstV4 { dst, val } => {
+                        self.init_consts_v4.push((dst, val));
+                        let v = F64x4::splat(val);
+                        for g in 0..num_groups {
+                            self.regs_v4[g * num_v4 + dst] = v;
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
-        self.init_consts_s1 = init_consts_s1;
-        self.init_consts_v4 = init_consts_v4;
         self.state_slots = state_slots;
         self.state_keys = state_keys;
         self.convolvers = convolvers;
         self.convolver_keys = convolver_keys;
         self.solver_arena = solver_arena;
         self.segments = segments;
-        self.block_plan = block_plan;
-        self.lane_base_blk =
-            vec![[0.0; crate::opt::BLK]; if num_groups == 1 { num_params } else { 0 }];
-        self.s1_blk = vec![[0.0; crate::opt::BLK]; num_s1];
-        self.v4_blk = vec![[0.0; crate::opt::BLK]; if num_groups == 1 { num_v4 } else { 0 }];
         self.ext_targets.clear();
-        self.ext_kind2_cols.clear();
-        self.ext_kind2_slots = vec![false; self.state_slots.len()];
         self.ext_frames = 0;
         self.watch_targets.clear();
-        self.end_sync_configured = false;
-        self.end_sync_s1.clear();
-        self.end_sync_v4.clear();
         self.param_dirty = true;
         self.out_l_reg = out_l_reg;
         self.out_r_reg = out_r_reg;
@@ -1646,52 +1513,7 @@ impl KernelInstance {
         }
     }
 
-    fn eval_modulated_params_lane1(&mut self) {
-        let lane0_idle = (self.lane_idle_mask & 1) != 0;
-        for mp in &self.modulated_params {
-            let p_idx = mp.param_idx;
-            let spec = self.param_specs[p_idx];
-            if spec.is_v4 && lane0_idle {
-                continue;
-            }
-            let mut sum = if self.use_lane_baseline[p_idx] != 0 {
-                self.lane_baselines[p_idx]
-            } else {
-                self.base_params[p_idx]
-            };
-            for r in &mp.routes {
-                let src = if r.src_is_v4 {
-                    self.regs_v4[r.src_reg].lane0()
-                } else {
-                    self.regs_s1[r.src_reg]
-                };
-                let scale = eval_route_sidechain_s1(r, &self.regs_v4, &self.regs_s1);
-                let resp = eval_mod_response_s1(src, r);
-                let prev = self.mod_smooth[r.mod_idx * self.num_groups].lane0();
-                let smooth = prev + r.alpha * (resp - prev);
-                self.mod_smooth[r.mod_idx * self.num_groups].set_lane0(smooth);
-                let delta = self.mod_depths[r.mod_idx] * scale * smooth;
-                self.mod_activity[r.mod_idx] = delta;
-                sum += delta;
-            }
-            let clamped = sum.clamp(0.0, 1.0);
-            let scaled = spec.scale_s1(clamped);
-            self.effective_params[p_idx] = clamped;
-            self.effective_lanes[p_idx] = clamped;
-            self.actual_params[p_idx] = scaled;
-            if spec.is_v4 {
-                self.regs_v4[spec.out_reg].set_lane0(scaled);
-            } else {
-                self.regs_s1[spec.out_reg] = scaled;
-            }
-        }
-    }
-
     fn eval_modulated_params(&mut self) {
-        if self.active_lanes == 1 {
-            self.eval_modulated_params_lane1();
-            return;
-        }
         let mon_lane = self.monitor_lane.min(self.active_lanes.saturating_sub(1));
         let mon_g = mon_lane >> 2;
         let mon_sub = mon_lane & 3;
@@ -1709,7 +1531,10 @@ impl KernelInstance {
             };
             let group_limit = if spec.is_v4 { ng } else { 1 };
             for g in 0..group_limit {
-                if spec.is_v4 && ((self.lane_idle_mask >> (g * 4)) & 0xf) == 0xf {
+                let group_lanes = self.active_lanes.saturating_sub(g * 4).min(4);
+                let valid_bits = ((1u32 << group_lanes) - 1) as u8;
+                let idle_bits = ((self.lane_idle_mask >> (g * 4)) as u8) & valid_bits;
+                if spec.is_v4 && idle_bits == valid_bits {
                     continue;
                 }
                 let v4_base = g * nv4;
@@ -1780,104 +1605,70 @@ impl KernelInstance {
         }
 
         with_slabs_read(|slab_store| {
-            if !self.try_render_block_mode(frames, slab_store) {
-                for frame in 0..frames {
-                    self.render_single_frame(frame, frames, slab_store);
-                }
+            for frame in 0..frames {
+                self.render_single_frame(frame, slab_store);
             }
         });
         self.ext_frames = 0;
     }
 
-    pub(crate) fn dispatch_segment(
-        &mut self,
-        seg_idx: usize,
-        need_all_outputs: bool,
-        slab_store: &GlobalSlabStore,
-    ) {
+    pub(crate) fn dispatch_segment(&mut self, seg_idx: usize, slab_store: &GlobalSlabStore) {
         let ng = self.num_groups;
         let nv4 = self.num_v4_per_group;
         let mut sctx = SolverExecCtx {
             sr: self.sample_rate,
             frame_counter: self.frame_counter,
             active_lanes: self.active_lanes,
-            need_all_outputs,
             fdn8_layout: &self.fdn8_layout,
             arena: &self.solver_arena,
             slabs: &slab_store.slabs,
             slab_gens: &slab_store.slab_gens,
             convolvers: &mut self.convolvers,
         };
-        match self.segments[seg_idx].domain {
-            SegDomain::Unified => {
-                let grp_idle = (self.lane_idle_mask & 0xf) as u8;
-                let max_sub = self.active_lanes.min(4);
+        if self.segments[seg_idx].poly {
+            let is_tick = self.segments[seg_idx].tick16;
+            for g in 0..ng {
+                let grp_idle = ((self.lane_idle_mask >> (g * 4)) & 0xf) as u8;
+                let max_sub = self.active_lanes.saturating_sub(g * 4).min(4);
                 let active_mask = (((1_u8 << max_sub) - 1) & !grp_idle) & 0xf;
-                crate::block_vm::run_unified_group0_segment(
-                    &self.segments[seg_idx],
-                    self.active_lanes,
+                if active_mask == 0 {
+                    continue;
+                }
+                run_poly_group_ops(
+                    &self.segments[seg_idx].ops,
+                    g,
                     nv4,
                     grp_idle,
                     active_mask,
+                    !is_tick,
                     &mut self.regs_v4,
-                    &mut self.regs_s1,
+                    &self.regs_s1,
                     &mut self.state_slots,
                     &mut sctx,
                 );
             }
-            SegDomain::Poly => {
-                let is_tick = self.segments[seg_idx].tick16;
-                for g in 0..ng {
-                    let grp_idle = ((self.lane_idle_mask >> (g * 4)) & 0xf) as u8;
-                    let max_sub = self.active_lanes.saturating_sub(g * 4).min(4);
-                    let active_mask = (((1_u8 << max_sub) - 1) & !grp_idle) & 0xf;
-                    if active_mask == 0 {
-                        continue;
-                    }
-                    run_poly_group_ops(
-                        &self.segments[seg_idx].ops,
-                        g,
-                        nv4,
-                        grp_idle,
-                        active_mask,
-                        !is_tick,
-                        &mut self.regs_v4,
-                        &self.regs_s1,
-                        &mut self.state_slots,
-                        &mut sctx,
-                    );
-                }
-            }
-            SegDomain::Shared => {
-                run_shared_ops(
-                    &self.segments[seg_idx].ops,
-                    self.active_lanes,
-                    nv4,
-                    &mut self.regs_v4,
-                    &mut self.regs_s1,
-                    &mut self.state_slots,
-                    &mut sctx,
-                );
-            }
+        } else {
+            run_shared_ops(
+                &self.segments[seg_idx].ops,
+                self.active_lanes,
+                nv4,
+                &mut self.regs_v4,
+                &mut self.regs_s1,
+                &mut self.state_slots,
+                &mut sctx,
+            );
         }
     }
 
-    pub(crate) fn render_single_frame(
-        &mut self,
-        frame: usize,
-        total_frames: usize,
-        slab_store: &GlobalSlabStore,
-    ) {
+    fn render_single_frame(&mut self, frame: usize, slab_store: &GlobalSlabStore) {
         let ng = self.num_groups;
         let nv4 = self.num_v4_per_group;
         self.apply_ext_frame(frame);
-        let is_tick =
-            self.param_dirty || (self.frame_counter & ((crate::opt::BLK as u64) - 1)) == 0;
+        let is_tick = self.param_dirty || (self.frame_counter & 63) == 0;
         self.param_dirty = false;
         if !self.modulated_params.is_empty() {
             self.eval_modulated_params();
         }
-        let need_all = !self.watch_targets.is_empty() || (frame + 1 == total_frames);
         for seg_idx in 0..self.segments.len() {
             if self.segments[seg_idx].tick16
                 && !((is_tick || !self.segments[seg_idx].initialized)
@@ -1891,7 +1682,7 @@ impl KernelInstance {
             {
                 continue;
             }
-            self.dispatch_segment(seg_idx, need_all, slab_store);
+            self.dispatch_segment(seg_idx, slab_store);
         }
         let l_val = self.out_l_reg.map_or(0.0, |r| self.regs_s1[r]);
         let r_val = self.out_r_reg.map_or(0.0, |r| self.regs_s1[r]);
@@ -1924,24 +1715,6 @@ impl KernelInstance {
         }
         self.frame_counter = self.frame_counter.wrapping_add(1);
     }
-}
-
-#[inline(always)]
-fn eval_route_sidechain_s1(r: &ModRoute, regs_v4: &[F64x4], regs_s1: &[f64]) -> f64 {
-    if !r.has_side {
-        return 1.0;
-    }
-    let side_raw = if r.side_is_v4 {
-        regs_v4[r.side_reg].lane0()
-    } else {
-        regs_s1[r.side_reg]
-    };
-    let scaled = if r.side_pitched {
-        side_raw * (1.0 / 127.0)
-    } else {
-        side_raw
-    };
-    scaled.clamp(-1.0, 1.0)
 }
 
 #[inline(always)]
@@ -2166,7 +1939,7 @@ fn parse_segments(
         let op_count = cur.next_usize()?;
         let mut ops = Vec::with_capacity(op_count);
         for _ in 0..op_count {
-            ops.push(decode_one_op(cur, b, consts, arena)?);
+            ops.push(decode_one_op(cur, poly, b, consts, arena)?);
         }
         for (idx, &op) in ops.iter().enumerate() {
             match op {
@@ -2180,11 +1953,7 @@ fn parse_segments(
         }
         segments.push(Segment {
             tick16,
-            domain: if poly {
-                SegDomain::Poly
-            } else {
-                SegDomain::Shared
-            },
+            poly,
             prev_s1: vec![0; guard_s1.len()],
             prev_v4: vec![0; guard_v4.len() * num_groups * 4],
             guard_s1,
@@ -2228,18 +1997,15 @@ fn parse_convolvers(
     }
     for seg in segments {
         for op in &seg.ops {
-            match *op {
-                DecodedOp::Solver(SolverOp::FftConvolverS1 { conv_idx, .. })
-                    if conv_idx >= convolvers.len() =>
-                {
+            if let DecodedOp::Solver(SolverOp::FftConvolver { conv_idx, .. }) = *op {
+                let needed = if seg.poly {
+                    conv_idx.saturating_add(active_lanes)
+                } else {
+                    conv_idx.saturating_add(1)
+                };
+                if needed > convolvers.len() {
                     return None;
                 }
-                DecodedOp::Solver(SolverOp::FftConvolverV4 { conv_idx, .. })
-                    if conv_idx.saturating_add(active_lanes) > convolvers.len() =>
-                {
-                    return None;
-                }
-                _ => {}
             }
         }
     }

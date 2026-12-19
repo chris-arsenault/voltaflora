@@ -241,7 +241,6 @@ export const analogGlueModules: Record<string, ModuleDefinition> = {
     },
     description:
       "Buchla-style vactrol low-pass gate. Strike triggers an optical LED/LDR decay coupling amplitude and low-pass brightness.",
-    prepare: () => () => {},
     trace: traceLpg,
     render: lpgPlot,
   },

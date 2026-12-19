@@ -206,18 +206,17 @@ test("sequencer transport, chord allocation, unison, release, external division,
 
 test("stereo and reverse switching, CV interpolation and scan, Cartesian addressing, one-shot, tie, skip, ratchets, ratios and loop reset", async () => {
   const { signature } = await import("../src/engine/voices");
+  const { traceModule } = await import("./traceModule");
   // Small deterministic transport fixture for socket behavior.
   function testCell(t: string, options: Record<string, any> = {}, ports: Record<string, any> = {}) {
     const n = make(t);
     Object.assign(n.seq, options);
     const d = signature(n, types[t]);
-    const cells = (table: any) =>
-      Object.fromEntries<any>(Object.keys(table).map((k) => [k, { v: 0 }]));
-    const r = cells(d.inputs),
-      o = cells(d.outputs),
-      s = { b: 0, z: 0 };
-    for (const [k, domain] of Object.entries<any>(ports)) r[k].contract = { domain };
-    const p = Object.fromEntries(Object.entries<any>(d.params).map(([k, v]) => [k, v[2]]));
+    const inputs: Record<string, string | true> = {};
+    for (const k of Object.keys(d.inputs)) {
+      if (k in ports) inputs[k] = ports[k];
+      else if (k.startsWith("In")) inputs[k] = true;
+    }
     const c: Record<string, any> = {
       running: true,
       epoch: 0,
@@ -227,68 +226,73 @@ test("stereo and reverse switching, CV interpolation and scan, Cartesian address
       beat: 4,
       turn: 0,
     };
-    const tick = d.prepare({ n, r, o, s, p, sr: 800, host: {}, family: { transport: c } });
+    const m = traceModule(t, { node: n, sr: 800, inputs });
     return {
-      r,
-      o,
-      p,
+      m,
       c,
       at(t: number) {
         c.time = c.straight = t;
         c.phase = t / 16;
-        tick();
+        m.setTransport(c);
+        m.step();
       },
     };
   }
   const sw = testCell("seqswitch", { kind: "stereo", count: 2 }, { Address: "cv" });
-  sw.p.Fade = 0;
-  Object.assign(sw.r.In1, { l: 0.3, r: -0.1, v: 0.1 });
-  Object.assign(sw.r.In2, { l: -0.4, r: 0.6, v: 0.1 });
+  sw.m.setParam("Fade", 0);
+  sw.m.setStereo("In1", 0.3, -0.1);
+  sw.m.setStereo("In2", -0.4, 0.6);
   sw.at(0);
-  assert.equal(sw.o.Out.l, 0.3);
-  sw.r.Address.v = 1;
+  assert.equal(sw.m.outL("Out"), 0.3);
+  sw.m.setInput("Address", 1);
   sw.at(0.25);
-  assert.equal(sw.o.Out.r, 0.6);
+  assert.equal(sw.m.outR("Out"), 0.6);
+  sw.m.destroy();
   const rev = testCell(
     "seqswitch",
     { kind: "gate", reverse: true, count: 3 },
     { Address: "integer" }
   );
-  rev.r.In.v = 1;
-  rev.r.Address.v = 5;
+  rev.m.setInput("In", 1);
+  rev.m.setInput("Address", 5);
   rev.at(0);
-  assert.equal(rev.o.Out3.v, 1);
-  assert.equal(rev.o.Out1.v, 0);
+  assert.equal(rev.m.out("Out3"), 1);
+  assert.equal(rev.m.out("Out1"), 0);
+  rev.m.destroy();
   const scan = testCell("cvseq", { length: 64 }, { Address: "cv" });
   scan.at(0);
-  scan.r.Address.v = 1;
+  scan.m.setInput("Address", 1);
   scan.at(0.02);
-  assert.equal(scan.o.Index.v, 63);
+  assert.equal(scan.m.out("Index"), 63);
+  scan.m.destroy();
   const cv = testCell("cvseq", { length: 2, cv: [-1, 1], curve: [0, 1] });
   cv.at(0);
-  assert.equal(cv.o.Out.v, -1);
+  assert.equal(cv.m.out("Out"), -1);
   cv.at(1);
   cv.at(1.5);
-  assert.equal(cv.o.Out.v, 0);
+  assert.equal(cv.m.out("Out"), 0);
+  cv.m.destroy();
   const grid = testCell("cartesian", { size: 8 }, { XAddr: "cv", YAddr: "integer" });
-  grid.r.XAddr.v = 1;
-  grid.r.YAddr.v = 6;
+  grid.m.setInput("XAddr", 1);
+  grid.m.setInput("YAddr", 6);
   grid.at(0);
-  assert.equal(grid.o.Index.v, 55);
+  assert.equal(grid.m.out("Index"), 55);
+  grid.m.destroy();
   const one = testCell("stepseq", { mode: "One-shot", length: 2 }, { Run: "gate" });
   one.at(0);
-  assert.equal(one.o.Gate.v, 0);
-  one.r.Run.v = 1;
+  assert.equal(one.m.out("Gate"), 0);
+  one.m.setInput("Run", 1);
   one.at(0.4);
-  assert.equal(one.o.Trigger.v, 1);
-  one.r.Run.v = 0;
+  assert.equal(one.m.out("Trigger"), 1);
+  one.m.setInput("Run", 0);
   one.at(1.4);
-  assert.equal(one.o.Index.v, 1);
+  assert.equal(one.m.out("Index"), 1);
   one.at(2.4);
-  assert.equal(one.o.Gate.v, 0);
-  one.r.Run.v = 1;
+  assert.equal(one.m.out("Gate"), 0);
+  one.m.setInput("Run", 1);
   one.at(2.5);
-  assert.equal(one.o.Trigger.v, 1);
+  assert.equal(one.m.out("Trigger"), 1);
+  one.m.destroy();
   const phrase = testCell("stepseq", {
     length: 5,
     gate: [1, 2, 3, 1, 0],
@@ -296,28 +300,31 @@ test("stereo and reverse switching, CV interpolation and scan, Cartesian address
   });
   phrase.at(0);
   phrase.at(0.9);
-  assert.equal(phrase.o.Gate.v, 1);
+  assert.equal(phrase.m.out("Gate"), 1);
   phrase.at(1);
-  assert.equal(phrase.o.Trigger.v, 0);
+  assert.equal(phrase.m.out("Trigger"), 0);
   phrase.at(2);
-  assert.equal(phrase.o.Index.v, 3);
+  assert.equal(phrase.m.out("Index"), 3);
   phrase.at(2.5);
-  assert.equal(phrase.o.Trigger.v, 1);
+  assert.equal(phrase.m.out("Trigger"), 1);
   phrase.at(3);
-  assert.equal(phrase.o.Gate.v, 0);
+  assert.equal(phrase.m.out("Gate"), 0);
+  phrase.m.destroy();
   const subdiv = testCell("divider");
   for (let i = 0; i <= 32; i++) {
     subdiv.at(i * 0.25);
-    assert.equal(subdiv.o.P1.v, 1);
-    assert.equal(subdiv.o.P5.v, +(i % 12 === 0));
+    assert.equal(subdiv.m.out("P1"), 1);
+    assert.equal(subdiv.m.out("P5"), +(i % 12 === 0));
   }
+  subdiv.m.destroy();
   const looping = testCell("stepseq", { length: 3, loop: true });
   looping.at(0);
   looping.at(1);
   looping.c.loop++;
   looping.c.turn++;
   looping.at(16);
-  assert.equal(looping.o.Index.v, 0);
+  assert.equal(looping.m.out("Index"), 0);
+  looping.m.destroy();
   console.log(
     "Passed stereo and reverse switching, CV interpolation and scan, Cartesian addressing, one-shot, tie, skip, ratchets, ratios and loop reset."
   );

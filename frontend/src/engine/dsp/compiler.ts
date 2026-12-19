@@ -20,7 +20,7 @@ import {
 } from "./compilerHelpers";
 import { createDspTag } from "./expr";
 import { ProgramBuilder, type ModRouteInput } from "./program";
-import { packetBufferLength } from "./standalonePackets";
+import { packetBufferLength } from "./packets";
 import type { CompiledProgramTape, Expr, ParamExpr, PortExpr } from "./types";
 
 export { TracedGraphRuntime } from "./runtime";

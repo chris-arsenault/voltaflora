@@ -2,7 +2,7 @@ import { make, ports } from "../modules/modules";
 import type { ModuleNode, Patch, Session } from "./model";
 import { bindStacksToRuntime, getTracedRegistry } from "./dsp/partSignals";
 import { TracedGraphRuntime } from "./dsp/runtime";
-import { Engine } from "./engine";
+import { VoiceHost } from "./voiceHost";
 import { resolve } from "./voices";
 
 export const effects = ["delay", "filter", "fold", "vca", "mix", "scope"];
@@ -15,7 +15,7 @@ interface InsertNodeSpec extends Partial<ModuleNode> {
 
 interface InsertChainRunner {
   (x: number): number;
-  host: Engine;
+  host: VoiceHost;
   runtime: TracedGraphRuntime;
 }
 
@@ -40,7 +40,7 @@ function buildInsertPatch(nodes: InsertNodeSpec[]): { graph: Session; wire: stri
 }
 
 function chain(nodes: InsertNodeSpec[], sr: number, old?: InsertChainRunner): InsertChainRunner {
-  const host = old?.host ?? new Engine(sr);
+  const host = old?.host ?? new VoiceHost(sr);
   const runtime = old?.runtime ?? new TracedGraphRuntime(sr);
   const { graph, wire } = buildInsertPatch(nodes);
   host.g = graph;
@@ -82,7 +82,8 @@ function syncInsertKnobs(nodes: InsertNodeSpec[], pair: InsertChainRunner[]): vo
     const nodeId = `${n.t}_${n.uid ?? i}`;
     for (const [k, val] of Object.entries(n.p ?? {})) {
       for (const run of pair) {
-        run.host.setKnob(nodeId, k, val);
+        const bound = run.host.g?.nodes.find((x) => x.id === nodeId);
+        if (bound) bound.p[k] = val;
         run.runtime.setKnob(nodeId, k, val);
       }
     }

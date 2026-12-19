@@ -1,11 +1,11 @@
 import type { DspKernelHandle } from "../../audio/wasmInstance";
 import { createLaneReader } from "../../sequencing/automation";
 import { count } from "../../sequencing/rhythm";
-import type { Engine } from "../engine";
+import type { VoiceHost } from "../voiceHost";
 import type { Lane, Patch, Signal } from "../model";
 import type { TracedGraphRuntime } from "./runtime";
-import { num } from "./standalonePackets";
-import { resolveSampleLockPlus1 } from "./standaloneSync";
+import { resolveSampleLockPlus1 } from "../../audio/slabRegistry";
+import { num } from "./packets";
 import type { CompiledProgramTape, SignalRegMeta } from "./types";
 
 export const MAX_STREAM_FRAMES = 128;
@@ -34,7 +34,7 @@ export interface ExtEvalContext {
   readonly mode: number;
   readonly autoSpan: number;
   readonly hostIn: FrameHostInputs;
-  readonly stacks: Engine[];
+  readonly stacks: VoiceHost[];
   readonly globalBank?: Record<string, Signal>;
   readonly voiceSnap: Float64Array;
   readonly voiceStride: number;
@@ -70,7 +70,7 @@ export function captureVoiceFrame(
   dst: Float64Array,
   frameBase: number,
   lane: number,
-  host: Engine
+  host: VoiceHost
 ): void {
   const b = host.performance.bus;
   const off = frameBase + lane * VOICE_SNAP_FIELDS;

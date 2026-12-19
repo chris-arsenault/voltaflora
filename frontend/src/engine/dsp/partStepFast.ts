@@ -1,5 +1,5 @@
 import type { DspKernelHandle } from "../../audio/wasmInstance";
-import type { Engine } from "../engine";
+import type { VoiceHost } from "../voiceHost";
 import { recordRestCheck } from "../padSleep";
 import type { ManagedPart, StepBlockTiming } from "./partStep";
 import {
@@ -33,7 +33,7 @@ function arePoolSlotsStationary(part: ManagedPart, remFrames: number): boolean {
 
 function isVoiceStackStationary(
   part: ManagedPart,
-  h: Engine,
+  h: VoiceHost,
   mode: number,
   edit: boolean
 ): boolean {
@@ -162,7 +162,7 @@ export function evaluateSubChunkVoices(
   offset: number,
   frames: number,
   edit: boolean
-): { hasReleasing: boolean; preferredMon: Engine | undefined } {
+): { hasReleasing: boolean; preferredMon: VoiceHost | undefined } {
   let hasReleasing = Boolean(part.verifyAtRest && !part.allVoicesChecked);
   let preferredMon = evaluatePartFrameVoices(part, timing, scratch, offset, 0, edit);
   if (!hasReleasing && part.events.pool.some((p: { state: string }) => p.state === "release")) {

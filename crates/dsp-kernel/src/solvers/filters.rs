@@ -146,7 +146,6 @@ fn eval_clean_svf_lane(
     cut_hz: f64,
     res: f64,
     mode: usize,
-    need_aux: bool,
 ) -> (f64, f64, f64, f64) {
     let g = if mode == 5 {
         let key = cut_hz + 1_000_000.0;
@@ -170,41 +169,16 @@ fn eval_clean_svf_lane(
     st[0] = 2.0 * a - st[0];
     st[1] = 2.0 * b - st[1];
     let hi = x - q * a - b;
-    let (out, high, band, notch) = if need_aux {
-        let high = fast_pade_tanh(hi);
-        let band = fast_pade_tanh(a);
-        let notch = fast_pade_tanh(hi + b);
-        let out = match mode {
-            1 => band,
-            2 => high,
-            3 => notch,
-            4 => fast_pade_tanh(b - hi),
-            5 => eval_clean_ladder_out(st, x, st[11], res),
-            _ => fast_pade_tanh(b),
-        };
-        (out, high, band, notch)
-    } else {
-        let mut high = 0.0;
-        let mut band = 0.0;
-        let mut notch = 0.0;
-        let out = match mode {
-            1 => {
-                band = fast_pade_tanh(a);
-                band
-            }
-            2 => {
-                high = fast_pade_tanh(hi);
-                high
-            }
-            3 => {
-                notch = fast_pade_tanh(hi + b);
-                notch
-            }
-            4 => fast_pade_tanh(b - hi),
-            5 => eval_clean_ladder_out(st, x, st[11], res),
-            _ => fast_pade_tanh(b),
-        };
-        (out, high, band, notch)
+    let high = fast_pade_tanh(hi);
+    let band = fast_pade_tanh(a);
+    let notch = fast_pade_tanh(hi + b);
+    let out = match mode {
+        1 => band,
+        2 => high,
+        3 => notch,
+        4 => fast_pade_tanh(b - hi),
+        5 => eval_clean_ladder_out(st, x, st[11], res),
+        _ => fast_pade_tanh(b),
     };
     st[7] = x;
     (out, high, band, notch)
@@ -347,17 +321,12 @@ pub struct SvfZdfInputs {
     pub warmth_f: f64,
 }
 
-pub fn eval_svf_zdf_lane(
-    st: &mut [f64],
-    sr: f64,
-    inp: SvfZdfInputs,
-    need_aux: bool,
-) -> (f64, f64, f64, f64) {
+pub fn eval_svf_zdf_lane(st: &mut [f64], sr: f64, inp: SvfZdfInputs) -> (f64, f64, f64, f64) {
     let mode = (math::round_js_s(inp.mode_f) as isize).clamp(0, 5) as usize;
     let res = inp.res_raw.clamp(0.0, 1.0);
     if inp.circuit_f < -0.5 {
         let safe_cut = inp.cut_hz.clamp(20.0, sr * 0.44);
-        return eval_clean_svf_lane(st, sr, inp.x, safe_cut, res, mode, need_aux);
+        return eval_clean_svf_lane(st, sr, inp.x, safe_cut, res, mode);
     }
     let circuit = (math::round_js_s(inp.circuit_f) as isize).clamp(0, 3) as usize;
     let warmth = inp.warmth_f.clamp(0.0, 1.0);
@@ -390,308 +359,4 @@ pub fn eval_svf_zdf_lane(
     };
     st[7] = inp.x;
     (out, high, band, notch)
-}
-
-#[inline(always)]
-fn pick_zdf_mode(mode: usize, lp: f64, high: f64, band: f64, notch: f64) -> f64 {
-    match mode {
-        1 => band,
-        2 => high,
-        3 => notch,
-        4 => lp - high,
-        _ => lp,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_ota_block16_uniform(
-    st: &mut [f64],
-    xs: &[f64; crate::opt::BLK],
-    big_g: f64,
-    res: f64,
-    warmth: f64,
-    mode: usize,
-    write_aux: bool,
-    o_out: &mut [f64; crate::opt::BLK],
-    o_hi: &mut [f64; crate::opt::BLK],
-    o_bp: &mut [f64; crate::opt::BLK],
-    o_nt: &mut [f64; crate::opt::BLK],
-) {
-    let g2 = big_g * big_g;
-    let g4 = g2 * g2;
-    let omg = 1.0 - big_g;
-    let k = 3.92 * res;
-    let fb_drive = 1.0 + 0.4 * warmth;
-    let comp = 1.0 + k * (0.34 + 0.25 * warmth);
-    let denom = 1.0 + k * g4;
-    let stage_drive = 1.0 + 0.85 * warmth;
-    let inv_stage_drive = 1.0 / stage_drive;
-    let (mut s0, mut s1, mut s2, mut s3) = (st[2], st[3], st[4], st[5]);
-    let mut prev_x = st[8];
-
-    let mut step = |x: f64| -> (f64, f64, f64, f64) {
-        let tail = omg * (s0 * big_g * g2 + s1 * g2 + s2 * big_g + s3);
-        let fb = fast_pade_tanh(tail * fb_drive);
-        let v0 = (x * comp - k * fb) / denom;
-        let d0 = big_g * (fast_pade_tanh((v0 - s0) * stage_drive) * inv_stage_drive);
-        let p1 = s0 + d0;
-        s0 = p1 + d0;
-        let d1 = big_g * (fast_pade_tanh((p1 - s1) * stage_drive) * inv_stage_drive);
-        let p2 = s1 + d1;
-        s1 = p2 + d1;
-        let d2 = big_g * (fast_pade_tanh((p2 - s2) * stage_drive) * inv_stage_drive);
-        let p3 = s2 + d2;
-        s2 = p3 + d2;
-        let d3 = big_g * (fast_pade_tanh((p3 - s3) * stage_drive) * inv_stage_drive);
-        let p4 = s3 + d3;
-        s3 = p4 + d3;
-        let band = 2.0 * (p1 - p2);
-        let high = x - 2.0 * p1 + p2;
-        (p4, high, band, high + p2)
-    };
-
-    for f in 0..crate::opt::BLK {
-        let x = xs[f];
-        let mid = (prev_x + x) * 0.5;
-        prev_x = x;
-        let (m_lp, m_hp, m_bp, m_nt) = step(mid);
-        let (e_lp, e_hp, e_bp, e_nt) = step(x);
-        let lp = (m_lp + e_lp) * 0.5;
-        let high = (m_hp + e_hp) * 0.5;
-        let band = (m_bp + e_bp) * 0.5;
-        let notch = (m_nt + e_nt) * 0.5;
-        o_out[f] = pick_zdf_mode(mode, lp, high, band, notch);
-        if write_aux {
-            o_hi[f] = high;
-            o_bp[f] = band;
-            o_nt[f] = notch;
-        }
-    }
-    st[2] = s0;
-    st[3] = s1;
-    st[4] = s2;
-    st[5] = s3;
-    st[7] = prev_x;
-    st[8] = prev_x;
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn eval_clean_svf_block16(
-    st: &mut [f64],
-    sr: f64,
-    xs: &[f64; crate::opt::BLK],
-    x_zero: bool,
-    cs: &[f64; crate::opt::BLK],
-    cut_uni: bool,
-    res_raw: f64,
-    mode_f: f64,
-    always_aux: bool,
-    touches_end: bool,
-    o_out: &mut [f64; crate::opt::BLK],
-    o_hi: &mut [f64; crate::opt::BLK],
-    o_bp: &mut [f64; crate::opt::BLK],
-    o_nt: &mut [f64; crate::opt::BLK],
-) {
-    let mode = (math::round_js_s(mode_f) as isize).clamp(0, 5) as usize;
-    let res = res_raw.clamp(0.0, 1.0);
-    let max_cut = sr * 0.44;
-    if mode == 5 {
-        for f in 0..crate::opt::BLK {
-            let safe_cut = cs[if cut_uni { 0 } else { f }].clamp(20.0, max_cut);
-            let need_aux = always_aux || (touches_end && f + 1 == crate::opt::BLK);
-            let (out, hi, bp, nt) = eval_clean_svf_lane(st, sr, xs[f], safe_cut, res, 5, need_aux);
-            o_out[f] = out;
-            if need_aux {
-                o_hi[f] = hi;
-                o_bp[f] = bp;
-                o_nt[f] = nt;
-            }
-        }
-        return;
-    }
-
-    let mut key_c = st[9];
-    let mut g = st[10];
-    if cut_uni {
-        let safe_cut = cs[0].clamp(20.0, max_cut);
-        if (key_c - safe_cut).abs() > 1e-6 {
-            key_c = safe_cut;
-            g = math::tan_half_pi_s((safe_cut / sr).clamp(0.0, 0.49));
-            st[9] = key_c;
-            st[10] = g;
-        }
-        if x_zero && st[0] == 0.0 && st[1] == 0.0 && st[7] == 0.0 {
-            return;
-        }
-    }
-
-    let q = 2.0 - 1.94 * res;
-    let mut denom = 1.0 + g * (g + q);
-    let mut z0 = st[0];
-    let mut z1 = st[1];
-
-    if !always_aux && !touches_end && mode <= 2 {
-        for f in 0..crate::opt::BLK {
-            if !cut_uni {
-                let safe_cut = cs[f].clamp(20.0, max_cut);
-                if (key_c - safe_cut).abs() > 1e-6 {
-                    key_c = safe_cut;
-                    g = math::tan_half_pi_s((safe_cut / sr).clamp(0.0, 0.49));
-                    denom = 1.0 + g * (g + q);
-                }
-            }
-            let x = xs[f];
-            let a = (z0 + g * (x - z1)) / denom;
-            let b = z1 + g * a;
-            z0 = 2.0 * a - z0;
-            z1 = 2.0 * b - z1;
-            o_out[f] = match mode {
-                1 => fast_pade_tanh(a),
-                2 => fast_pade_tanh(x - q * a - b),
-                _ => fast_pade_tanh(b),
-            };
-        }
-    } else {
-        for f in 0..crate::opt::BLK {
-            if !cut_uni {
-                let safe_cut = cs[f].clamp(20.0, max_cut);
-                if (key_c - safe_cut).abs() > 1e-6 {
-                    key_c = safe_cut;
-                    g = math::tan_half_pi_s((safe_cut / sr).clamp(0.0, 0.49));
-                    denom = 1.0 + g * (g + q);
-                }
-            }
-            let x = xs[f];
-            let a = (z0 + g * (x - z1)) / denom;
-            let b = z1 + g * a;
-            z0 = 2.0 * a - z0;
-            z1 = 2.0 * b - z1;
-            let hi = x - q * a - b;
-            let need_aux = always_aux || (touches_end && f + 1 == crate::opt::BLK);
-            if need_aux {
-                let high = fast_pade_tanh(hi);
-                let band = fast_pade_tanh(a);
-                let notch = fast_pade_tanh(hi + b);
-                o_out[f] = match mode {
-                    1 => band,
-                    2 => high,
-                    3 => notch,
-                    4 => fast_pade_tanh(b - hi),
-                    _ => fast_pade_tanh(b),
-                };
-                o_hi[f] = high;
-                o_bp[f] = band;
-                o_nt[f] = notch;
-            } else {
-                o_out[f] = match mode {
-                    1 => fast_pade_tanh(a),
-                    2 => fast_pade_tanh(hi),
-                    3 => fast_pade_tanh(hi + b),
-                    4 => fast_pade_tanh(b - hi),
-                    _ => fast_pade_tanh(b),
-                };
-            }
-        }
-    }
-    st[0] = z0;
-    st[1] = z1;
-    st[7] = xs[crate::opt::BLK - 1];
-    st[9] = key_c;
-    st[10] = g;
-}
-
-/// Evaluates 16 frames of `SvfZdf` when filter parameters (`cut_hz`, `res_raw`, `mode_f`,
-/// `circuit_f`, `warmth_f`) are constant across the block.
-#[allow(clippy::too_many_arguments)]
-pub fn eval_svf_zdf_block16_uniform(
-    st: &mut [f64],
-    sr: f64,
-    xs: &[f64; crate::opt::BLK],
-    x_zero: bool,
-    cut_hz: f64,
-    res_raw: f64,
-    mode_f: f64,
-    circuit_f: f64,
-    warmth_f: f64,
-    always_aux: bool,
-    touches_end: bool,
-    o_out: &mut [f64; crate::opt::BLK],
-    o_hi: &mut [f64; crate::opt::BLK],
-    o_bp: &mut [f64; crate::opt::BLK],
-    o_nt: &mut [f64; crate::opt::BLK],
-) {
-    if circuit_f < -0.5 {
-        let mut cs = [0.0; crate::opt::BLK];
-        cs[0] = cut_hz;
-        eval_clean_svf_block16(
-            st,
-            sr,
-            xs,
-            x_zero,
-            &cs,
-            true,
-            res_raw,
-            mode_f,
-            always_aux,
-            touches_end,
-            o_out,
-            o_hi,
-            o_bp,
-            o_nt,
-        );
-        return;
-    }
-    let mode = (math::round_js_s(mode_f) as isize).clamp(0, 5) as usize;
-    let res = res_raw.clamp(0.0, 1.0);
-
-    let circuit = (math::round_js_s(circuit_f) as isize).clamp(0, 3) as usize;
-    let warmth = warmth_f.clamp(0.0, 1.0);
-    let safe_cut = cut_hz.clamp(20.0, sr * 0.45);
-    let key = -safe_cut;
-    if (st[9] - key).abs() > 1e-6 {
-        st[9] = key;
-        let g_new = math::tan_half_pi_s((safe_cut / (sr * 2.0)).clamp(0.0, 0.49));
-        st[10] = g_new;
-        st[11] = g_new / (1.0 + g_new);
-    }
-    if x_zero && st[2..9].iter().all(|&v| v == 0.0) {
-        return;
-    }
-    let g = st[10];
-    let big_g = st[11];
-    if circuit == 0 {
-        run_ota_block16_uniform(
-            st,
-            xs,
-            big_g,
-            res,
-            warmth,
-            mode,
-            always_aux || touches_end,
-            o_out,
-            o_hi,
-            o_bp,
-            o_nt,
-        );
-        return;
-    }
-    for f in 0..crate::opt::BLK {
-        let mid = (st[8] + xs[f]) * 0.5;
-        st[8] = xs[f];
-        let (m_lp, m_hp, m_bp, m_nt) =
-            run_zdf_substep(&mut st[2..7], mid, g, big_g, res, warmth, circuit);
-        let (e_lp, e_hp, e_bp, e_nt) =
-            run_zdf_substep(&mut st[2..7], xs[f], g, big_g, res, warmth, circuit);
-        let lp = (m_lp + e_lp) * 0.5;
-        let high = (m_hp + e_hp) * 0.5;
-        let band = (m_bp + e_bp) * 0.5;
-        let notch = (m_nt + e_nt) * 0.5;
-        o_out[f] = pick_zdf_mode(mode, lp, high, band, notch);
-        if always_aux || (touches_end && f + 1 == crate::opt::BLK) {
-            o_hi[f] = high;
-            o_bp[f] = band;
-            o_nt[f] = notch;
-        }
-        st[7] = xs[f];
-    }
 }

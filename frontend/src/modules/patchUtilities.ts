@@ -147,7 +147,6 @@ export const patchUtilities: Record<string, ModuleDefinition> = {
     display: { kind: "fixed", ports: [] },
     description:
       "Document a patch with Markdown notes. Edit plain ASCII text, render formatted headings and tables, and toggle single-card or full-row width.",
-    prepare: () => () => {},
     trace: () => {},
   },
   bus: {
@@ -162,7 +161,6 @@ export const patchUtilities: Record<string, ModuleDefinition> = {
     signature(n: ModuleNode, d: ModuleDefinition) {
       return { ...d, ...busPortNames(normalizeBusLanes(n.lanes)) };
     },
-    prepare: () => () => {},
     trace: traceBus,
   },
 };

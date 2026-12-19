@@ -1,4 +1,4 @@
-import type { Engine } from "../engine";
+import type { VoiceHost } from "../voiceHost";
 import { polyPort, type resolve } from "../voices";
 import { type ExtEvalContext, VOICE_KEY_INDEX, VOICE_SNAP_FIELDS } from "./partExtStream";
 import type { CompiledProgramTape, SignalRegMeta } from "./types";
@@ -171,7 +171,7 @@ function addWasmSignalWatch(
   key: string,
   domain: string,
   info: SignalRegMeta,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   triples: number[],
   appliers: WatchApplier[],
   tailLaneCols: number[][] | null
@@ -185,7 +185,7 @@ function addWasmSignalWatch(
 
 function addPolySinkTailWatches(
   tape: CompiledProgramTape,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   triples: number[],
   appliers: WatchApplier[],
   laneCols: number[][]
@@ -208,7 +208,7 @@ function addPolySinkTailWatches(
 
 function addFallbackSignalWatch(
   key: string,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   poly: ReturnType<typeof resolve> | undefined,
   fallbackReplacers: Array<(frame: number, ctx: ExtEvalContext) => void>
 ): void {
@@ -249,7 +249,7 @@ function collectWatchedKeys(
 
 export function buildWatchStreamPlan(
   tape: CompiledProgramTape,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   outputs: Record<string, string>,
   poly: ReturnType<typeof resolve> | undefined,
   tailKeys: readonly string[],

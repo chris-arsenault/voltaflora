@@ -311,11 +311,8 @@ describe("DSP Rust WASM hyperkernel superword block parity & O(1) live bindings"
         tapeBlock.outLReg,
         0,
       ]);
-      const endSyncPairs = new Uint32Array([1, fltReg, 0, lfoReg, 0, tapeBlock.outLReg]);
       rtBlock.ensureKernel().configureWatchStream(watchTriples, 128);
       rtScalar.ensureKernel().configureWatchStream(watchTriples, 1);
-      rtBlock.ensureKernel().configureEndSync(endSyncPairs);
-      rtScalar.ensureKernel().configureEndSync(endSyncPairs);
 
       verifyBlockVsScalarQuantum(rtBlock, rtScalar, tapeBlock, tapeScalar, 1, 0xe);
       verifyBlockVsScalarQuantum(rtBlock, rtScalar, tapeBlock, tapeScalar, 3, 0x8);

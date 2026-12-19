@@ -671,7 +671,7 @@
   },
   "src/engine/bindings.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 15
+      "count": 14
     },
     "complexity": {
       "count": 3
@@ -684,11 +684,6 @@
     }
   },
   "src/engine/bypass.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/engine/engine.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
@@ -852,11 +847,6 @@
   "src/modules/stereoFx.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
-    }
-  },
-  "src/modules/summer.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
     }
   },
   "src/modules/synthesis.ts": {
@@ -1215,7 +1205,7 @@
   },
   "src/views/studio.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 23
+      "count": 21
     },
     "complexity": {
       "count": 2
@@ -1263,7 +1253,7 @@
   },
   "tests/automation.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 10
+      "count": 6
     },
     "max-lines-per-function": {
       "count": 2
@@ -1323,7 +1313,7 @@
   },
   "tests/mixing.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 9
+      "count": 4
     },
     "complexity": {
       "count": 1
@@ -1366,9 +1356,6 @@
     }
   },
   "tests/resonance.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    },
     "complexity": {
       "count": 1
     },
@@ -1381,7 +1368,7 @@
   },
   "tests/samples.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 2
     },
     "max-lines-per-function": {
       "count": 1
@@ -1391,9 +1378,6 @@
     }
   },
   "tests/synthesis.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    },
     "complexity": {
       "count": 1
     },
@@ -1406,7 +1390,7 @@
   },
   "tests/visuals.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 16
+      "count": 15
     },
     "complexity": {
       "count": 1

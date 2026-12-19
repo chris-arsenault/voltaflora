@@ -1,6 +1,8 @@
 import type { Patch, ModuleNode } from "../engine/model";
 import { shape, lfoValue, cycles, syncNames } from "../modules/synthesis";
-import { clamp, types, actual } from "../modules/modules";
+import { clamp, types } from "../modules/modules";
+import { getTracedRegistry } from "../engine/dsp/partSignals";
+import { TracedGraphRuntime } from "../engine/dsp/runtime";
 import { isConsoleNode } from "../library/instrumentRack";
 export const safe = (x: any) =>
   String(x)
@@ -222,25 +224,37 @@ export function renderSpecial(n: ModuleNode, plot: any, phases: any, selected = 
     line((x: any) => 0.5 - 0.41 * lfoValue(n, (x + (n.phase || 0)) % 1), col, 2);
   else if (n.t === "complex") {
     // A stopped Duplex preview uses the same oscillators and feedback path.
-    const p = Object.fromEntries(Object.entries(n.p).map(([k, x]) => [k, actual(d.params[k], x)]));
-    const o = { Out: { v: 0 }, Mod: { v: 0 }, Raw: { v: 0 } },
-      s = { a: 0, b: 0, c: 0, z: 0 };
-    const tick = d.prepare({
-      n,
-      p,
-      o,
-      s,
-      host: {},
-      sr: 48000,
-      r: { FM: { v: 0 }, Sync: { v: 0 }, Pitch: { v: 69 } },
-    });
     const count = clamp(Math.round(96000 / (440 * 2 ** ((n.tune || 0) / 12))), 32, 2048);
-    const a: any[] = [],
-      b: any[] = [];
-    for (let i = 0; i < count; i++) {
-      tick();
-      a.push(o.Mod.v);
-      b.push(o.Out.v);
+    const a: number[] = [],
+      b: number[] = [];
+    const rt = new TracedGraphRuntime(48000);
+    try {
+      const id = n.id || "complex";
+      const previewNode = { ...n, id };
+      const patch = {
+        nodes: [previewNode],
+        wires: [["ext.Pitch", `${id}.Pitch`]],
+        mods: [],
+        lanes: [[], []],
+      } as unknown as Patch;
+      const tape = rt.compile(patch, {
+        activeLanes: 1,
+        allowSpeaker: false,
+        registry: getTracedRegistry(),
+        externalInputs: { "ext.Pitch": { domain: "pitch", poly: false } },
+      });
+      rt.writeExternalShared("ext.Pitch", 69);
+      const kernel = rt.ensureKernel();
+      const s1 = kernel.regsS1View();
+      const modReg = tape.signalRegs.get(`${id}.Mod`)!.reg;
+      const outReg = tape.signalRegs.get(`${id}.Out`)!.reg;
+      for (let i = 0; i < count; i++) {
+        rt.stepFrames(1);
+        a.push(s1[modReg]);
+        b.push(s1[outReg]);
+      }
+    } finally {
+      rt.destroy();
     }
     line((x: number) => 0.5 - 0.36 * a[Math.round((count - 1) * x)], "#f7997570");
     line((x: number) => 0.5 - 0.38 * b[Math.round((count - 1) * x)], col, 1.8);

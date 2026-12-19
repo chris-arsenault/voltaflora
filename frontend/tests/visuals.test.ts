@@ -124,48 +124,50 @@ test("sample-for-sample agreement between monitored and unmonitored Daybreak pla
     );
   }
   {
-    const gate = { v: 0 },
-      host = { signals: { "note.Gate": gate }, familyClock: 0, attack: false };
-    const n = make("env"),
-      s: Record<string, any> = { a: 0, b: 0, c: 0, z: 0 },
-      o = { Env: { v: 0 } };
-    const p = { Attack: 10, Decay: 50, Sustain: 0.6, Release: 100, Gain: 0.5 };
-    const tick = types.env.prepare({ s, n, host, r: { Gate: gate }, o, p, sr: 48000 });
+    const { traceModule } = await import("./traceModule");
+    const env = traceModule("env", {
+      sr: 48000,
+      params: { Attack: 10, Decay: 50, Sustain: 0.6, Release: 100, Gain: 0.5 },
+      polyInputs: { Gate: { extKey: "note.Gate", domain: "gate" } },
+    });
+    let familyClock = 0;
     const run = (frames: number) => {
       for (let i = 0; i < frames; i++) {
-        host.familyClock++;
-        tick();
+        familyClock++;
+        env.setHost("host.familyClock", familyClock);
+        env.step();
       }
     };
     run(2048);
-    assert.equal(s.stage, "Idle");
-    gate.v = 1;
+    assert.equal(env.state.stage, "Idle");
+    env.setVoice("note.Gate", 0, 1);
     run(120);
-    assert.equal(s.stage, "Attack");
-    assert(Math.abs(s.progress - 0.25) < 1e-6);
-    gate.v = 0;
+    assert.equal(env.state.stage, "Attack");
+    assert(Math.abs(Number(env.state.progress) - 0.25) < 1e-6);
+    env.setVoice("note.Gate", 0, 0);
     run(120);
-    assert.equal(s.stage, "Release");
-    assert(Math.abs(s.releaseFrom - 0.25) < 1e-6);
-    const from = s.a;
-    gate.v = 1;
+    assert.equal(env.state.stage, "Release");
+    assert(Math.abs(Number(env.state.releaseFrom) - 0.25) < 1e-6);
+    const from = env.state.a;
+    env.setVoice("note.Gate", 0, 1);
     run(1);
-    assert.equal(s.stage, "Attack");
-    assert.equal(s.attackFrom, from);
-    p.Gain = 0.2;
+    assert.equal(env.state.stage, "Attack");
+    assert.equal(env.state.attackFrom, from);
+    env.setParam("Gain", 0.2);
     run(4800);
-    assert.equal(s.attacks, 2);
-    assert.equal(s.stage, "Sustain");
-    assert(Math.abs(o.Env.v - 0.3) < 0.001);
-    host.attack = true;
+    assert.equal(env.state.attacks, 2);
+    assert.equal(env.state.stage, "Sustain");
+    assert(Math.abs(env.out("Env") - 0.3) < 0.001);
+    env.setVoice("note.__attack", 0, 1);
     run(1);
-    host.attack = false;
-    assert.equal(s.attacks, 3);
-    assert.equal(s.stage, "Attack");
-    assert.equal(s.c, 0.2);
-    gate.v = 0;
+    env.setVoice("note.__attack", 0, 0);
+    assert.equal(env.state.attacks, 3);
+    assert.equal(env.state.stage, "Attack");
+    assert.equal(env.state.c, 0.2);
+    env.setVoice("note.Gate", 0, 0);
     run(12000);
-    assert.equal(s.stage, "Idle");
+    assert.equal(env.state.stage, "Idle");
+    env.destroy();
     const origins = new Map();
     const tied = combineTies(
       [

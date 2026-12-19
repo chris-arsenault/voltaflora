@@ -1,7 +1,7 @@
 import type { DspKernelHandle } from "../../audio/wasmInstance";
 import { types } from "../../modules/modules";
 import { contract } from "../bindings";
-import type { Engine } from "../engine";
+import type { VoiceHost } from "../voiceHost";
 import { expressionPorts, noteInput } from "../expression";
 import { allLanes } from "../laneSignals";
 import type { Mapping, ModuleNode, Patch, Session, Signal } from "../model";
@@ -95,7 +95,7 @@ function createOrReuseSignalCell(
   lane: number,
   isGlobal: boolean,
   isPoly: boolean,
-  first: Engine | undefined,
+  first: VoiceHost | undefined,
   prev: Record<string, Signal> | undefined,
   globalBank: Record<string, Signal> | undefined
 ): Signal {
@@ -114,9 +114,9 @@ function resolveSignalCardinality(
 }
 
 function bindVoiceSignals(
-  host: Engine,
+  host: VoiceHost,
   lane: number,
-  first: Engine | undefined,
+  first: VoiceHost | undefined,
   outputs: Record<string, string>,
   poly: ReturnType<typeof resolve> | undefined,
   globalBank: Record<string, Signal> | undefined,
@@ -179,7 +179,7 @@ function bindSingleNodeState(
 
 function bindVoiceStatesAndScopes(
   runtime: TracedGraphRuntime,
-  host: Engine,
+  host: VoiceHost,
   lane: number,
   nodes: ModuleNode[],
   poly: ReturnType<typeof resolve> | undefined,
@@ -203,7 +203,7 @@ function bindVoiceStatesAndScopes(
 
 function bindVoiceNetworks(
   runtime: TracedGraphRuntime,
-  host: Engine,
+  host: VoiceHost,
   lane: number,
   networkBindings: readonly NetworkStateBinding[]
 ): void {
@@ -221,7 +221,7 @@ function bindVoiceNetworks(
 }
 
 function initVoiceEffectiveMap(
-  host: Engine,
+  host: VoiceHost,
   nodesById: Map<string, ModuleNode>,
   tape: CompiledProgramTape,
   runtime: TracedGraphRuntime,
@@ -249,13 +249,13 @@ export interface BindStacksOptions {
   runtime: TracedGraphRuntime;
   tape: CompiledProgramTape;
   track: Session;
-  stacks: Engine[];
+  stacks: VoiceHost[];
   outputs: Record<string, string>;
   poly: ReturnType<typeof resolve> | undefined;
   globalBank?: Record<string, Signal>;
 }
 
-function syncPerformancePreserveState(host: Engine): void {
+function syncPerformancePreserveState(host: VoiceHost): void {
   const prior = host.performance as unknown as Record<string, unknown> | undefined;
   const nextPerf = noteInput.prepare({ host });
   if (prior) {
@@ -265,7 +265,7 @@ function syncPerformancePreserveState(host: Engine): void {
   host.performance = nextPerf;
 }
 
-function collectSamplerStates(nodes: readonly ModuleNode[], host: Engine): unknown[] {
+function collectSamplerStates(nodes: readonly ModuleNode[], host: VoiceHost): unknown[] {
   const out: unknown[] = [];
   for (const n of nodes) {
     if (n.t === "sampler" && host.states[n.id]) out.push(host.states[n.id]);

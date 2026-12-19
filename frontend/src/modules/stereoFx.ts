@@ -50,7 +50,6 @@ function stereoEffect(
     tailGap,
     inputs: { In: ["audio", "stereo"] },
     outputs: { Out: "stereo" },
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r } = ctx;
       const dry = portStereo(ctx, r.In);

@@ -60,7 +60,6 @@ function addPacket(
     outputs,
     params,
     color: "#9ad9e4",
-    prepare: () => () => {},
     trace,
   };
 }

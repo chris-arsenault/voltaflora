@@ -10,7 +10,6 @@ export const effectTerminals = register({
     outputs: { Stereo: "stereo", Mono: "audio" },
     params: {},
     description: "Stereo and mono inputs of a standalone effect rack.",
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const l = ctx.extShared("host.fxL");
       const r = ctx.extShared("host.fxR");
@@ -27,7 +26,6 @@ export const effectTerminals = register({
     params: {},
     terminal: true,
     description: "Route a standalone effect rack to its return.",
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const src = portStereo(ctx, ctx.r.In);
       ctx.addSink(src.l, src.r);

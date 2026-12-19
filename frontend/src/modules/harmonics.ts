@@ -47,7 +47,6 @@ function harmonicSource(
     outputs: { Out: "audio" },
     defaults: { Pitch: 60 },
     params: { Tune: [-36, 36, 0, "st"], ...params },
-    prepare: () => () => {},
     trace(ctx: ModuleTraceContext) {
       const { dsp, p, r, sr } = ctx;
       const drift = useAnalog ? traceAnalogDrift(ctx, "hrmAna", false) : null;

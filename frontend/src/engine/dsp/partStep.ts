@@ -1,7 +1,7 @@
 import type { DspKernelHandle } from "../../audio/wasmInstance";
 import { monitorVoice } from "../../audio/visualFeed";
 import type { StereoPair } from "../../modules/summer";
-import type { Engine } from "../engine";
+import type { VoiceHost } from "../voiceHost";
 import type { Events } from "../events";
 import type { KitRowSlot } from "../kitSchedule";
 import type { Lane, Mapping, ModuleNode, Session, Signal } from "../model";
@@ -66,17 +66,17 @@ export interface PartVisualsLike {
   readonly watchedPorts?: ReadonlyArray<{ key: string; poly: boolean }>;
   sample(): void;
   sampleWatchBlock?(watchView: Float64Array, wStride: number, frames: number): boolean;
-  read(monitor?: Engine): Record<string, unknown>;
+  read(monitor?: VoiceHost): Record<string, unknown>;
 }
 
 export interface ManagedPart {
   track: Session;
   bound: { nodes: ModuleNode[]; mods: Mapping[]; lanes: Lane[][] };
   laneKey: string;
-  stacks: Engine[];
+  stacks: VoiceHost[];
   events: Events;
   family: {
-    stacks: Engine[];
+    stacks: VoiceHost[];
     poly: ReturnType<typeof resolve>;
     nodes: Array<ModuleNode | undefined>;
     inputs: Map<string, string>;
@@ -126,7 +126,7 @@ export interface StepBlockTiming {
   readonly drBuf: Float64Array;
   readonly padFiredMask?: Uint32Array;
   readonly hostIn: FrameHostInputs;
-  readonly onMainMonitor?: (voice: Engine) => void;
+  readonly onMainMonitor?: (voice: VoiceHost) => void;
 }
 
 export class PartDspController {
@@ -334,13 +334,13 @@ export class PartDspController {
     editFlag: number,
     segMask: number,
     needTail: boolean,
-    preferredMon?: Engine
+    preferredMon?: VoiceHost
   ): void {
     const kernel = this.runtime.ensureKernel();
     const extPlan = this.getExtPlan(part, timing.mode);
     const watchPlan = this.ensureWatchPlan(kernel, part, needTail);
-    const syncPlan = this.ensureEndSyncPlan(kernel, part);
-    const monVoice = preferredMon ?? (monitorVoice(part) as Engine);
+    const syncPlan = this.ensureEndSyncPlan(part);
+    const monVoice = preferredMon ?? (monitorVoice(part) as VoiceHost);
     const monLane = Math.max(0, part.stacks.indexOf(monVoice));
     kernel.setActiveLanes(part.stacks.length, monLane);
     this.zeroNewlySleepingGroups(kernel, segMask);
@@ -386,13 +386,12 @@ export class PartDspController {
     syncBlockEndStateWithPlan(kernel, this.tape, part.stacks, syncPlan, monLane);
   }
 
-  private ensureEndSyncPlan(kernel: DspKernelHandle, part: ManagedPart): CompiledEndSyncPlan {
+  private ensureEndSyncPlan(part: ManagedPart): CompiledEndSyncPlan {
     const p = this.endSyncPlan;
     if (p && p.stacksRef === part.stacks && p.lanes === part.stacks.length) {
       return p;
     }
     const next = buildEndSyncPlan(this.tape, part.stacks, part.family.outputs);
-    kernel.configureEndSync(next.endPairs);
     this.endSyncPlan = next;
     return next;
   }

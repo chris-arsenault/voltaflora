@@ -1,6 +1,6 @@
 import type { DspKernelHandle } from "../../audio/wasmInstance";
-import type { Engine } from "../engine";
-import { readPacketOutput } from "./standalonePackets";
+import type { VoiceHost } from "../voiceHost";
+import { readPacketOutput } from "./packets";
 import type { CompiledProgramTape, SignalRegMeta } from "./types";
 
 interface SharedSignalEndEntry {
@@ -20,7 +20,7 @@ interface ScalarCell {
 }
 
 export interface CompiledEndSyncPlan {
-  readonly stacksRef: Engine[];
+  readonly stacksRef: VoiceHost[];
   readonly lanes: number;
   readonly scalarSharedRegs: Int32Array;
   readonly scalarSharedCells: readonly ScalarCell[];
@@ -28,17 +28,10 @@ export interface CompiledEndSyncPlan {
   readonly scalarPolyV4Indices: Int32Array;
   readonly scalarPolyCells: readonly ScalarCell[];
   readonly poly: readonly PolySignalEndEntry[];
-  readonly endPairs: Uint32Array;
   readonly paramSlots: Int32Array;
   readonly paramDests: readonly string[];
   readonly effObjs: Array<Record<string, number>>;
   readonly prevEff: Float64Array;
-}
-
-function pushEndRegPairs(dst: number[], kind: 0 | 1, info: SignalRegMeta): void {
-  dst.push(kind, info.reg);
-  if (info.regR !== undefined) dst.push(kind, info.regR);
-  if (info.regMono !== undefined) dst.push(kind, info.regMono);
 }
 
 function isOutputSignalKey(key: string, outputs: Record<string, string>): boolean {
@@ -75,11 +68,10 @@ function addSharedEndSignal(
   key: string,
   domain: string,
   info: SignalRegMeta,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   scalarSharedRegList: number[],
   scalarSharedCells: ScalarCell[],
-  shared: SharedSignalEndEntry[],
-  pairWords: number[]
+  shared: SharedSignalEndEntry[]
 ): void {
   const cell = stacks[0]?.signals[key] as unknown as Record<string, unknown> | undefined;
   if (!cell) return;
@@ -89,7 +81,6 @@ function addSharedEndSignal(
   } else {
     shared.push({ cell, domain, info });
   }
-  pushEndRegPairs(pairWords, 0, info);
 }
 
 function addPolyEndSignal(
@@ -97,11 +88,10 @@ function addPolyEndSignal(
   domain: string,
   info: SignalRegMeta,
   numV4: number,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   scalarPolyIdxList: number[],
   scalarPolyCells: ScalarCell[],
-  poly: PolySignalEndEntry[],
-  pairWords: number[]
+  poly: PolySignalEndEntry[]
 ): void {
   const cells = stacks.map((h) => h.signals[key] as unknown as Record<string, unknown> | undefined);
   if (isPlainScalarSignal(info)) {
@@ -115,12 +105,11 @@ function addPolyEndSignal(
   } else {
     poly.push({ cells, domain, info });
   }
-  pushEndRegPairs(pairWords, 1, info);
 }
 
 export function buildEndSyncPlan(
   tape: CompiledProgramTape,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   outputs: Record<string, string>
 ): CompiledEndSyncPlan {
   const scalarSharedRegList: number[] = [];
@@ -129,22 +118,12 @@ export function buildEndSyncPlan(
   const scalarPolyIdxList: number[] = [];
   const scalarPolyCells: ScalarCell[] = [];
   const poly: PolySignalEndEntry[] = [];
-  const pairWords: number[] = [];
 
   for (const [key, info] of tape.signalRegs) {
     if (!isOutputSignalKey(key, outputs)) continue;
     const domain = outputs[key];
     if (!info.poly) {
-      addSharedEndSignal(
-        key,
-        domain,
-        info,
-        stacks,
-        scalarSharedRegList,
-        scalarSharedCells,
-        shared,
-        pairWords
-      );
+      addSharedEndSignal(key, domain, info, stacks, scalarSharedRegList, scalarSharedCells, shared);
     } else {
       addPolyEndSignal(
         key,
@@ -154,8 +133,7 @@ export function buildEndSyncPlan(
         stacks,
         scalarPolyIdxList,
         scalarPolyCells,
-        poly,
-        pairWords
+        poly
       );
     }
   }
@@ -177,7 +155,6 @@ export function buildEndSyncPlan(
     scalarPolyV4Indices: new Int32Array(scalarPolyIdxList),
     scalarPolyCells,
     poly,
-    endPairs: new Uint32Array(pairWords),
     paramSlots: new Int32Array(paramSlotList),
     paramDests,
     effObjs: stacks.map((h) => h.effective),
@@ -232,7 +209,11 @@ function syncEffectiveWithPlan(
   }
 }
 
-function syncModActivityViews(modView: Float64Array, stacks: Engine[], monitorLane: number): void {
+function syncModActivityViews(
+  modView: Float64Array,
+  stacks: VoiceHost[],
+  monitorLane: number
+): void {
   if (modView.length === 0 || stacks.length === 0) return;
   const monHost = stacks[Math.max(0, Math.min(stacks.length - 1, monitorLane))];
   const firstHost = stacks[0];
@@ -246,7 +227,7 @@ function syncModActivityViews(modView: Float64Array, stacks: Engine[], monitorLa
 export function syncBlockEndStateWithPlan(
   kernel: DspKernelHandle,
   tape: CompiledProgramTape,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   plan: CompiledEndSyncPlan,
   monitorLane: number
 ): void {
@@ -282,7 +263,7 @@ export function syncBlockEndStateWithPlan(
 export function syncBlockEndState(
   kernel: DspKernelHandle,
   tape: CompiledProgramTape,
-  stacks: Engine[],
+  stacks: VoiceHost[],
   outputs: Record<string, string>,
   monitorLane: number
 ): void {

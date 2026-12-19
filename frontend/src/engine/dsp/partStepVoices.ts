@@ -1,4 +1,4 @@
-import type { Engine } from "../engine";
+import type { VoiceHost } from "../voiceHost";
 import type { Events } from "../events";
 import type { Patch } from "../model";
 import { isVoiceIdleNow } from "../padSleep";
@@ -17,7 +17,7 @@ export function hasGeneratorTaps(track: Patch): boolean {
 }
 
 function stepSingleVoice(
-  h: Engine,
+  h: VoiceHost,
   mode: number,
   edit: boolean,
   musicalTime: number,
@@ -51,7 +51,7 @@ function stepSingleVoice(
   return h.idle ? 1 : 0;
 }
 
-function measureSlotTailPeak(stacks: Engine[], baseIdx: number, copies: number): number {
+function measureSlotTailPeak(stacks: VoiceHost[], baseIdx: number, copies: number): number {
   let peak = 0;
   for (let u = 0; u < copies; u++) {
     const h = stacks[baseIdx + u];
@@ -63,7 +63,7 @@ function measureSlotTailPeak(stacks: Engine[], baseIdx: number, copies: number):
   return peak;
 }
 
-function clearSleepingSlotTails(stacks: Engine[], baseIdx: number, copies: number): void {
+function clearSleepingSlotTails(stacks: VoiceHost[], baseIdx: number, copies: number): void {
   for (let u = 0; u < copies; u++) {
     const h = stacks[baseIdx + u];
     h.l = h.r = 0;
@@ -141,13 +141,13 @@ function dispatchPadHitsForFrame(part: ManagedPart, timing: StepBlockTiming, idx
   }
 }
 
-function isNewerHeldVoice(candidate: Engine, current: Engine | null): boolean {
+function isNewerHeldVoice(candidate: VoiceHost, current: VoiceHost | null): boolean {
   if (!candidate.performance.bus.Gate.v) return false;
   if (!current) return true;
   return (candidate.started ?? -Infinity) > (current.started ?? -Infinity);
 }
 
-function shouldReportMainMonitor(timing: StepBlockTiming, v: Engine, k: number): boolean {
+function shouldReportMainMonitor(timing: StepBlockTiming, v: VoiceHost, k: number): boolean {
   if (!timing.onMainMonitor || v.copy !== 0) return false;
   return k === 0 || Boolean(v.performance.bus.Gate.v);
 }
@@ -155,7 +155,7 @@ function shouldReportMainMonitor(timing: StepBlockTiming, v: Engine, k: number):
 function writeLeadSnapshotRow(
   leadSnap: Float64Array,
   idx: number,
-  newestHeld: Engine | null
+  newestHeld: VoiceHost | null
 ): void {
   const lOff = idx * 4;
   if (!newestHeld) {
@@ -188,7 +188,7 @@ export function evaluatePartFrameVoices(
   idx: number,
   f: number,
   edit: boolean
-): Engine | undefined {
+): VoiceHost | undefined {
   part.family.clock++;
   const phase = timing.phaseBuf[idx];
   const local = timing.localBuf[idx];
@@ -209,8 +209,8 @@ export function evaluatePartFrameVoices(
   const kitR = timing.hostIn.kitRBuf ? timing.hostIn.kitRBuf[idx] : 0;
   const fBase = f * part.stacks.length * VOICE_SNAP_FIELDS;
   let mask = 0;
-  let newestHeld: Engine | null = null;
-  let preferredMon: Engine | undefined;
+  let newestHeld: VoiceHost | null = null;
+  let preferredMon: VoiceHost | undefined;
 
   for (let k = 0; k < part.stacks.length; k++) {
     const v = part.stacks[k];

@@ -49,6 +49,16 @@ export function getSlabGeneration(): number {
   return globalGeneration;
 }
 
+let sampleLockResolver: ((lock: unknown) => number) | null = null;
+
+export function registerSampleLockSlabResolver(fn: (lock: unknown) => number): void {
+  sampleLockResolver = fn;
+}
+
+export function resolveSampleLockPlus1(lock: unknown): number {
+  return lock != null && sampleLockResolver ? sampleLockResolver(lock) : 0;
+}
+
 export function syncSlabsToKernel(kernel: DspKernelHandle): void {
   const token = kernel.instanceToken;
   const lastGen = instanceSyncedGen.get(token) ?? 0;
