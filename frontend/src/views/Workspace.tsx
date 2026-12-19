@@ -29,12 +29,22 @@ type ActionProps = {
   title?: string;
   className?: string;
   hint?: string;
+  helpId?: string;
 };
-function Action({ cmd, label, icon, title = label, className = "ghost", hint }: ActionProps) {
+function Action({
+  cmd,
+  label,
+  icon,
+  title = label,
+  className = "ghost",
+  hint,
+  helpId,
+}: ActionProps) {
   return (
     <button
       type="button"
       data-do={cmd}
+      data-help-id={helpId}
       className={className}
       title={hint ? undefined : title}
       data-help={hint}
@@ -46,6 +56,11 @@ function Action({ cmd, label, icon, title = label, className = "ghost", hint }: 
   );
 }
 
+const helpHint = JSON.stringify({
+  title: "Help and tour",
+  body: "Open the guides, shortcuts and interactive workspace tour.",
+  gestures: [["?", "Open Help"]],
+});
 const fileHelp = JSON.stringify({
   title: "Files",
   body: "Open, save or export a patch, kit, sequence or project.",
@@ -73,7 +88,7 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
         </svg>
         Voltaflora
       </div>
-      <nav className="middle">
+      <nav className="middle" aria-label="Workspace views" data-help-id="workspace-tabs">
         <Action cmd="Rack" label="Rack" icon="Rack" className={tab === "Rack" ? "here" : ""} />
         <Action
           cmd="Composer"
@@ -84,15 +99,17 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
       </nav>
       <div className="row">
         <Action cmd="variations" label="A/B" title="Variations" />
-        <Action cmd="help" icon="help" label="" title="Quick guide" />
-        <Action
-          cmd="share"
-          icon="link"
-          label="Share"
-          title="Copy project share link"
-          hint={shareHelp}
-        />
-        <Action cmd="files" icon="folder" label="Files" className="soft" hint={fileHelp} />
+        <Action cmd="help" icon="help" label="" title="Help (?)" hint={helpHint} helpId="help" />
+        <div className="row" data-help-id="header-files">
+          <Action
+            cmd="share"
+            icon="link"
+            label="Share"
+            title="Copy project share link"
+            hint={shareHelp}
+          />
+          <Action cmd="files" icon="folder" label="Files" className="soft" hint={fileHelp} />
+        </div>
       </div>
     </>
   );
@@ -167,7 +184,7 @@ export function Transport({
   return (
     <>
       <ProjectName project={project} />
-      <div className="middle row">
+      <div className="middle row" data-help-id="transport-play">
         <Action
           cmd="play"
           label=""
@@ -317,8 +334,10 @@ export function Scratchpad({
         />
         <small>1 BAR LOOP</small>
         <div className="grow" />
-        <Visualizer audio={visualizer} />
-        <Usage />
+        <div className="row" data-help-id="footer-monitors">
+          <Visualizer audio={visualizer} />
+          <Usage />
+        </div>
         {scratch ? (
           <Phrases session={session} pattern={pattern} patterns={patterns} />
         ) : (

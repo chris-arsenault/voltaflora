@@ -1,0 +1,471 @@
+/* Searchable two-pane Help dialog, first-visit tour offer, and Driver.js tour theme. */
+.helpDialog {
+  width: min(980px, calc(100vw - 28px));
+  height: min(720px, calc(100dvh - 28px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  display: none;
+  flex-direction: column;
+  background: #1a1e20;
+  color: #e6e9e8;
+  border: 1px solid #434c4b;
+  border-radius: 12px;
+  box-shadow: 0 24px 68px #000b;
+  font-size: 13px;
+  text-align: left;
+  overflow: hidden;
+}
+.helpDialog[open] {
+  display: flex;
+}
+.helpDialog::backdrop {
+  background: #030808b0;
+}
+.helpHeader {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 15px;
+  height: auto;
+  background: #202527;
+  border-bottom: 1px solid #353d3d;
+}
+.helpHeader h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #f3f7f5;
+}
+.helpHeader input[type="search"] {
+  flex: 1;
+  max-width: 400px;
+  margin-left: auto;
+  min-height: 31px;
+  padding: 0 10px;
+  background: #121617;
+  border: 1px solid #3a4342;
+  border-radius: 6px;
+  color: #e6e9e8;
+}
+.helpHeader input[type="search"]:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+}
+.helpLayout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+.helpTopics {
+  min-height: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  overflow: hidden auto;
+  padding: 12px 10px 18px;
+  border-right: 1px solid #343b3c;
+  background: #15181a;
+  scrollbar-width: thin;
+}
+.helpTopics h3 {
+  margin: 12px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.helpTopics ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.helpStart {
+  display: grid;
+  gap: 4px;
+}
+.helpTopics button {
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #d6dfdd;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 6px 9px;
+  font-size: 13px;
+  gap: 8px;
+  white-space: normal;
+}
+.helpTopics button:hover {
+  background: #23292b;
+  color: #fff;
+}
+.helpTopics button[aria-current="page"] {
+  background: #243830;
+  border-color: #3f6252;
+  color: var(--mint);
+}
+.helpTopics .helpTourBtn {
+  background: #21342c;
+  border-color: #3c5d4e;
+  color: var(--mint);
+  font-weight: 600;
+}
+.helpTopics .helpTourBtn:hover {
+  background: #2a4339;
+  color: #c2f9d6;
+}
+.helpBody {
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 10px 26px 26px;
+  scrollbar-width: thin;
+}
+.helpBody:focus {
+  outline: none;
+}
+.helpBack {
+  display: none;
+  width: auto;
+  margin-top: 6px;
+  background: #23292b;
+  border-color: #394142;
+  color: #c8d2d0;
+}
+.helpCrumb {
+  margin: 8px 0 2px;
+  color: var(--dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.helpArticle h2 {
+  margin: 4px 0 8px;
+  font-size: 19px;
+  color: #f4f8f6;
+}
+.helpLead {
+  margin: 0 0 14px;
+  color: #c9d6d2;
+  font-size: 13.5px;
+}
+.helpArticle h3 {
+  margin: 18px 0 6px;
+  font-size: 14px;
+  color: var(--mint);
+}
+.helpArticle p,
+.helpArticle li {
+  color: #c2cccc;
+  line-height: 1.58;
+}
+.helpArticle ul {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+}
+.helpLinks {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: #141819;
+  border: 1px solid #323b3a;
+  border-radius: 7px;
+}
+.helpPager {
+  height: auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid #333b3b;
+}
+.helpPager button {
+  border: 1px solid #3a4342;
+  border-radius: 6px;
+  background: #23282a;
+  color: var(--mint);
+  padding: 6px 11px;
+  height: auto;
+  min-height: 32px;
+}
+.helpPager button:hover {
+  background: #2c3436;
+}
+.helpPager .helpNext {
+  margin-left: auto;
+}
+.helpShortcuts dl {
+  margin: 0;
+}
+.helpShortcuts dl > div {
+  padding: 8px 0;
+  border-bottom: 1px solid #2e3536;
+}
+.helpShortcuts dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: #eef3f1;
+}
+.helpShortcuts kbd {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: #283032;
+  border: 1px solid #3d4748;
+  color: var(--mint);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.helpShortcuts dd {
+  margin: 3px 0 0;
+  color: #b7c2c1;
+  line-height: 1.5;
+}
+.helpResults {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.helpResults li {
+  border-bottom: 1px solid #2f3637;
+}
+.helpResults button {
+  width: 100%;
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  justify-content: flex-start;
+  white-space: normal;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 8px;
+}
+.helpResults button:hover {
+  background: #23292b;
+}
+.helpResults small {
+  color: var(--mint);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.helpResults strong {
+  color: #f1f5f4;
+  font-size: 13.5px;
+}
+.helpResults span,
+.helpEmpty {
+  color: #b4c0bf;
+  font-size: 12.5px;
+}
+.helpEmpty {
+  padding: 18px 0;
+}
+
+@media (max-width: 720px) {
+  .helpDialog {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .helpHeader {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .helpHeader input[type="search"] {
+    order: 3;
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .helpHeader button {
+    margin-left: auto;
+  }
+  .helpLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .helpTopics {
+    border-right: 0;
+  }
+  .helpDialog[data-view="topics"] .helpBody,
+  .helpDialog[data-view="content"] .helpTopics {
+    display: none;
+  }
+  .helpBack {
+    display: inline-flex;
+  }
+  .helpBody {
+    padding: 8px 16px 24px;
+  }
+}
+
+/* First-visit corner offer sits above the footer without blocking work. */
+.orientationOffer {
+  position: fixed;
+  z-index: 15;
+  right: 16px;
+  bottom: calc(var(--scratchHeight, 44px) + 12px);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(344px, calc(100vw - 24px));
+  height: auto;
+  justify-content: flex-start;
+  padding: 14px 16px;
+  background: #1d2224;
+  color: #e6e9e8;
+  border: 1px solid #45524f;
+  border-radius: 10px;
+  box-shadow: 0 12px 34px #0009;
+  font-size: 13px;
+}
+.orientationOffer > svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+  color: var(--mint);
+  margin-top: 1px;
+}
+.orientationOffer strong {
+  display: block;
+  font-size: 14px;
+  color: #f4f8f6;
+}
+.orientationOffer p {
+  margin: 4px 0 11px;
+  color: #b9c4c2;
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+.orientationActions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Keep floating live signal hints and cable menus usable during interactive tour steps. */
+.driver-active #controlHint,
+.driver-active #cableMenu,
+.driver-active #cableMenu * {
+  pointer-events: auto;
+}
+.driver-active #wires,
+.driver-active #rack .cableHit,
+.driver-active #rack .wire .jacket,
+.driver-active #rack .wire .flow,
+.driver-active #rack .wire .cord {
+  pointer-events: none;
+}
+.driver-active #rack .cableHit.driver-allowed-element,
+.driver-active #rack .wire.driver-allowed-element .cord {
+  pointer-events: stroke;
+}
+
+/* Driver.js tour popovers styled in Voltaflora's dark mint palette. */
+.driver-popover.voltaflora-tour {
+  font-family: inherit;
+  background: #1d2224;
+  color: #e6e9e8;
+  border: 1px solid #465350;
+  border-radius: 10px;
+  box-shadow: 0 14px 40px #000b;
+  max-width: min(344px, calc(100vw - 24px));
+  padding: 15px 16px;
+}
+.voltaflora-tour .driver-popover-title {
+  font:
+    600 15px/1.3 Arial,
+    Helvetica,
+    sans-serif;
+  color: #f4f8f6;
+  padding-right: 22px;
+}
+.voltaflora-tour .driver-popover-description {
+  font:
+    400 13px/1.55 Arial,
+    Helvetica,
+    sans-serif;
+  color: #c2cdcb;
+  margin-top: 6px;
+}
+.voltaflora-tour .driver-popover-footer {
+  margin-top: 13px;
+}
+.voltaflora-tour .driver-popover-progress-text {
+  font:
+    500 11.5px/1 "SFMono-Regular",
+    Consolas,
+    "Liberation Mono",
+    monospace;
+  color: var(--dim);
+}
+.voltaflora-tour .driver-popover-footer button {
+  font:
+    500 12.5px/1 Arial,
+    Helvetica,
+    sans-serif;
+  background: #262c2e;
+  color: #e6e9e8;
+  border: 1px solid #40494a;
+  border-radius: 6px;
+  min-height: 29px;
+  padding: 5px 12px;
+  text-shadow: none;
+}
+.voltaflora-tour .driver-popover-footer button:hover {
+  background: #333b3d;
+  color: #fff;
+}
+.voltaflora-tour .driver-popover-footer .driver-popover-next-btn {
+  background: var(--mint);
+  border-color: transparent;
+  color: #11251b;
+  font-weight: 600;
+}
+.voltaflora-tour .driver-popover-footer .driver-popover-next-btn:hover {
+  background: var(--mint);
+  color: #11251b;
+  filter: brightness(1.08);
+}
+.voltaflora-tour .driver-popover-close-btn {
+  color: var(--dim);
+  background: transparent;
+  border: 0;
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+}
+.voltaflora-tour .driver-popover-close-btn:hover {
+  color: #fff;
+  background: #2c3335;
+}
+.voltaflora-tour .driver-popover-footer button:focus-visible,
+.voltaflora-tour .driver-popover-close-btn:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.voltaflora-tour .driver-popover-arrow-side-left {
+  border-left-color: #1d2224;
+}
+.voltaflora-tour .driver-popover-arrow-side-right {
+  border-right-color: #1d2224;
+}
+.voltaflora-tour .driver-popover-arrow-side-top {
+  border-top-color: #1d2224;
+}
+.voltaflora-tour .driver-popover-arrow-side-bottom {
+  border-bottom-color: #1d2224;
+}

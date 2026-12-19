@@ -36,6 +36,7 @@ async function openEditor() {
     if (msg.type() === "error") console.error(msg.text());
   });
   await page.addInitScript(() => {
+    localStorage.setItem("voltaflora-orientation-1", "done");
     const worklet = Object.getPrototypeOf(
       new OfflineAudioContext(2, 128, 44100).audioWorklet
     ) as Worklet;

@@ -17,6 +17,7 @@ import { installControls } from "./installControls";
 import { installPointer } from "./installPointer";
 import { installDrag } from "./installDrag";
 import { installKeys } from "./installKeys";
+import { installOrientation } from "../help/orientation";
 import { installShareHashRouter } from "./shareLink";
 
 installWheel();
@@ -26,6 +27,7 @@ installControls();
 installPointer();
 installDrag();
 installKeys();
+installOrientation();
 
 setInterval(refreshUsage, 500);
 

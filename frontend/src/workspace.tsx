@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Header, Transport, Variations, Scratchpad, type WorkspaceProps } from "./views/Workspace";
+import { HelpSurfaces } from "./components/HelpSurfaces";
 
 // The rack and score own long-lived canvas and pointer targets inside main.
 // Keep that DOM mounted when the transport or editor selection changes.
@@ -16,6 +17,7 @@ function Workspace({ state }: { state: WorkspaceProps | null }) {
       <main />
       <footer>{state && <Scratchpad {...state} />}</footer>
       <dialog />
+      {state && <HelpSurfaces />}
       <div id="toast" role="status" />
     </>
   );

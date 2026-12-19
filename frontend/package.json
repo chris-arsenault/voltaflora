@@ -14,6 +14,7 @@
     "test:release": "vitest run --config vitest.release.ts"
   },
   "dependencies": {
+    "driver.js": "1.11.0",
     "olos": "git+https://github.com/chris-arsenault/olos.git#main",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

@@ -32,6 +32,9 @@ async function openPage(): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1480, height: 960 } });
   page.setDefaultTimeout(20000);
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("voltaflora-orientation-1", "done");
+  });
   await page.goto(url);
   return page;
 }

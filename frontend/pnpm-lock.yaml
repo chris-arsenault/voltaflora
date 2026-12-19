@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      driver.js:
+        specifier: 1.11.0
+        version: 1.11.0
       olos:
         specifier: git+https://github.com/chris-arsenault/olos.git#main
         version: https://codeload.github.com/chris-arsenault/olos/tar.gz/0b67b0170cd5c97525324c5c44f40a655b22d627(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1))
@@ -1105,6 +1108,9 @@ packages:
   doctrine@2.1.0:
     resolution: {integrity: sha512-35mSku4ZXK0vfCuHEDAwt55dg2jNajHZ1odvF+8SSr82EsZY4QmXfuWso8oEd8zRhVObSN18aM0CjSdoBX7zIw==}
     engines: {node: '>=0.10.0'}
+
+  driver.js@1.11.0:
+    resolution: {integrity: sha512-Xp/tYNYQ4Wth6AN3HqVVYdrCF4ahe4FVBDphWKylVDBBbeDEsFqnogxko6Gv30Yf9T/B92g0RZOCp4xfl1gqqw==}
 
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
@@ -3026,6 +3032,8 @@ snapshots:
   doctrine@2.1.0:
     dependencies:
       esutils: 2.0.3
+
+  driver.js@1.11.0: {}
 
   dunder-proto@1.0.1:
     dependencies:

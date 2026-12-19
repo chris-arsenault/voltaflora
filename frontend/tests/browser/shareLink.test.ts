@@ -33,6 +33,7 @@ async function openPage(targetUrl = url): Promise<Page> {
   page.setDefaultTimeout(20000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem("voltaflora-orientation-1", "done");
     (window as unknown as { __copiedUrl?: string }).__copiedUrl = "";
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,

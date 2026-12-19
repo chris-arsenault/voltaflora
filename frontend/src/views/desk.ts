@@ -49,6 +49,11 @@ function choose(ns: any) {
   for (const n of ns) selection.add(info(n).id);
 }
 export const isAutomation = () => page === "Automation";
+export const currentDeskPage = () => page;
+export function setDeskPage(next: string) {
+  page = next;
+  if (next !== "Automation") notePage = next;
+}
 export function showAutomation() {
   page = "Automation";
 }

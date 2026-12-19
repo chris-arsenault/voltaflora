@@ -33,6 +33,7 @@ async function openDiagnosticPage(): Promise<Page> {
   page.setDefaultTimeout(20000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem("voltaflora-orientation-1", "done");
     const native = AudioWorkletNode;
     window.AudioWorkletNode = class extends native {
       constructor(...args: ConstructorParameters<typeof native>) {

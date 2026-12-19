@@ -1242,9 +1242,6 @@
     "max-lines-per-function": {
       "count": 1
     },
-    "prefer-const": {
-      "count": 1
-    },
     "sonarjs/cognitive-complexity": {
       "count": 2
     },
