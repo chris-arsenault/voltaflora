@@ -7,10 +7,11 @@ import {
   type ServerResponse,
 } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inject } from "vitest";
 import type { VoltafloraRuntimeConfig } from "../../src/catalog/config";
+import { createTestDatabase, resolveFixedBinary } from "./postgres";
 
 export interface CatalogTestServer {
   apiBaseUrl: string;
@@ -27,15 +28,6 @@ const TEST_HANDLE = "studio_maker";
 const TEST_EMAIL = "maker@voltaflora.test";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function resolveFixedBinary(name: string): string {
-  const dirs = [join(homedir(), ".cargo", "bin"), "/usr/local/bin", "/usr/bin", "/bin"];
-  for (const dir of dirs) {
-    const candidate = join(dir, name);
-    if (existsSync(candidate)) return candidate;
-  }
-  throw Error(`Required binary not found in fixed system paths: ${name}`);
-}
 
 function findFreePort(): Promise<number> {
   return new Promise((resolvePort, reject) => {
@@ -195,63 +187,6 @@ function startOidcServer(): Promise<{ server: Server; issuer: string }> {
   });
 }
 
-async function startPostgresContainer(): Promise<{ containerId: string; databaseUrl: string }> {
-  const dockerBin = resolveFixedBinary("docker");
-  const containerId = execFileSync(
-    dockerBin,
-    [
-      "run",
-      "-d",
-      "--rm",
-      "-e",
-      "POSTGRES_PASSWORD=postgres",
-      "-e",
-      "POSTGRES_DB=voltaflora_test",
-      "-p",
-      "127.0.0.1::5432",
-      "postgres:16-alpine",
-    ],
-    { encoding: "utf8" }
-  ).trim();
-
-  const portOut = execFileSync(dockerBin, ["port", containerId, "5432/tcp"], {
-    encoding: "utf8",
-  }).trim();
-  const hostPort = portOut.split("\n")[0].trim().split(":").pop();
-  if (!hostPort) {
-    execFileSync(dockerBin, ["rm", "-f", containerId]);
-    throw Error("Could not resolve mapped PostgreSQL port.");
-  }
-
-  for (let attempt = 0; attempt < 80; attempt++) {
-    try {
-      execFileSync(
-        dockerBin,
-        [
-          "exec",
-          containerId,
-          "pg_isready",
-          "-h",
-          "127.0.0.1",
-          "-U",
-          "postgres",
-          "-d",
-          "voltaflora_test",
-        ],
-        { stdio: "ignore" }
-      );
-      return {
-        containerId,
-        databaseUrl: `postgres://postgres:postgres@127.0.0.1:${hostPort}/voltaflora_test`,
-      };
-    } catch {
-      await sleep(250);
-    }
-  }
-  execFileSync(dockerBin, ["rm", "-f", containerId]);
-  throw Error("Timed out waiting for PostgreSQL 16 test container.");
-}
-
 function resolveDevServerBinary(): string {
   const here = fileURLToPath(new URL(".", import.meta.url));
   const binPath = resolve(here, "../../../backend/target/debug/voltaflora-dev");
@@ -301,18 +236,10 @@ async function startApiServer(
   throw Error(`Timed out waiting for voltaflora-dev health check: ${stderrLog}`);
 }
 
-function removeContainerQuietly(containerId: string): void {
-  try {
-    execFileSync(resolveFixedBinary("docker"), ["rm", "-f", containerId], { stdio: "ignore" });
-  } catch {
-    // Container already exited
-  }
-}
-
 export async function startCatalogTestServer(): Promise<CatalogTestServer> {
-  const [pg, oidc] = await Promise.all([startPostgresContainer(), startOidcServer()]);
+  const oidc = await startOidcServer();
   try {
-    const api = await startApiServer(pg.databaseUrl);
+    const api = await startApiServer(createTestDatabase(inject("postgres")));
     return {
       apiBaseUrl: api.apiBaseUrl,
       authIssuer: oidc.issuer,
@@ -331,12 +258,10 @@ export async function startCatalogTestServer(): Promise<CatalogTestServer> {
       async stop() {
         api.proc.kill("SIGTERM");
         await new Promise<void>((r) => oidc.server.close(() => r()));
-        removeContainerQuietly(pg.containerId);
       },
     };
   } catch (err) {
     oidc.server.close();
-    removeContainerQuietly(pg.containerId);
     throw err;
   }
 }
