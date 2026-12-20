@@ -227,9 +227,20 @@ test("lazy-boots AudioContext on Play, pauses sibling embedded racks, and closes
 
     const playOne = page.locator(".rack-one [data-testid=vf-play-toggle]");
     const playTwo = page.locator(".rack-two [data-testid=vf-play-toggle]");
+    const cardBefore = (await page.locator('.rack-one [data-id="osc"]').boundingBox())!.height;
     await playOne.click();
     await expect.poll(() => playOne.getAttribute("aria-pressed")).toBe("true");
     expect(await readCtxStates()).toHaveLength(1);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let frames = 10;
+          const step = () => (--frames <= 0 ? resolve() : requestAnimationFrame(step));
+          requestAnimationFrame(step);
+        })
+    );
+    const cardAfter = (await page.locator('.rack-one [data-id="osc"]').boundingBox())!.height;
+    expect(Math.abs(cardAfter - cardBefore)).toBeLessThanOrEqual(2);
 
     await playTwo.click();
     await expect.poll(() => playTwo.getAttribute("aria-pressed")).toBe("true");
