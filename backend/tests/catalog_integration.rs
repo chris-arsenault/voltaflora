@@ -368,7 +368,7 @@ async fn verify_boundary_rejections_and_user_crud(state: &ApiState) {
             "summary": "Private hall variation",
             "category": "Reverb & Space",
             "visibility": "private",
-            "tags": ["PrivateTag", "Reverb"],
+            "tags": ["warm", "space"],
             "bundle": valid_bundle
         })),
     )
@@ -506,6 +506,7 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_mcp_protocol_and_crud(&state).await;
     verify_admin_rbac_and_official_publishing(&pool, &state).await;
     verify_managed_categories_and_facets(&state).await;
+    verify_tags_audition_modules_and_search(&state).await;
 }
 
 async fn send_raw(
@@ -685,7 +686,7 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
         json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/list" }),
     )
     .await;
-    assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 17);
 
     // MCP resources (guide, module reference, examples) and full doc URLs in doc tools.
     let (res_list_st, res_list) = mcp_call(
@@ -832,7 +833,7 @@ Hits 1 at 0 8
             "title": "MCP Sunset",
             "summary": "Authored directly via MCP",
             "category": "Ambient & Electronic",
-            "tags": ["mcp", "lead"],
+            "tags": ["ambient", "melodic"],
             "agent_text": project_text,
         }),
     )
@@ -1385,7 +1386,7 @@ Connect vca.Out to instrument
     assert!(filtered.facets.categories.len() > 1);
     assert!(filtered.facets.categories.iter().any(|c| c.value == "Bass"));
 
-    // Admin can fix up a seeded official item's category, auditionStyle, playHint, and sortRank.
+    // Admin can fix up a seeded official item's category, auditionNotes, playHint, and sortRank.
     let (st_fix, fixed_val) = send(
         state,
         Method::PUT,
@@ -1393,7 +1394,7 @@ Connect vca.Out to instrument
         Some(&admin),
         Some(json!({
             "category": "Bass",
-            "auditionStyle": "Bass",
+            "auditionNotes": "Tempo 118\nPlay C2 at 0 for 4 velocity 0.9\nPlay Eb2 at 4 for 4\nPlay G2 at 8 for 8",
             "playHint": "Hold low notes for acid slides",
             "sortRank": 7
         })),
@@ -1401,7 +1402,10 @@ Connect vca.Out to instrument
     .await;
     assert_eq!(st_fix, StatusCode::OK);
     assert_eq!(fixed_val["item"]["category"], "Bass");
-    assert_eq!(fixed_val["item"]["auditionStyle"], "Bass");
+    assert_eq!(
+        fixed_val["item"]["auditionNotes"],
+        "Tempo 118\nPlay C2 at 0 for 4 velocity 0.9\nPlay Eb2 at 4 for 4\nPlay G2 at 8 for 8"
+    );
     assert_eq!(
         fixed_val["item"]["playHint"],
         "Hold low notes for acid slides"
@@ -1417,4 +1421,234 @@ Connect vca.Out to instrument
     )
     .await;
     assert_eq!(del_item["isError"], false);
+}
+
+async fn verify_tags_audition_modules_and_search(state: &ApiState) {
+    let alice = make_jwt("sub-meta-alice", "alice_meta", "alice_meta@example.com");
+    let admin = make_jwt_with_roles(
+        "sub-meta-admin",
+        "chris_meta",
+        "chris_meta@example.com",
+        &["voltaflora:admin"],
+    );
+
+    // Public tags & modules endpoints return grouped tags and deterministic capabilities.
+    let (st_tags, tags_val) = send(state, Method::GET, "/api/public/tags", None, None).await;
+    assert_eq!(st_tags, StatusCode::OK);
+    assert!(
+        tags_val["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["slug"] == "warm" && t["group"] == "Character")
+    );
+
+    let (st_mods, mods_val) = send(state, Method::GET, "/api/public/modules", None, None).await;
+    assert_eq!(st_mods, StatusCode::OK);
+    let mods = mods_val["modules"].as_array().unwrap();
+    let osc = mods.iter().find(|m| m["slug"] == "osc").expect("osc meta");
+    assert_eq!(osc["capabilities"]["isGenerator"], true);
+    assert_eq!(osc["capabilities"]["isControl"], false);
+    let arp = mods.iter().find(|m| m["slug"] == "arp").expect("arp meta");
+    assert_eq!(arp["capabilities"]["isControl"], true);
+
+    // Non-admin cannot create tags or edit module metadata.
+    let (st_forbid_tag, _) = send(
+        state,
+        Method::POST,
+        "/api/admin/tags",
+        Some(&alice),
+        Some(json!({ "label": "Forbidden", "group": "Character" })),
+    )
+    .await;
+    assert_eq!(st_forbid_tag, StatusCode::FORBIDDEN);
+
+    let (st_forbid_mod, _) = send(
+        state,
+        Method::PUT,
+        "/api/admin/modules/osc",
+        Some(&alice),
+        Some(json!({ "tags": ["analog"] })),
+    )
+    .await;
+    assert_eq!(st_forbid_mod, StatusCode::FORBIDDEN);
+
+    // Free-text tags and out-of-bar audition notes are rejected.
+    let patch_text = r#"Voltaflora patch 1 "Tag & Audition Test"
+Voices 4
+Add osc
+Add env
+Add vca
+Connect note.Pitch to osc.Pitch
+Connect note.Gate to env.Gate
+Connect osc.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+"#;
+    let bad_tag = mcp_tool(
+        state,
+        &alice,
+        "create_item",
+        json!({
+            "title": "Bad Tag Patch",
+            "category": "Lead",
+            "tags": ["totally-free-text-tag"],
+            "agent_text": patch_text
+        }),
+    )
+    .await;
+    assert_eq!(bad_tag["isError"], true);
+
+    let bad_audition = mcp_tool(
+        state,
+        &alice,
+        "create_item",
+        json!({
+            "title": "Bad Audition Patch",
+            "category": "Lead",
+            "audition_notes": "Play C4 at 12 for 8",
+            "agent_text": patch_text
+        }),
+    )
+    .await;
+    assert_eq!(bad_audition["isError"], true);
+
+    // Admin creates & updates a managed tag with description, then merges/deletes.
+    let created_tag = mcp_tool(
+        state,
+        &admin,
+        "manage_tag",
+        json!({
+            "action": "create",
+            "label": "Velvet Test",
+            "group": "Character",
+            "description": "Soft, rounded harmonic content with gentle high-end roll-off.",
+            "sort_order": 55
+        }),
+    )
+    .await;
+    assert_eq!(created_tag["isError"], false, "create tag failed: {created_tag}");
+    assert_eq!(
+        created_tag["structuredContent"]["result"]["description"],
+        "Soft, rounded harmonic content with gentle high-end roll-off."
+    );
+    let tag_id = created_tag["structuredContent"]["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        created_tag["structuredContent"]["result"]["slug"],
+        "velvet-test"
+    );
+
+    // Admin sets a category description and verifies list_categories returns it.
+    let cats_res = mcp_tool(state, &admin, "list_categories", json!({ "kind": "patch" })).await;
+    let bass_id = cats_res["structuredContent"]["result"]["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Bass")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cat_desc_upd = mcp_tool(
+        state,
+        &admin,
+        "manage_category",
+        json!({
+            "action": "update",
+            "id": bass_id,
+            "description": "Low-register monophonic or sub-focused synth voices meant for basslines."
+        }),
+    )
+    .await;
+    assert_eq!(cat_desc_upd["isError"], false);
+    assert_eq!(
+        cat_desc_upd["structuredContent"]["result"]["description"],
+        "Low-register monophonic or sub-focused synth voices meant for basslines."
+    );
+
+    // Admin tags a module and searches patches by generator, hasControl, and moduleTag.
+    let mod_upd = mcp_tool(
+        state,
+        &admin,
+        "manage_module",
+        json!({
+            "action": "update_module",
+            "slug": "osc",
+            "tags": ["analog"]
+        }),
+    )
+    .await;
+    assert_eq!(mod_upd["isError"], false, "update_module failed: {mod_upd}");
+
+    let (st_gen, gen_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&generator=osc",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_gen, StatusCode::OK);
+    let gen_resp: CatalogListResponse = serde_json::from_value(gen_val).expect("gen resp");
+    assert!(!gen_resp.items.is_empty());
+    assert!(gen_resp.items.iter().all(|it| {
+        it.modules
+            .iter()
+            .any(|m| m.slug == "osc" && m.capabilities.is_generator)
+    }));
+    assert!(!gen_resp.facets.generators.is_empty());
+
+    let (st_ctrl_yes, ctrl_yes_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&hasControl=true",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_ctrl_yes, StatusCode::OK);
+    let ctrl_yes: CatalogListResponse = serde_json::from_value(ctrl_yes_val).expect("ctrl yes");
+    assert!(ctrl_yes.items.iter().all(|it| {
+        it.modules.iter().any(|m| m.capabilities.is_control)
+    }));
+
+    let (st_ctrl_no, ctrl_no_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&hasControl=false",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_ctrl_no, StatusCode::OK);
+    let ctrl_no: CatalogListResponse = serde_json::from_value(ctrl_no_val).expect("ctrl no");
+    assert!(!ctrl_no.items.is_empty());
+    assert!(ctrl_no.items.iter().all(|it| {
+        it.modules.iter().all(|m| !m.capabilities.is_control)
+    }));
+
+    let (st_mtag, mtag_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&moduleTag=analog",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_mtag, StatusCode::OK);
+    let mtag_resp: CatalogListResponse = serde_json::from_value(mtag_val).expect("mtag resp");
+    assert!(!mtag_resp.items.is_empty());
+
+    // Clean up created tag.
+    let del_tag = mcp_tool(
+        state,
+        &admin,
+        "manage_tag",
+        json!({ "action": "delete", "id": tag_id }),
+    )
+    .await;
+    assert_eq!(del_tag["isError"], false);
 }

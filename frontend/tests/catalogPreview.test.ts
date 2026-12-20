@@ -24,7 +24,7 @@ import {
 } from "../src/catalog/config";
 import type { ComponentBundle } from "../src/documents/componentGraph";
 import { renderAuditionOffline } from "../src/library/listen";
-import { buildDocumentAuditionPlan } from "../src/library/listenDocument";
+import { buildDocumentAuditionPlan, parseAuditionNotes } from "../src/library/listenDocument";
 import { installBank } from "../src/samples/sampleBanks";
 import { banks } from "../src/samples/banks";
 import { buildOfficialCatalogSeeds } from "./fixtures/officialCatalog";
@@ -116,7 +116,14 @@ function createMockCatalogFetch(getBundle: () => ComponentBundle | null): typeof
         JSON.stringify({
           items: [{ slug: "saved-hybrid-kit", kind: "kit", title: "Saved Hybrid Kit" }],
           total: 1,
-          facets: { kinds: [], categories: [], modules: [], tags: [] },
+          facets: {
+            kinds: [],
+            categories: [],
+            modules: [],
+            generators: [],
+            controls: [],
+            tags: [],
+          },
         }),
         { status: 200 }
       );
@@ -195,10 +202,23 @@ test("all 7 Voltaflora document kinds render non-silent stereo audio previews", 
   for (const [expectedKind, slug] of slugsByKind) {
     const seed = seeds.find((s) => s.slug === slug)!;
     expect(seed.kind).toBe(expectedKind);
-    const plan = buildDocumentAuditionPlan(seed.doc, seed.auditionStyle);
+    const plan = buildDocumentAuditionPlan(seed.doc);
     const rendered = renderAuditionOffline(plan, 24000);
     expect(rendered.peak).toBeGreaterThan(1e-4);
     expect(rendered.left.some((v) => Math.abs(v) > 0.01)).toBe(true);
     expect(rendered.right.some((v) => Math.abs(v) > 0.01)).toBe(true);
   }
+
+  // Custom 1-bar agent-syntax audition notes render cleanly for both patch and fx,
+  // and out-of-bar notes are rejected in strict mode.
+  const customPhrase = "Tempo 120\nPlay C3 at 0 for 4 velocity 0.9\nPlay G3 at 8 for 4 velocity 0.85";
+  const parsed = parseAuditionNotes(customPhrase, true);
+  expect(parsed.isCustom).toBe(true);
+  expect(parsed.bpm).toBe(120);
+  expect(parsed.notes).toHaveLength(2);
+  expect(() => parseAuditionNotes("Play C4 at 12 for 6", true)).toThrow(/one 4\/4 bar/);
+
+  const fxSeed = seeds.find((s) => s.slug === "cathedral-hall")!;
+  const fxRendered = renderAuditionOffline(buildDocumentAuditionPlan(fxSeed.doc, customPhrase), 24000);
+  expect(fxRendered.peak).toBeGreaterThan(1e-4);
 });

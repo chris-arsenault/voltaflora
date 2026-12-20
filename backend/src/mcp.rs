@@ -6,7 +6,9 @@ use crate::error::{Error, Result};
 use crate::mcp_docs::{doc_url, list_resources, read_guide, read_module_reference, read_resource};
 use crate::models::{
     CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CreateCategoryRequest,
-    CreateItemRequest, UpdateCategoryRequest, UpdateItemRequest,
+    CreateItemRequest, CreateModuleCategoryRequest, CreateModuleTagRequest, CreateTagRequest,
+    UpdateCategoryRequest, UpdateItemRequest, UpdateModuleCategoryRequest, UpdateModuleMetaRequest,
+    UpdateModuleTagRequest, UpdateTagRequest,
 };
 use crate::store_query::Viewer;
 use serde_json::{Map, Value, json};
@@ -22,11 +24,13 @@ fn server_instructions(app_base_url: &str) -> String {
         "Voltaflora Seedbank MCP server (CRUD over the Voltaflora modular synth & sequencer marketplace). \
 All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are authored in Voltaflora 1 plain agent text. \
 Before creating or editing content, call get_guide (for syntax/examples), get_module_reference (by module code or family) \
-for exact module codes, sockets, and control ranges, and list_categories for the valid categories per document kind. \
+for exact module codes, sockets, and control ranges, list_categories for valid categories per document kind, \
+list_tags for managed Seedbank item tags, and list_modules for module categories, module tags, and deterministic capability flags \
+(isGenerator, isControl, isModulator, isProcessor, isUtility). \
 Documentation is also exposed as MCP resources (resources/list, resources/read) \
 and published at {guide_url} (authoring guide) and {reference_url} (module reference). \
 Use validate_document to check agent text before saving, get_item to read existing plain agent text before updating, \
-and create_item / update_item / delete_item / set_star to manage Seedbank entries (admins can also use manage_category). \
+and create_item / update_item / delete_item / set_star to manage Seedbank entries (admins can also use manage_category, manage_tag, and manage_module). \
 New items default to visibility='private' unless visibility='public' (or is_official=true) is specified."
     )
 }
@@ -37,12 +41,14 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "validate_document",
     "get_me",
     "list_categories",
+    "list_tags",
+    "list_modules",
     "list_items",
     "get_item",
     "get_component",
 ];
 
-const DELETE_TOOLS: &[&str] = &["delete_item", "manage_category"];
+const DELETE_TOOLS: &[&str] = &["delete_item", "manage_category", "manage_tag", "manage_module"];
 
 pub enum McpHttpReply {
     Accepted,
@@ -151,7 +157,7 @@ fn read_tools() -> Vec<Value> {
         ),
         tool(
             "list_categories",
-            "List the valid Seedbank categories (admin-managed per document kind) and their item counts. Call this before create_item or update_item to choose a valid category.",
+            "List the valid Seedbank categories (admin-managed per document kind) with their descriptions/criteria and item counts. Call this before create_item or update_item to choose a valid category.",
             schema(
                 json!({
                     "kind": {
@@ -162,6 +168,16 @@ fn read_tools() -> Vec<Value> {
                 }),
                 &[],
             ),
+        ),
+        tool(
+            "list_tags",
+            "List all admin-managed Seedbank item tags (grouped by dimension) with their descriptions and item counts. Call this before create_item or update_item to choose valid tag slugs.",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "list_modules",
+            "List all Voltaflora modules with their admin-managed category, module tags, item counts, and deterministic capability flags (isGenerator, isControl, isModulator, isProcessor, isUtility), plus managed module categories and module tags.",
+            schema(json!({}), &[]),
         ),
         tool(
             "list_items",
@@ -180,11 +196,38 @@ fn read_tools() -> Vec<Value> {
                         "description": "Filter by document kind."
                     },
                     "category": { "type": "string", "description": "Filter by category name." },
-                    "tag": { "type": "string", "description": "Filter by tag slug." },
+                    "tag": { "type": "string", "description": "Filter by a single tag slug." },
+                    "tags": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Require items matching all specified tag slugs."
+                    },
                     "modules": {
                         "type": "array",
                         "items": { "type": "string" },
                         "description": "Require items containing all specified module codes."
+                    },
+                    "generators": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Require items utilizing all specified generator module codes (e.g. ['mycelium', 'osc'])."
+                    },
+                    "controls": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Require items utilizing all specified control module codes (e.g. ['arp', 'stepseq', 'eu'])."
+                    },
+                    "has_control": {
+                        "type": "boolean",
+                        "description": "Filter items by whether they include any deterministic control module (sequencer, arp, clock, Euclidean, Turing, etc.)."
+                    },
+                    "module_category": {
+                        "type": "string",
+                        "description": "Filter items containing at least one module in this managed module category."
+                    },
+                    "module_tag": {
+                        "type": "string",
+                        "description": "Filter items containing at least one module with this managed module tag slug."
                     },
                     "bank": { "type": "string", "description": "Filter by sample bank ID." },
                     "author": { "type": "string", "description": "Filter by author handle (or 'voltaflora' for official)." },
@@ -249,9 +292,13 @@ fn write_tools() -> Vec<Value> {
                     "tags": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Up to 12 tags."
+                        "description": "Up to 12 managed tag slugs (call list_tags first; free-text tags are rejected)."
                     },
-                    "audition_style": { "type": "string", "maxLength": 32, "description": "Optional audition hint style." },
+                    "audition_notes": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "description": "Optional 1-bar audition phrase in Voltaflora agent sequencer syntax ('Play <pitch> at <time> for <length> [<modifiers>]', optional 'Tempo <bpm>', 0 <= time < 16, time + length <= 16). Leave empty for default 1-bar C minor scale."
+                    },
                     "play_hint": { "type": "string", "maxLength": 120, "description": "Optional short playing cue." }
                 }),
                 &["title", "agent_text"],
@@ -278,8 +325,8 @@ fn write_tools() -> Vec<Value> {
                         "maximum": 9999,
                         "description": "Featured ordering rank (lower appears first; admin only)."
                     },
-                    "tags": { "type": "array", "items": { "type": "string" } },
-                    "audition_style": { "type": "string", "maxLength": 32 },
+                    "tags": { "type": "array", "items": { "type": "string" }, "description": "Managed tag slugs from list_tags." },
+                    "audition_notes": { "type": "string", "maxLength": 2048, "description": "Optional 1-bar audition phrase ('Play <pitch> at <time> for <length>'). Pass '' to reset to default C minor scale." },
                     "play_hint": { "type": "string", "maxLength": 120 }
                 }),
                 &["id_or_slug"],
@@ -323,8 +370,56 @@ fn write_tools() -> Vec<Value> {
                         "description": "Document kind (required for create)."
                     },
                     "name": { "type": "string", "minLength": 1, "maxLength": 48, "description": "Category label (required for create; optional for update)." },
+                    "description": { "type": "string", "maxLength": 500, "description": "Classification guidance / criteria for what belongs in this category." },
                     "sort_order": { "type": "integer", "minimum": 0, "maximum": 9999, "description": "Display sort order (lower appears first)." },
                     "reassign_to": { "type": "string", "description": "Target category UUID of the same kind to move existing items into before deleting." }
+                }),
+                &["action"],
+            ),
+        ),
+        tool(
+            "manage_tag",
+            "Create, update, or delete/merge a Seedbank item tag (admin only). Renaming slug cascades to items; delete with reassign_to merges into target tag.",
+            schema(
+                json!({
+                    "action": { "type": "string", "enum": ["create", "update", "delete"] },
+                    "id": { "type": "string", "description": "Tag UUID (required for update and delete)." },
+                    "slug": { "type": "string", "description": "Tag slug (1-32 lowercase a-z0-9_-; derived from label if omitted on create)." },
+                    "label": { "type": "string", "description": "Display label (required for create)." },
+                    "group": { "type": "string", "description": "Dimension group name (e.g. Character, Playability, Mood & Style; required for create)." },
+                    "description": { "type": "string", "maxLength": 500, "description": "Guidance for when to apply this tag." },
+                    "sort_order": { "type": "integer", "minimum": 0, "maximum": 9999 },
+                    "reassign_to": { "type": "string", "description": "Optional target tag UUID to merge existing items into before deleting." }
+                }),
+                &["action"],
+            ),
+        ),
+        tool(
+            "manage_module",
+            "Manage module categories, module tags, or a module's assigned category/tags (admin only). Deterministic capability flags (isGenerator, isControl, isModulator, isProcessor, isUtility) are code-derived and read-only.",
+            schema(
+                json!({
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "update_module",
+                            "create_category",
+                            "update_category",
+                            "delete_category",
+                            "create_tag",
+                            "update_tag",
+                            "delete_tag"
+                        ]
+                    },
+                    "slug": { "type": "string", "description": "Module slug (for update_module) or module tag slug." },
+                    "id": { "type": "string", "description": "Module category or tag UUID (for update/delete)." },
+                    "name": { "type": "string", "description": "Module category name." },
+                    "label": { "type": "string", "description": "Module tag label." },
+                    "description": { "type": "string", "maxLength": 500, "description": "Description / criteria for a module category or module tag." },
+                    "category": { "type": "string", "description": "Target module category name (for update_module)." },
+                    "tags": { "type": "array", "items": { "type": "string" }, "description": "Managed module tag slugs (for update_module)." },
+                    "sort_order": { "type": "integer", "minimum": 0, "maximum": 9999 },
+                    "reassign_to": { "type": "string", "description": "Target UUID when deleting an in-use module category or merging a module tag." }
                 }),
                 &["action"],
             ),
@@ -529,6 +624,8 @@ async fn dispatch_tool(
         "validate_document" => call_validate_document(args),
         "get_me" => call_get_me(state, claims).await,
         "list_categories" => call_list_categories(args, state).await,
+        "list_tags" => call_list_tags(state).await,
+        "list_modules" => call_list_modules(state).await,
         "list_items" => call_list_items(args, state, claims).await,
         "get_item" => call_get_item(args, state, claims).await,
         "get_component" => call_get_component(args, state, claims).await,
@@ -548,6 +645,8 @@ async fn dispatch_write_tool(
         "delete_item" => call_delete_item(args, state, claims).await,
         "set_star" => call_set_star(args, state, claims).await,
         "manage_category" => call_manage_category(args, state, claims).await,
+        "manage_tag" => call_manage_tag(args, state, claims).await,
+        "manage_module" => call_manage_module(args, state, claims).await,
         other => Err(Error::BadRequest(format!("Unknown tool: {other}"))),
     }
 }
@@ -626,6 +725,16 @@ async fn call_list_categories(args: &Map<String, Value>, state: &ApiState) -> Re
     Ok(json!({ "categories": categories }))
 }
 
+async fn call_list_tags(state: &ApiState) -> Result<Value> {
+    let tags = state.store.list_tags().await?;
+    Ok(json!({ "tags": tags }))
+}
+
+async fn call_list_modules(state: &ApiState) -> Result<Value> {
+    let catalog = state.store.list_modules_catalog().await?;
+    Ok(serde_json::to_value(catalog).unwrap_or_else(|_| json!({})))
+}
+
 async fn call_list_items(
     args: &Map<String, Value>,
     state: &ApiState,
@@ -635,12 +744,21 @@ async fn call_list_items(
     let sort = opt_str(args, "sort")?.unwrap_or("featured");
     let limit = opt_i64(args, "limit")?.unwrap_or(24).clamp(1, 100);
     let offset = opt_i64(args, "offset")?.unwrap_or(0).max(0);
+    let mut tags = opt_string_vec(args, "tags")?.unwrap_or_default();
+    if let Some(single) = opt_str(args, "tag")? {
+        tags.push(single.to_owned());
+    }
     let query = CatalogListQuery {
         q: opt_str(args, "q")?.map(str::to_owned),
         kind: opt_str(args, "kind")?.map(str::to_owned),
         category: opt_str(args, "category")?.map(str::to_owned),
-        tag: opt_str(args, "tag")?.map(str::to_owned),
+        tags,
         modules: opt_string_vec(args, "modules")?.unwrap_or_default(),
+        generators: opt_string_vec(args, "generators")?.unwrap_or_default(),
+        controls: opt_string_vec(args, "controls")?.unwrap_or_default(),
+        has_control: opt_bool(args, "has_control")?,
+        module_category: opt_str(args, "module_category")?.map(str::to_owned),
+        module_tag: opt_str(args, "module_tag")?.map(str::to_owned),
         bank: opt_str(args, "bank")?.map(str::to_owned),
         author: opt_str(args, "author")?.map(str::to_owned),
         scope: Some(scope.to_owned()),
@@ -738,7 +856,7 @@ async fn call_create_item(
         title,
         summary: opt_str(args, "summary")?.unwrap_or("").to_owned(),
         category: opt_str(args, "category")?.unwrap_or("").to_owned(),
-        audition_style: opt_str(args, "audition_style")?.unwrap_or("").to_owned(),
+        audition_notes: opt_str(args, "audition_notes")?.unwrap_or("").to_owned(),
         play_hint: opt_str(args, "play_hint")?.unwrap_or("").to_owned(),
         visibility: opt_str(args, "visibility")?
             .unwrap_or(default_vis)
@@ -765,7 +883,7 @@ async fn call_update_item(
         title: opt_str(args, "title")?.map(str::to_owned),
         summary: opt_str(args, "summary")?.map(str::to_owned),
         category: opt_str(args, "category")?.map(str::to_owned),
-        audition_style: opt_str(args, "audition_style")?.map(str::to_owned),
+        audition_notes: opt_str(args, "audition_notes")?.map(str::to_owned),
         play_hint: opt_str(args, "play_hint")?.map(str::to_owned),
         visibility: opt_str(args, "visibility")?.map(str::to_owned),
         is_official: opt_bool(args, "is_official")?,
@@ -818,6 +936,7 @@ async fn call_manage_category(
             let req = CreateCategoryRequest {
                 kind: req_str(args, "kind")?.to_owned(),
                 name: req_str(args, "name")?.to_owned(),
+                description: opt_str(args, "description")?.unwrap_or("").to_owned(),
                 sort_order: opt_i16(args, "sort_order")?,
             };
             let created = state.store.create_category(claims, req).await?;
@@ -827,6 +946,7 @@ async fn call_manage_category(
             let id = req_str(args, "id")?;
             let req = UpdateCategoryRequest {
                 name: opt_str(args, "name")?.map(str::to_owned),
+                description: opt_str(args, "description")?.map(str::to_owned),
                 sort_order: opt_i16(args, "sort_order")?,
             };
             let updated = state.store.update_category(claims, id, req).await?;
@@ -841,6 +961,151 @@ async fn call_manage_category(
         other => Err(Error::BadRequest(format!(
             "Unknown manage_category action '{other}'. Expected 'create', 'update', or 'delete'."
         ))),
+    }
+}
+
+async fn call_manage_tag(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    match req_str(args, "action")? {
+        "create" => {
+            let req = CreateTagRequest {
+                slug: opt_str(args, "slug")?.map(str::to_owned),
+                label: req_str(args, "label")?.to_owned(),
+                group: req_str(args, "group")?.to_owned(),
+                description: opt_str(args, "description")?.unwrap_or("").to_owned(),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let created = state.store.create_tag(claims, req).await?;
+            Ok(serde_json::to_value(created).unwrap_or_else(|_| json!({})))
+        }
+        "update" => {
+            let id = req_str(args, "id")?;
+            let req = UpdateTagRequest {
+                slug: opt_str(args, "slug")?.map(str::to_owned),
+                label: opt_str(args, "label")?.map(str::to_owned),
+                group: opt_str(args, "group")?.map(str::to_owned),
+                description: opt_str(args, "description")?.map(str::to_owned),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let updated = state.store.update_tag(claims, id, req).await?;
+            Ok(serde_json::to_value(updated).unwrap_or_else(|_| json!({})))
+        }
+        "delete" => {
+            let id = req_str(args, "id")?;
+            let moved = state
+                .store
+                .delete_tag(claims, id, opt_str(args, "reassign_to")?)
+                .await?;
+            Ok(json!({ "deleted": true, "reassignedCount": moved }))
+        }
+        other => Err(Error::BadRequest(format!(
+            "Unknown manage_tag action '{other}'. Expected 'create', 'update', or 'delete'."
+        ))),
+    }
+}
+
+async fn call_manage_module(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    match req_str(args, "action")? {
+        "update_module" => {
+            let slug = req_str(args, "slug")?;
+            let req = UpdateModuleMetaRequest {
+                category: opt_str(args, "category")?.map(str::to_owned),
+                sort_order: opt_i16(args, "sort_order")?,
+                tags: opt_string_vec(args, "tags")?,
+            };
+            let updated = state.store.update_module_meta(claims, slug, req).await?;
+            Ok(serde_json::to_value(updated).unwrap_or_else(|_| json!({})))
+        }
+        "create_category" | "update_category" | "delete_category" => {
+            call_manage_module_category(args, state, claims).await
+        }
+        "create_tag" | "update_tag" | "delete_tag" => {
+            call_manage_module_tag(args, state, claims).await
+        }
+        other => Err(Error::BadRequest(format!(
+            "Unknown manage_module action '{other}'"
+        ))),
+    }
+}
+
+async fn call_manage_module_category(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    match req_str(args, "action")? {
+        "create_category" => {
+            let req = CreateModuleCategoryRequest {
+                name: req_str(args, "name")?.to_owned(),
+                description: opt_str(args, "description")?.unwrap_or("").to_owned(),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let created = state.store.create_module_category(claims, req).await?;
+            Ok(serde_json::to_value(created).unwrap_or_else(|_| json!({})))
+        }
+        "update_category" => {
+            let id = req_str(args, "id")?;
+            let req = UpdateModuleCategoryRequest {
+                name: opt_str(args, "name")?.map(str::to_owned),
+                description: opt_str(args, "description")?.map(str::to_owned),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let updated = state.store.update_module_category(claims, id, req).await?;
+            Ok(serde_json::to_value(updated).unwrap_or_else(|_| json!({})))
+        }
+        _ => {
+            let id = req_str(args, "id")?;
+            let moved = state
+                .store
+                .delete_module_category(claims, id, opt_str(args, "reassign_to")?)
+                .await?;
+            Ok(json!({ "deleted": true, "reassignedCount": moved }))
+        }
+    }
+}
+
+async fn call_manage_module_tag(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    match req_str(args, "action")? {
+        "create_tag" => {
+            let req = CreateModuleTagRequest {
+                slug: opt_str(args, "slug")?.map(str::to_owned),
+                label: req_str(args, "label")?.to_owned(),
+                description: opt_str(args, "description")?.unwrap_or("").to_owned(),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let created = state.store.create_module_tag(claims, req).await?;
+            Ok(serde_json::to_value(created).unwrap_or_else(|_| json!({})))
+        }
+        "update_tag" => {
+            let id = req_str(args, "id")?;
+            let req = UpdateModuleTagRequest {
+                slug: opt_str(args, "slug")?.map(str::to_owned),
+                label: opt_str(args, "label")?.map(str::to_owned),
+                description: opt_str(args, "description")?.map(str::to_owned),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let updated = state.store.update_module_tag(claims, id, req).await?;
+            Ok(serde_json::to_value(updated).unwrap_or_else(|_| json!({})))
+        }
+        _ => {
+            let id = req_str(args, "id")?;
+            let moved = state
+                .store
+                .delete_module_tag(claims, id, opt_str(args, "reassign_to")?)
+                .await?;
+            Ok(json!({ "deleted": true, "reassignedCount": moved }))
+        }
     }
 }
 
@@ -961,7 +1226,7 @@ mod tests {
     #[test]
     fn tool_definitions_satisfy_schema_and_annotation_invariants() {
         let list = tools();
-        assert_eq!(list.len(), 13);
+        assert_eq!(list.len(), 17);
 
         let mut names = HashSet::new();
         for item in &list {

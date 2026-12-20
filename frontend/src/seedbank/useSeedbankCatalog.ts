@@ -26,6 +26,8 @@ const EMPTY_FACETS: CatalogFacets = {
   kinds: [],
   categories: [],
   modules: [],
+  generators: [],
+  controls: [],
   tags: [],
 };
 

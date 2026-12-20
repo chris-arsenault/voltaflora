@@ -182,7 +182,7 @@ function SpotlightCard({ item, audio, onOpenDetail }: SpotlightCardProps) {
           expectedSha256: item.rootSha256,
           titleOverride: item.title,
         }),
-      item.auditionStyle || "Keys",
+      item.auditionNotes,
       {
         kindLabel: kindSingularLabel(item.kind),
         authorLabel,
@@ -193,7 +193,7 @@ function SpotlightCard({ item, audio, onOpenDetail }: SpotlightCardProps) {
   }, [
     audio,
     authorLabel,
-    item.auditionStyle,
+    item.auditionNotes,
     item.kind,
     item.rootSha256,
     item.slug,

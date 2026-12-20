@@ -215,7 +215,7 @@ function formatPhraseSummary(session: Session): string {
 export async function buildExerciseBlueprint(props: EmbeddedRackProps): Promise<ExerciseBlueprint> {
   const doc = await resolveInputDocument(props);
   const docKind = typeof doc.kind === "string" ? doc.kind : "patch";
-  const plan = buildDocumentAuditionPlan(doc, props.policy?.style || "Keys");
+  const plan = buildDocumentAuditionPlan(doc, "");
   const session = structuredClone(plan.session);
   const visibleIds = selectVisibleIds(session, docKind, props.policy);
   const notePorts = collectNotePorts(session, new Set(visibleIds), props.policy);

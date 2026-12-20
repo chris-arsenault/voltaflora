@@ -6,6 +6,7 @@ import {
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { apiGet, apiSend, CatalogApiError } from "./api";
 import { readAccessToken } from "./auth";
+import { invalidateCatalogTaxonomyCaches } from "./taxonomyClient";
 import type {
   CatalogCategory,
   CatalogItemDetail,
@@ -27,6 +28,7 @@ export function clearCatalogBundleCache(): void {
   bundleCache.clear();
   categoriesCache = null;
   categoriesInflight = null;
+  invalidateCatalogTaxonomyCaches();
 }
 
 export function invalidateCatalogCategoriesCache(): void {
@@ -48,22 +50,31 @@ function setIfPresent(params: URLSearchParams, key: string, value?: string | num
   if (str) params.set(key, str);
 }
 
+function appendList(params: URLSearchParams, key: string, values?: string[]): void {
+  for (const raw of values ?? []) {
+    const clean = raw.trim();
+    if (clean) params.append(key, clean);
+  }
+}
+
 function buildQueryString(query: CatalogQuery = {}): string {
   const params = new URLSearchParams();
   setIfPresent(params, "q", query.q);
   if (query.kind && query.kind !== "all") params.set("kind", query.kind);
   setIfPresent(params, "category", query.category);
-  setIfPresent(params, "tag", query.tag);
   setIfPresent(params, "bank", query.bank);
   setIfPresent(params, "author", query.author);
   setIfPresent(params, "scope", query.scope);
   setIfPresent(params, "sort", query.sort);
   setIfPresent(params, "limit", query.limit);
   setIfPresent(params, "offset", query.offset);
-  for (const mod of query.modules ?? []) {
-    const clean = mod.trim();
-    if (clean) params.append("module", clean);
-  }
+  setIfPresent(params, "moduleCategory", query.moduleCategory);
+  setIfPresent(params, "moduleTag", query.moduleTag);
+  if (query.hasControl !== undefined) params.set("hasControl", String(query.hasControl));
+  appendList(params, "tag", query.tags);
+  appendList(params, "module", query.modules);
+  appendList(params, "generator", query.generators);
+  appendList(params, "control", query.controls);
   const qs = params.toString();
   return qs ? `?${qs}` : "";
 }
@@ -243,7 +254,7 @@ export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogI
     title: input.title.trim(),
     summary: input.summary.trim(),
     category: input.category.trim(),
-    auditionStyle: input.auditionStyle ?? "",
+    auditionNotes: input.auditionNotes ?? "",
     playHint: input.playHint ?? "",
     visibility: input.visibility,
     isOfficial: Boolean(input.isOfficial),
@@ -260,7 +271,7 @@ function buildUpdatePayload(input: UpdateCatalogInput): Record<string, unknown> 
     ["title", input.title?.trim()],
     ["summary", input.summary?.trim()],
     ["category", input.category !== undefined ? input.category.trim() : undefined],
-    ["auditionStyle", input.auditionStyle],
+    ["auditionNotes", input.auditionNotes],
     ["playHint", input.playHint],
     ["visibility", input.visibility],
     ["isOfficial", input.isOfficial],

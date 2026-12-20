@@ -171,12 +171,12 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
 
     await page.click('.mkKindTab[data-kind="all"]');
     await page.getByRole("searchbox", { name: "Search catalog" }).fill("Copper Bells");
-    await page.click('.mkSidebar .mkChip[data-val="resonator"]');
+    await page.locator('.mkSidebar .mkChip[data-val="resonator"]').first().click();
     await expect.poll(() => page.locator('.mkCard[data-slug="copper-bells"]').count()).toBe(1);
 
     await page.click('.mkKindTab[data-kind="kit"]');
     await page.getByRole("searchbox", { name: "Search catalog" }).fill("");
-    await page.click('.mkSidebar .mkChip[data-val="resonator"]');
+    await page.locator('.mkSidebar .mkChip[data-val="resonator"]').first().click();
     await page.locator('.mkCard[data-slug="hybrid-modular-kit"] .mkTitleLink').click();
     await page.getByRole("heading", { name: "Hybrid Modular Kit" }).waitFor();
     await page.locator(".mkDocPreview").waitFor();
@@ -201,10 +201,11 @@ test("OIDC PKCE auth journey: sign in, publish private then public effect, star,
 
     await page.getByRole("button", { name: "+ Publish" }).click();
     const modal = page.getByRole("dialog", { name: "Publish to catalog" });
-    await modal.locator("textarea").fill(FX_RECIPE);
+    await modal.getByLabel("Document source").fill(FX_RECIPE);
     await modal.getByLabel("Visibility").selectOption("private");
     await modal.getByPlaceholder(/Musical character/).fill("Private stereo slapback");
-    await modal.getByPlaceholder("fm, pad, ambient").fill("delay, custom");
+    await modal.getByRole("button", { name: "Warm", exact: true }).click();
+    await modal.getByLabel("1-bar audition notes").fill("Play C4 at 0 for 4\nPlay G4 at 8 for 4");
     await modal.getByRole("button", { name: "Save to Catalog" }).click();
 
     await page.getByRole("heading", { name: "Velvet Echo" }).waitFor();

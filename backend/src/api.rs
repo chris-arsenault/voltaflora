@@ -2,8 +2,9 @@ use crate::auth::{self, UserClaims};
 use crate::error::{Error, Result};
 use crate::mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply};
 use crate::models::{
-    CatalogListQuery, CreateCategoryRequest, CreateItemRequest, UpdateCategoryRequest,
-    UpdateItemRequest,
+    CatalogListQuery, CreateCategoryRequest, CreateItemRequest, CreateModuleCategoryRequest,
+    CreateModuleTagRequest, CreateTagRequest, UpdateCategoryRequest, UpdateItemRequest,
+    UpdateModuleCategoryRequest, UpdateModuleMetaRequest, UpdateModuleTagRequest, UpdateTagRequest,
 };
 use crate::store::CatalogStore;
 use crate::store_query::Viewer;
@@ -175,6 +176,11 @@ fn collect_query_pairs(req: &Request) -> Vec<(String, String)> {
         "category",
         "tag",
         "module",
+        "generator",
+        "control",
+        "hasControl",
+        "moduleCategory",
+        "moduleTag",
         "bank",
         "author",
         "scope",
@@ -211,8 +217,13 @@ fn apply_query_param(q: &mut CatalogListQuery, key: &str, val: &str) {
         "q" => q.q = Some(val.to_owned()),
         "kind" => q.kind = Some(val.to_owned()),
         "category" => q.category = Some(val.to_owned()),
-        "tag" => q.tag = Some(val.to_owned()),
+        "tag" => q.tags.push(val.to_owned()),
         "module" => q.modules.push(val.to_owned()),
+        "generator" => q.generators.push(val.to_owned()),
+        "control" => q.controls.push(val.to_owned()),
+        "hasControl" => q.has_control = parse_opt_bool(val),
+        "moduleCategory" => q.module_category = Some(val.to_owned()),
+        "moduleTag" => q.module_tag = Some(val.to_owned()),
         "bank" => q.bank = Some(val.to_owned()),
         "author" => q.author = Some(val.to_owned()),
         "scope" if !val.trim().is_empty() => q.scope = Some(val.to_owned()),
@@ -228,6 +239,14 @@ fn apply_query_param(q: &mut CatalogListQuery, key: &str, val: &str) {
             }
         }
         _ => {}
+    }
+}
+
+fn parse_opt_bool(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" => Some(true),
+        "false" | "0" | "no" => Some(false),
+        _ => None,
     }
 }
 
@@ -249,6 +268,26 @@ async fn route_public_api(
             origin,
             "public, max-age=15",
             &json!({ "categories": categories }),
+            head_only,
+        ));
+    }
+    if path == "/api/public/tags" {
+        let tags = state.store.list_tags().await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "public, max-age=15",
+            &json!({ "tags": tags }),
+            head_only,
+        ));
+    }
+    if path == "/api/public/modules" {
+        let catalog = state.store.list_modules_catalog().await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "public, max-age=15",
+            &catalog,
             head_only,
         ));
     }
@@ -409,22 +448,8 @@ async fn route_authenticated_mutation(
             false,
         ));
     }
-    if path == "/api/admin/categories" && method == "POST" {
-        let body: CreateCategoryRequest = parse_body(req.body())?;
-        let created = state.store.create_category(claims, body).await?;
-        return Ok(json_response(
-            StatusCode::CREATED,
-            origin,
-            "private, no-store",
-            &created,
-            false,
-        ));
-    }
-    if let Some(id_raw) = path.strip_prefix("/api/admin/categories/")
-        && !id_raw.contains('/')
-    {
-        return route_admin_category_mutation(req, state, claims, &decode_percent(id_raw), origin)
-            .await;
+    if path.starts_with("/api/admin/") {
+        return route_admin_mutation(req, state, claims, origin).await;
     }
     if let Some(rest) = path.strip_prefix("/api/items/") {
         if let Some(id) = rest.strip_suffix("/star")
@@ -452,6 +477,137 @@ async fn route_authenticated_mutation(
         }
     }
     Err(Error::NotFound(format!("unknown route {method} {path}")))
+}
+
+fn query_param(req: &Request, name: &str) -> Option<String> {
+    collect_query_pairs(req)
+        .into_iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v)
+}
+
+async fn route_admin_mutation(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    origin: &str,
+) -> Result<Response<Body>> {
+    let method = req.method().as_str();
+    let path = req.uri().path().trim_end_matches('/');
+    if path == "/api/admin/categories" && method == "POST" {
+        let body: CreateCategoryRequest = parse_body(req.body())?;
+        let created = state.store.create_category(claims, body).await?;
+        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+    }
+    if let Some(id) = path.strip_prefix("/api/admin/categories/").filter(|s| !s.contains('/')) {
+        return route_admin_category_mutation(req, state, claims, &decode_percent(id), origin).await;
+    }
+    if path == "/api/admin/tags" && method == "POST" {
+        let body: CreateTagRequest = parse_body(req.body())?;
+        let created = state.store.create_tag(claims, body).await?;
+        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+    }
+    if let Some(id) = path.strip_prefix("/api/admin/tags/").filter(|s| !s.contains('/')) {
+        return route_admin_tag_mutation(req, state, claims, &decode_percent(id), origin).await;
+    }
+    route_admin_module_mutation(req, state, claims, origin).await
+}
+
+async fn route_admin_module_mutation(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    origin: &str,
+) -> Result<Response<Body>> {
+    let method = req.method().as_str();
+    let path = req.uri().path().trim_end_matches('/');
+    if path == "/api/admin/module-categories" && method == "POST" {
+        let body: CreateModuleCategoryRequest = parse_body(req.body())?;
+        let created = state.store.create_module_category(claims, body).await?;
+        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+    }
+    if let Some(id) = path.strip_prefix("/api/admin/module-categories/").filter(|s| !s.contains('/')) {
+        return route_admin_module_category_item(req, state, claims, &decode_percent(id), origin).await;
+    }
+    if path == "/api/admin/module-tags" && method == "POST" {
+        let body: CreateModuleTagRequest = parse_body(req.body())?;
+        let created = state.store.create_module_tag(claims, body).await?;
+        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+    }
+    if let Some(id) = path.strip_prefix("/api/admin/module-tags/").filter(|s| !s.contains('/')) {
+        return route_admin_module_tag_item(req, state, claims, &decode_percent(id), origin).await;
+    }
+    if let Some(slug) = path.strip_prefix("/api/admin/modules/").filter(|s| !s.contains('/'))
+        && method == "PUT"
+    {
+        let body: UpdateModuleMetaRequest = parse_body(req.body())?;
+        let updated = state.store.update_module_meta(claims, &decode_percent(slug), body).await?;
+        return Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false));
+    }
+    Err(Error::NotFound(format!("unknown route {method} {path}")))
+}
+
+async fn route_admin_tag_mutation(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    id: &str,
+    origin: &str,
+) -> Result<Response<Body>> {
+    match req.method().as_str() {
+        "PUT" => {
+            let body: UpdateTagRequest = parse_body(req.body())?;
+            let updated = state.store.update_tag(claims, id, body).await?;
+            Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false))
+        }
+        "DELETE" => {
+            let moved = state.store.delete_tag(claims, id, query_param(req, "reassignTo").as_deref()).await?;
+            Ok(json_response(StatusCode::OK, origin, "private, no-store", &json!({ "deleted": true, "reassignedCount": moved }), false))
+        }
+        other => Err(Error::NotFound(format!("unknown route {other} /api/admin/tags/{id}"))),
+    }
+}
+
+async fn route_admin_module_category_item(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    id: &str,
+    origin: &str,
+) -> Result<Response<Body>> {
+    match req.method().as_str() {
+        "PUT" => {
+            let body: UpdateModuleCategoryRequest = parse_body(req.body())?;
+            let updated = state.store.update_module_category(claims, id, body).await?;
+            Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false))
+        }
+        "DELETE" => {
+            let moved = state.store.delete_module_category(claims, id, query_param(req, "reassignTo").as_deref()).await?;
+            Ok(json_response(StatusCode::OK, origin, "private, no-store", &json!({ "deleted": true, "reassignedCount": moved }), false))
+        }
+        other => Err(Error::NotFound(format!("unknown route {other} /api/admin/module-categories/{id}"))),
+    }
+}
+
+async fn route_admin_module_tag_item(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    id: &str,
+    origin: &str,
+) -> Result<Response<Body>> {
+    match req.method().as_str() {
+        "PUT" => {
+            let body: UpdateModuleTagRequest = parse_body(req.body())?;
+            let updated = state.store.update_module_tag(claims, id, body).await?;
+            Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false))
+        }
+        "DELETE" => {
+            let moved = state.store.delete_module_tag(claims, id, query_param(req, "reassignTo").as_deref()).await?;
+            Ok(json_response(StatusCode::OK, origin, "private, no-store", &json!({ "deleted": true, "reassignedCount": moved }), false))
+        }
+        other => Err(Error::NotFound(format!("unknown route {other} /api/admin/module-tags/{id}"))),
+    }
 }
 
 async fn route_admin_category_mutation(

@@ -1,3 +1,4 @@
+use crate::agent_parser::validate_audition_notes;
 use crate::agent_text::{
     InspectedComponent, bank_badge, encode_base64url, inspect_and_validate_bundle, kind_code,
     kind_name, module_badge, parse_sha256_hex, role_index,
@@ -6,10 +7,13 @@ use crate::auth::{UserClaims, derive_base_handle};
 use crate::error::{Error, Result};
 use crate::models::{
     CatalogCategory, CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CatalogListResponse,
-    ComponentBundle, ComponentRecord, ComponentRef, CreateCategoryRequest, CreateItemRequest,
-    StarResponse, UpdateCategoryRequest, UpdateItemRequest, UserProfile,
+    CatalogModuleMeta, CatalogModulesResponse, CatalogTag, ComponentBundle, ComponentRecord,
+    ComponentRef, CreateCategoryRequest, CreateItemRequest, CreateModuleCategoryRequest,
+    CreateModuleTagRequest, CreateTagRequest, ModuleCategory, ModuleTag, StarResponse,
+    UpdateCategoryRequest, UpdateItemRequest, UpdateModuleCategoryRequest, UpdateModuleMetaRequest,
+    UpdateModuleTagRequest, UpdateTagRequest, UserProfile,
 };
-use crate::store_categories;
+use crate::{store_categories, store_modules, store_tags};
 use crate::store_query::{
     Viewer, query_catalog_list, query_single_item_summary, query_sub_components,
 };
@@ -116,6 +120,101 @@ impl CatalogStore {
         reassign_to: Option<&str>,
     ) -> Result<i64> {
         store_categories::delete_category(&self.pool, claims, id, reassign_to).await
+    }
+
+    pub async fn list_tags(&self) -> Result<Vec<CatalogTag>> {
+        store_tags::list_tags(&self.pool).await
+    }
+
+    pub async fn create_tag(
+        &self,
+        claims: &UserClaims,
+        req: CreateTagRequest,
+    ) -> Result<CatalogTag> {
+        store_tags::create_tag(&self.pool, claims, req).await
+    }
+
+    pub async fn update_tag(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        req: UpdateTagRequest,
+    ) -> Result<CatalogTag> {
+        store_tags::update_tag(&self.pool, claims, id, req).await
+    }
+
+    pub async fn delete_tag(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        reassign_to: Option<&str>,
+    ) -> Result<i64> {
+        store_tags::delete_tag(&self.pool, claims, id, reassign_to).await
+    }
+
+    pub async fn list_modules_catalog(&self) -> Result<CatalogModulesResponse> {
+        store_modules::list_modules_catalog(&self.pool).await
+    }
+
+    pub async fn create_module_category(
+        &self,
+        claims: &UserClaims,
+        req: CreateModuleCategoryRequest,
+    ) -> Result<ModuleCategory> {
+        store_modules::create_module_category(&self.pool, claims, req).await
+    }
+
+    pub async fn update_module_category(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        req: UpdateModuleCategoryRequest,
+    ) -> Result<ModuleCategory> {
+        store_modules::update_module_category(&self.pool, claims, id, req).await
+    }
+
+    pub async fn delete_module_category(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        reassign_to: Option<&str>,
+    ) -> Result<i64> {
+        store_modules::delete_module_category(&self.pool, claims, id, reassign_to).await
+    }
+
+    pub async fn create_module_tag(
+        &self,
+        claims: &UserClaims,
+        req: CreateModuleTagRequest,
+    ) -> Result<ModuleTag> {
+        store_modules::create_module_tag(&self.pool, claims, req).await
+    }
+
+    pub async fn update_module_tag(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        req: UpdateModuleTagRequest,
+    ) -> Result<ModuleTag> {
+        store_modules::update_module_tag(&self.pool, claims, id, req).await
+    }
+
+    pub async fn delete_module_tag(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        reassign_to: Option<&str>,
+    ) -> Result<i64> {
+        store_modules::delete_module_tag(&self.pool, claims, id, reassign_to).await
+    }
+
+    pub async fn update_module_meta(
+        &self,
+        claims: &UserClaims,
+        slug: &str,
+        req: UpdateModuleMetaRequest,
+    ) -> Result<CatalogModuleMeta> {
+        store_modules::update_module_meta(&self.pool, claims, slug, req).await
     }
 
     pub async fn list_items(
@@ -281,7 +380,8 @@ impl CatalogStore {
         req: CreateItemRequest,
     ) -> Result<CatalogItemDetail> {
         let user = self.upsert_user(claims).await?;
-        let fields = validate_create_fields(claims, &req)?;
+        let mut fields = validate_create_fields(claims, &req)?;
+        fields.tags = store_tags::resolve_item_tags(&self.pool, &req.tags).await?;
         let inspected = inspect_and_validate_bundle(&req.bundle)?;
         let root_comp = inspected
             .components
@@ -333,9 +433,8 @@ impl CatalogStore {
             query_single_item_summary(&self.pool, id_or_slug, Some(viewer)).await?;
         ensure_can_update(claims, &user, &existing, &req)?;
 
-        let mut fields = resolve_updated_item_fields(&existing, &req)?;
-        let (new_owner_sub, search_author) =
-            resolve_updated_owner(&self.pool, &user, &existing, fields.is_official).await?;
+        let (mut fields, new_owner_sub, search_author) =
+            prepare_item_update(&self.pool, &user, &existing, &req).await?;
 
         let mut tx = self.pool.begin().await?;
         let bundle_update = resolve_updated_bundle(
@@ -434,7 +533,7 @@ struct ValidatedCreateFields {
     title: String,
     summary: String,
     visibility: String,
-    audition_style: String,
+    audition_notes: String,
     play_hint: String,
     tags: Vec<String>,
 }
@@ -456,13 +555,14 @@ fn validate_create_fields(
             "official Voltaflora items must have visibility 'public'".into(),
         ));
     }
+    let audition_notes = validate_audition_notes(&req.audition_notes)?;
     Ok(ValidatedCreateFields {
         title,
         summary,
         visibility,
-        audition_style: truncate_trimmed(&req.audition_style, 32),
+        audition_notes,
         play_hint: truncate_trimmed(&req.play_hint, 120),
-        tags: sanitize_tags(&req.tags),
+        tags: Vec::new(),
     })
 }
 
@@ -485,7 +585,7 @@ async fn insert_catalog_item(
     let item_id: Uuid = sqlx::query_scalar(
         "INSERT INTO catalog_items (
             slug, owner_sub, kind_code, root_sha256, title, summary, category,
-            audition_style, play_hint, visibility, is_official, search_text
+            audition_notes, play_hint, visibility, is_official, search_text
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING id",
     )
@@ -496,7 +596,7 @@ async fn insert_catalog_item(
     .bind(&fields.title)
     .bind(&fields.summary)
     .bind(meta.category)
-    .bind(&fields.audition_style)
+    .bind(&fields.audition_notes)
     .bind(&fields.play_hint)
     .bind(&fields.visibility)
     .bind(meta.is_official)
@@ -609,37 +709,6 @@ fn validate_visibility(raw: &str) -> Result<String> {
             "visibility must be 'private' or 'public'".into(),
         )),
     }
-}
-
-fn sanitize_tags(tags: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    for raw in tags.iter().take(12) {
-        let mut clean = String::new();
-        for ch in raw.trim().chars() {
-            let lower = ch.to_ascii_lowercase();
-            if lower.is_ascii_alphanumeric() || lower == '-' || lower == '_' {
-                clean.push(lower);
-            } else if !clean.is_empty() && !clean.ends_with('-') {
-                clean.push('-');
-            }
-            if clean.len() >= 31 {
-                break;
-            }
-        }
-        while clean.ends_with('-') {
-            clean.pop();
-        }
-        if clean
-            .bytes()
-            .next()
-            .is_some_and(|b| b.is_ascii_alphanumeric())
-            && !out.contains(&clean)
-        {
-            out.push(clean);
-        }
-    }
-    out.sort();
-    out
 }
 
 fn slugify_title(title: &str, kind_code: i16) -> String {
@@ -852,13 +921,28 @@ struct UpdatedItemFields {
     visibility: String,
     is_official: bool,
     sort_rank: i16,
-    audition_style: String,
+    audition_notes: String,
     play_hint: String,
     tags: Vec<String>,
 }
 
 fn truncate_trimmed(raw: &str, max_chars: usize) -> String {
     raw.trim().chars().take(max_chars).collect()
+}
+
+async fn prepare_item_update(
+    pool: &PgPool,
+    user: &UserProfile,
+    existing: &CatalogItemSummary,
+    req: &UpdateItemRequest,
+) -> Result<(UpdatedItemFields, Option<String>, String)> {
+    let mut fields = resolve_updated_item_fields(existing, req)?;
+    if let Some(tags) = req.tags.as_deref() {
+        fields.tags = store_tags::resolve_item_tags(pool, tags).await?;
+    }
+    let (new_owner_sub, search_author) =
+        resolve_updated_owner(pool, user, existing, fields.is_official).await?;
+    Ok((fields, new_owner_sub, search_author))
 }
 
 fn resolve_updated_item_fields(
@@ -890,17 +974,11 @@ fn resolve_updated_item_fields(
     let sort_rank = req
         .sort_rank
         .map_or(Ok(existing.sort_rank), validate_sort_rank)?;
-    let audition_style = truncate_trimmed(
-        req.audition_style
-            .as_deref()
-            .unwrap_or(&existing.audition_style),
-        32,
-    );
+    let audition_notes = match req.audition_notes.as_deref() {
+        Some(raw) => validate_audition_notes(raw)?,
+        None => existing.audition_notes.clone(),
+    };
     let play_hint = truncate_trimmed(req.play_hint.as_deref().unwrap_or(&existing.play_hint), 120);
-    let tags = req
-        .tags
-        .as_ref()
-        .map_or_else(|| existing.tags.clone(), |t| sanitize_tags(t));
 
     Ok(UpdatedItemFields {
         title,
@@ -909,9 +987,9 @@ fn resolve_updated_item_fields(
         visibility,
         is_official,
         sort_rank,
-        audition_style,
+        audition_notes,
         play_hint,
-        tags,
+        tags: existing.tags.clone(),
     })
 }
 
@@ -931,7 +1009,7 @@ async fn persist_item_update(
     sqlx::query(
         "UPDATE catalog_items
          SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
-             audition_style = $6, play_hint = $7, visibility = $8, is_official = $9,
+             audition_notes = $6, play_hint = $7, visibility = $8, is_official = $9,
              sort_rank = $10, owner_sub = $11, search_text = $12, updated_at = now()
          WHERE id = $13",
     )
@@ -940,7 +1018,7 @@ async fn persist_item_update(
     .bind(&fields.title)
     .bind(&fields.summary)
     .bind(&fields.category)
-    .bind(&fields.audition_style)
+    .bind(&fields.audition_notes)
     .bind(&fields.play_hint)
     .bind(&fields.visibility)
     .bind(fields.is_official)

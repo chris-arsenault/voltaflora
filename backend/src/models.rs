@@ -1,3 +1,4 @@
+use crate::module_flags::ModuleCapabilities;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -34,8 +35,13 @@ pub struct CatalogListQuery {
     pub q: Option<String>,
     pub kind: Option<String>,
     pub category: Option<String>,
-    pub tag: Option<String>,
+    pub tags: Vec<String>,
     pub modules: Vec<String>,
+    pub generators: Vec<String>,
+    pub controls: Vec<String>,
+    pub has_control: Option<bool>,
+    pub module_category: Option<String>,
+    pub module_tag: Option<String>,
     pub bank: Option<String>,
     pub author: Option<String>,
     pub scope: Option<String>,
@@ -50,6 +56,7 @@ pub struct ModuleBadge {
     pub slug: String,
     pub name: String,
     pub family: String,
+    pub capabilities: ModuleCapabilities,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,7 +77,7 @@ pub struct CatalogItemSummary {
     pub title: String,
     pub summary: String,
     pub category: String,
-    pub audition_style: String,
+    pub audition_notes: String,
     pub play_hint: String,
     pub visibility: String,
     pub is_official: bool,
@@ -134,6 +141,8 @@ pub struct FacetBucket {
     pub value: String,
     pub label: String,
     pub count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +151,8 @@ pub struct CatalogFacets {
     pub kinds: Vec<FacetBucket>,
     pub categories: Vec<FacetBucket>,
     pub modules: Vec<FacetBucket>,
+    pub generators: Vec<FacetBucket>,
+    pub controls: Vec<FacetBucket>,
     pub tags: Vec<FacetBucket>,
 }
 
@@ -162,7 +173,7 @@ pub struct CreateItemRequest {
     #[serde(default)]
     pub category: String,
     #[serde(default)]
-    pub audition_style: String,
+    pub audition_notes: String,
     #[serde(default)]
     pub play_hint: String,
     #[serde(default = "default_visibility")]
@@ -180,7 +191,7 @@ pub struct UpdateItemRequest {
     pub title: Option<String>,
     pub summary: Option<String>,
     pub category: Option<String>,
-    pub audition_style: Option<String>,
+    pub audition_notes: Option<String>,
     pub play_hint: Option<String>,
     pub visibility: Option<String>,
     #[serde(default)]
@@ -201,6 +212,7 @@ pub struct CatalogCategory {
     pub id: Uuid,
     pub kind: String,
     pub name: String,
+    pub description: String,
     pub sort_order: i16,
     pub item_count: i64,
 }
@@ -210,6 +222,8 @@ pub struct CatalogCategory {
 pub struct CreateCategoryRequest {
     pub kind: String,
     pub name: String,
+    #[serde(default)]
+    pub description: String,
     pub sort_order: Option<i16>,
 }
 
@@ -217,7 +231,126 @@ pub struct CreateCategoryRequest {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCategoryRequest {
     pub name: Option<String>,
+    pub description: Option<String>,
     pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogTag {
+    pub id: Uuid,
+    pub slug: String,
+    pub label: String,
+    pub group: String,
+    pub description: String,
+    pub sort_order: i16,
+    pub item_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTagRequest {
+    pub slug: Option<String>,
+    pub label: String,
+    pub group: String,
+    #[serde(default)]
+    pub description: String,
+    pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTagRequest {
+    pub slug: Option<String>,
+    pub label: Option<String>,
+    pub group: Option<String>,
+    pub description: Option<String>,
+    pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleCategory {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub sort_order: i16,
+    pub module_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateModuleCategoryRequest {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateModuleCategoryRequest {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleTag {
+    pub id: Uuid,
+    pub slug: String,
+    pub label: String,
+    pub description: String,
+    pub sort_order: i16,
+    pub module_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateModuleTagRequest {
+    pub slug: Option<String>,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateModuleTagRequest {
+    pub slug: Option<String>,
+    pub label: Option<String>,
+    pub description: Option<String>,
+    pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogModuleMeta {
+    pub slug: String,
+    pub name: String,
+    pub category: String,
+    pub sort_order: i16,
+    pub tags: Vec<String>,
+    pub capabilities: ModuleCapabilities,
+    pub item_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateModuleMetaRequest {
+    pub category: Option<String>,
+    pub sort_order: Option<i16>,
+    pub tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogModulesResponse {
+    pub modules: Vec<CatalogModuleMeta>,
+    pub categories: Vec<ModuleCategory>,
+    pub tags: Vec<ModuleTag>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -26,13 +26,13 @@ export function stopPreview(): void {
 }
 
 // Preserved public entry point for patch audition graph construction.
-export function auditionGraph(patch: Patch, style = "Keys"): Session {
-  return buildPatchAuditionSession(patch, style);
+export function auditionGraph(patch: Patch, auditionNotes = ""): Session {
+  return buildPatchAuditionSession(patch, auditionNotes);
 }
 
 function resolveRenderPlan(payload: SoundPreviewPayload): AuditionRenderPlan {
-  const style = payload.style || "Keys";
-  if (payload.doc) return buildDocumentAuditionPlan(payload.doc, style);
+  const auditionNotes = payload.auditionNotes ?? "";
+  if (payload.doc) return buildDocumentAuditionPlan(payload.doc, auditionNotes);
   if (payload.patch) {
     return buildDocumentAuditionPlan(
       {
@@ -41,7 +41,7 @@ function resolveRenderPlan(payload: SoundPreviewPayload): AuditionRenderPlan {
         name: payload.patch.name || "Audition",
         patch: payload.patch,
       },
-      style
+      auditionNotes
     );
   }
   throw Error("No previewable sound payload.");
@@ -127,9 +127,9 @@ export async function listen(
 
 export async function listenDocument(
   loadDoc: () => Record<string, unknown> | Promise<Record<string, unknown>>,
-  style = "Keys",
+  auditionNotes = "",
   started: () => void = () => {},
   ended: () => void = () => {}
 ): Promise<void> {
-  await listen(async () => ({ doc: await loadDoc(), style }), started, ended);
+  await listen(async () => ({ doc: await loadDoc(), auditionNotes }), started, ended);
 }

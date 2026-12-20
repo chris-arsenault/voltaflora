@@ -234,7 +234,7 @@ export function musicReader(g: Session, kind: string) {
   }
   return { read, finish };
 }
-function noteLines(ns: any, linked = false) {
+export function noteLines(ns: any, linked = false) {
   const links = new Set(ns.map((n: any) => n[4]?.to).filter(Boolean));
   return ns.map(([x, p, d, v, s]: any) => {
     const meta = { ...s };

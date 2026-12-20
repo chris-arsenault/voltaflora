@@ -100,7 +100,7 @@ export async function fetchCloudEntriesForKind(
       fetchCatalogItemDocument(item.slug, {
         expectedSha256: item.rootSha256,
         titleOverride: item.title,
-      }).then((doc) => ({ doc, style: item.auditionStyle || "Keys" })),
+      }).then((doc) => ({ doc, auditionNotes: item.auditionNotes })),
     pick: () => {
       void fetchCatalogItemDocument(item.slug, {
         expectedSha256: item.rootSha256,

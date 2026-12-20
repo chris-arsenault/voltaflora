@@ -44,7 +44,11 @@ test("rack-check", async () => {
   for (const p of instruments.filter((p) => p.group !== "Sequenced")) {
     const k = p.name.split(" ·")[0],
       src = cuts[k];
-    const a = auditionGraph(p.create(), p.style),
+    const auditionNotes =
+      k === "Chord Organ"
+        ? "Play C3 at 0 for 16\nPlay G3 at 0 for 16\nPlay D#4 at 0 for 16"
+        : "Play C3 at 0 for 16";
+    const a = auditionGraph(p.create(), auditionNotes),
       b = structuredClone(a);
     const wire = b.wires.findIndex(([s]: any) => s === src),
       mod = b.mods.findIndex((m: Mapping) => m.src === src);

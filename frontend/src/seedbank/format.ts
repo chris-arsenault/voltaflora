@@ -22,7 +22,15 @@ export function kindSingularLabel(kind: ShareDocumentKind): string {
 }
 
 function hasTextOrFacet(q: CatalogQuery): boolean {
-  return Boolean(q.q?.trim() || q.category || q.tag || q.author);
+  return Boolean(
+    q.q?.trim() ||
+      q.category ||
+      q.tags?.length ||
+      q.author ||
+      q.hasControl !== undefined ||
+      q.moduleCategory ||
+      q.moduleTag
+  );
 }
 
 import { marketRootPath } from "./seedbankBridge";
@@ -32,13 +40,24 @@ export function defaultCatalogQuery(): CatalogQuery {
     q: "",
     kind: "all",
     category: undefined,
-    tag: undefined,
+    tags: [],
     modules: [],
+    generators: [],
+    controls: [],
+    hasControl: undefined,
+    moduleCategory: undefined,
+    moduleTag: undefined,
     scope: "all",
     sort: "featured",
     limit: 60,
     offset: 0,
   };
+}
+
+function parseBoolParam(raw: string | null): boolean | undefined {
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return undefined;
 }
 
 export function readCatalogQueryFromLocation(): CatalogQuery {
@@ -47,8 +66,13 @@ export function readCatalogQueryFromLocation(): CatalogQuery {
     q: params.get("q") ?? "",
     kind: (params.get("kind") as ShareDocumentKind | "all" | null) ?? "all",
     category: params.get("category") ?? undefined,
-    tag: params.get("tag") ?? undefined,
+    tags: params.getAll("tag").filter(Boolean),
     modules: params.getAll("module").filter(Boolean),
+    generators: params.getAll("generator").filter(Boolean),
+    controls: params.getAll("control").filter(Boolean),
+    hasControl: parseBoolParam(params.get("hasControl")),
+    moduleCategory: params.get("moduleCategory") ?? undefined,
+    moduleTag: params.get("moduleTag") ?? undefined,
     scope: (params.get("scope") as CatalogQuery["scope"]) ?? "all",
     sort: (params.get("sort") as CatalogQuery["sort"]) ?? "featured",
     limit: 60,
@@ -61,15 +85,33 @@ function putOptionalParam(params: URLSearchParams, key: string, value?: string):
   if (clean) params.set(key, clean);
 }
 
+function appendListParams(params: URLSearchParams, key: string, values?: string[]): void {
+  for (const val of values ?? []) params.append(key, val);
+}
+
+function putIfNotDefault(
+  params: URLSearchParams,
+  key: string,
+  value: string | undefined,
+  defaultVal: string
+): void {
+  if (value && value !== defaultVal) params.set(key, value);
+}
+
 export function syncCatalogBrowseUrl(query: CatalogQuery): void {
   const params = new URLSearchParams();
   putOptionalParam(params, "q", query.q);
-  if (query.kind && query.kind !== "all") params.set("kind", query.kind);
+  putIfNotDefault(params, "kind", query.kind, "all");
   putOptionalParam(params, "category", query.category);
-  putOptionalParam(params, "tag", query.tag);
-  for (const m of query.modules ?? []) params.append("module", m);
-  if (query.scope && query.scope !== "all") params.set("scope", query.scope);
-  if (query.sort && query.sort !== "featured") params.set("sort", query.sort);
+  putOptionalParam(params, "moduleCategory", query.moduleCategory);
+  putOptionalParam(params, "moduleTag", query.moduleTag);
+  if (query.hasControl !== undefined) params.set("hasControl", String(query.hasControl));
+  appendListParams(params, "tag", query.tags);
+  appendListParams(params, "module", query.modules);
+  appendListParams(params, "generator", query.generators);
+  appendListParams(params, "control", query.controls);
+  putIfNotDefault(params, "scope", query.scope, "all");
+  putIfNotDefault(params, "sort", query.sort, "featured");
   const qs = params.toString();
   const base = marketRootPath();
   window.history.replaceState(null, "", qs ? `${base}?${qs}` : base);
@@ -97,16 +139,19 @@ export function pickSpotlightItems(items: CatalogItemSummary[]): CatalogItemSumm
   return picked;
 }
 
+function hasModuleListFilter(q: CatalogQuery): boolean {
+  return Boolean(q.modules?.length || q.generators?.length || q.controls?.length);
+}
+
 export function hasAnyFilter(q: CatalogQuery): boolean {
-  if (hasTextOrFacet(q)) return true;
+  if (hasTextOrFacet(q) || hasModuleListFilter(q)) return true;
   const nonDefaultKind = Boolean(q.kind && q.kind !== "all");
   const nonDefaultScope = Boolean(q.scope && q.scope !== "all");
-  return nonDefaultKind || nonDefaultScope || Boolean(q.modules?.length);
+  return nonDefaultKind || nonDefaultScope;
 }
 
 export function hasRefinementTokens(q: CatalogQuery): boolean {
-  if (hasTextOrFacet(q)) return true;
-  return Boolean(q.modules?.length);
+  return hasTextOrFacet(q) || hasModuleListFilter(q);
 }
 
 export function isUnfilteredRootQuery(q: CatalogQuery): boolean {

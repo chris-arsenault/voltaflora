@@ -2734,3 +2734,196 @@ a.mkBtnLg {
   flex: 1;
   min-width: 140px;
 }
+
+.mkTagPickerField,
+.mkAuditionField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mkTagPickerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mkInlineActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mkFieldHint {
+  font-size: 12px;
+  color: var(--mk-muted);
+  margin: 0;
+}
+
+.mkFormError {
+  font-size: 12px;
+  color: #ff8c8c;
+  margin: 0;
+}
+
+.mkTagPickerGroups,
+.mkTagFacetGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mkTagPickerGroup,
+.mkTagFacetSubgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mkTagGroupLabel {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mk-muted);
+}
+
+.mkChipList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mkFacetChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--mk-border);
+  background: rgba(16, 22, 24, 0.72);
+  color: var(--mk-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mkFacetChip.active {
+  border-color: var(--mk-accent);
+  background: rgba(140, 228, 180, 0.16);
+  color: #fff;
+}
+
+.mkFacetChip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mkAuditionArea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  min-height: 92px;
+  resize: vertical;
+}
+
+.mkCatRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--mk-border);
+  background: rgba(12, 16, 18, 0.65);
+}
+
+.mkCatRowMain {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.mkCatRowMain input {
+  flex: 1;
+  min-width: 110px;
+}
+
+.mkCatCount {
+  font-size: 12px;
+  color: var(--mk-muted);
+  min-width: 56px;
+  text-align: right;
+}
+
+.mkSlugBadge {
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--mk-muted);
+}
+
+.mkModRowMain {
+  justify-content: space-between;
+}
+
+.mkModIdentity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 180px;
+}
+
+.mkCapBadges {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.mkCapBadge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mk-muted);
+}
+
+.mkCapBadge.cap-gen {
+  background: rgba(140, 228, 180, 0.18);
+  color: #9bf0c0;
+}
+
+.mkCapBadge.cap-ctrl {
+  background: rgba(195, 161, 255, 0.2);
+  color: #d4baff;
+}
+
+.mkCapBadge.cap-mod {
+  background: rgba(255, 218, 120, 0.18);
+  color: #ffe399;
+}
+
+.mkCapBadge.cap-proc {
+  background: rgba(131, 215, 237, 0.18);
+  color: #9be2f5;
+}
+
+.mkModTagsTray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mk-border);
+}
+
+.mkCatDescInput {
+  width: 100%;
+  font-size: 12px;
+  color: var(--mk-muted);
+}

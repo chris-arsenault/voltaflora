@@ -22,7 +22,7 @@ export interface MarketAudioController {
     key: string,
     label: string,
     loadDoc: () => Promise<Record<string, unknown>>,
-    style?: string,
+    auditionNotes?: string,
     meta?: Omit<ActiveAudioMeta, "label">
   ) => void;
   stop: () => void;
@@ -53,7 +53,7 @@ export function useMarketAudio(): MarketAudioController {
       key: string,
       label: string,
       loadDoc: () => Promise<Record<string, unknown>>,
-      style = "Keys",
+      auditionNotes = "",
       meta?: Omit<ActiveAudioMeta, "label">
     ) => {
       const wasSame = activeKeyRef.current === key;
@@ -69,7 +69,7 @@ export function useMarketAudio(): MarketAudioController {
 
       void listenDocument(
         loadDoc,
-        style,
+        auditionNotes,
         () => {
           if (activeKeyRef.current === key) {
             setPhase("playing");

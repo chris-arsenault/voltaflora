@@ -10,6 +10,7 @@ const MIGRATION_002: &str = include_str!("../../db/migrations/002_official_catal
 const MIGRATION_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
 const MIGRATION_004: &str = include_str!("../../db/migrations/004_official_og_author.sql");
 const MIGRATION_005: &str = include_str!("../../db/migrations/005_catalog_categories.sql");
+const MIGRATION_006: &str = include_str!("../../db/migrations/006_tags_audition_modules.sql");
 
 pub fn install_rustls_provider() {
     #[allow(deprecated)]
@@ -85,6 +86,9 @@ pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::raw_sql(MIGRATION_004).execute(pool).await?;
     if !table_exists(pool, "catalog_categories").await? {
         sqlx::raw_sql(MIGRATION_005).execute(pool).await?;
+    }
+    if !table_exists(pool, "catalog_tags").await? {
+        sqlx::raw_sql(MIGRATION_006).execute(pool).await?;
     }
     Ok(())
 }

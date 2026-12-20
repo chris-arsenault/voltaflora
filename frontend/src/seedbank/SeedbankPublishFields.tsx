@@ -1,6 +1,7 @@
 import { useCallback, type ChangeEvent } from "react";
-import type { CatalogCategory } from "../catalog/types";
-import { AUDITION_STYLES } from "./useCatalogCategories";
+import type { CatalogCategory, CatalogTag } from "../catalog/types";
+import type { ShareDocumentKind } from "../documents/documentKinds";
+import { SeedbankAuditionNotesField, SeedbankTagPicker } from "./SeedbankTagPicker";
 
 export function PublishAsField({
   label,
@@ -45,7 +46,8 @@ export function CategorySelectField({
     (e: ChangeEvent<HTMLSelectElement>) => onChange(e.target.value),
     [onChange]
   );
-  const hasValue = categories.some((c) => c.name === value);
+  const selectedCat = categories.find((c) => c.name === value);
+  const hasValue = Boolean(selectedCat);
   return (
     <label>
       Category
@@ -63,47 +65,23 @@ export function CategorySelectField({
           </option>
         ))}
       </select>
-    </label>
-  );
-}
-
-export function AuditionStyleField({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (next: string) => void;
-}) {
-  const handleChange = useCallback(
-    (e: ChangeEvent<HTMLSelectElement>) => onChange(e.target.value),
-    [onChange]
-  );
-  const hasCustom = Boolean(value) && !AUDITION_STYLES.includes(value);
-  return (
-    <label>
-      Audition style
-      <select aria-label="Audition style" value={value} onChange={handleChange}>
-        <option value="">Default</option>
-        {hasCustom && <option value={value}>{value}</option>}
-        {AUDITION_STYLES.filter(Boolean).map((style) => (
-          <option key={style} value={style}>
-            {style}
-          </option>
-        ))}
-      </select>
+      {selectedCat?.description && <span className="mkFieldHint">{selectedCat.description}</span>}
     </label>
   );
 }
 
 export interface PublishMetaFieldsProps {
+  kind: ShareDocumentKind;
   title: string;
   summary: string;
   category: string;
   categories: CatalogCategory[];
   categoriesLoading: boolean;
-  auditionStyle: string;
+  auditionNotes: string;
   playHint: string;
-  tagsText: string;
+  selectedTags: string[];
+  availableTags: CatalogTag[];
+  tagsLoading: boolean;
   visibility: "public" | "private";
   isAdmin: boolean;
   handle: string | null;
@@ -111,9 +89,9 @@ export interface PublishMetaFieldsProps {
   onTitle: (v: string) => void;
   onSummary: (v: string) => void;
   onCategory: (v: string) => void;
-  onAuditionStyle: (v: string) => void;
+  onAuditionNotes: (v: string) => void;
   onPlayHint: (v: string) => void;
-  onTags: (v: string) => void;
+  onTags: (v: string[]) => void;
   onVis: (v: "public" | "private") => void;
   onOfficial: (v: boolean) => void;
 }
@@ -163,7 +141,6 @@ function PublishLongTextFields({
 
 export function PublishMetaFields(p: PublishMetaFieldsProps) {
   const hTitle = useCallback((e: ChangeEvent<HTMLInputElement>) => p.onTitle(e.target.value), [p]);
-  const hTags = useCallback((e: ChangeEvent<HTMLInputElement>) => p.onTags(e.target.value), [p]);
   const hVis = useCallback(
     (e: ChangeEvent<HTMLSelectElement>) =>
       p.onVis(e.target.value === "private" ? "private" : "public"),
@@ -208,22 +185,23 @@ export function PublishMetaFields(p: PublishMetaFieldsProps) {
           loading={p.categoriesLoading}
           onChange={p.onCategory}
         />
-        <AuditionStyleField value={p.auditionStyle} onChange={p.onAuditionStyle} />
-        <label>
-          Tags
-          <input
-            maxLength={120}
-            placeholder="fm, pad, ambient"
-            value={p.tagsText}
-            onChange={hTags}
-          />
-        </label>
       </div>
       <PublishLongTextFields
         summary={p.summary}
         playHint={p.playHint}
         onSummary={p.onSummary}
         onPlayHint={p.onPlayHint}
+      />
+      <SeedbankTagPicker
+        selected={p.selectedTags}
+        tags={p.availableTags}
+        loading={p.tagsLoading}
+        onChange={p.onTags}
+      />
+      <SeedbankAuditionNotesField
+        kind={p.kind}
+        value={p.auditionNotes}
+        onChange={p.onAuditionNotes}
       />
     </>
   );

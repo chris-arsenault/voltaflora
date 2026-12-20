@@ -115,7 +115,7 @@ function FullHeaderActions({
     <div className="mkHeaderRight">
       {auth.isAdmin && onOpenCategories && (
         <button type="button" className="mkBtn mkBtnGhost" onClick={onOpenCategories}>
-          Categories
+          Taxonomy
         </button>
       )}
       {auth.authenticated && (
@@ -183,7 +183,7 @@ function DrawerHeader({
         <div className="mkHeaderRight">
           {drawerTab === "seedbank" && auth.isAdmin && onOpenCategories && (
             <button type="button" className="mkBtn mkBtnSm mkBtnGhost" onClick={onOpenCategories}>
-              Categories
+              Taxonomy
             </button>
           )}
           {drawerTab === "seedbank" && auth.authenticated && (

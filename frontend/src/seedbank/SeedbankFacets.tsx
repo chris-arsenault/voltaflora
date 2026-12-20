@@ -3,6 +3,11 @@ import { useCatalogAuth } from "../catalog/auth";
 import type { CatalogFacets, CatalogQuery, FacetBucket } from "../catalog/types";
 import { DEPARTMENTS } from "./artworkData";
 import { hasAnyFilter, hasRefinementTokens } from "./format";
+import {
+  ActiveFilterTokens,
+  ControlPresenceSection,
+  GroupedTagFacetSection,
+} from "./SeedbankCapabilityFacets";
 
 interface ScopeEntry {
   value: NonNullable<CatalogQuery["scope"]>;
@@ -153,9 +158,32 @@ export interface MarketSidebarProps {
   facets: CatalogFacets;
   onUpdateQuery: (patch: Partial<CatalogQuery>) => void;
   onToggleModule: (slug: string) => void;
+  onToggleGenerator: (slug: string) => void;
+  onToggleControl: (slug: string) => void;
   onSelectCategory: (category: string) => void;
-  onSelectTag: (tag: string) => void;
+  onToggleTag: (tag: string) => void;
   onClearFilters: () => void;
+}
+
+const EMPTY_VALUES: string[] = [];
+
+function useSidebarSelections(query: CatalogQuery) {
+  const selectedModules = useMemo(() => new Set(query.modules ?? EMPTY_VALUES), [query.modules]);
+  const selectedGenerators = useMemo(
+    () => new Set(query.generators ?? EMPTY_VALUES),
+    [query.generators]
+  );
+  const selectedControls = useMemo(
+    () => new Set(query.controls ?? EMPTY_VALUES),
+    [query.controls]
+  );
+  const selectedTags = useMemo(() => new Set(query.tags ?? EMPTY_VALUES), [query.tags]);
+  return {
+    selectedTags,
+    isModSelected: useCallback((v: string) => selectedModules.has(v), [selectedModules]),
+    isGenSelected: useCallback((v: string) => selectedGenerators.has(v), [selectedGenerators]),
+    isCtrlSelected: useCallback((v: string) => selectedControls.has(v), [selectedControls]),
+  };
 }
 
 export function MarketSidebar({
@@ -163,16 +191,20 @@ export function MarketSidebar({
   facets,
   onUpdateQuery,
   onToggleModule,
+  onToggleGenerator,
+  onToggleControl,
   onSelectCategory,
-  onSelectTag,
+  onToggleTag,
   onClearFilters,
 }: MarketSidebarProps) {
   const auth = useCatalogAuth();
-  const selectedModules = useMemo(() => new Set(query.modules ?? []), [query.modules]);
-  const isModSelected = useCallback((val: string) => selectedModules.has(val), [selectedModules]);
-  const isTagSelected = useCallback((val: string) => query.tag === val, [query.tag]);
+  const sel = useSidebarSelections(query);
   const handleSelectScope = useCallback(
     (scope: NonNullable<CatalogQuery["scope"]>) => onUpdateQuery({ scope, offset: 0 }),
+    [onUpdateQuery]
+  );
+  const handleHasControl = useCallback(
+    (hasControl: boolean | undefined) => onUpdateQuery({ hasControl, offset: 0 }),
     [onUpdateQuery]
   );
 
@@ -192,26 +224,34 @@ export function MarketSidebar({
         authenticated={auth.authenticated}
         onSelectScope={handleSelectScope}
       />
-
       <CategoryDirectory
         buckets={facets.categories}
         activeCategory={query.category}
         onSelect={onSelectCategory}
       />
-
       <FacetChipSection
-        title="Modules Inside"
-        buckets={facets.modules.slice(0, 20)}
-        isSelected={isModSelected}
+        title="Generators"
+        buckets={facets.generators.slice(0, 18)}
+        isSelected={sel.isGenSelected}
+        onSelect={onToggleGenerator}
+      />
+      <ControlPresenceSection hasControl={query.hasControl} onChange={handleHasControl} />
+      <FacetChipSection
+        title="Control Modules"
+        buckets={facets.controls.slice(0, 16)}
+        isSelected={sel.isCtrlSelected}
+        onSelect={onToggleControl}
+      />
+      <FacetChipSection
+        title="All Modules"
+        buckets={facets.modules.slice(0, 16)}
+        isSelected={sel.isModSelected}
         onSelect={onToggleModule}
       />
-
-      <FacetChipSection
-        title="Sound Tags"
-        buckets={facets.tags.slice(0, 18)}
-        prefix="#"
-        isSelected={isTagSelected}
-        onSelect={onSelectTag}
+      <GroupedTagFacetSection
+        buckets={facets.tags.slice(0, 32)}
+        selectedTags={sel.selectedTags}
+        onToggleTag={onToggleTag}
       />
     </aside>
   );
@@ -222,68 +262,10 @@ export interface MarketResultsToolbarProps {
   total: number;
   onUpdateQuery: (patch: Partial<CatalogQuery>) => void;
   onToggleModule: (slug: string) => void;
+  onToggleGenerator: (slug: string) => void;
+  onToggleControl: (slug: string) => void;
+  onToggleTag: (slug: string) => void;
   onClearFilters: () => void;
-}
-
-function ActiveFilterTokens({
-  query,
-  onUpdateQuery,
-  onToggleModule,
-  onClearFilters,
-}: Omit<MarketResultsToolbarProps, "total">) {
-  const clearSearch = useCallback(() => onUpdateQuery({ q: "", offset: 0 }), [onUpdateQuery]);
-  const clearCat = useCallback(
-    () => onUpdateQuery({ category: undefined, offset: 0 }),
-    [onUpdateQuery]
-  );
-  const clearTag = useCallback(() => onUpdateQuery({ tag: undefined, offset: 0 }), [onUpdateQuery]);
-  const handleRemoveMod = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      const mod = e.currentTarget.dataset.mod;
-      if (mod) onToggleModule(mod);
-    },
-    [onToggleModule]
-  );
-
-  if (!hasRefinementTokens(query)) return null;
-
-  return (
-    <div className="mkActiveTokens">
-      {query.q?.trim() && (
-        <button type="button" className="mkToken" onClick={clearSearch}>
-          <span>“{query.q.trim()}”</span>
-          <span aria-hidden="true">×</span>
-        </button>
-      )}
-      {query.category && (
-        <button type="button" className="mkToken" onClick={clearCat}>
-          <span>Category: {query.category}</span>
-          <span aria-hidden="true">×</span>
-        </button>
-      )}
-      {(query.modules ?? []).map((mod) => (
-        <button
-          key={mod}
-          type="button"
-          className="mkToken"
-          data-mod={mod}
-          onClick={handleRemoveMod}
-        >
-          <span>Module: {mod}</span>
-          <span aria-hidden="true">×</span>
-        </button>
-      ))}
-      {query.tag && (
-        <button type="button" className="mkToken" onClick={clearTag}>
-          <span>#{query.tag}</span>
-          <span aria-hidden="true">×</span>
-        </button>
-      )}
-      <button type="button" className="mkResetLink" onClick={onClearFilters}>
-        Clear filters
-      </button>
-    </div>
-  );
 }
 
 export function MarketResultsToolbar({
@@ -291,6 +273,9 @@ export function MarketResultsToolbar({
   total,
   onUpdateQuery,
   onToggleModule,
+  onToggleGenerator,
+  onToggleControl,
+  onToggleTag,
   onClearFilters,
 }: MarketResultsToolbarProps) {
   const auth = useCatalogAuth();
@@ -346,12 +331,17 @@ export function MarketResultsToolbar({
         </div>
       </div>
 
-      <ActiveFilterTokens
-        query={query}
-        onUpdateQuery={onUpdateQuery}
-        onToggleModule={onToggleModule}
-        onClearFilters={onClearFilters}
-      />
+      {hasRefinementTokens(query) && (
+        <ActiveFilterTokens
+          query={query}
+          onUpdateQuery={onUpdateQuery}
+          onToggleModule={onToggleModule}
+          onToggleGenerator={onToggleGenerator}
+          onToggleControl={onToggleControl}
+          onToggleTag={onToggleTag}
+          onClearFilters={onClearFilters}
+        />
+      )}
     </div>
   );
 }

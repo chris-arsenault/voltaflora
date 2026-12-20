@@ -135,9 +135,6 @@ function DetailVisualStage({
         >
           {isPlaying ? <StopIcon /> : <PlayIcon />}
         </button>
-        {item.auditionStyle && (
-          <span className="mkMediaMetric">Audition · {item.auditionStyle}</span>
-        )}
       </div>
       {item.playHint && (
         <div className="mkPlayHintBox">
@@ -288,7 +285,7 @@ function useRootPreview(
   );
 
   const handlePlayRoot = useCallback(() => {
-    audio.toggle(previewKey, item.title, loadRootDoc, item.auditionStyle || "Keys", {
+    audio.toggle(previewKey, item.title, loadRootDoc, item.auditionNotes, {
       kindLabel: kindSingularLabel(item.kind),
       authorLabel: item.isOfficial ? "Voltaflora Studio" : `@${item.authorHandle}`,
       slug: item.slug,
@@ -296,7 +293,7 @@ function useRootPreview(
     });
   }, [
     audio,
-    item.auditionStyle,
+    item.auditionNotes,
     item.authorHandle,
     item.isOfficial,
     item.kind,

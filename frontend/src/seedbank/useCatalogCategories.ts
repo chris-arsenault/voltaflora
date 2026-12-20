@@ -3,22 +3,6 @@ import { listCatalogCategories } from "../catalog/client";
 import type { CatalogCategory } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 
-export const AUDITION_STYLES: readonly string[] = [
-  "",
-  "Keys",
-  "Chord",
-  "Bass",
-  "Lead",
-  "Plucks",
-  "Pads",
-  "Arp",
-  "Rack",
-  "Sequence",
-  "Groove",
-  "Hit",
-  "Project",
-];
-
 interface CategoriesLoadState {
   key: string;
   rows: CatalogCategory[];

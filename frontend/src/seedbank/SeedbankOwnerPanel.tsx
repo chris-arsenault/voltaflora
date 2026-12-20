@@ -5,11 +5,15 @@ import type {
   CatalogCategory,
   CatalogItemDetail,
   CatalogItemSummary,
+  CatalogTag,
   UpdateCatalogInput,
 } from "../catalog/types";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import { readLiveStudioDocument, useMarketBridge } from "./seedbankBridge";
-import { AuditionStyleField, CategorySelectField, PublishAsField } from "./SeedbankPublishFields";
+import { CategorySelectField, PublishAsField } from "./SeedbankPublishFields";
+import { SeedbankAuditionNotesField, SeedbankTagPicker } from "./SeedbankTagPicker";
 import { useCatalogCategories } from "./useCatalogCategories";
+import { useCatalogTags } from "./useCatalogTaxonomy";
 
 export interface MarketOwnerPanelProps {
   detail: CatalogItemDetail;
@@ -23,27 +27,66 @@ interface OwnerFieldsProps {
   category: string;
   categories: CatalogCategory[];
   categoriesLoading: boolean;
-  auditionStyle: string;
+  auditionNotes: string;
   playHint: string;
   sortRankText: string;
-  tagsText: string;
+  selectedTags: string[];
+  availableTags: CatalogTag[];
+  tagsLoading: boolean;
   visibility: "private" | "public";
   isAdmin: boolean;
   isOfficial: boolean;
   personalLabel: string;
   studioBooted: boolean;
   replaceSound: boolean;
-  itemKind: string;
+  itemKind: ShareDocumentKind;
   onTitle: (e: ChangeEvent<HTMLInputElement>) => void;
   onSummary: (e: ChangeEvent<HTMLInputElement>) => void;
   onCategory: (next: string) => void;
-  onAuditionStyle: (next: string) => void;
+  onAuditionNotes: (next: string) => void;
   onPlayHint: (e: ChangeEvent<HTMLInputElement>) => void;
   onSortRank: (e: ChangeEvent<HTMLInputElement>) => void;
-  onTags: (e: ChangeEvent<HTMLInputElement>) => void;
+  onTags: (next: string[]) => void;
   onVis: (e: ChangeEvent<HTMLSelectElement>) => void;
   onOfficial: (next: boolean) => void;
   onReplaceSound: (e: ChangeEvent<HTMLInputElement>) => void;
+}
+
+function OwnerExtendedFields(p: OwnerFieldsProps) {
+  return (
+    <>
+      <label className="mkFullField">
+        Summary
+        <input maxLength={240} value={p.summary} onChange={p.onSummary} />
+      </label>
+      <label className="mkFullField">
+        Playing hint
+        <input
+          maxLength={120}
+          placeholder="Short cue shown under the audio preview…"
+          value={p.playHint}
+          onChange={p.onPlayHint}
+        />
+      </label>
+      <SeedbankTagPicker
+        selected={p.selectedTags}
+        tags={p.availableTags}
+        loading={p.tagsLoading}
+        onChange={p.onTags}
+      />
+      <SeedbankAuditionNotesField
+        kind={p.itemKind}
+        value={p.auditionNotes}
+        onChange={p.onAuditionNotes}
+      />
+      {p.studioBooted && (
+        <label className="mkFullField mkCheckField">
+          <input type="checkbox" checked={p.replaceSound} onChange={p.onReplaceSound} />
+          <span>Replace stored {p.itemKind} document with current live Studio session</span>
+        </label>
+      )}
+    </>
+  );
 }
 
 function OwnerFields(p: OwnerFieldsProps) {
@@ -78,7 +121,6 @@ function OwnerFields(p: OwnerFieldsProps) {
         loading={p.categoriesLoading}
         onChange={p.onCategory}
       />
-      <AuditionStyleField value={p.auditionStyle} onChange={p.onAuditionStyle} />
       {p.isAdmin && (
         <label>
           Featured sort rank
@@ -92,29 +134,7 @@ function OwnerFields(p: OwnerFieldsProps) {
           />
         </label>
       )}
-      <label>
-        Tags
-        <input maxLength={120} value={p.tagsText} onChange={p.onTags} />
-      </label>
-      <label className="mkFullField">
-        Summary
-        <input maxLength={240} value={p.summary} onChange={p.onSummary} />
-      </label>
-      <label className="mkFullField">
-        Playing hint
-        <input
-          maxLength={120}
-          placeholder="Short cue shown under the audio preview…"
-          value={p.playHint}
-          onChange={p.onPlayHint}
-        />
-      </label>
-      {p.studioBooted && (
-        <label className="mkFullField mkCheckField">
-          <input type="checkbox" checked={p.replaceSound} onChange={p.onReplaceSound} />
-          <span>Replace stored {p.itemKind} document with current live Studio session</span>
-        </label>
-      )}
+      <OwnerExtendedFields {...p} />
     </>
   );
 }
@@ -132,13 +152,14 @@ function useOwnerDraftFields(
   studioBooted: boolean
 ) {
   const { categories, loading: categoriesLoading } = useCatalogCategories(item.kind);
+  const { tags: availableTags, loading: tagsLoading } = useCatalogTags();
   const [title, setTitle] = useState(item.title);
   const [summary, setSummary] = useState(item.summary);
   const [category, setCategory] = useState(item.category);
-  const [auditionStyle, setAuditionStyle] = useState(item.auditionStyle);
+  const [auditionNotes, setAuditionNotes] = useState(item.auditionNotes);
   const [playHint, setPlayHint] = useState(item.playHint);
   const [sortRankText, setSortRankText] = useState(String(item.sortRank ?? 100));
-  const [tagsText, setTagsText] = useState(item.tags.join(", "));
+  const [selectedTags, setSelectedTags] = useState<string[]>(item.tags);
   const [visibility, setVisibility] = useState<"private" | "public">(item.visibility);
   const [isOfficial, setIsOfficial] = useState(item.isOfficial);
   const [replaceSound, setReplaceSound] = useState(false);
@@ -150,6 +171,23 @@ function useOwnerDraftFields(
     setIsOfficial(next);
     if (next) setVisibility("public");
   }, []);
+  const onTitle = useCallback((e: ChangeEvent<HTMLInputElement>) => setTitle(e.target.value), []);
+  const onSummary = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setSummary(e.target.value),
+    []
+  );
+  const onPlayHint = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setPlayHint(e.target.value),
+    []
+  );
+  const onSortRank = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setSortRankText(e.target.value),
+    []
+  );
+  const onReplaceSound = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setReplaceSound(e.target.checked),
+    []
+  );
 
   const fields: OwnerFieldsProps = {
     title,
@@ -157,10 +195,12 @@ function useOwnerDraftFields(
     category,
     categories,
     categoriesLoading,
-    auditionStyle,
+    auditionNotes,
     playHint,
     sortRankText,
-    tagsText,
+    selectedTags,
+    availableTags,
+    tagsLoading,
     visibility,
     isAdmin,
     isOfficial,
@@ -168,38 +208,19 @@ function useOwnerDraftFields(
     studioBooted,
     replaceSound,
     itemKind: item.kind,
-    onTitle: useCallback((e: ChangeEvent<HTMLInputElement>) => setTitle(e.target.value), []),
-    onSummary: useCallback((e: ChangeEvent<HTMLInputElement>) => setSummary(e.target.value), []),
+    onTitle,
+    onSummary,
     onCategory: setCategory,
-    onAuditionStyle: setAuditionStyle,
-    onPlayHint: useCallback((e: ChangeEvent<HTMLInputElement>) => setPlayHint(e.target.value), []),
-    onSortRank: useCallback(
-      (e: ChangeEvent<HTMLInputElement>) => setSortRankText(e.target.value),
-      []
-    ),
-    onTags: useCallback((e: ChangeEvent<HTMLInputElement>) => setTagsText(e.target.value), []),
+    onAuditionNotes: setAuditionNotes,
+    onPlayHint,
+    onSortRank,
+    onTags: setSelectedTags,
     onVis,
     onOfficial,
-    onReplaceSound: useCallback(
-      (e: ChangeEvent<HTMLInputElement>) => setReplaceSound(e.target.checked),
-      []
-    ),
+    onReplaceSound,
   };
 
-  return {
-    title,
-    summary,
-    category,
-    auditionStyle,
-    playHint,
-    sortRankText,
-    tagsText,
-    visibility,
-    isOfficial,
-    replaceSound,
-    setReplaceSound,
-    fields,
-  };
+  return { fields, setReplaceSound };
 }
 
 async function buildOwnerUpdatePatch(
@@ -207,25 +228,22 @@ async function buildOwnerUpdatePatch(
   draft: ReturnType<typeof useOwnerDraftFields>,
   isAdmin: boolean
 ): Promise<UpdateCatalogInput> {
-  const tags = draft.tagsText
-    .split(/[,\s]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
+  const f = draft.fields;
   const patch: UpdateCatalogInput = {
-    title: draft.title,
-    summary: draft.summary,
-    category: draft.category,
-    auditionStyle: draft.auditionStyle,
-    playHint: draft.playHint,
-    visibility: draft.isOfficial ? "public" : draft.visibility,
-    tags,
+    title: f.title,
+    summary: f.summary,
+    category: f.category,
+    auditionNotes: f.auditionNotes,
+    playHint: f.playHint,
+    visibility: f.isOfficial ? "public" : f.visibility,
+    tags: f.selectedTags,
   };
   if (isAdmin) {
-    patch.isOfficial = draft.isOfficial;
-    const parsedRank = Number.parseInt(draft.sortRankText, 10);
+    patch.isOfficial = f.isOfficial;
+    const parsedRank = Number.parseInt(f.sortRankText, 10);
     if (!Number.isNaN(parsedRank)) patch.sortRank = parsedRank;
   }
-  if (draft.replaceSound) {
+  if (f.replaceSound) {
     const snap = await readLiveStudioDocument(item.kind);
     if (!snap) throw Error("Open Voltaflora Studio first to replace the stored document.");
     patch.doc = snap.doc;

@@ -42,12 +42,23 @@ fn validate_sort_order(val: i16) -> Result<i16> {
     Ok(val)
 }
 
+fn validate_description(raw: &str) -> Result<String> {
+    let clean = raw.trim();
+    if clean.chars().count() > 500 {
+        return Err(Error::BadRequest(
+            "description must be 500 characters or fewer".into(),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
 fn map_category_row(row: &sqlx::postgres::PgRow) -> CatalogCategory {
     let kc: i16 = row.get("kind_code");
     CatalogCategory {
         id: row.get("id"),
         kind: kind_name(kc).to_owned(),
         name: row.get("name"),
+        description: row.get("description"),
         sort_order: row.get("sort_order"),
         item_count: row.get("item_count"),
     }
@@ -66,6 +77,7 @@ pub async fn list_categories(
             cc.id,
             cc.kind_code,
             cc.name,
+            cc.description,
             cc.sort_order,
             (SELECT COUNT(*) FROM catalog_items ci
              WHERE ci.kind_code = cc.kind_code AND ci.category = cc.name) AS item_count
@@ -139,15 +151,17 @@ pub async fn create_category(
     require_admin(claims)?;
     let kc = parse_kind_code(&req.kind)?;
     let name = validate_category_name(&req.name)?;
+    let description = validate_description(&req.description)?;
     let sort_order = validate_sort_order(req.sort_order.unwrap_or(100))?;
 
     let row = sqlx::query(
-        "INSERT INTO catalog_categories (kind_code, name, sort_order)
-         VALUES ($1, $2, $3)
-         RETURNING id, kind_code, name, sort_order, 0::bigint AS item_count",
+        "INSERT INTO catalog_categories (kind_code, name, description, sort_order)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, kind_code, name, description, sort_order, 0::bigint AS item_count",
     )
     .bind(kc)
     .bind(&name)
+    .bind(&description)
     .bind(sort_order)
     .fetch_one(pool)
     .await
@@ -166,16 +180,21 @@ pub async fn update_category(
     let id = Uuid::parse_str(id_str.trim())
         .map_err(|_| Error::BadRequest(format!("invalid category id '{id_str}'")))?;
 
-    let existing =
-        sqlx::query("SELECT id, kind_code, name, sort_order FROM catalog_categories WHERE id = $1")
-            .bind(id)
-            .fetch_optional(pool)
-            .await?
-            .ok_or_else(|| Error::NotFound(format!("category not found: {id_str}")))?;
+    let existing = sqlx::query(
+        "SELECT id, kind_code, name, description, sort_order FROM catalog_categories WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| Error::NotFound(format!("category not found: {id_str}")))?;
 
     let next_name = match req.name.as_deref() {
         Some(raw) => validate_category_name(raw)?,
         None => existing.get("name"),
+    };
+    let next_desc = match req.description.as_deref() {
+        Some(raw) => validate_description(raw)?,
+        None => existing.get("description"),
     };
     let next_sort = match req.sort_order {
         Some(v) => validate_sort_order(v)?,
@@ -184,18 +203,20 @@ pub async fn update_category(
 
     let row = sqlx::query(
         "UPDATE catalog_categories
-         SET name = $1, sort_order = $2, updated_at = now()
-         WHERE id = $3
+         SET name = $1, description = $2, sort_order = $3, updated_at = now()
+         WHERE id = $4
          RETURNING
             id,
             kind_code,
             name,
+            description,
             sort_order,
             (SELECT COUNT(*) FROM catalog_items ci
              WHERE ci.kind_code = catalog_categories.kind_code
                AND ci.category = catalog_categories.name) AS item_count",
     )
     .bind(&next_name)
+    .bind(&next_desc)
     .bind(next_sort)
     .bind(id)
     .fetch_one(pool)

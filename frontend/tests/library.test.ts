@@ -21,7 +21,7 @@ test("library-check", async () => {
       assert.deepEqual(loaded.notes, current.notes);
       assert.deepEqual(loaded.drums, current.drums);
       prepare(current, d, null, "A", 0);
-      const a = auditionGraph(d.patch, p.style);
+      const a = auditionGraph(d.patch);
       const e = new Ensemble(32000);
       e.set(a);
       e.running = true;

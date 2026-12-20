@@ -1,5 +1,6 @@
 import type { DrumRow, ModuleNode, Patch, Session } from "../engine/model";
 import { blankRack, prepare } from "../documents/documents";
+import { musicReader, noteLines } from "../documents/musicText";
 import { replaceEffectRack } from "./effectRack";
 import { FIXED_TYPES, replaceInstrument } from "./instrumentRack";
 import { ensureKit } from "./kit";
@@ -10,6 +11,115 @@ import { seconds } from "../sequencing/rhythm";
 export interface AuditionRenderPlan {
   session: Session;
   seconds: number;
+}
+
+export const DEFAULT_AUDITION_BPM = 112;
+
+/** Default 1-bar C natural minor scale (C4..C5 in eighth notes across 16 sixteenth-note steps). */
+export const DEFAULT_C_MINOR_SCALE_NOTES: ReadonlyArray<[number, number, number, number]> = [
+  [0, 60, 1.8, 0.8],
+  [2, 62, 1.8, 0.8],
+  [4, 63, 1.8, 0.8],
+  [6, 65, 1.8, 0.8],
+  [8, 67, 1.8, 0.8],
+  [10, 68, 1.8, 0.8],
+  [12, 70, 1.8, 0.8],
+  [14, 72, 2.0, 0.85],
+];
+
+export const DEFAULT_C_MINOR_SCALE_TEXT = [
+  "Play C4 at 0 for 1.8 velocity 0.8",
+  "Play D4 at 2 for 1.8 velocity 0.8",
+  "Play D#4 at 4 for 1.8 velocity 0.8",
+  "Play F4 at 6 for 1.8 velocity 0.8",
+  "Play G4 at 8 for 1.8 velocity 0.8",
+  "Play G#4 at 10 for 1.8 velocity 0.8",
+  "Play A#4 at 12 for 1.8 velocity 0.8",
+  "Play C5 at 14 for 2 velocity 0.85",
+].join("\n");
+
+export interface ParsedAuditionPhrase {
+  notes: Session["notes"][number];
+  bpm: number;
+  isCustom: boolean;
+}
+
+function parseTempoLine(line: string): number {
+  const bpm = Number(line.slice(6).trim());
+  if (!Number.isFinite(bpm) || bpm < 20 || bpm > 300) {
+    throw Error("Audition Tempo must be between 20 and 300 BPM.");
+  }
+  return bpm;
+}
+
+function validateOneBarNotes(notes: Session["notes"][number]): void {
+  if (notes.length === 0) {
+    throw Error("Enter at least one Play line (or leave empty for the default C minor scale).");
+  }
+  if (notes.length > 64) {
+    throw Error("Audition notes may contain at most 64 notes.");
+  }
+  for (const [t, p, d] of notes) {
+    if (p < 0 || p > 127 || d <= 0 || t < 0 || t >= 16 || t + d > 16) {
+      throw Error("Audition notes must fit within one 4/4 bar (0 <= time < 16, time + length <= 16).");
+    }
+  }
+}
+
+function defaultAuditionPhrase(): ParsedAuditionPhrase {
+  return {
+    notes: DEFAULT_C_MINOR_SCALE_NOTES.map((n) => [...n]) as Session["notes"][number],
+    bpm: DEFAULT_AUDITION_BPM,
+    isCustom: false,
+  };
+}
+
+function parseAuditionLines(trimmed: string): ParsedAuditionPhrase {
+  const tmp = blankRack("Audition");
+  tmp.notes = [[], []];
+  const reader = musicReader(tmp, "notes");
+  let bpm = DEFAULT_AUDITION_BPM;
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (/^Tempo\s+/i.test(line)) {
+      bpm = parseTempoLine(line);
+      continue;
+    }
+    if (!/^Play\s+/i.test(line)) {
+      throw Error(`Invalid line "${line}". Use "Play <pitch> at <time> for <length>".`);
+    }
+    reader.read(line);
+  }
+  validateOneBarNotes(tmp.notes[0]);
+  return { notes: tmp.notes[0], bpm, isCustom: true };
+}
+
+export function parseAuditionNotes(raw?: string, strict = false): ParsedAuditionPhrase {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return defaultAuditionPhrase();
+  try {
+    return parseAuditionLines(trimmed);
+  } catch (err) {
+    if (strict) throw err;
+    return defaultAuditionPhrase();
+  }
+}
+
+/** Extracts bar 1 (steps 0..16) from a Studio session's active notes into agent Play syntax. */
+export function extractBarOneAuditionNotes(session: Session | null | undefined): string {
+  const rawNotes = session?.notes?.[0] ?? [];
+  const barOne = rawNotes
+    .filter(([t, , d]) => t >= 0 && t < 16 && d > 0)
+    .map(([t, p, d, v, meta]) => [t, p, Math.min(d, 16 - t), v, meta])
+    .slice(0, 64);
+  if (!barOne.length) return "";
+  const lines = noteLines(barOne);
+  const bpm = session?.bpm;
+  if (typeof bpm === "number" && bpm >= 20 && bpm <= 300 && Math.round(bpm) !== DEFAULT_AUDITION_BPM) {
+    return [`Tempo ${Math.round(bpm)}`, ...lines].join("\n");
+  }
+  return lines.join("\n");
 }
 
 function buildCleanPolyVoice(name = "Audition Voice", voices = 4): Session {
@@ -38,14 +148,12 @@ function buildCleanPolyVoice(name = "Audition Voice", voices = 4): Session {
   return g;
 }
 
-function styleDuration(style: string): number {
-  if (style === "Rack") return 4.4;
-  if (style === "Hit") return 1.65;
-  if (["Sequence", "Arp", "Evolving", "Pads", "Textures", "Chord"].includes(style)) return 2.8;
-  return 1.95;
+function oneBarAuditionSeconds(bpm: number, extraTail = 0.55): number {
+  const barSec = (16 * 15) / Math.max(20, Math.min(300, bpm));
+  return Math.min(4.8, Math.max(1.8, barSec + extraTail));
 }
 
-export function buildPatchAuditionSession(patch: Patch, style = "Keys"): Session {
+export function buildPatchAuditionSession(patch: Patch, auditionNotes = ""): Session {
   const isPure = Array.isArray(patch?.nodes) && patch.nodes.some((n) => n.t === "instout");
   let g: Session;
   if (isPure) {
@@ -54,69 +162,34 @@ export function buildPatchAuditionSession(patch: Patch, style = "Keys"): Session
   } else {
     g = Object.assign(blankRack(), structuredClone(patch));
   }
+  const phrase = parseAuditionNotes(auditionNotes);
   g.bars = 2;
-  g.bpm = style === "Sequence" ? 132 : 112;
+  g.bpm = phrase.bpm;
+  g.meter = [4, 4];
   g.clip = true;
   g.volume = 0.72;
-  g.notes = [[], []];
+  g.notes = [phrase.notes, []];
   g.drums = blankRack().drums;
   delete g.patterns;
   delete g.kit;
   delete g.loop;
-  populatePatchNotes(g, style);
   return g;
 }
 
-function populatePatchNotes(g: Session, style: string): void {
-  const add = (t: number, p: number, l: number, v = 0.82) => g.notes[0].push([t, p, l, v]);
-  if (style === "Rack") {
-    add(0, 48, 30, 0.9);
-    return;
-  }
-  if (style === "Hit") {
-    add(0, 36, 6, 0.92);
-    return;
-  }
-  if (style === "Sequence") {
-    add(0, 48, 21);
-    return;
-  }
-  if (style === "Arp") {
-    for (const p of [48, 55, 60, 63]) add(0, p, 21);
-    return;
-  }
-  if (["Pads", "Evolving", "Textures", "Chord"].includes(style)) {
-    for (const [i, p] of [48, 55, 63].entries()) add(i * 0.48, p, 15 - i * 0.48, 0.74);
-    return;
-  }
-  const root = style === "Bass" ? 42 : 60;
-  add(0, root, 2, 0.68);
-  add(2.5, root + 7, 1.6, 0.93);
-  add(4.5, root + 3, 1.5, 0.76);
-  add(6.5, root + 12, 4, 0.86);
-}
-
-function buildFxAuditionPlan(doc: Record<string, unknown>, style: string): AuditionRenderPlan {
-  const g = buildCleanPolyVoice("FX Source", 3);
+function buildFxAuditionPlan(
+  doc: Record<string, unknown>,
+  auditionNotes = ""
+): AuditionRenderPlan {
+  const phrase = parseAuditionNotes(auditionNotes);
+  const g = buildCleanPolyVoice("FX Source", 4);
   g.bars = 2;
-  g.bpm = 112;
+  g.bpm = phrase.bpm;
+  g.meter = [4, 4];
   g.clip = true;
-  if (style === "Hit") {
-    g.notes[0] = [
-      [0, 48, 1.5, 0.9],
-      [6, 55, 1.5, 0.85],
-    ];
-  } else {
-    g.notes[0] = [
-      [0, 48, 5, 0.78],
-      [1.5, 55, 4.5, 0.82],
-      [3, 63, 5, 0.86],
-      [10, 60, 3, 0.74],
-    ];
-  }
+  g.notes[0] = phrase.notes;
   replaceEffectRack(g, { kind: "send", bus: "A" }, doc.fx as Patch);
   strips(g).p.MainSendA = 0.88;
-  return { session: g, seconds: 3.1 };
+  return { session: g, seconds: oneBarAuditionSeconds(phrase.bpm, 0.9) };
 }
 
 function padHasCreativeModules(patch: Patch | undefined): boolean {
@@ -167,11 +240,7 @@ function buildProjectAuditionPlan(doc: Record<string, unknown>): AuditionRenderP
   const g = prepare(buildCleanPolyVoice("Project Host", 3), doc, null, "A").g;
   if (!hasAnyPlayableEvents(g)) {
     g.clip = true;
-    g.notes[0] = [
-      [0, 48, 4, 0.8],
-      [4, 55, 4, 0.82],
-      [8, 60, 6, 0.85],
-    ];
+    g.notes[0] = DEFAULT_C_MINOR_SCALE_NOTES.map((n) => [...n]) as Session["notes"][number];
   }
   return { session: g, seconds: clampArrangementSeconds(g) };
 }
@@ -213,16 +282,14 @@ function buildDrumsAuditionPlan(doc: Record<string, unknown>): AuditionRenderPla
 
 export function buildDocumentAuditionPlan(
   doc: Record<string, unknown>,
-  style = "Keys"
+  auditionNotes = ""
 ): AuditionRenderPlan {
   const kind = doc.kind as string;
   if (kind === "patch") {
-    return {
-      session: buildPatchAuditionSession(doc.patch as Patch, style),
-      seconds: styleDuration(style),
-    };
+    const session = buildPatchAuditionSession(doc.patch as Patch, auditionNotes);
+    return { session, seconds: oneBarAuditionSeconds(session.bpm) };
   }
-  if (kind === "fx") return buildFxAuditionPlan(doc, style);
+  if (kind === "fx") return buildFxAuditionPlan(doc, auditionNotes);
   if (kind === "kit") return buildKitAuditionPlan(doc);
   if (kind === "project") return buildProjectAuditionPlan(doc);
   if (kind === "sketch") return buildSketchAuditionPlan(doc);

@@ -8,6 +8,7 @@ import { readLiveStudioDocument } from "./seedbankBridge";
 import { PlayIcon } from "./SeedbankIcons";
 import { PublishMetaFields, type PublishMetaFieldsProps } from "./SeedbankPublishFields";
 import { useCatalogCategories } from "./useCatalogCategories";
+import { useCatalogTags } from "./useCatalogTaxonomy";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketPublishModalProps {
@@ -56,6 +57,7 @@ function PublishSourceFields({
       <label className="mkFullField">
         Or paste gzipped agent text (vfgz:…), recipe text, or JSON
         <textarea
+          aria-label="Document source"
           rows={5}
           placeholder='Paste vfgz:... or Voltaflora patch 1 "My sound"...'
           value={rawSource}
@@ -73,9 +75,9 @@ async function submitPublishedDraft(params: {
   title: string;
   summary: string;
   category: string;
-  auditionStyle: string;
+  auditionNotes: string;
   playHint: string;
-  tagsText: string;
+  tags: string[];
   visibility: "public" | "private";
   isOfficial: boolean;
 }): Promise<CatalogItemDetail> {
@@ -85,19 +87,15 @@ async function submitPublishedDraft(params: {
       : await parseUploadedInputToDocument(params.rawSource);
   if (!doc) throw Error("Studio session is not open yet. Switch to Import or open Voltaflora.");
   const resolvedTitle = params.title.trim() || String(doc.name || "Untitled");
-  const tags = params.tagsText
-    .split(/[,\s]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
   return saveCatalogItem({
     title: resolvedTitle,
     summary: params.summary,
     category: params.category.trim(),
-    auditionStyle: params.auditionStyle,
+    auditionNotes: params.auditionNotes,
     playHint: params.playHint,
     visibility: params.isOfficial ? "public" : params.visibility,
     isOfficial: params.isOfficial,
-    tags,
+    tags: params.tags,
     doc,
   });
 }
@@ -190,12 +188,13 @@ function usePublishMetaState(
   handle: string | null
 ) {
   const { categories, loading: categoriesLoading } = useCatalogCategories(activeKind);
+  const { tags: availableTags, loading: tagsLoading } = useCatalogTags();
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [category, setCategory] = useState("");
-  const [auditionStyle, setAuditionStyle] = useState("");
+  const [auditionNotes, setAuditionNotes] = useState("");
   const [playHint, setPlayHint] = useState("");
-  const [tagsText, setTagsText] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [visibility, setVisibility] = useState<"public" | "private">("public");
   const [isOfficial, setIsOfficial] = useState(false);
 
@@ -210,14 +209,17 @@ function usePublishMetaState(
 
   const effectiveOfficial = isAdmin && isOfficial;
   const meta: PublishMetaFieldsProps = {
+    kind: activeKind,
     title,
     summary,
     category: effectiveCategory,
     categories,
     categoriesLoading,
-    auditionStyle,
+    auditionNotes,
     playHint,
-    tagsText,
+    selectedTags,
+    availableTags,
+    tagsLoading,
     visibility,
     isAdmin,
     handle,
@@ -225,9 +227,9 @@ function usePublishMetaState(
     onTitle: setTitle,
     onSummary: setSummary,
     onCategory: setCategory,
-    onAuditionStyle: setAuditionStyle,
+    onAuditionNotes: setAuditionNotes,
     onPlayHint: setPlayHint,
-    onTags: setTagsText,
+    onTags: setSelectedTags,
     onVis: setVisibility,
     onOfficial,
   };
@@ -235,9 +237,9 @@ function usePublishMetaState(
     title,
     summary,
     category: effectiveCategory,
-    auditionStyle,
+    auditionNotes,
     playHint,
-    tagsText,
+    selectedTags,
     visibility,
     isOfficial: effectiveOfficial,
     setTitle,
@@ -262,15 +264,20 @@ function usePublishModalForm(
   }, [m, titleSeed]);
 
   const handleAudition = useCallback(() => {
-    audio.toggle("draft:upload", m.title || "Draft", async () => {
-      if (src.sourceMode === "studio") {
-        const snap = await readLiveStudioDocument(src.studioKind);
-        if (!snap) throw Error("Studio session is not open.");
-        return snap.doc;
-      }
-      return parseUploadedInputToDocument(src.rawSource);
-    });
-  }, [audio, m.title, src.rawSource, src.sourceMode, src.studioKind]);
+    audio.toggle(
+      "draft:upload",
+      m.title || "Draft",
+      async () => {
+        if (src.sourceMode === "studio") {
+          const snap = await readLiveStudioDocument(src.studioKind);
+          if (!snap) throw Error("Studio session is not open.");
+          return snap.doc;
+        }
+        return parseUploadedInputToDocument(src.rawSource);
+      },
+      m.auditionNotes
+    );
+  }, [audio, m.auditionNotes, m.title, src.rawSource, src.sourceMode, src.studioKind]);
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
@@ -286,9 +293,9 @@ function usePublishModalForm(
             title: m.title,
             summary: m.summary,
             category: m.category,
-            auditionStyle: m.auditionStyle,
+            auditionNotes: m.auditionNotes,
             playHint: m.playHint,
-            tagsText: m.tagsText,
+            tags: m.selectedTags,
             visibility: m.visibility,
             isOfficial: m.isOfficial,
           })
@@ -300,12 +307,12 @@ function usePublishModalForm(
       }
     },
     [
-      m.auditionStyle,
+      m.auditionNotes,
       m.category,
       m.isOfficial,
       m.playHint,
+      m.selectedTags,
       m.summary,
-      m.tagsText,
       m.title,
       m.visibility,
       onPublished,

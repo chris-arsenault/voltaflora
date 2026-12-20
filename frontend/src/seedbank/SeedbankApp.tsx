@@ -13,6 +13,7 @@ import { MarketHeader } from "./SeedbankHeader";
 import { MarketPlayerDock } from "./SeedbankPlayerDock";
 import { MarketPublishModal } from "./SeedbankPublishModal";
 import { useMarketAudio, type MarketAudioController } from "./useSeedbankAudio";
+import { useBrowseFilterHandlers } from "./useCatalogTaxonomy";
 import { useMarketCatalog } from "./useSeedbankCatalog";
 
 const SKELETON_KEYS = ["sk-1", "sk-2", "sk-3", "sk-4", "sk-5", "sk-6"];
@@ -94,34 +95,7 @@ function BrowseResultsGrid({
 
 function BrowseContent({ mode, cat, audio, onToggleModule }: BrowseContentProps) {
   const { query, total, facets, showSpotlight, spotlight, updateQuery, openDetail } = cat;
-
-  const handleSelectCat = useCallback(
-    (c: string) => {
-      const same = query.category?.toLowerCase() === c.toLowerCase();
-      updateQuery({ category: same ? undefined : c, offset: 0 });
-    },
-    [query.category, updateQuery]
-  );
-
-  const handleSelectTag = useCallback(
-    (t: string) => updateQuery({ tag: query.tag === t ? undefined : t, offset: 0 }),
-    [query.tag, updateQuery]
-  );
-
-  const handleClear = useCallback(
-    () =>
-      updateQuery({
-        q: "",
-        kind: "all",
-        category: undefined,
-        tag: undefined,
-        modules: [],
-        scope: "all",
-        author: undefined,
-        offset: 0,
-      }),
-    [updateQuery]
-  );
+  const f = useBrowseFilterHandlers(query, updateQuery);
 
   return (
     <>
@@ -138,9 +112,11 @@ function BrowseContent({ mode, cat, audio, onToggleModule }: BrowseContentProps)
             facets={facets}
             onUpdateQuery={updateQuery}
             onToggleModule={onToggleModule}
-            onSelectCategory={handleSelectCat}
-            onSelectTag={handleSelectTag}
-            onClearFilters={handleClear}
+            onToggleGenerator={f.handleToggleGen}
+            onToggleControl={f.handleToggleCtrl}
+            onSelectCategory={f.handleSelectCat}
+            onToggleTag={f.handleToggleTag}
+            onClearFilters={f.handleClear}
           />
         )}
 
@@ -150,23 +126,29 @@ function BrowseContent({ mode, cat, audio, onToggleModule }: BrowseContentProps)
             total={total}
             onUpdateQuery={updateQuery}
             onToggleModule={onToggleModule}
-            onClearFilters={handleClear}
+            onToggleGenerator={f.handleToggleGen}
+            onToggleControl={f.handleToggleCtrl}
+            onToggleTag={f.handleToggleTag}
+            onClearFilters={f.handleClear}
           />
           {mode === "drawer" && (
             <DrawerFilterStrip
               query={query}
               facets={facets}
-              onSelectCategory={handleSelectCat}
+              onSelectCategory={f.handleSelectCat}
               onToggleModule={onToggleModule}
-              onSelectTag={handleSelectTag}
+              onToggleGenerator={f.handleToggleGen}
+              onToggleControl={f.handleToggleCtrl}
+              onHasControl={f.handleHasControl}
+              onToggleTag={f.handleToggleTag}
             />
           )}
           <BrowseResultsGrid
             cat={cat}
             audio={audio}
             onToggleModule={onToggleModule}
-            onSelectCategory={handleSelectCat}
-            onClear={handleClear}
+            onSelectCategory={f.handleSelectCat}
+            onClear={f.handleClear}
           />
         </section>
       </div>

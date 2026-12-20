@@ -1,9 +1,18 @@
 import type { ShareDocumentKind } from "../documents/documentKinds";
 
+export interface ModuleCapabilities {
+  isGenerator: boolean;
+  isControl: boolean;
+  isModulator: boolean;
+  isProcessor: boolean;
+  isUtility: boolean;
+}
+
 export interface ModuleBadge {
   slug: string;
   name: string;
   family: string;
+  capabilities?: ModuleCapabilities;
 }
 
 export interface SampleBankBadge {
@@ -20,7 +29,7 @@ export interface CatalogItemSummary {
   title: string;
   summary: string;
   category: string;
-  auditionStyle: string;
+  auditionNotes: string;
   playHint: string;
   visibility: "private" | "public";
   isOfficial: boolean;
@@ -78,12 +87,15 @@ export interface FacetBucket {
   value: string;
   label: string;
   count: number;
+  group?: string;
 }
 
 export interface CatalogFacets {
   kinds: FacetBucket[];
   categories: FacetBucket[];
   modules: FacetBucket[];
+  generators: FacetBucket[];
+  controls: FacetBucket[];
   tags: FacetBucket[];
 }
 
@@ -97,8 +109,13 @@ export interface CatalogQuery {
   q?: string;
   kind?: ShareDocumentKind | "all";
   category?: string;
-  tag?: string;
+  tags?: string[];
   modules?: string[];
+  generators?: string[];
+  controls?: string[];
+  hasControl?: boolean;
+  moduleCategory?: string;
+  moduleTag?: string;
   bank?: string;
   author?: string;
   scope?: "all" | "official" | "community" | "mine" | "starred" | "public";
@@ -111,7 +128,7 @@ export interface SaveCatalogInput {
   title: string;
   summary: string;
   category: string;
-  auditionStyle?: string;
+  auditionNotes?: string;
   playHint?: string;
   visibility: "private" | "public";
   isOfficial?: boolean;
@@ -123,7 +140,7 @@ export interface UpdateCatalogInput {
   title?: string;
   summary?: string;
   category?: string;
-  auditionStyle?: string;
+  auditionNotes?: string;
   playHint?: string;
   visibility?: "private" | "public";
   isOfficial?: boolean;
@@ -136,6 +153,7 @@ export interface CatalogCategory {
   id: string;
   kind: ShareDocumentKind;
   name: string;
+  description: string;
   sortOrder: number;
   itemCount: number;
 }
@@ -143,12 +161,105 @@ export interface CatalogCategory {
 export interface CreateCategoryInput {
   kind: ShareDocumentKind;
   name: string;
+  description?: string;
   sortOrder?: number;
 }
 
 export interface UpdateCategoryInput {
   name?: string;
+  description?: string;
   sortOrder?: number;
+}
+
+export interface CatalogTag {
+  id: string;
+  slug: string;
+  label: string;
+  group: string;
+  description: string;
+  sortOrder: number;
+  itemCount: number;
+}
+
+export interface CreateTagInput {
+  slug?: string;
+  label: string;
+  group: string;
+  description?: string;
+  sortOrder?: number;
+}
+
+export interface UpdateTagInput {
+  slug?: string;
+  label?: string;
+  group?: string;
+  description?: string;
+  sortOrder?: number;
+}
+
+export interface ModuleCategory {
+  id: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  moduleCount: number;
+}
+
+export interface CreateModuleCategoryInput {
+  name: string;
+  description?: string;
+  sortOrder?: number;
+}
+
+export interface UpdateModuleCategoryInput {
+  name?: string;
+  description?: string;
+  sortOrder?: number;
+}
+
+export interface ModuleTag {
+  id: string;
+  slug: string;
+  label: string;
+  description: string;
+  sortOrder: number;
+  moduleCount: number;
+}
+
+export interface CreateModuleTagInput {
+  slug?: string;
+  label: string;
+  description?: string;
+  sortOrder?: number;
+}
+
+export interface UpdateModuleTagInput {
+  slug?: string;
+  label?: string;
+  description?: string;
+  sortOrder?: number;
+}
+
+export interface CatalogModuleMeta {
+  slug: string;
+  name: string;
+  category: string;
+  sortOrder: number;
+  tags: string[];
+  capabilities: ModuleCapabilities;
+  itemCount: number;
+}
+
+export interface UpdateModuleMetaInput {
+  category?: string;
+  sortOrder?: number;
+  tags?: string[];
+}
+
+export interface CatalogModulesResponse {
+  modules: CatalogModuleMeta[];
+  categories: ModuleCategory[];
+  tags: ModuleTag[];
 }
 
 export interface UserProfile {

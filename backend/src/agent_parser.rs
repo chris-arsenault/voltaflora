@@ -2297,3 +2297,110 @@ fn validate_hit_modifiers(raw: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// Validates an optional 1-bar audition phrase in Voltaflora's agent sequencer syntax:
+/// `Play <pitch> at <time> for <length> [<modifiers>]` (plus optional `Tempo <bpm>`).
+/// Times and lengths are in sixteenth-note steps within one 4/4 bar (`0 <= time < 16`,
+/// `length > 0`, `time + length <= 16`). Returns normalized lines (or empty string if blank).
+pub fn validate_audition_notes(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if trimmed.len() > 2048 {
+        return Err(Error::BadRequest(
+            "auditionNotes must be 2048 bytes or fewer".into(),
+        ));
+    }
+    let mut out = Vec::new();
+    let mut note_count = 0usize;
+    let mut saw_tempo = false;
+    for raw_line in trimmed.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = strip_ci_prefix(line, "Tempo ") {
+            validate_audition_tempo(rest, &mut saw_tempo)?;
+            out.push(line.to_owned());
+            continue;
+        }
+        let Some(rest) = strip_ci_prefix(line, "Play ") else {
+            return Err(Error::BadRequest(format!(
+                "Invalid audition line '{line}'. Use 'Play <pitch> at <time> for <length>' (or optional 'Tempo <bpm>')."
+            )));
+        };
+        validate_audition_play_line(rest)?;
+        note_count += 1;
+        if note_count > 64 {
+            return Err(Error::BadRequest(
+                "auditionNotes may contain at most 64 notes".into(),
+            ));
+        }
+        out.push(line.to_owned());
+    }
+    if note_count == 0 {
+        return Err(Error::BadRequest(
+            "auditionNotes must contain at least one Play line (or leave empty for default C minor scale)".into(),
+        ));
+    }
+    Ok(out.join("\n"))
+}
+
+fn validate_audition_tempo(rest: &str, saw_tempo: &mut bool) -> Result<()> {
+    if *saw_tempo {
+        return Err(Error::BadRequest(
+            "auditionNotes may specify Tempo at most once".into(),
+        ));
+    }
+    let bpm = parse_number(rest.trim())?;
+    if !(20.0..=300.0).contains(&bpm) {
+        return Err(Error::BadRequest(
+            "auditionNotes Tempo must be between 20 and 300 BPM".into(),
+        ));
+    }
+    *saw_tempo = true;
+    Ok(())
+}
+
+fn validate_audition_play_line(rest: &str) -> Result<()> {
+    let (pitch_str, after_at) = split_ci_once(rest, " at ").ok_or_else(|| {
+        Error::BadRequest("Expected 'Play <pitch> at <time> for <length>'".into())
+    })?;
+    let (time_str, after_for) = split_ci_once(after_at, " for ").ok_or_else(|| {
+        Error::BadRequest("Expected 'Play <pitch> at <time> for <length>'".into())
+    })?;
+    let (dur_str, mods_str) = match after_for.trim().split_once(' ') {
+        Some((d, m)) => (d, m),
+        None => (after_for.trim(), ""),
+    };
+    let p = parse_pitch(pitch_str.trim())?;
+    let t = parse_time(time_str.trim())?;
+    let d = parse_time(dur_str.trim())?;
+    if !(0.0..=127.0).contains(&p) || d <= 0.0 || t < 0.0 || t >= 16.0 || t + d > 16.0 {
+        return Err(Error::BadRequest(
+            "Audition notes must fit within one 4/4 bar (0 <= time < 16, duration > 0, time + duration <= 16)".into(),
+        ));
+    }
+    validate_note_modifiers(mods_str)
+}
+
+#[cfg(test)]
+mod audition_tests {
+    use super::validate_audition_notes;
+
+    #[test]
+    fn accepts_empty_or_valid_one_bar_notes() {
+        assert_eq!(validate_audition_notes("   ").unwrap(), "");
+        let valid = "Tempo 116\nPlay C3 at 0 for 4 velocity 0.85 accent\nPlay G3 at 4 for 4\nPlay Eb4 at 8 for 8";
+        assert_eq!(validate_audition_notes(valid).unwrap(), valid);
+    }
+
+    #[test]
+    fn rejects_notes_past_one_bar_or_bad_syntax() {
+        assert!(validate_audition_notes("Play C4 at 12 for 6").is_err());
+        assert!(validate_audition_notes("Play C4 at 16 for 1").is_err());
+        assert!(validate_audition_notes("Tempo 120").is_err());
+        assert!(validate_audition_notes("Not a valid line").is_err());
+    }
+}

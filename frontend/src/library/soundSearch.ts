@@ -3,7 +3,7 @@ import type { Patch } from "../engine/model";
 export interface SoundPreviewPayload {
   patch?: Patch;
   doc?: Record<string, unknown>;
-  style?: string;
+  auditionNotes?: string;
 }
 
 export interface Sound {

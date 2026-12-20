@@ -1,5 +1,6 @@
 use crate::error::{Error, Result};
 use crate::models::{ComponentBundle, ComponentRecord, ModuleBadge, SampleBankBadge};
+use crate::module_flags::module_capabilities;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use serde::Deserialize;
@@ -154,17 +155,20 @@ fn title_case_slug(slug: &str) -> String {
 }
 
 pub fn module_badge(slug: &str) -> ModuleBadge {
+    let capabilities = module_capabilities(slug);
     if let Some(schema) = agent_registry().modules.get(slug) {
         return ModuleBadge {
             slug: slug.to_owned(),
             name: schema.name.clone(),
             family: schema.family.clone(),
+            capabilities,
         };
     }
     ModuleBadge {
         slug: slug.to_owned(),
         name: title_case_slug(slug),
         family: "Modules".to_owned(),
+        capabilities,
     }
 }
 
