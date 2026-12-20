@@ -2,18 +2,45 @@ import type { Session, Patch, ModuleNode } from "../engine/model";
 import { banks } from "./banks";
 export { banks };
 import type { Recording, RackConnection } from "../audio/protocol";
-const cache = new Map<string, { data: Recording; zones: Recording[] }>(),
-  pending = new Map<string, Promise<void>>(),
-  sent = new Set<string>();
-let selection = 0,
-  activeKeys = new Set();
+
+const cache = new Map<string, { data: Recording; zones: Recording[] }>();
+const pending = new Map<string, Promise<void>>();
+let sentByWorklet = new WeakMap<RackConnection, Set<string>>();
+let selection = 0;
+let activeKeys = new Set<string>();
+let configuredBaseUrl: string | null = null;
+
+function normalizeBaseUrl(raw?: string | null): string {
+  const base = raw?.trim();
+  if (!base) return import.meta.env.BASE_URL || "/";
+  return base.endsWith("/") ? base : `${base}/`;
+}
+
+export function configureSampleBaseUrl(url: string | null): void {
+  configuredBaseUrl = url;
+}
+
+function sentSetFor(work: RackConnection): Set<string> {
+  let set = sentByWorklet.get(work);
+  if (!set) {
+    set = new Set<string>();
+    sentByWorklet.set(work, set);
+  }
+  return set;
+}
+
 export function releaseUnused(keep: string[]) {
+  let evicted = false;
   for (const key of cache.keys())
     if (!keep.includes(key) && !previews.has(key)) {
       cache.delete(key);
-      sent.delete(key);
+      evicted = true;
     }
+  if (evicted) {
+    sentByWorklet = new WeakMap<RackConnection, Set<string>>();
+  }
 }
+
 export function installBank(key: string, data: Recording) {
   const zones = banks[key].zones.map((z) => {
     const i = Math.round(z.start * data.rate),
@@ -22,20 +49,23 @@ export function installBank(key: string, data: Recording) {
   });
   cache.set(key, { data, zones });
 }
+
 export function asset(key: string, i: number) {
   return cache.get(key)?.zones[i];
 }
+
 export function ready(key: string) {
   return cache.has(key);
 }
-async function load(key: string, work?: RackConnection) {
+
+async function load(key: string, work?: RackConnection, sampleBaseUrl?: string) {
   if (typeof key !== "string" || !Object.hasOwn(banks, key)) throw Error("Unknown instrument");
   if (!ready(key)) {
     if (!pending.has(key))
       pending.set(
         key,
         (async () => {
-          const base = import.meta.env.BASE_URL || "/";
+          const base = normalizeBaseUrl(sampleBaseUrl ?? configuredBaseUrl);
           const response = await fetch(base + "audio/" + key + "-1.mp3", { cache: "force-cache" });
           if (!response.ok) throw Error("Could not load " + banks[key].name);
           const rate = banks[key].group === "Keys" ? 32000 : 44100;
@@ -49,12 +79,16 @@ async function load(key: string, work?: RackConnection) {
       );
     await pending.get(key);
   }
-  if (work && !sent.has(key)) {
-    work.port.postMessage({ bank: key, data: cache.get(key)!.data });
-    sent.add(key);
+  if (work) {
+    const sent = sentSetFor(work);
+    if (!sent.has(key)) {
+      work.port.postMessage({ bank: key, data: cache.get(key)!.data });
+      sent.add(key);
+    }
   }
 }
-export function loadBanks(g: Session, work?: RackConnection) {
+
+export function loadBanks(g: Session, work?: RackConnection, options?: { sampleBaseUrl?: string }) {
   const needed = new Set<string>();
   for (const rack of [
     g,
@@ -70,13 +104,14 @@ export function loadBanks(g: Session, work?: RackConnection) {
   }
   activeKeys = needed;
   const serial = ++selection;
-  return Promise.all([...needed].map((k) => load(k, work))).then(() => {
+  return Promise.all([...needed].map((k) => load(k, work, options?.sampleBaseUrl))).then(() => {
     if (serial !== selection) return;
     const keep = [...needed];
     releaseUnused(keep);
     work?.port.postMessage({ retainBanks: keep });
   });
 }
+
 export function mapping(sample: any) {
   if (sample?.bank) {
     if (
@@ -92,11 +127,12 @@ export function mapping(sample: any) {
 
 // A short preview can share loaded PCM without evicting the active instrument.
 const previews = new Map<string, number>();
-export async function previewBanks(g: Patch) {
+export async function previewBanks(g: Patch, options?: { sampleBaseUrl?: string }) {
   const keys = [...new Set(g.nodes.map((n: ModuleNode) => n.sample?.bank).filter(Boolean))];
   if (keys.includes("grand")) keys.push("release");
   for (const k of keys) previews.set(k, (previews.get(k) || 0) + 1);
   const done = () => {
+    let evicted = false;
     for (const k of keys) {
       const count = previews.get(k)! - 1;
       if (count) previews.set(k, count);
@@ -104,13 +140,16 @@ export async function previewBanks(g: Patch) {
         previews.delete(k);
         if (!activeKeys.has(k)) {
           cache.delete(k);
-          sent.delete(k);
+          evicted = true;
         }
       }
     }
+    if (evicted) {
+      sentByWorklet = new WeakMap<RackConnection, Set<string>>();
+    }
   };
   try {
-    await Promise.all(keys.map((k) => load(k)));
+    await Promise.all(keys.map((k) => load(k, undefined, options?.sampleBaseUrl)));
     return done;
   } catch (e: any) {
     done();

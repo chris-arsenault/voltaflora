@@ -1,12 +1,11 @@
 import type { ModuleNode } from "../engine/model";
-import { types, actual, ports } from "../modules/modules";
+import { ports } from "../modules/modules";
 import { activeDisplay, cursors, isNearViewport } from "./samplePanel";
 import { studioState } from "./state";
-import { windowOf, waveform } from "../samples/waveform";
-import { ready } from "../samples/sampleBanks";
 import { active, resolveEdge, targetGraph, viewFor, node, val, param } from "./selection";
 import { heldInstrumentIndex, isHeldPrefix } from "../engine/laneSignals";
-import { drawPanel, pitchLabel } from "../components/visualPanels";
+import { pitchLabel } from "../components/visualPanels";
+import { renderModuleCanvas, type LivePanelFeed } from "../components/panelCanvas";
 import { all, main, $, dlg } from "./dom";
 import { paintSequences } from "../views/sequencingUi";
 import { clockText } from "./transport";
@@ -60,79 +59,40 @@ export function plot(el: any) {
 }
 
 export function panelDisplay(el: any, n: ModuleNode, large = false) {
-  const d = types[n.t],
-    col = d.color,
-    live = activeDisplay() ? studioState.display.panels?.[n.id] : null;
-  const ctl = live?.controls,
-    p: Record<string, any> = {};
-  for (const [k, base] of Object.entries<any>(n.p)) {
-    const v =
-      live && n.t !== "sampler"
-        ? (ctl?.[k] ?? studioState.effective[n.id + "." + k] ?? base)
-        : base;
-    p[k] = actual(d.params[k], v);
+  const live = activeDisplay()
+    ? ((studioState.display.panels?.[n.id] as LivePanelFeed | undefined) ?? null)
+    : null;
+  let selected = -1;
+  if (large) {
+    selected = n.t === "mseg" ? studioState.point : studioState.selected;
   }
-  const chart = plot(el),
-    { w, h, c, grid } = chart;
-  if (!w || !h) return;
-  c.save();
-  if (large) grid(32, 32);
-  else grid();
-  c.fillStyle = col;
-  c.strokeStyle = col;
-  c.lineWidth = 1.5;
-  const lead = live?.voices?.[0];
-  const status = lead?.stage || (live ? "Live" : studioState.run ? "Inactive" : "Stopped");
-  const voice = live?.lane == null ? "" : " · V" + (live.lane + 1);
-  const info = status + voice + (lead ? " · " + Math.round(lead.level * 100) + "%" : "");
-  if (el.dataset.monitor !== info) el.dataset.monitor = info;
+  renderModuleCanvas(el, n, {
+    running: studioState.run,
+    bpm: studioState.g.bpm,
+    clip: Boolean(studioState.mode || active() !== studioState.g || studioState.g.clip),
+    phase: studioState.phase,
+    live,
+    effective: studioState.effective,
+    signals: studioState.signals,
+    traces: studioState.traces,
+    phases: studioState.phases,
+    banksLoading: studioState.banksLoading,
+    cursors: n.t === "sampler" ? cursors(n.id) : undefined,
+    selected,
+    large,
+  });
   if (n.t === "sampler") {
-    const keys = live?.keys || [],
-      v = windowOf(n);
-    const zone = keys.find(([, i]: any) => i >= 0)?.[1];
-    if (zone != null && v.span === 1) v.index = zone;
-    if (n.sample?.bank && !ready(n.sample.bank))
-      c.fillText(studioState.banksLoading ? "Loading recordings…" : "Bank unavailable", 12, h / 2);
-    else waveform(n, w, h, c, p, cursors(n.id), live?.bounds);
+    const keys = live?.keys ?? [];
     const kb = el.closest("article")?.querySelector(".sampleKeys");
-    if (kb)
-      for (const key of kb.children)
+    if (kb) {
+      for (const key of kb.children) {
         key.classList.toggle(
           "held",
-          keys.some(([x]: any) => x === +key.dataset.key)
+          keys.some(([x]) => x === +key.dataset.key)
         );
-  } else {
-    const context = {
-      ...chart,
-      n,
-      d,
-      p,
-      col,
-      live,
-      bpm: studioState.g.bpm,
-      clip: !!(studioState.mode || active() !== studioState.g || studioState.g.clip),
-      phase: studioState.phase,
-      signals: live ? studioState.signals : {},
-      trace: live ? studioState.traces[n.id] : null,
-      phases: live ? studioState.phases[n.id] : null,
-    };
-    if (n.bypass) c.globalAlpha = 0.4;
-    drawPanel(
-      context,
-      large ? (n.t === "mseg" ? studioState.point : studioState.selected) : -1,
-      large || (n.t === "mycelium" && h > 150)
-    );
-    if (n.bypass) {
-      c.globalAlpha = 1;
-      c.fillStyle = "#19201f";
-      c.fillRect(w - 62, 3, 59, 16);
-      c.font = "10px monospace";
-      c.textAlign = "left";
-      c.fillStyle = "#ffbd90";
-      c.fillText("BYPASS", w - 53, 15);
+      }
     }
   }
-  c.restore();
 }
 
 export function paint(visibleOnly = false) {

@@ -8,21 +8,9 @@ importers:
 
   .:
     dependencies:
-      driver.js:
-        specifier: 1.11.0
-        version: 1.11.0
-      oidc-client-ts:
-        specifier: ^3.5.0
-        version: 3.5.0
-      olos:
-        specifier: git+https://github.com/chris-arsenault/olos.git#main
-        version: https://codeload.github.com/chris-arsenault/olos/tar.gz/0b67b0170cd5c97525324c5c44f40a655b22d627(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1))
-      react:
-        specifier: ^19.2.0
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.2.0
-        version: 19.3.1(react@19.3.1)
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
     devDependencies:
       '@ahara/standards':
         specifier: https://codeload.github.com/chris-arsenault/ahara-standards/tar.gz/30e038a09b01c8f72e509e3fb1e7aa76003cda3a
@@ -48,6 +36,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^4.0.0
         version: 4.1.12(vitest@4.1.12)
+      driver.js:
+        specifier: 1.11.0
+        version: 1.11.0
       eslint:
         specifier: ^9.39.0
         version: 9.39.5
@@ -75,12 +66,24 @@ importers:
       globals:
         specifier: ^17.4.0
         version: 17.15.0
+      oidc-client-ts:
+        specifier: ^3.5.0
+        version: 3.5.0
+      olos:
+        specifier: git+https://github.com/chris-arsenault/olos.git#main
+        version: https://codeload.github.com/chris-arsenault/olos/tar.gz/0b67b0170cd5c97525324c5c44f40a655b22d627(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1))
       playwright:
         specifier: 1.61.1
         version: 1.61.1
       prettier:
         specifier: ^3.7.0
         version: 3.10.3
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: ~5.9.3
         version: 5.9.3

@@ -1,7 +1,7 @@
 import { isExpression } from "../engine/expression";
 import { heldInstrumentIndex, isHeldPrefix } from "../engine/laneSignals";
 import { expressionColor } from "../views/views";
-import { types, ports, actual, roots } from "../modules/modules";
+import { types, ports } from "../modules/modules";
 import { studioState } from "./state";
 import { isAutomation } from "../views/desk";
 import { $ } from "./dom";
@@ -11,9 +11,6 @@ import { instrumentFocus, type Focus } from "../audio/protocol";
 import { resetView } from "./studioController";
 import { draw } from "./draw";
 import type { ModuleNode, Patch, Session } from "../engine/model";
-import { faderLabel } from "../engine/values";
-import { labels as toneLabels } from "../modules/tone";
-import { divisions as delayTimes } from "../modules/stereoFx";
 
 export const folded = new Set();
 export const CONSOLE_OFFSET = 10000;
@@ -189,29 +186,6 @@ export const node = (id: string) => graphForId(id).nodes.find((n: ModuleNode) =>
           " · " +
           (k.split(".")[1] === "Pair" ? "Stereo" : k.split(".")[1]);
 
-export function val(d: any, x: any) {
-  if (d[3] === "sendGain") return !x ? "−∞ dB" : (60 * Math.log10(x)).toFixed(1) + " dB";
-  if (d[3] === "fader") return faderLabel(x);
-  const a = actual(d, x),
-    u = d[3];
-  if (toneLabels[u]) return toneLabels[u][a];
-  if (u === "playback") return ["One shot", "Gated", "Loop"][a];
-  if (u === "switch") return a ? "On" : "Off";
-  if (u === "division") return delayTimes[a].label;
-  return (
-    (
-      {
-        root: roots,
-        scale: ["Major", "Minor", "Pent.", "Chrom."],
-        wave: ["Sine", "Saw", "Square", "Tri"],
-      } as Record<string, string[]>
-    )[u]?.[a] ??
-    (u === "%"
-      ? Math.round(100 * a) + "%"
-      : u === "pan"
-        ? Math.abs(a) < 0.01
-          ? "Center"
-          : Math.round(Math.abs(a) * 100) + (a < 0 ? " L" : " R")
-        : (a >= 100 || d[4] ? Math.round(a) : +a.toFixed(1)) + u)
-  );
-}
+import { formatParamValue } from "../modules/formatValue";
+
+export const val = formatParamValue;

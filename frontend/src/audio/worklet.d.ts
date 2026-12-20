@@ -8,3 +8,7 @@ declare module "virtual:dsp-kernel-wasm-b64" {
   const base64: string;
   export default base64;
 }
+declare module "*?audio-worklet" {
+  const url: string;
+  export default url;
+}

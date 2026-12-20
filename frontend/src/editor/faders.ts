@@ -1,4 +1,5 @@
 import { faderPosition, faderLabel } from "../engine/values";
+import { arc, root } from "../components/knobGeometry";
 import { graphForId, nice } from "./selection";
 import type { Mapping } from "../engine/model";
 import { labels as toneLabels } from "../modules/tone";
@@ -6,15 +7,7 @@ import { actual } from "../modules/modules";
 import { help } from "../components/hints";
 import { divisions as delayTimes } from "../modules/stereoFx";
 
-export const root = (x: number, r = 21) =>
-  [
-    28 + Math.sin(((x * 270 - 135) * Math.PI) / 180) * r,
-    28 - Math.cos(((x * 270 - 135) * Math.PI) / 180) * r,
-  ].join(" ");
-
-export function arc(x: number, r = 23) {
-  return "M" + root(0, r) + "A" + r + " " + r + " 0 " + (x > 2 / 3 ? 1 : 0) + " 1 " + root(x, r);
-}
+export { arc, root };
 
 export const unity = faderPosition(1);
 

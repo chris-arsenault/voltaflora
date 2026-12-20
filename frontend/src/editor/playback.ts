@@ -1,6 +1,6 @@
 import { Publisher } from "../audio/updates";
 import { studioState } from "./state";
-import processorUrl from "../audio/processor?worker&url";
+import processorUrl from "../audio/processor?audio-worklet";
 import { refreshCable } from "./connections";
 import { requestDisplay } from "./samplePanel";
 import { sync } from "./history";

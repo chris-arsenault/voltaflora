@@ -288,7 +288,7 @@
   },
   "src/editor/animation.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 9
     },
     "complexity": {
       "count": 2
@@ -297,10 +297,10 @@
       "count": 1
     },
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 8
+      "count": 6
     }
   },
   "src/editor/app.ts": {
@@ -621,19 +621,13 @@
   },
   "src/editor/selection.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    },
-    "complexity": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
       "count": 1
     },
     "sonarjs/no-empty-collection": {
       "count": 3
     },
     "sonarjs/no-nested-conditional": {
-      "count": 6
+      "count": 2
     }
   },
   "src/editor/state.ts": {

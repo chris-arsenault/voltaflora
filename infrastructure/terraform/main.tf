@@ -131,7 +131,7 @@ module "api" {
   }
 
   environment = merge(local.api_db_env, {
-    ALLOWED_ORIGINS = "https://${local.synth_hostname}"
+    ALLOWED_ORIGINS = "https://${local.synth_hostname},https://pathiel.ahara.io"
     API_BASE_URL    = "https://${local.api_hostname}"
     APP_BASE_URL    = "https://${local.synth_hostname}"
     RUST_LOG        = "voltaflora=info"
@@ -150,7 +150,7 @@ module "api" {
         {
           priority      = 491
           paths         = ["/api/public/*"]
-          methods       = ["GET", "HEAD"]
+          methods       = ["GET", "HEAD", "OPTIONS"]
           authenticated = false
         },
         {
@@ -192,15 +192,41 @@ module "edge" {
 
 # ── Unified Synthesizer, Sequencer & Seedbank Workspace ─────────────────────
 
+resource "aws_cloudfront_response_headers_policy" "static_cors" {
+  name    = "${local.prefix}-static-cors"
+  comment = "Allow Voltaflora and Pathiel lesson embeds to read static sample banks."
+
+  cors_config {
+    access_control_allow_credentials = false
+    origin_override                  = true
+
+    access_control_allow_headers {
+      items = ["*"]
+    }
+
+    access_control_allow_methods {
+      items = ["GET", "HEAD", "OPTIONS"]
+    }
+
+    access_control_allow_origins {
+      items = [
+        "https://${local.synth_hostname}",
+        "https://pathiel.ahara.io",
+      ]
+    }
+  }
+}
+
 module "frontend" {
-  source         = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/website"
-  prefix         = local.prefix
-  hostname       = local.synth_hostname
-  site_directory = "${path.module}/../../frontend/dist"
-  encrypt        = false
-  spa_fallback   = true
-  vpc            = module.ctx.vpc
-  og_artifact    = module.ctx.og_server
+  source                     = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/website"
+  prefix                     = local.prefix
+  hostname                   = local.synth_hostname
+  site_directory             = "${path.module}/../../frontend/dist"
+  encrypt                    = false
+  spa_fallback               = true
+  vpc                        = module.ctx.vpc
+  og_artifact                = module.ctx.og_server
+  response_headers_policy_id = aws_cloudfront_response_headers_policy.static_cors.id
 
   runtime_config = local.runtime_config
 
