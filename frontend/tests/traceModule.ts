@@ -170,7 +170,6 @@ export function traceModule(typeName: string, opts: TraceModuleOptions = {}) {
       writeTransportSlot(kernel, tape.transportSlot, sr, tr);
     },
     step(frames = 1) {
-      for (const hook of tape.blockHooks) hook({ kernel, sr, frames });
       rt.stepFrames(frames);
     },
     out: (port: string) => readOutputReg(kernel, tape, `${node.id}.${port}`, false),

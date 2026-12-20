@@ -28,7 +28,7 @@ export interface SegmentCode {
   readonly ops: readonly number[][];
 }
 
-/** Everything the emitter needs from a traced program; plain data with no kernel addresses. */
+/** Everything the emitter needs from a traced program. */
 export interface ProgramCode {
   readonly activeLanes: number;
   readonly numV4: number;

@@ -7,19 +7,20 @@ Vite compiles the TypeScript application and a separate AudioWorklet module. [ma
 ## From an edit to a sound
 
 1. [playback.ts](../frontend/src/editor/playback.ts) starts the audio context and connects the stereo worklet to the browser destination. The editor resolves the selected playback range and validates edits before publishing them.
-2. [updates.ts](../frontend/src/audio/updates.ts) removes editor metadata, orders nodes by ID for comparison and sends a full graph or changes. Moving a panel on screen does not determine the order in which it sounds.
+2. [updates.ts](../frontend/src/audio/updates.ts) removes editor metadata, orders nodes by ID for comparison and sends a full graph or changes. It compiles any part whose structure changed and posts the program with the message, so the audio thread only loads it. Moving a panel on screen does not determine the order in which it sounds.
 3. [processor.ts](../frontend/src/audio/processor.ts) handles messages for graphs, parameters, sample data and transport. Scratchpad playback uses a separate `Ensemble`. Both receive rack edits, so switching back restores the main playback context with the edited sound.
 4. [ensemble.ts](../frontend/src/engine/ensemble.ts) schedules events, allocates voices across 1–4 melodic instrument parts (`parts[0..3]`, where extra instruments terminate in `instout` and fold into `parts[0]`'s compositional `strips`, sends and `summer`), coordinates drum pads and renders into left and right buffers. [plan.ts](../frontend/src/engine/plan.ts) binds sockets and controls to executable operations. [engine.ts](../frontend/src/engine/engine.ts) also provides a single-engine render path. Start with `Ensemble` to reproduce whole-session behavior.
 5. [visualFeed.ts](../frontend/src/audio/visualFeed.ts), [cableMeter.ts](../frontend/src/audio/cableMeter.ts) and [playheads.ts](../frontend/src/audio/playheads.ts) supply display data. For a visualization that drifts from playback, check which voice is monitored and which state the worklet publishes before changing the drawing code.
 
 ## From a graph to machine code
 
-Each instrument part is compiled to its own WebAssembly module whenever its graph changes. Turning a knob writes a value and compiles nothing.
+Each instrument part is compiled to its own WebAssembly module whenever its graph changes. Turning a knob writes a value and compiles nothing. [programs.ts](../frontend/src/engine/programs.ts) compiles a session on the main thread. `Ensemble.set` takes the result, or compiles in place for offline renders.
 
 1. [compiler.ts](../frontend/src/engine/dsp/compiler.ts) orders the nodes and runs each module's `trace`. [program.ts](../frontend/src/engine/dsp/program.ts) records the result as small operations ([ops.ts](../frontend/src/engine/dsp/ops.ts)) on shared and per-voice registers, grouped into segments that run every sample or every 64 samples.
 2. [emitProgram.ts](../frontend/src/engine/dsp/emit/emitProgram.ts) turns the segments into one module. Arithmetic, state access and branches become WebAssembly instructions, with two voices per SIMD value. Registers stay in locals unless another segment, a solver or the host reads them.
-3. [programSlot.ts](../frontend/src/audio/programSlot.ts) installs the module in the kernel's function table. Both share one memory.
-4. The Rust [kernel](../crates/dsp-kernel/src/kernel.rs) owns parameters, modulation, state and the frame loop, and calls the emitted code for each segment that is due. Emitted code calls back for [solvers](../crates/dsp-kernel/src/solvers/mod.rs) and transcendental functions.
+3. A compiled program is plain data and holds no addresses, because it crosses threads. Describe how node state appears to displays with a [state view](../frontend/src/engine/dsp/stateViews.ts), and put per-block work such as loading recordings in a [block task](../frontend/src/engine/dsp/blockTasks.ts). Recordings and impulse responses have ids that are only valid on the thread that renders them.
+4. [programSlot.ts](../frontend/src/audio/programSlot.ts) links the module to the kernel's memory and installs it in the function table.
+5. The Rust [kernel](../crates/dsp-kernel/src/kernel.rs) owns parameters, modulation, state and the frame loop, and calls the emitted code for each segment that is due. Emitted code calls back for [solvers](../crates/dsp-kernel/src/solvers/mod.rs) and transcendental functions.
 
 A change to module maths only touches TypeScript. Run `make wasm` after changing Rust.
 

@@ -1,3 +1,5 @@
+import type { BlockTask } from "./blockTasks";
+import { emitProgram } from "./emit/emitProgram";
 import { PROGRAM_MAGIC, SOLVER_OPCODE_BASE } from "../../audio/wasmAbi";
 import {
   memoryRegisters,
@@ -13,7 +15,6 @@ import {
 } from "./paramEncoding";
 import type {
   AnalogSlotGroup,
-  BlockHook,
   CompiledProgramTape,
   NetworkStateBinding,
   SignalRegMeta,
@@ -65,7 +66,7 @@ export interface ProgramSerializeInput {
   stateBindings: StatePropertyBinding[];
   networkBindings: NetworkStateBinding[];
   meterSlots: Map<string, { slot: number; offset: number }>;
-  blockHooks: BlockHook[];
+  blockTasks: BlockTask[];
   sharedTransportSlot: number;
 }
 
@@ -193,7 +194,8 @@ export function serializeProgramTape(
   appendConvolvers(words, inp.convolverKeys);
 
   return {
-    code,
+    wasm: emitProgram(code),
+    stateCount: inp.states.length,
     words: new Uint32Array(words),
     consts: new Float64Array(inp.consts),
     activeLanes: inp.activeLanes,
@@ -209,7 +211,7 @@ export function serializeProgramTape(
     stateBindings: inp.stateBindings,
     networkBindings: inp.networkBindings,
     meterSlots: inp.meterSlots,
-    blockHooks: inp.blockHooks,
+    blockTasks: inp.blockTasks,
     transportSlot: inp.sharedTransportSlot,
     outLReg,
     outRReg,

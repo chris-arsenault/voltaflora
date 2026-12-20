@@ -371,9 +371,7 @@ export const instruments = {
       const initSt = buildMyceliumInitState(poly, activeLanes, unison, 0);
       const stBuf = ctx.stateBuffer("mycState", 100, initSt);
       ctx.bindNetwork(stBuf);
-      ctx.bindState("phases", stBuf, {
-        get: (slice) => slice.subarray(0, 32),
-      });
+      ctx.bindState("phases", stBuf, ["cells", 0, 32]);
 
       const exciteSlot = ctx.connected.Voices ? ctx.inputPacketSlot("Voices", 33) : null;
       const baseHz = dsp`440 * exp2((clamp(${portScalar(r.Pitch)}, -48, 150) - 69) / 12)`;

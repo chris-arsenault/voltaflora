@@ -1,4 +1,5 @@
 import type { Session } from "../engine/model";
+import type { SessionPrograms } from "../engine/programs";
 export type InstrumentFocus = `inst:${0 | 1 | 2 | 3}`;
 export type Focus = number | "sum" | InstrumentFocus | null;
 
@@ -33,6 +34,8 @@ export interface Preview {
 }
 export interface RackCommand {
   g?: Session;
+  /** Newly compiled parts for `g` or `changes`; parts left out keep their current program. */
+  programs?: SessionPrograms;
   changes?: Change[];
   bank?: string;
   data?: Recording;
@@ -50,5 +53,6 @@ export interface RackCommand {
   disturb?: [string, number, Focus?];
 }
 export interface RackConnection {
+  readonly context: { readonly sampleRate: number };
   port: { postMessage(message: RackCommand): void };
 }

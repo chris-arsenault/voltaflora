@@ -1,9 +1,4 @@
 import {
-  allocateDynamicSlabId,
-  releaseDynamicSlab,
-  updateDynamicSlab,
-} from "../audio/slabRegistry";
-import {
   allocDelayRing,
   emitBiquad,
   emitDelayRead,
@@ -14,7 +9,6 @@ import {
 import type { DspTemplateTag, Expr, ModuleTraceContext, StateBuffer } from "../engine/dsp/types";
 import type { ModuleDefinition } from "../engine/model";
 import { clamp } from "../engine/values";
-import { synthStereoConvolverIr } from "./convolverIr";
 import { portScalar, portStereo } from "./dspHelpers";
 import {
   CYAN,
@@ -33,56 +27,20 @@ import {
   traceTickBiquadCoeffs,
 } from "./fxShared";
 
-const convolverNodeSlabs = new WeakMap<object, number>();
-const convolverSlabCleanup =
-  typeof FinalizationRegistry !== "undefined"
-    ? new FinalizationRegistry<number>((slabId) => releaseDynamicSlab(slabId))
-    : null;
-
-function getOrAllocConvolverSlab(node: object): number {
-  const existing = convolverNodeSlabs.get(node);
-  if (existing !== undefined) return existing;
-  const id = allocateDynamicSlabId();
-  convolverNodeSlabs.set(node, id);
-  convolverSlabCleanup?.register(node, id);
-  return id;
-}
-
 function traceConvolverWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
   const { dsp, p, n, sr } = ctx;
   const ringL = allocDelayRing(ctx, "cnvPreL", 0.16);
   const ringR = allocDelayRing(ctx, "cnvPreR", 0.16);
-  const slabId = getOrAllocConvolverSlab(n);
   const convIdx = ctx.allocConvolver("ir");
-
-  const spaceSlot = p.Space.paramSlot;
-  const sizeSlot = p.Size.paramSlot;
-  const dampSlot = p.Damp.paramSlot;
-  const initSpace = Math.round(clamp(Number(n.p?.Space ?? 3), 0, 5));
-  const initSize = clamp(Number(n.p?.Size ?? 0.58), 0, 1);
-  const initDamp = clamp(Number(n.p?.Damp ?? 0.38), 0, 1);
-  updateDynamicSlab(slabId, synthStereoConvolverIr(initSpace, initSize, initDamp, sr));
-
-  let lastSpace = initSpace;
-  let lastSize = initSize;
-  let lastDamp = initDamp;
-  let cooldown = 0;
-  ctx.onBeforeBlock(({ kernel, sr: blockSr, frames }) => {
-    const actual = kernel.actualParamsView();
-    const sp = Math.round(clamp(actual[spaceSlot] ?? lastSpace, 0, 5));
-    const sz = clamp(actual[sizeSlot] ?? lastSize, 0, 1);
-    const dm = clamp(actual[dampSlot] ?? lastDamp, 0, 1);
-    const dirty =
-      sp !== lastSpace || Math.abs(sz - lastSize) > 0.015 || Math.abs(dm - lastDamp) > 0.015;
-    if (dirty && cooldown <= 0) {
-      lastSpace = sp;
-      lastSize = sz;
-      lastDamp = dm;
-      updateDynamicSlab(slabId, synthStereoConvolverIr(sp, sz, dm, blockSr));
-      cooldown = Math.round(blockSr * 0.06);
-    } else if (cooldown > 0) {
-      cooldown = Math.max(0, cooldown - frames);
-    }
+  // Slab ids belong to the thread that renders, which fills this register before each block.
+  const slabId = ctx.builder.makeExpr(false, ctx.builder.allocReg(false));
+  ctx.onBeforeBlock({
+    kind: "convolver",
+    nodeId: n.id,
+    slabReg: slabId.reg,
+    space: p.Space.paramSlot,
+    size: p.Size.paramSlot,
+    damp: p.Damp.paramSlot,
   });
 
   emitDelayWrite(ctx, ringL, inL);
@@ -90,8 +48,7 @@ function traceConvolverWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: 
   const lag = dsp`max(1, (${p.Pre} * ${sr}) / 1000) + 1`;
   const dl = emitDelayRead(ctx, ringL, lag);
   const dr = emitDelayRead(ctx, ringR, lag);
-  const slabIdExpr = ctx.builder.constExpr(slabId, false);
-  const conv = emitFftConvolver(ctx, convIdx, slabIdExpr, dl, dr);
+  const conv = emitFftConvolver(ctx, convIdx, slabId, dl, dr);
   return { l: conv.outL, r: conv.outR };
 }
 

@@ -128,6 +128,7 @@ test("bar isolation, phase, drum repeats, switching and range restoration", asyn
   const r = new Rack(),
     pub = new Publisher(),
     work = {
+      context: { sampleRate: 48000 },
       port: { postMessage: (data: any) => r.port.onmessage({ data: structuredClone(data) }) },
     },
     send = () => pub.send(work, playbackSequence(g));

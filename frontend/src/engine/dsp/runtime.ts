@@ -3,8 +3,10 @@ import { canInstantiateWasmSync, DspKernelHandle } from "../../audio/wasmInstanc
 import { resolveAnalog } from "../../modules/analog";
 import type { Patch } from "../model";
 import { clamp } from "../values";
+import { BlockTasks } from "./blockTasks";
 import { compileTracedPatch, type CompileTracedOptions } from "./compiler";
 import { analogCircuitToIndex } from "./paramEncoding";
+import { openStateView } from "./stateViews";
 import type { CompiledProgramTape, StatePropertyBinding } from "./types";
 
 export function sliceForLane(
@@ -24,7 +26,7 @@ function collectExistingStateSeeds(
 ): Array<[StatePropertyBinding, unknown]> {
   const seeds: Array<[StatePropertyBinding, unknown]> = [];
   for (const b of bindings) {
-    if (!b.accessor.set || !Object.hasOwn(target, b.prop)) continue;
+    if (!openStateView(b.view).set || !Object.hasOwn(target, b.prop)) continue;
     const desc = Object.getOwnPropertyDescriptor(target, b.prop);
     if (desc && "value" in desc && desc.value !== undefined) seeds.push([b, desc.value]);
   }
@@ -41,24 +43,25 @@ export function bindNodeStateObject(
   const resolveKernel = typeof getKernel === "function" ? getKernel : () => getKernel;
   const seeds = seedFromExisting ? collectExistingStateSeeds(target, bindings) : [];
   for (const b of bindings) {
+    const view = openStateView(b.view);
     Object.defineProperty(target, b.prop, {
       enumerable: true,
       configurable: true,
       get: () => {
         const k = resolveKernel();
-        return k ? b.accessor.get(sliceForLane(k, b, lane), k) : 0;
+        return k ? view.get(sliceForLane(k, b, lane), k) : 0;
       },
-      set: b.accessor.set
+      set: view.set
         ? (v: unknown) => {
             const k = resolveKernel();
-            if (k) b.accessor.set!(sliceForLane(k, b, lane), v);
+            if (k) view.set!(sliceForLane(k, b, lane), v);
           }
         : undefined,
     });
   }
   const kNow = resolveKernel();
   if (kNow) {
-    for (const [b, val] of seeds) b.accessor.set!(sliceForLane(kNow, b, lane), val);
+    for (const [b, val] of seeds) openStateView(b.view).set!(sliceForLane(kNow, b, lane), val);
   }
   return target;
 }
@@ -100,6 +103,7 @@ export class TracedGraphRuntime {
   private currentTape: CompiledProgramTape | null = null;
   private lastSettings: { unison?: number; detune?: number; width?: number; phase?: number } = {};
   private pendingOps: Array<(k: DspKernelHandle) => void> = [];
+  private readonly tasks = new BlockTasks();
   retraceCount = 0;
 
   constructor(readonly sr: number) {
@@ -146,7 +150,14 @@ export class TracedGraphRuntime {
 
   compile(g: Patch, opts: Omit<CompileTracedOptions, "sr">): CompiledProgramTape {
     const tape = compileTracedPatch(g, { ...opts, sr: this.sr });
+    this.load(tape, g);
+    return tape;
+  }
+
+  /** Switches to a compiled program, bringing its controls up to date with `g`. */
+  load(tape: CompiledProgramTape, g: Patch): void {
     this.currentTape = tape;
+    this.tasks.start(tape.blockTasks, g.nodes);
     this.lastSettings = g.settings ?? {};
     this.pendingOps.length = 0;
     this.retraceCount++;
@@ -156,7 +167,18 @@ export class TracedGraphRuntime {
       this.initDefaultUnisonVoices(this.lastSettings, tape.activeLanes);
       syncSlabsToKernel(k);
     }
-    return tape;
+    this.syncControls(g);
+  }
+
+  /** Controls may have moved since the program was compiled. */
+  private syncControls(g: Patch): void {
+    for (const n of g.nodes) {
+      for (const k in n.p) this.setKnob(n.id, k, n.p[k]);
+      this.setBypass(n.id, Boolean(n.bypass));
+      this.setAnalog(n.id, n.analog, n.t === "filter" || n.t === "stereofilter");
+      if (Array.isArray(n.curve)) this.updateLiveTable(n.id, "curve", n.curve);
+    }
+    g.mods.forEach((m, i) => this.setModDepth(i, m.depth));
   }
 
   private runOrDefer(fn: (k: DspKernelHandle) => void): void {
@@ -260,11 +282,7 @@ export class TracedGraphRuntime {
 
   prepareBlock(frames: number): void {
     const k = this.ensureKernel();
-    if (this.currentTape) {
-      for (const hook of this.currentTape.blockHooks) {
-        hook({ kernel: k, sr: this.sr, frames });
-      }
-    }
+    this.tasks.run({ kernel: k, sr: this.sr, frames });
     syncSlabsToKernel(k);
   }
 

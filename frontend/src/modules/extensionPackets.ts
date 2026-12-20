@@ -140,7 +140,7 @@ export const packetExtensions: Record<string, Record<string, unknown>> = {
     {},
     (ctx) => {
       const frameBuf = ctx.stateBuffer("frmPkt", 258, undefined, true);
-      ctx.bindState("a", frameBuf, { get: (s) => s[0] ?? 0 });
+      ctx.bindState("a", frameBuf, ["cell", 0]);
       const inS1 = asSharedExpr(ctx, portScalar(ctx.r.In));
       let out!: Expr;
       ctx.builder.beginSampleSegment(false, () => {

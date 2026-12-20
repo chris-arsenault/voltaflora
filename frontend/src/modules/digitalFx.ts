@@ -72,12 +72,7 @@ function traceStutterWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Ex
   const beatsTbl = ctx.stateBuffer("stutDivs", DIVISION_BEATS.length, DIVISION_BEATS, true);
 
   const frozenSt = ctx.state("stutFrz", 0, null);
-  ctx.bindState("frozen", frozenSt, {
-    get: (s) => Boolean((s[0] ?? 0) > 0.5),
-    set: (s, v) => {
-      s[0] = v ? 1 : 0;
-    },
-  });
+  ctx.bindState("frozen", frozenSt, ["toggle"]);
   const recSt = ctx.state("stutRec", 0, null);
   const sliceSt = ctx.state("stutSlc", 64, null);
   const ageSt = ctx.state("stutAge", 0, null);

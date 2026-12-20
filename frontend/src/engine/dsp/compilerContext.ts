@@ -200,8 +200,8 @@ function makeContextStateMethods(
     bindState: (
       prop: string,
       target: { slot: number; poly: boolean; perLaneLen: number },
-      accessor?: import("./types").StatePropertyAccessor
-    ) => b.bindStateProperty(n.id, prop, target, accessor),
+      view: import("./stateViews").StateView
+    ) => b.bindStateProperty(n.id, prop, target, view),
     bindNetwork: (buf: import("./types").StateBuffer) =>
       b.networkBindings.push({
         nodeId: n.id,
@@ -286,7 +286,7 @@ export function buildModuleTraceContext(args: NodeContextArgs): ModuleTraceConte
     wireSource: (port) => env.wireMap.get(`${n.id}.${port}`),
     ...makeContextStateMethods(env, n, Boolean(def.pitched), segPoly),
     ...makeContextSinkMethods(env, n, segPoly, nodeOutputs),
-    onBeforeBlock: (hook) => b.blockHooks.push(hook),
+    onBeforeBlock: (task) => b.blockTasks.push(task),
     commit: (fn) => env.commits.push({ poly: segPoly, fn }),
     analog: (isFilter) => b.defineAnalogControls(n.id, n.analog, isFilter),
     tick16: (guards, compute) => b.beginTick16Segment(segPoly, guards, compute),

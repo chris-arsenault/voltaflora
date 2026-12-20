@@ -1,6 +1,6 @@
 import type { ModuleNode, Mapping, Lane } from "../engine/model";
 import { signature, polyPort, isBoundary, resolve } from "../engine/voices";
-import { laneCount } from "../engine/ensemble";
+import { laneCount } from "../engine/programs";
 import { types, actual, ports, colors } from "../modules/modules";
 import { graphForId, modOffsetFor, nice, viewFor, wireColor, val, node, cname } from "./selection";
 import { studioState } from "./state";
@@ -205,7 +205,7 @@ export function openScope(id: string) {
   studioState.scopeId = id;
   const n = node(id),
     v = viewFor(graphForId(id));
-  studio(cname(id), scopePanel(n, v, resolve(v), laneCount(v, studioState.mode), btn));
+  studio(cname(id), scopePanel(n, v, resolve(v), laneCount(v), btn));
   dress(n);
 }
 

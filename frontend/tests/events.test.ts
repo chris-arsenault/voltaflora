@@ -45,6 +45,7 @@ test("v8 incremental edits, continuous drums, generator + pad, feedback, modulat
     messages: any[] = [];
   let e: any;
   const work = {
+    context: { sampleRate: 48000 },
     port: {
       postMessage(msg: any) {
         messages.push(msg);
@@ -248,6 +249,7 @@ test("single-sketch graph, fixed speaker path, voice folding, channel control, m
   const pub = new Publisher();
   let messages = 0;
   const work = {
+    context: { sampleRate: 48000 },
     port: {
       postMessage(msg: any) {
         messages++;

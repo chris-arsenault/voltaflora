@@ -233,6 +233,7 @@ test("signed and bipolar modulation ranges, live curve/depth reporting and conti
   ];
   const pub = new Publisher(),
     work = {
+      context: { sampleRate: 48000 },
       port: {
         postMessage(msg: any) {
           const d = structuredClone(msg);

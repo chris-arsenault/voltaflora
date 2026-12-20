@@ -17,6 +17,16 @@ import {
 } from "../ops";
 import { F64, I32 } from "./writer";
 
+/** Immutable i32 globals holding the kernel addresses a program is linked against. */
+export const GLOBAL = { kernel: 0, regsS1: 1, regsV4: 2, firstState: 3 } as const;
+
+export const globalNames = (states: number): string[] => [
+  "kernel",
+  "regsS1",
+  "regsV4",
+  ...Array.from({ length: states }, (_, slot) => `state${slot}`),
+];
+
 export interface Signature {
   readonly params: readonly number[];
   readonly results: readonly number[];

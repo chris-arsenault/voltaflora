@@ -2,7 +2,6 @@
 // Contains zero DOM, fetch, or top-level Node module imports so it bundles cleanly into
 // AudioWorkletGlobalScope, browser main thread, and Node/Vitest alike.
 
-import type { ProgramCode } from "../engine/dsp/emit/registers";
 import { ProgramSlot } from "./programSlot";
 import type { DspWasmExports } from "./wasmAbi";
 import {
@@ -30,7 +29,10 @@ const cleanupRegistry =
 export interface KernelProgram {
   readonly words: Uint32Array;
   readonly consts: Float64Array;
-  readonly code: ProgramCode;
+  /** Emitted module, linked to this kernel on load. */
+  readonly wasm: Uint8Array<ArrayBuffer>;
+  readonly activeLanes: number;
+  readonly stateCount: number;
 }
 
 export class DspKernelHandle {
@@ -110,7 +112,7 @@ export class DspKernelHandle {
     this.ptr = 0;
   }
 
-  loadProgram({ words, consts, code }: KernelProgram): void {
+  loadProgram({ words, consts, wasm, activeLanes, stateCount }: KernelProgram): void {
     const ex = this.exports;
     ex.kernel_prepare_upload(this.ptr, words.length, consts.length);
     if (words.length > 0) {
@@ -131,8 +133,8 @@ export class DspKernelHandle {
       throw new Error("Invalid DSP hyperkernel program tape.");
     }
     [, this.paramCount, this.modCount, this.v4Count, this.s1Count] = words;
-    this.groupCount = Math.ceil(code.activeLanes / 4);
-    this.program.install(code);
+    this.groupCount = Math.ceil(activeLanes / 4);
+    this.program.install(wasm, stateCount);
     this.clearCachedViews();
     this.cachedBuffer = ex.memory.buffer;
   }

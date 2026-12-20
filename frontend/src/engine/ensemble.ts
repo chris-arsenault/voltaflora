@@ -1,17 +1,12 @@
 import { focusInstrumentIndex, type Focus } from "../audio/protocol";
-import { laneKey, signature, updateLanes } from "../audio/updates";
+import { laneKey, updateLanes } from "../audio/updates";
 import type { StereoPair } from "../modules/summer";
-import { order, ports, types, validate } from "../modules/modules";
+import { order, ports, types } from "../modules/modules";
 import { drumNumber } from "../sequencing/drumPatterns";
 import { groove } from "../sequencing/groove";
 import { combineTies, q } from "../sequencing/music";
 import { count, seconds, upgrade } from "../sequencing/rhythm";
-import {
-  bindStacksToRuntime,
-  collectReferencedExternals,
-  getTracedRegistry,
-  resolveInstoutStereo,
-} from "./dsp/partSignals";
+import { bindStacksToRuntime, resolveInstoutStereo } from "./dsp/partSignals";
 import { type ManagedPart, PartDspController, type StepBlockTiming } from "./dsp/partStep";
 import type { FrameHostInputs } from "./dsp/partWatch";
 import { VoiceHost } from "./voiceHost";
@@ -28,8 +23,15 @@ import {
   wouldChokePadFire,
 } from "./kitSchedule";
 import { heldPrefix, publishLead, signalBank } from "./laneSignals";
-import type { Mapping, ModuleNode, Session } from "./model";
+import type { Mapping, ModuleNode, Patch, Session } from "./model";
 import { computeQuietFrames, invalidateRestCheck, resolveSleepMode } from "./padSleep";
+import {
+  compileSession,
+  kitTrack,
+  laneCount,
+  type PartProgram,
+  type SessionPrograms,
+} from "./programs";
 import { clamp } from "./values";
 import { polyPort, resolve } from "./voices";
 
@@ -140,20 +142,15 @@ export function allocate(notes: any, settings: any) {
   return slots;
 }
 
-export function laneCount(track: any, _mode?: any) {
-  return Math.max(track.settings.voices, track.chord?.length || 1) * track.settings.unison;
-}
-
 function buildTrack(
   track: any,
   g: Session,
   previous: ManagedPart | null | undefined,
   sr: number,
   clock: any,
-  partTag: string,
+  { tape }: PartProgram,
   isPad = false
 ): ManagedPart {
-  validate(track);
   const cfg = track.settings;
   const stacks: VoiceHost[] = [];
   const parts = track.notes.map((ns: any) =>
@@ -181,7 +178,7 @@ function buildTrack(
     clock: previous?.family.clock ?? 0,
   };
 
-  const capacity = laneCount(track, 0) / total;
+  const capacity = laneCount(track) / total;
   const events =
     previous?.events.pool.length === capacity ? previous.events : new Events(track, capacity, sr);
   events.schedule(track, count(g), (sr * 15) / g.bpm);
@@ -233,13 +230,7 @@ function buildTrack(
   family.size = stacks.length;
   const dsp = previous?.dsp ?? new PartDspController(sr);
   const trackWithTempo = { ...track, bpm: g.bpm, meter: g.meter, drums: g.drums };
-  const tape = dsp.runtime.compile(trackWithTempo, {
-    activeLanes: stacks.length,
-    partTag,
-    allowSpeaker: true,
-    registry: getTracedRegistry(),
-    externalInputs: collectReferencedExternals(track),
-  });
+  dsp.runtime.load(tape, trackWithTempo);
   bindStacksToRuntime({
     runtime: dsp.runtime,
     tape,
@@ -315,6 +306,7 @@ export class Ensemble {
   delta = 0;
   length = 16;
   declare g: Session;
+  programs: SessionPrograms = {};
   declare groove: ReturnType<typeof groove>;
   parts: any[];
   scratchInstrument = 0;
@@ -407,7 +399,8 @@ export class Ensemble {
     return prev;
   }
 
-  set(g: Session) {
+  /** Switches to `g`, rebuilding the parts whose program changed. */
+  set(g: Session, programs?: SessionPrograms) {
     project(g);
     this.g = g;
     this.groove = groove(g);
@@ -415,45 +408,36 @@ export class Ensemble {
     this.delta = 1 / (this.sr * seconds(g));
     this.clock ??= { bank: signalBank(), turn: 0, loop: 0, epoch: 0 };
     this.syncLayerInputs(g);
+    this.programs = programs ?? compileSession(g, this.sr, this.programs);
 
     const build = (
       track: Session,
       prev: ManagedPart | null | undefined,
-      tag: string,
+      place: string,
       isPad = false
     ) => {
-      const key = signature(track);
-      if (prev && key === prev.signature) return this.updateExistingPart(prev, track, g);
-      return Object.assign(buildTrack(track, g, prev, this.sr, this.clock, tag, isPad), {
-        signature: key,
+      const program = this.programs[place];
+      if (!program) throw Error(`No compiled program for ${place}.`);
+      if (prev?.signature === program.signature) return this.updateExistingPart(prev, track, g);
+      return Object.assign(buildTrack(track, g, prev, this.sr, this.clock, program, isPad), {
+        signature: program.signature,
         score: JSON.stringify([track.notes, g.bpm, g.meter, track.bars, g.swing]),
       });
     };
 
     this.parts = [g, ...g.layers].map((track, idx) => build(track, this.parts[idx], `inst${idx}`));
-    let padBuildIdx = 0;
-    const local = (patch: any, prev: ManagedPart | null | undefined, pads: KitRowSlot[]) => {
-      const tag = pads.length > 0 ? `pad${padBuildIdx++}` : "bus";
-      const p = build(
-        {
-          ...patch,
-          notes: [[], []],
-          clip: true,
-          drums: g.drums,
-          bpm: g.bpm,
-          bars: g.bars,
-          meter: g.meter,
-          swing: g.swing,
-        },
-        prev,
-        tag,
-        pads.length > 0
-      );
+    const local = (
+      patch: Patch,
+      prev: ManagedPart | null | undefined,
+      place: string,
+      pads: KitRowSlot[]
+    ) => {
+      const p = build(kitTrack(patch, g), prev, place, pads.length > 0);
       p.pads = pads;
       return p;
     };
 
-    this.bus = g.kit ? local(g.kit.bus, this.bus, []) : null;
+    this.bus = g.kit ? local(g.kit.bus, this.bus, "bus", []) : null;
     this.bar ??= 0;
     if (!this.mode && g.loop && (this.bar < g.loop[0] || this.bar >= g.loop[1])) {
       const sameBar = this.bar % g.bars === g.loop[0];
@@ -467,7 +451,15 @@ export class Ensemble {
         }
       }
     }
-    this.kit = buildKitRows(g, this.sr, this.length, this.clock.bank, this.kit, local);
+    this.kit = buildKitRows(
+      g,
+      this.sr,
+      this.length,
+      this.clock.bank,
+      this.kit,
+      local,
+      this.programs
+    );
     for (const p of this.parts) {
       p.pads = this.kit.filter((d) => !d.part && d.row.target === p.track.track);
     }

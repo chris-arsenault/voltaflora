@@ -91,6 +91,11 @@ export class CodeWriter {
     this.u32(index);
   }
 
+  getGlobal(index: number): void {
+    this.op(0x23);
+    this.u32(index);
+  }
+
   setLocal(index: number): void {
     this.op(0x21);
     this.u32(index);

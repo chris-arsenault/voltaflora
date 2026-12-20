@@ -6,7 +6,8 @@ import { factory } from "./fixtures/presets";
 
 test("scope inference, depth, feedback, typed selection, gate and CV reduction, two summation boundaries, independent unison and shared Mycelium", async () => {
   const { resolve } = await import("../src/engine/voices");
-  const { Ensemble, laneCount } = await import("../src/engine/ensemble");
+  const { Ensemble } = await import("../src/engine/ensemble");
+  const { laneCount } = await import("../src/engine/programs");
   const { preset } = await import("./fixtures/presets");
   const graph = preset("confluence");
   const run = (patch: any, frames = 1800, mode = 0) => {
@@ -22,7 +23,7 @@ test("scope inference, depth, feedback, typed selection, gate and CV reduction, 
   };
   const { part, l } = run(graph);
   assert(l.some((v) => Math.abs(v) > 0.01));
-  assert.equal(laneCount(graph, 0), 3);
+  assert.equal(laneCount(graph), 3);
   const voices = part.stacks,
     first = voices[0];
   for (const key of ["lfo", "voicereduce", "voicesum", "delay", "fold", "out"])
@@ -42,7 +43,7 @@ test("scope inference, depth, feedback, typed selection, gate and CV reduction, 
   const six = structuredClone(graph);
   six.settings.unison = 2;
   assert.equal(run(six).part.family.size, 6);
-  assert.equal(run(six, 512, 1).part.family.size, laneCount(six, 1));
+  assert.equal(run(six, 512, 1).part.family.size, laneCount(six));
   const test = structuredClone(graph);
   test.nodes.push(make("voiceselect"), make("gatereduce"));
   test.wires.push(["note.Pitch", "voiceselect.In"], ["note.Gate", "gatereduce.In"]);

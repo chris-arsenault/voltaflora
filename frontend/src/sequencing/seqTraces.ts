@@ -63,13 +63,7 @@ export function syncSeqTable(
 ): StateBuffer {
   const snap = Float64Array.from(values);
   const buf = ctx.stateBuffer(tag, snap.length, snap, true);
-  let synced = false;
-  ctx.onBeforeBlock(({ kernel }) => {
-    if (synced) return;
-    synced = true;
-    const view = kernel.stateSlotView(buf.slot);
-    view.set(snap.subarray(0, view.length));
-  });
+  ctx.onBeforeBlock({ kind: "table", slot: buf.slot, values: snap });
   return buf;
 }
 
@@ -177,7 +171,7 @@ export function traceDivider(
   const q = n.seq as { ratio: number[]; offset: number[] };
   const countsBuf = ctx.stateBuffer("divCnt", 8, undefined, true);
   const lightsBuf = ctx.stateBuffer("divLgt", 8, undefined, true);
-  ctx.bindState("lights", lightsBuf, { get: (s) => s });
+  ctx.bindState("lights", lightsBuf, ["cells", 0, 8]);
 
   const outs: Array<{ val: Expr; period: Expr }> = [];
   builder.beginSampleSegment(false, () => {
@@ -337,19 +331,7 @@ export function traceAllocator(ctx: ModuleTraceContext, steals: readonly string[
   const inSlot = ctx.inputPacketSlot("In", 70);
   const poolBuf = ctx.stateBuffer("allocPool", 164, undefined, true);
 
-  ctx.bindState("pool", poolBuf, {
-    get: (s) =>
-      Array.from({ length: capacity }, (_, j) => {
-        const b = 4 + j * 5;
-        return {
-          pitch: s[b] ?? 60,
-          vel: s[b + 1] ?? 0,
-          start: s[b + 2] ?? -1,
-          gate: s[b + 3] ?? 0,
-          trigger: s[b + 4] ?? 0,
-        };
-      }),
-  });
+  ctx.bindState("pool", poolBuf, ["voicePool", capacity]);
 
   if (ctx.poly) {
     const res = emitVoiceAllocatePoly(ctx, {

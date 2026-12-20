@@ -690,7 +690,7 @@
   },
   "src/engine/ensemble.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 34
+      "count": 31
     },
     "complexity": {
       "count": 7
@@ -814,18 +814,6 @@
     }
   },
   "src/modules/percussion.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
     "sonarjs/no-nested-conditional": {
       "count": 1
     }

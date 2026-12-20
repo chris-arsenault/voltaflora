@@ -1,5 +1,6 @@
 import { REDUCE_EQUAL_POWER } from "../../audio/wasmAbi";
 import { canBypass } from "../bypass";
+import type { CopyCell } from "./stateViews";
 import type { ModuleNode } from "../model";
 import { createDspTag } from "./expr";
 import type { ProgramBuilder } from "./program";
@@ -237,34 +238,6 @@ function divideAccumOutputs(
   }
 }
 
-function bindCopyStateList(
-  b: ProgramBuilder,
-  nodeId: string,
-  copySlotList: Array<{ idx: number; slot: number; poly: boolean }>
-): void {
-  const anchor = copySlotList[0];
-  if (!anchor) return;
-  b.bindStateProperty(
-    nodeId,
-    "copies",
-    { slot: anchor.slot, poly: anchor.poly, perLaneLen: 1 },
-    {
-      get: (slice, kernel) => {
-        const anchorBase = kernel.stateSlotView(anchor.slot);
-        const lane =
-          anchor.poly && anchorBase.byteLength > 0
-            ? Math.max(0, (slice.byteOffset - anchorBase.byteOffset) >> 3)
-            : 0;
-        const arr: Array<{ a: number } | undefined> = [];
-        for (const item of copySlotList) {
-          arr[item.idx] = { a: kernel.stateSlotView(item.slot)[item.poly ? lane : 0] ?? 0 };
-        }
-        return arr;
-      },
-    }
-  );
-}
-
 export function runWithLocalUnison(
   b: ProgramBuilder,
   n: ModuleNode,
@@ -281,7 +254,7 @@ export function runWithLocalUnison(
   const cents = n.local?.cents ?? 0;
   const dsp = baseCtx.dsp;
   const accum = new Map<string, PortExpr>();
-  const copySlotList: Array<{ idx: number; slot: number; poly: boolean }> = [];
+  const copySlotList: CopyCell[] = [];
 
   for (let i = 0; i < count; i++) {
     const off = (((2 * i) / (count - 1) - 1) * cents) / 100;
@@ -322,13 +295,15 @@ export function runWithLocalUnison(
       },
       stateBuffer: (tag, len, init, forceShared) =>
         b.allocStateBuffer(n.id, `${prefix}${tag}`, forceShared ? false : baseCtx.poly, len, init),
-      bindState: (prop, target, accessor) => {
-        if (i === 0) baseCtx.bindState(prop, target, accessor);
+      bindState: (prop, target, view) => {
+        if (i === 0) baseCtx.bindState(prop, target, view);
       },
     };
     trace(subCtx);
     accumulatePortSum(b, accum, copyOutputs);
   }
   divideAccumOutputs(b, accum, count, nodeOutputs);
-  bindCopyStateList(b, n.id, copySlotList);
+  const [anchor] = copySlotList;
+  if (anchor)
+    b.bindStateProperty(n.id, "copies", { ...anchor, perLaneLen: 1 }, ["copies", copySlotList]);
 }

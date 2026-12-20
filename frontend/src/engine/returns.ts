@@ -1,7 +1,9 @@
 import { make, ports } from "../modules/modules";
 import type { ModuleNode, Patch, Session } from "./model";
-import { bindStacksToRuntime, getTracedRegistry } from "./dsp/partSignals";
+import { bindStacksToRuntime } from "./dsp/partSignals";
 import { TracedGraphRuntime } from "./dsp/runtime";
+import type { CompiledProgramTape } from "./dsp/types";
+import type { PartProgram } from "./programs";
 import { VoiceHost } from "./voiceHost";
 import { resolve } from "./voices";
 
@@ -19,7 +21,7 @@ interface InsertChainRunner {
   runtime: TracedGraphRuntime;
 }
 
-function buildInsertPatch(nodes: InsertNodeSpec[]): { graph: Session; wire: string } {
+export function buildInsertPatch(nodes: InsertNodeSpec[]): { graph: Session; wire: string } {
   const graph = {
     nodes: [make("busin")],
     wires: [] as Array<[string, string]>,
@@ -39,18 +41,18 @@ function buildInsertPatch(nodes: InsertNodeSpec[]): { graph: Session; wire: stri
   return { graph, wire };
 }
 
-function chain(nodes: InsertNodeSpec[], sr: number, old?: InsertChainRunner): InsertChainRunner {
+function chain(
+  nodes: InsertNodeSpec[],
+  sr: number,
+  tape: CompiledProgramTape,
+  old?: InsertChainRunner
+): InsertChainRunner {
   const host = old?.host ?? new VoiceHost(sr);
   const runtime = old?.runtime ?? new TracedGraphRuntime(sr);
   const { graph, wire } = buildInsertPatch(nodes);
   host.g = graph;
   const outputs = ports(graph as Patch, "outputs");
-  const tape = runtime.compile(graph as Patch, {
-    activeLanes: 1,
-    partTag: "insert",
-    allowSpeaker: false,
-    registry: getTracedRegistry(),
-  });
+  runtime.load(tape, graph);
   bindStacksToRuntime({
     runtime,
     tape,
@@ -95,17 +97,18 @@ const pass = (x: number) => x;
 export function stereo(
   nodes: InsertNodeSpec[] = [],
   sr: number,
+  program?: PartProgram,
   previous?: Array<(x: number) => number> & { signature?: string }
 ) {
-  const sig = nodes.map((n, i) => `${n.t}_${n.uid ?? i}`).join(",");
+  const sig = program?.signature ?? "";
   if (previous?.signature === sig) {
     if (nodes.length > 0) syncInsertKnobs(nodes, previous as InsertChainRunner[]);
     return previous;
   }
-  const pair = nodes.length
+  const pair = program
     ? [
-        chain(nodes, sr, previous?.[0] as InsertChainRunner | undefined),
-        chain(nodes, sr, previous?.[1] as InsertChainRunner | undefined),
+        chain(nodes, sr, program.tape, previous?.[0] as InsertChainRunner | undefined),
+        chain(nodes, sr, program.tape, previous?.[1] as InsertChainRunner | undefined),
       ]
     : [pass, pass];
   return Object.assign(pair, { signature: sig });

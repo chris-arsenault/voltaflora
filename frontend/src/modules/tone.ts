@@ -88,9 +88,7 @@ export function traceStereoFilterPair(
     copySalt: 1,
     bindCutProp: null,
   });
-  ctx.bindState("leftFilter", left.cutSt, {
-    get: (slice) => ({ cut: slice[0] ?? 0 }),
-  });
+  ctx.bindState("leftFilter", left.cutSt, ["filterCut"]);
   return { l: left.out, r: right.out };
 }
 

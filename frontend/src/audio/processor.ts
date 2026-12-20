@@ -7,6 +7,7 @@ import { playheads } from "./playheads";
 import { apply } from "./updates";
 import { seconds } from "../sequencing/rhythm";
 import { Ensemble } from "../engine/ensemble";
+import type { Session } from "../engine/model";
 import wasmB64 from "virtual:dsp-kernel-wasm-b64";
 import { focusInstrumentIndex, type Focus, type RackCommand, type Preview } from "./protocol";
 import { registerWasmBase64Fallback, registerWasmModule } from "./wasmInstance";
@@ -96,13 +97,14 @@ class Rack extends AudioWorkletProcessor {
     }
     this.updateFocus(data);
     if (data.display) this.display = data.display;
+    const programs = data.programs && { ...this.engine.programs, ...data.programs };
     if (data.changes) {
-      apply(this.engine, data.changes);
-      if (this.scratch) apply(this.scratch, data.changes);
+      apply(this.engine, data.changes, programs);
+      if (this.scratch) apply(this.scratch, data.changes, programs);
     }
     if (data.g) {
-      this.engine.set(data.g);
-      this.scratch?.set(data.g);
+      this.engine.set(data.g, programs);
+      this.scratch?.set(data.g, programs);
     }
     if (data.knob) {
       this.engine.setKnob(...data.knob);
@@ -130,7 +132,7 @@ class Rack extends AudioWorkletProcessor {
         this.scratch = new Ensemble(sampleRate);
         this.scratch.mode = 1;
         this.scratch.scratchInstrument = this.scratchInstrument;
-        this.scratch.set(this.engine.g);
+        this.scratch.set(this.engine.g, this.engine.programs);
       }
       const e = this.mode ? this.scratch! : this.engine;
       e.running = !!data.run;
@@ -141,7 +143,7 @@ class Rack extends AudioWorkletProcessor {
         e.bar = this.mode ? 0 : (e.g.loop?.[0] ?? 0);
         e.parts = [];
         e.kit = [];
-        e.set(e.g);
+        e.set(e.g, this.engine.programs);
       }
       if (!this.mode) this.scratch = null;
     }
@@ -178,7 +180,7 @@ class Rack extends AudioWorkletProcessor {
             offset: 0,
             repeats: 1,
           }));
-    e.set({
+    const audition: Session = {
       ...g,
       layers,
       kit: undefined,
@@ -193,7 +195,8 @@ class Rack extends AudioWorkletProcessor {
       bars,
       offset: 0,
       repeats: 1,
-    });
+    };
+    e.set(audition, this.engine.programs);
     e.clock.epoch++;
     e.clock.turn = 0;
     e.pos[0] = 0;

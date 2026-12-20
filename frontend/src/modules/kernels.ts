@@ -9,8 +9,6 @@ import {
 } from "./dspHelpers";
 import { traceMonoDelay, traceMonoFilter } from "./tone";
 
-const ENV_STAGES = ["Idle", "Attack", "Decay", "Sustain", "Release"] as const;
-
 const QUANT_SCALE_TABLE = (() => {
   const flat = new Float64Array(48);
   for (let s = 0; s < 4; s++) {
@@ -34,13 +32,7 @@ function traceEnv(ctx: ModuleTraceContext): void {
   const attacksSt = ctx.state("attacks", 0);
   const beganSt = ctx.state("began", 0);
   const stageSt = ctx.state("stageCode", 0, null);
-  ctx.bindState("stage", stageSt, {
-    get: (slice) => ENV_STAGES[Math.max(0, Math.min(4, slice[0] | 0))] ?? "Idle",
-    set: (slice, val) => {
-      const idx = ENV_STAGES.indexOf(val as (typeof ENV_STAGES)[number]);
-      slice[0] = idx >= 0 ? idx : 0;
-    },
-  });
+  ctx.bindState("stage", stageSt, ["envelopeStage"]);
 
   const v = portScalar(r.Gate);
   const high = dsp`${v} > 0 ? 1 : 0`;
@@ -223,15 +215,8 @@ export const kernelTraces: Readonly<Record<string, TracedModuleFn>> = {
     const x = portScalar(r.In);
     const ring = { buf: ctx.stateBuffer("trace", 513), cap: 512 };
     emitDelayWrite(ctx, ring, dsp`${x} * ${p.Zoom}`);
-    ctx.bindState("a", ring.buf, {
-      get: (slice) => slice[0] ?? 0,
-      set: (slice, v) => {
-        slice[0] = Number(v) & 511;
-      },
-    });
-    ctx.bindState("trace", ring.buf, {
-      get: (slice) => Float32Array.from(slice.subarray(1, 513)),
-    });
+    ctx.bindState("a", ring.buf, ["scopeHead"]);
+    ctx.bindState("trace", ring.buf, ["snapshot", 1, 513]);
     ctx.setOutput("Thru", x);
   },
   map(ctx) {

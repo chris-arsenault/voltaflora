@@ -38,6 +38,17 @@ function targetPatch(root: Session | undefined, focus: Focus) {
 export class Publisher {
   private work?: RackConnection;
   private last?: Session;
+  private programs: SessionPrograms = {};
+
+  /** Compiles whatever `audio` changed and returns only the new programs. */
+  private compile(work: RackConnection, audio: Session): SessionPrograms {
+    const prior = this.work === work ? this.programs : {};
+    this.programs = compileSession(audio, work.context.sampleRate, prior);
+    return Object.fromEntries(
+      Object.entries(this.programs).filter(([place, program]) => prior[place] !== program)
+    );
+  }
+
   send(work: RackConnection, g: Session) {
     const audio: Session = JSON.parse(
       JSON.stringify({ ...instrument(g), layers: g.layers.map(instrument) })
@@ -46,6 +57,8 @@ export class Publisher {
       layer.bars = audio.bars;
       layer.notes = [layer.notes?.[0] ?? [], audio.notes?.[1] ?? []];
     }
+    project(audio);
+    const programs = this.compile(work, audio);
     const prior = this.last;
     this.last = audio;
     if (
@@ -58,7 +71,7 @@ export class Publisher {
       )
     ) {
       this.work = work;
-      work.port.postMessage({ g: audio });
+      work.port.postMessage({ g: audio, programs });
       return;
     }
     const changes: import("./protocol").Change[] = [];
@@ -91,7 +104,7 @@ export class Publisher {
         } else changes.push([i, "field", k, t[k]]);
       }
     });
-    if (changes.length) work.port.postMessage({ changes });
+    if (changes.length) work.port.postMessage({ changes, programs });
   }
   knob(
     work: RackConnection | undefined,
@@ -127,12 +140,14 @@ export function signature(t: any) {
     t.lanes.map((ls: any) => ls.filter((l: any) => l.on).map((l: Lane) => l.dest)),
   ]);
 }
-import { setPartKnob } from "../engine/ensemble";
+import { project, setPartKnob } from "../engine/ensemble";
+import { compileSession, type SessionPrograms } from "../engine/programs";
 import { invalidateRestCheck } from "../engine/padSleep";
 
 export function apply(
   engine: import("../engine/ensemble").Ensemble,
-  changes: import("./protocol").Change[]
+  changes: import("./protocol").Change[],
+  programs?: SessionPrograms
 ) {
   const g = engine.g;
   let refresh = false;
@@ -188,7 +203,7 @@ export function apply(
       refresh = true;
     }
   }
-  if (refresh) engine.set(g);
+  if (refresh) engine.set(g, programs);
 }
 export const laneKey = (t: any) =>
   JSON.stringify(t.lanes.map((ls: any) => ls.filter((l: any) => l.on).map((l: Lane) => l.dest)));

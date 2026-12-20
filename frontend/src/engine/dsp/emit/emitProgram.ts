@@ -12,7 +12,14 @@ import {
   V4_TERNARY_BASE,
   V4_UNARY_BASE,
 } from "../ops";
-import { ENTRY_SIGNATURE, KERNEL_IMPORTS, SEGMENT_SIGNATURE, type Signature } from "./imports";
+import {
+  ENTRY_SIGNATURE,
+  GLOBAL,
+  globalNames,
+  KERNEL_IMPORTS,
+  SEGMENT_SIGNATURE,
+  type Signature,
+} from "./imports";
 import type { ProgramCode, SegmentCode } from "./registers";
 import {
   emitScalarBinary,
@@ -20,10 +27,10 @@ import {
   emitScalarTernary,
   emitScalarUnary,
 } from "./scalarOps";
-import { type KernelAddresses, PARAM, type ProgramContext, SegmentEmitter } from "./segment";
+import { PARAM, type ProgramContext, SegmentEmitter } from "./segment";
 import { STATE_OPS } from "./stateOps";
 import { emitVoiceBinary, emitVoiceSelect, emitVoiceTernary, emitVoiceUnary } from "./voiceOps";
-import { CodeWriter } from "./writer";
+import { CodeWriter, I32 } from "./writer";
 
 type Family = (e: SegmentEmitter, kind: number, op: readonly number[]) => void;
 
@@ -51,7 +58,7 @@ function emitOp(e: SegmentEmitter, op: readonly number[]): void {
 }
 
 function emitSolver(e: SegmentEmitter, solverIndex: number): void {
-  e.w.i32Const(e.ctx.at.kernel);
+  e.w.getGlobal(GLOBAL.kernel);
   e.w.i32Const(e.index);
   e.w.i32Const(solverIndex);
   e.w.getLocal(PARAM.group);
@@ -90,26 +97,32 @@ function writeSignature(out: CodeWriter, sig: Signature): void {
 const FUNCREF = 0x70;
 const IMPORT_INDEX = new Map(KERNEL_IMPORTS.map(([name], i) => [name, i]));
 
-export function emitProgram(code: ProgramCode, at: KernelAddresses): Uint8Array<ArrayBuffer> {
-  const ctx: ProgramContext = { code, at, imports: IMPORT_INDEX };
+/** The bytes hold no addresses, so a program can be compiled on one thread and run on another. */
+export function emitProgram(code: ProgramCode): Uint8Array<ArrayBuffer> {
+  const ctx: ProgramContext = { code, imports: IMPORT_INDEX };
+  const globals = globalNames(code.states.length);
   const count = code.segments.length;
   const signatures = [SEGMENT_SIGNATURE, ENTRY_SIGNATURE, ...KERNEL_IMPORTS.map(([, s]) => s)];
   const firstSegment = KERNEL_IMPORTS.length;
   const out = new CodeWriter();
   out.op(0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
   out.section(1, signatures.length, (s) => signatures.forEach((sig) => writeSignature(s, sig)));
-  out.section(2, KERNEL_IMPORTS.length + 1, (s) => {
-    const entry = (name: string) => {
-      s.name("kernel");
+  out.section(2, 1 + KERNEL_IMPORTS.length + globals.length, (s) => {
+    const entry = (from: string, name: string) => {
+      s.name(from);
       s.name(name);
     };
-    entry("memory");
+    entry("kernel", "memory");
     s.op(2, 0, 1);
     KERNEL_IMPORTS.forEach(([name], i) => {
-      entry(name);
+      entry("kernel", name);
       s.op(0);
       s.u32(i + 2);
     });
+    for (const name of globals) {
+      entry("address", name);
+      s.op(3, I32, 0);
+    }
   });
   out.section(3, count + 1, (s) => {
     for (let i = 0; i < count; i++) s.u32(0);

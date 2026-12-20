@@ -12,14 +12,7 @@ import {
 import { fnv1a64 } from "./paramEncoding";
 import type { ProgramBuilder } from "./program";
 import type { StateEntry } from "./programSerialize";
-import type { StateBuffer, StatePropertyAccessor, StateVar } from "./types";
-
-export const SCALAR_ACCESSOR: StatePropertyAccessor = {
-  get: (slice) => slice[0] ?? 0,
-  set: (slice, v) => {
-    if (slice.length > 0) slice[0] = Number(v);
-  },
-};
+import type { StateBuffer, StateVar } from "./types";
 
 function normalizeInit(initial: number | ArrayLike<number>): ArrayLike<number> | undefined {
   if (typeof initial !== "number") return initial;

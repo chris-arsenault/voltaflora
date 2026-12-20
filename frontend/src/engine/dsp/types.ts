@@ -1,4 +1,5 @@
-import type { ProgramCode } from "./emit/registers";
+import type { BlockTask } from "./blockTasks";
+import type { StateView } from "./stateViews";
 import type { DspKernelHandle } from "../../audio/wasmInstance";
 import type { ModuleNode, Parameter } from "../model";
 import type { ProgramBuilder } from "./program";
@@ -70,18 +71,13 @@ export interface StateBuffer {
   writeAtShared(idx: DspArg, value: DspArg, baseOffset?: number, maxLen?: number): void;
 }
 
-export interface StatePropertyAccessor {
-  get(laneSlice: Float64Array, kernel: DspKernelHandle): unknown;
-  set?(laneSlice: Float64Array, value: unknown): void;
-}
-
 export interface StatePropertyBinding {
   readonly nodeId: string;
   readonly prop: string;
   readonly slot: number;
   readonly poly: boolean;
   readonly perLaneLen: number;
-  readonly accessor: StatePropertyAccessor;
+  readonly view: StateView;
 }
 
 export interface NetworkStateBinding {
@@ -128,9 +124,11 @@ export interface SignalRegMeta {
   selectedSlot?: number;
 }
 
+/** A compiled part: plain data that can be posted to the thread that renders it. */
 export interface CompiledProgramTape {
-  /** Traced ops the emitter turns into this program's WebAssembly. */
-  readonly code: ProgramCode;
+  /** Emitted module for the program's maths. */
+  readonly wasm: Uint8Array<ArrayBuffer>;
+  readonly stateCount: number;
   readonly words: Uint32Array;
   readonly consts: Float64Array;
   readonly activeLanes: number;
@@ -146,7 +144,7 @@ export interface CompiledProgramTape {
   readonly stateBindings: StatePropertyBinding[];
   readonly networkBindings: NetworkStateBinding[];
   readonly meterSlots: Map<string, { slot: number; offset: number }>;
-  readonly blockHooks: BlockHook[];
+  readonly blockTasks: BlockTask[];
   readonly transportSlot: number;
   readonly outLReg: number;
   readonly outRReg: number;
@@ -201,11 +199,11 @@ export interface ModuleTraceContext {
   bindState(
     prop: string,
     target: { slot: number; poly: boolean; perLaneLen: number },
-    accessor?: StatePropertyAccessor
+    view: StateView
   ): void;
   bindNetwork(buf: StateBuffer): void;
   registerMeter(key: string, expr: DspArg): void;
-  onBeforeBlock(hook: BlockHook): void;
+  onBeforeBlock(task: BlockTask): void;
   commit(fn: () => void): void;
   analog(isFilter: boolean): LiveAnalogExprs;
   tick16(guards: Expr[], compute: () => void): void;

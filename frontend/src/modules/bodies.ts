@@ -128,8 +128,8 @@ function traceStringBody(ctx: ModuleTraceContext): void {
   const len = Math.ceil(sr / 12) + 8;
   const lineRing = { buf: ctx.stateBuffer("lineBuf", len + 1), cap: len };
   const pluckRing = { buf: ctx.stateBuffer("pickBuf", len + 1), cap: len };
-  ctx.bindState("line", lineRing.buf, { get: (s) => s.subarray(1, 1 + len) });
-  ctx.bindState("pos", lineRing.buf, { get: (s) => s[0] ?? 0 });
+  ctx.bindState("line", lineRing.buf, ["cells", 1, 1 + len]);
+  ctx.bindState("pos", lineRing.buf, ["cell", 0]);
 
   const initSt = ctx.state("strInit", 0, null);
   const periodSt = ctx.state("period", 100);
@@ -248,8 +248,8 @@ function traceModalBody(ctx: ModuleTraceContext, drum: boolean): void {
   const { dsp, p, r, sr } = ctx;
   const N = 12;
   const modalSt = ctx.stateBuffer("modes", N * 6);
-  ctx.bindState("mX", modalSt, { get: (s) => s.subarray(0, N) });
-  ctx.bindState("mY", modalSt, { get: (s) => s.subarray(N, N * 2) });
+  ctx.bindState("mX", modalSt, ["cells", 0, N]);
+  ctx.bindState("mY", modalSt, ["cells", N, N * 2]);
 
   const fundSt = ctx.state("fund", 110, null);
   const bridgeSt = ctx.state("bridgePrev", 0, null);

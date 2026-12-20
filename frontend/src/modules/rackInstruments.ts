@@ -110,7 +110,7 @@ function traceSlope(ctx: ModuleTraceContext): void {
 function traceTuring(ctx: ModuleTraceContext): void {
   const { dsp, p, r, connected } = ctx;
   const st = ctx.stateBuffer("tur", 8);
-  ctx.bindState("bits", st, { get: (s) => s[3] ?? 0 });
+  ctx.bindState("bits", st, ["cell", 3]);
   const [rawCv, gateOut, stepOut, wordOut] = emitShiftLfsr(ctx, st, {
     mode: 0,
     extClk: Boolean(connected.Clock),
@@ -130,12 +130,10 @@ function traceTuring(ctx: ModuleTraceContext): void {
 function traceBernoulli(ctx: ModuleTraceContext): void {
   const { dsp, p, r } = ctx;
   const st = ctx.stateBuffer("bern", 8);
-  ctx.bindState("choice", st, { get: (s) => Boolean((s[3] ?? 0) > 0.5) });
-  ctx.bindState("chance", st, { get: (s) => s[4] ?? 0.5 });
-  ctx.bindState("z", st, { get: (s) => Boolean((s[5] ?? 0) > 0.5) });
-  ctx.bindState("probability", st, {
-    get: (s) => ((s[0] ?? 0) === 0 || (s[7] ?? -1) < 0 ? null : s[7]),
-  });
+  ctx.bindState("choice", st, ["flag", 3]);
+  ctx.bindState("chance", st, ["cell", 4, 0.5]);
+  ctx.bindState("z", st, ["flag", 5]);
+  ctx.bindState("probability", st, ["bernoulliOdds"]);
 
   const [outA, outB] = emitShiftLfsr(ctx, st, {
     mode: 1,
@@ -154,8 +152,8 @@ function traceBernoulli(ctx: ModuleTraceContext): void {
 function traceResonator(ctx: ModuleTraceContext): void {
   const { dsp, p, r, sr } = ctx;
   const modalSt = ctx.stateBuffer("resModes", 24);
-  ctx.bindState("re", modalSt, { get: (s) => s.subarray(0, 4) });
-  ctx.bindState("im", modalSt, { get: (s) => s.subarray(4, 8) });
+  ctx.bindState("re", modalSt, ["cells", 0, 4]);
+  ctx.bindState("im", modalSt, ["cells", 4, 8]);
 
   const zSt = ctx.state("z", 0);
   const burstSt = ctx.state("burst", 0, null);

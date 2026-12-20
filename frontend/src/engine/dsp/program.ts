@@ -1,4 +1,6 @@
 import type { Parameter } from "../model";
+import type { BlockTask } from "./blockTasks";
+import type { StateView } from "./stateViews";
 import {
   REDUCE_SUM,
   SEG_POLY_SAMPLE,
@@ -39,10 +41,9 @@ import {
   serializeProgramTape,
   type StateEntry,
 } from "./programSerialize";
-import { createStateBuffer, createStateVar, SCALAR_ACCESSOR } from "./programState";
+import { createStateBuffer, createStateVar } from "./programState";
 import type {
   AnalogSlotGroup,
-  BlockHook,
   CompiledProgramTape,
   DspArg,
   Expr,
@@ -53,7 +54,6 @@ import type {
   SignalExpr,
   SignalRegMeta,
   StateBuffer,
-  StatePropertyAccessor,
   StatePropertyBinding,
   StateVar,
 } from "./types";
@@ -95,7 +95,7 @@ export class ProgramBuilder {
   readonly stateBindings: StatePropertyBinding[] = [];
   readonly networkBindings: NetworkStateBinding[] = [];
   readonly meterSlots = new Map<string, { slot: number; offset: number }>();
-  readonly blockHooks: BlockHook[] = [];
+  readonly blockTasks: BlockTask[] = [];
 
   constructor(sr: number, activeLanes = 4, partTag = "main") {
     this.sr = sr;
@@ -351,10 +351,10 @@ export class ProgramBuilder {
   bindStateProperty(
     nodeId: string,
     prop: string,
-    target: { slot: number; poly: boolean; perLaneLen: number },
-    accessor: StatePropertyAccessor = SCALAR_ACCESSOR
+    { slot, poly, perLaneLen }: { slot: number; poly: boolean; perLaneLen: number },
+    view: StateView = ["scalar"]
   ): void {
-    this.stateBindings.push({ nodeId, prop, ...target, accessor });
+    this.stateBindings.push({ nodeId, prop, slot, poly, perLaneLen, view });
   }
 
   getTransportSlot(): number {

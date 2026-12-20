@@ -3,7 +3,7 @@ import { ensureKit } from "../library/kit";
 import { leaveDesk } from "../views/desk";
 import { resolve } from "../engine/voices";
 import { clampActiveInstrument, view } from "./selection";
-import { laneCount } from "../engine/ensemble";
+import { laneCount } from "../engine/programs";
 import { $ } from "./dom";
 import { transport } from "./transport";
 import { rack } from "./rack";
@@ -23,7 +23,7 @@ export function draw() {
   leaveDesk();
   if (studioState.tab !== "Rack") {
     studioState.poly = resolve(view());
-    studioState.copies = laneCount(view(), studioState.mode);
+    studioState.copies = laneCount(view());
   }
   const old = $("#board"),
     scroll = old?.scrollLeft || 0;

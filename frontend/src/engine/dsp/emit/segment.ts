@@ -2,19 +2,12 @@
 // when another segment, a solver or the host can observe them.
 
 import { SEG_POLY_TICK16, SOLVER_OPCODE_BASE } from "../../../audio/wasmAbi";
+import { GLOBAL } from "./imports";
 import { type ProgramCode, registersOf, type SegmentCode } from "./registers";
 import { CodeWriter, F64, I32, V128 } from "./writer";
 
-export interface KernelAddresses {
-  readonly kernel: number;
-  readonly regsS1: number;
-  readonly regsV4: number;
-  readonly states: readonly number[];
-}
-
 export interface ProgramContext {
   readonly code: ProgramCode;
-  readonly at: KernelAddresses;
   /** Function index of each imported kernel helper. */
   readonly imports: ReadonlyMap<string, number>;
 }
@@ -119,10 +112,6 @@ export class SegmentEmitter {
     return REGS_F64 + this.s1Local.get(reg)!;
   }
 
-  private scalarAddress(reg: number): number {
-    return this.ctx.at.regsS1 + reg * 8;
-  }
-
   getS1(reg: number): void {
     const constant = this.ctx.code.constS1.get(reg);
     if (constant !== undefined) {
@@ -136,8 +125,8 @@ export class SegmentEmitter {
     }
     if (!this.ctx.code.memory.s1.has(reg))
       throw new Error(`Register s1[${reg}] read before write.`);
-    this.w.i32Const(this.scalarAddress(reg));
-    this.w.f64Load();
+    this.w.getGlobal(GLOBAL.regsS1);
+    this.w.f64Load(reg * 8);
     this.w.teeLocal(local);
     this.loadedS1.add(reg);
   }
@@ -148,9 +137,9 @@ export class SegmentEmitter {
     this.w.setLocal(local);
     this.loadedS1.add(reg);
     if (!this.ctx.code.memory.s1.has(reg)) return;
-    this.w.i32Const(this.scalarAddress(reg));
+    this.w.getGlobal(GLOBAL.regsS1);
     this.w.getLocal(local);
-    this.w.f64Store();
+    this.w.f64Store(reg * 8);
   }
 
   // Voice registers -------------------------------------------------------------------------
@@ -159,10 +148,9 @@ export class SegmentEmitter {
     return this.regsV128 + this.v4Local.get(reg)! * this.halves + half;
   }
 
-  /** Absolute address of one lane of a voice register. */
-  laneAddress(reg: number, lane: number): number {
-    const group = lane >> 2;
-    return this.ctx.at.regsV4 + (group * this.ctx.code.numV4 + reg) * V4_BYTES + (lane & 3) * 8;
+  /** Byte offset of one lane of a voice register, for any voice group. */
+  laneOffset(reg: number, lane: number): number {
+    return ((lane >> 2) * this.ctx.code.numV4 + reg) * V4_BYTES + (lane & 3) * 8;
   }
 
   getV4(reg: number, half: number): void {

@@ -1,7 +1,7 @@
 import { studioState } from "./state";
 import { resolve } from "../engine/voices";
 import { view, active, consoleRack, node } from "./selection";
-import { laneCount } from "../engine/ensemble";
+import { laneCount } from "../engine/programs";
 import { sends, mixer } from "../library/sketch";
 import type { ModuleNode, Session } from "../engine/model";
 import { fixed, mainPanel, sendPanel, fold, mixView } from "./mixerPanel";
@@ -21,7 +21,7 @@ import { requestDisplay } from "./samplePanel";
 export function rack() {
   studioState.openRibbon = null;
   studioState.poly = resolve(view());
-  studioState.copies = laneCount(view(), studioState.mode);
+  studioState.copies = laneCount(view());
   const cur = active();
   const con = consoleRack();
   const keys = sends(con);

@@ -1,7 +1,6 @@
 // Installs emitted part programs into the shared kernel's function table.
 
-import { emitProgram } from "../engine/dsp/emit/emitProgram";
-import type { ProgramCode } from "../engine/dsp/emit/registers";
+import { globalNames } from "../engine/dsp/emit/imports";
 import type { DspWasmExports } from "./wasmAbi";
 
 const freeSlots = new WeakMap<DspWasmExports, number[]>();
@@ -15,17 +14,22 @@ export class ProgramSlot {
     private readonly kernel: number
   ) {}
 
-  /** Compiles `code` against the kernel's current register and state addresses. */
-  install(code: ProgramCode): void {
+  /** Links emitted `wasm` against the kernel's current register and state addresses. */
+  install(wasm: Uint8Array<ArrayBuffer>, stateCount: number): void {
     const ex = this.exports;
-    const bytes = emitProgram(code, {
-      kernel: this.kernel,
-      regsS1: ex.kernel_regs_s1_ptr(this.kernel) >>> 0,
-      regsV4: ex.kernel_regs_v4_ptr(this.kernel) >>> 0,
-      states: code.states.map((_, slot) => ex.kernel_state_slot_ptr(this.kernel, slot) >>> 0),
+    const addresses = [
+      this.kernel,
+      ex.kernel_regs_s1_ptr(this.kernel),
+      ex.kernel_regs_v4_ptr(this.kernel),
+    ];
+    for (let slot = 0; slot < stateCount; slot++) {
+      addresses.push(ex.kernel_state_slot_ptr(this.kernel, slot));
+    }
+    const address = Object.fromEntries(globalNames(stateCount).map((n, i) => [n, addresses[i]]));
+    const instance = new WebAssembly.Instance(new WebAssembly.Module(wasm), {
+      kernel: ex as unknown as WebAssembly.ModuleImports,
+      address,
     });
-    const imports = { kernel: ex as unknown as WebAssembly.ModuleImports };
-    const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), imports);
     const table = ex.__indirect_function_table;
     if (this.index < 0) this.index = freeSlots.get(ex)?.pop() ?? table.grow(1);
     table.set(this.index, instance.exports.run);

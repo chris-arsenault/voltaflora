@@ -4,6 +4,7 @@ import { drumSample } from "../sequencing/rhythm";
 import type { ManagedPart } from "./dsp/partStep";
 import { attachLane, publishHit, type signalBank } from "./laneSignals";
 import type { DrumRow, Patch, Session, Signal } from "./model";
+import type { SessionPrograms } from "./programs";
 import { stereo } from "./returns";
 
 export {
@@ -114,8 +115,10 @@ export function buildKitRows(
   buildLocalPart: (
     patch: Patch,
     prev: ManagedPart | null | undefined,
+    place: string,
     pads: KitRowSlot[]
-  ) => ManagedPart
+  ) => ManagedPart,
+  programs: SessionPrograms
 ): KitRowSlot[] {
   const prevLen = prevKit?.length ?? 0;
   for (let i = g.drums.length; i < prevLen; i++) {
@@ -140,10 +143,10 @@ export function buildKitRows(
     d.row = row;
     d.silent = Boolean(row.muted || (solo && !row.solo));
     d.span = rowSpan(row, length);
-    d.fx = stereo(row.insert, sr, d.fx);
+    d.fx = stereo(row.insert, sr, programs[`insert${i}`], d.fx);
     const pad = g.kit?.pads[i];
     d.signals = attachLane(bank, i);
-    d.part = pad ? buildLocalPart(pad.patch, d.part, [d]) : null;
+    d.part = pad ? buildLocalPart(pad.patch, d.part, `pad${i}`, [d]) : null;
     if (pad) {
       d.event.duration = Math.max(1, Math.round((pad.gate * sr) / 1000));
       d.choke = pad.choke;
