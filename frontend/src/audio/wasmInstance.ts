@@ -2,16 +2,16 @@
 // Contains zero DOM, fetch, or top-level Node module imports so it bundles cleanly into
 // AudioWorkletGlobalScope, browser main thread, and Node/Vitest alike.
 
+import type { ProgramCode } from "../engine/dsp/emit/registers";
+import { ProgramSlot } from "./programSlot";
 import type { DspWasmExports } from "./wasmAbi";
 import {
   canInstantiateWasmSync,
   EMPTY_F64,
   getSharedExports,
   hasWasmModule,
-  type ProgramCounts,
   registerWasmBase64Fallback,
   registerWasmModule,
-  resolveProgramCounts,
   sliceStreamView,
 } from "./wasmModuleStore";
 
@@ -19,13 +19,23 @@ export { canInstantiateWasmSync, hasWasmModule, registerWasmBase64Fallback, regi
 
 const cleanupRegistry =
   typeof FinalizationRegistry !== "undefined"
-    ? new FinalizationRegistry<{ exports: DspWasmExports; ptr: number }>(({ exports, ptr }) => {
-        exports.kernel_destroy(ptr);
-      })
+    ? new FinalizationRegistry<{ exports: DspWasmExports; ptr: number; program: ProgramSlot }>(
+        ({ exports, ptr, program }) => {
+          program.release();
+          exports.kernel_destroy(ptr);
+        }
+      )
     : null;
+
+export interface KernelProgram {
+  readonly words: Uint32Array;
+  readonly consts: Float64Array;
+  readonly code: ProgramCode;
+}
 
 export class DspKernelHandle {
   private readonly exports: DspWasmExports;
+  private readonly program: ProgramSlot;
   private ptr: number;
   private paramCount = 0;
   private modCount = 0;
@@ -57,7 +67,9 @@ export class DspKernelHandle {
     this.exports = getSharedExports();
     this.ptr = this.exports.kernel_create(sampleRate) >>> 0;
     if (!this.ptr) throw new Error("Failed to allocate DSP WASM kernel instance.");
-    cleanupRegistry?.register(this, { exports: this.exports, ptr: this.ptr }, this);
+    this.program = new ProgramSlot(this.exports, this.ptr);
+    const held = { exports: this.exports, ptr: this.ptr, program: this.program };
+    cleanupRegistry?.register(this, held, this);
   }
 
   private ensureFreshBuffer(): ArrayBufferLike {
@@ -93,11 +105,12 @@ export class DspKernelHandle {
     if (!this.ptr) return;
     cleanupRegistry?.unregister(this);
     this.clearCachedViews();
+    this.program.release();
     this.exports.kernel_destroy(this.ptr);
     this.ptr = 0;
   }
 
-  loadProgram(words: Uint32Array, consts: Float64Array, counts?: ProgramCounts): void {
+  loadProgram({ words, consts, code }: KernelProgram): void {
     const ex = this.exports;
     ex.kernel_prepare_upload(this.ptr, words.length, consts.length);
     if (words.length > 0) {
@@ -117,13 +130,9 @@ export class DspKernelHandle {
     if (!ex.kernel_load_program(this.ptr)) {
       throw new Error("Invalid DSP hyperkernel program tape.");
     }
-    const resolved = resolveProgramCounts(words, counts);
-    this.paramCount = resolved.params;
-    this.modCount = resolved.mods;
-    this.v4Count = resolved.v4;
-    this.s1Count = resolved.s1;
-    const lanes = Math.max(1, Math.min(32, resolved.lanes ?? words[5] ?? 4));
-    this.groupCount = Math.ceil(lanes / 4);
+    [, this.paramCount, this.modCount, this.v4Count, this.s1Count] = words;
+    this.groupCount = Math.ceil(code.activeLanes / 4);
+    this.program.install(code);
     this.clearCachedViews();
     this.cachedBuffer = ex.memory.buffer;
   }

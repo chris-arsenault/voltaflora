@@ -1,3 +1,4 @@
+import type { ProgramCode } from "./emit/registers";
 import type { DspKernelHandle } from "../../audio/wasmInstance";
 import type { ModuleNode, Parameter } from "../model";
 import type { ProgramBuilder } from "./program";
@@ -128,6 +129,8 @@ export interface SignalRegMeta {
 }
 
 export interface CompiledProgramTape {
+  /** Traced ops the emitter turns into this program's WebAssembly. */
+  readonly code: ProgramCode;
   readonly words: Uint32Array;
   readonly consts: Float64Array;
   readonly activeLanes: number;

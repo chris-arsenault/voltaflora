@@ -3,9 +3,9 @@
 
 use alloc::collections::BTreeMap;
 
+use crate::kernel::SampleSlab;
 use crate::math;
 use crate::simd::F64x4;
-use crate::vm::SampleSlab;
 
 pub const SAMPLER_STATE_STRIDE: usize = 20;
 

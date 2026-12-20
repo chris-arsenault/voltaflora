@@ -2,7 +2,7 @@
 // Parses mathematical notation once at graph-trace time into flat SIMD hyperkernel opcodes,
 // folding literal constants and fusing `a * b + c` into single FMA instructions.
 
-import { BINARY_MUL, CMP_NE, TERNARY_FMA, UNARY_NEG } from "../../audio/wasmAbi";
+import { BINARY_MUL, CMP_NE, TERNARY_FMA, UNARY_NEG } from "./ops";
 import {
   BIN_PRECEDENCE,
   BINARY_CALL_ALIASES,

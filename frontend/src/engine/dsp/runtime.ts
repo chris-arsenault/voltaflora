@@ -126,7 +126,7 @@ export class TracedGraphRuntime {
     const k = new DspKernelHandle(this.sr);
     this.kernelHandle = k;
     if (this.currentTape) {
-      k.loadProgram(this.currentTape.words, this.currentTape.consts);
+      k.loadProgram(this.currentTape);
       this.initDefaultUnisonVoices(this.lastSettings, this.currentTape.activeLanes);
       for (const op of this.pendingOps) op(k);
       this.pendingOps.length = 0;
@@ -152,7 +152,7 @@ export class TracedGraphRuntime {
     this.retraceCount++;
     const k = this.peekKernel();
     if (k) {
-      k.loadProgram(tape.words, tape.consts);
+      k.loadProgram(tape);
       this.initDefaultUnisonVoices(this.lastSettings, tape.activeLanes);
       syncSlabsToKernel(k);
     }

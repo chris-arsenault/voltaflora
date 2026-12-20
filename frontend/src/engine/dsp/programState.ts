@@ -8,7 +8,7 @@ import {
   OP_STATE_READ_V4,
   OP_STATE_WRITE_S1,
   OP_STATE_WRITE_V4,
-} from "../../audio/wasmAbi";
+} from "./ops";
 import { fnv1a64 } from "./paramEncoding";
 import type { ProgramBuilder } from "./program";
 import type { StateEntry } from "./programSerialize";

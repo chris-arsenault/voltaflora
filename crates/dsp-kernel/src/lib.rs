@@ -1,13 +1,13 @@
 extern crate alloc;
 
+pub mod kernel;
 pub mod math;
 pub mod opcodes;
 pub mod simd;
 pub mod solvers;
-pub mod vm;
 
 use alloc::boxed::Box;
-use vm::KernelInstance;
+use kernel::{KernelInstance, ProgramFn};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kernel_create(sample_rate: f64) -> *mut KernelInstance {
@@ -322,16 +322,101 @@ pub unsafe extern "C" fn kernel_free_slab(ptr: *mut KernelInstance, slab_id: u32
 /// `ptr` must be a valid `KernelInstance` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kernel_render(ptr: *mut KernelInstance, frames: usize) {
-    if let Some(inst) = unsafe { ptr.as_mut() } {
-        inst.render(frames);
+    if !ptr.is_null() {
+        unsafe { kernel::render(ptr, frames) };
     }
+}
+
+/// Installs the emitted entry point for the loaded program.
+///
+/// # Safety
+/// `ptr` must be a valid `KernelInstance` pointer and `program` emitted for its loaded program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kernel_set_program(ptr: *mut KernelInstance, program: ProgramFn) {
+    if let Some(inst) = unsafe { ptr.as_mut() } {
+        inst.set_program(program);
+    }
+}
+
+/// Runs one solver of a segment. Called by emitted code.
+///
+/// # Safety
+/// `ptr` must be a valid `KernelInstance` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kernel_solve(
+    ptr: *mut KernelInstance,
+    seg: usize,
+    solver: usize,
+    group: usize,
+    active_mask: u32,
+) {
+    unsafe { &mut *ptr }.solve(seg, solver, group, active_mask as u8);
+}
+
+/// Combines one poly register across every voice. Called by emitted code.
+///
+/// # Safety
+/// `ptr` must be a valid `KernelInstance` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kernel_reduce_voices(
+    ptr: *const KernelInstance,
+    reg: usize,
+    method: u32,
+) -> f64 {
+    unsafe { &*ptr }.reduce_voices(reg, method)
+}
+
+/// Draws bipolar noise for one voice lane, storing the next seed when `advance` is set.
+///
+/// # Safety
+/// `seed` must point to a live `f64` state cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dsp_noise(seed: *mut f64, lane: u32, advance: u32) -> f64 {
+    let cell = unsafe { &mut *seed };
+    let mut bits = cell.to_bits();
+    if bits == 0 {
+        bits = simd::default_noise_seed(lane);
+    }
+    let out = simd::xorshift64_bipolar(&mut bits);
+    if advance != 0 {
+        *cell = f64::from_bits(bits);
+    }
+    out
+}
+
+macro_rules! export_unary_math {
+    ($($name:ident => $f:path),* $(,)?) => {
+        $(#[unsafe(no_mangle)]
+        pub extern "C" fn $name(x: f64) -> f64 {
+            $f(x)
+        })*
+    };
+}
+
+export_unary_math! {
+    dsp_sin_turns => math::sin_turns_s,
+    dsp_cos_turns => math::cos_turns_s,
+    dsp_sin_rad => math::sin_rad_s,
+    dsp_cos_rad => math::cos_rad_s,
+    dsp_tan_half_pi => math::tan_half_pi_s,
+    dsp_tan_rad => math::tan_rad_s,
+    dsp_atan => math::atan_s,
+    dsp_tanh => math::tanh_s,
+    dsp_exp2 => math::exp2_s,
+    dsp_exp => math::exp_s,
+    dsp_log2 => math::log2_s,
+    dsp_ln => math::ln_s,
+    dsp_log10 => math::log10_s,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dsp_pow(base: f64, exp: f64) -> f64 {
+    math::pow_s(base, exp)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::opcodes::*;
-    use alloc::vec;
 
     #[test]
     fn transcendental_accuracy_meets_f64_audio_floor() {
@@ -383,89 +468,12 @@ mod tests {
     }
 
     #[test]
-    fn vm_runs_multi_group_8_voice_phasor_and_preserves_state_across_retrace() {
-        let mut inst = KernelInstance::new(48_000.0);
-        let consts = vec![0.0_f64, 1.0, 0.5, 0.01];
-        let build_words = || -> alloc::vec::Vec<u32> {
-            vec![
-                PROGRAM_MAGIC,
-                1,
-                0,
-                3,
-                2,
-                8,
-                1,
-                1,
-                1,
-                0x0000_0001,
-                0x0000_CAFE,
-                1,
-                4,
-                0,
-                0,
-                TAPER_LINEAR,
-                0,
-                1,
-                2,
-                0,
-                0,
-                2,
-                SEG_POLY_SAMPLE,
-                0,
-                0,
-                4,
-                OP_CONST_V4,
-                0,
-                3,
-                OP_STATE_READ_V4,
-                0,
-                0,
-                1,
-                V4_BINARY_BASE + BINARY_ADD,
-                1,
-                0,
-                2,
-                OP_STATE_WRITE_V4,
-                0,
-                0,
-                2,
-                SEG_SHARED_SAMPLE,
-                0,
-                0,
-                1,
-                OP_REDUCE_V4_TO_S1,
-                2,
-                REDUCE_SUM,
-                1,
-            ]
-        };
-        assert!(inst.load_program(&build_words(), &consts));
-        inst.render(10);
-        assert!(
-            (inst.regs_s1[1] - 0.8).abs() < 1e-14,
-            "got {}",
-            inst.regs_s1[1]
-        );
-
-        inst.set_param(0, 0.23);
-        assert_eq!(inst.regs_s1[0], 0.23);
-
-        assert!(inst.load_program(&build_words(), &consts));
-        inst.render(1);
-        assert!(
-            (inst.regs_s1[1] - 0.88).abs() < 1e-14,
-            "phase lost on retrace: {}",
-            inst.regs_s1[1]
-        );
-    }
-
-    #[test]
     fn zero_domain_catalog_identifiers_in_rust_kernel() {
         let sources: &[(&str, &str)] = &[
             ("math.rs", include_str!("math.rs")),
             ("opcodes.rs", include_str!("opcodes.rs")),
             ("simd.rs", include_str!("simd.rs")),
-            ("vm.rs", include_str!("vm.rs")),
+            ("kernel.rs", include_str!("kernel.rs")),
             ("solvers/mod.rs", include_str!("solvers/mod.rs")),
             ("solvers/filters.rs", include_str!("solvers/filters.rs")),
             ("solvers/delays.rs", include_str!("solvers/delays.rs")),
@@ -519,10 +527,9 @@ mod tests {
 
     #[test]
     fn solver_primitives_filters_delays_convolver_modal_and_sampler_work() {
+        use crate::kernel::SampleSlab;
         use crate::solvers::{convolver, delays, filters, modal, routing, sampler};
-        use crate::vm::SampleSlab;
         use alloc::collections::BTreeMap;
-        use alloc::vec;
 
         // 1. Clean & ZDF SVF filter
         let mut svf_st = [0.0_f64; filters::SVF_ZDF_STRIDE];

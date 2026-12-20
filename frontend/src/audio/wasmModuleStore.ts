@@ -81,25 +81,6 @@ export function getSharedExports(): DspWasmExports {
   return sharedExports;
 }
 
-export interface ProgramCounts {
-  params: number;
-  mods: number;
-  v4: number;
-  s1: number;
-  lanes?: number;
-}
-
-export function resolveProgramCounts(words: Uint32Array, counts?: ProgramCounts): ProgramCounts {
-  if (counts) return counts;
-  return {
-    params: words[1] ?? 0,
-    mods: words[2] ?? 0,
-    v4: words[3] ?? 0,
-    s1: words[4] ?? 0,
-    lanes: words[5] ?? 4,
-  };
-}
-
 export const EMPTY_F64 = new Float64Array(0);
 
 export function sliceStreamView(

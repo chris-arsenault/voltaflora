@@ -1,60 +1,19 @@
+import { PROGRAM_MAGIC, SOLVER_OPCODE_BASE } from "../../audio/wasmAbi";
+import { memoryRegisters, type ProgramCode, type SegmentCode } from "./emit/registers";
 import {
-  OP_JUMP,
-  OP_JUMP_IF_LE_S1,
-  PROGRAM_MAGIC,
-  S1_UNARY_BASE,
-  UNARY_MOVE,
-  V4_UNARY_BASE,
-} from "../../audio/wasmAbi";
-import type { CompiledModRoute } from "./paramEncoding";
+  type CompiledModRoute,
+  PARAM_FLAG_POLY,
+  ROUTE_FLAG_SIDE_POLY,
+  ROUTE_FLAG_SOURCE_POLY,
+} from "./paramEncoding";
 import type {
   AnalogSlotGroup,
   BlockHook,
   CompiledProgramTape,
-  DspArg,
-  Expr,
   NetworkStateBinding,
-  SignalExpr,
   SignalRegMeta,
   StatePropertyBinding,
 } from "./types";
-
-export interface LazySegmentHost {
-  poly: boolean;
-  opCount: number;
-  words: number[];
-  splatCache: Map<number, SignalExpr>;
-}
-
-export function emitLazyBranchOnSegment(
-  seg: LazySegmentHost,
-  allocReg: (poly: boolean) => number,
-  emitOp: (...words: number[]) => void,
-  coerceArg: (arg: DspArg, poly: boolean) => Expr,
-  makeExpr: (poly: boolean, reg: number) => SignalExpr,
-  lhsS1: Expr,
-  rhsS1: Expr,
-  ifTrue: () => DspArg,
-  ifFalse: () => DspArg
-): SignalExpr {
-  const poly = seg.poly;
-  const dst = allocReg(poly);
-  const moveCode = (poly ? V4_UNARY_BASE : S1_UNARY_BASE) + UNARY_MOVE;
-  const savedSplats = new Map(seg.splatCache);
-  const j1Op = seg.opCount;
-  const j1Word = seg.words.length + 3;
-  emitOp(OP_JUMP_IF_LE_S1, lhsS1.reg, rhsS1.reg, 0);
-  emitOp(moveCode, coerceArg(ifTrue(), poly).reg, dst);
-  const j2Op = seg.opCount;
-  const j2Word = seg.words.length + 1;
-  emitOp(OP_JUMP, 0);
-  seg.words[j1Word] = seg.opCount - (j1Op + 1);
-  seg.splatCache = new Map(savedSplats);
-  emitOp(moveCode, coerceArg(ifFalse(), poly).reg, dst);
-  seg.words[j2Word] = seg.opCount - (j2Op + 1);
-  seg.splatCache = savedSplats;
-  return makeExpr(poly, dst);
-}
 
 export interface StateEntry {
   keyLo: number;
@@ -73,15 +32,14 @@ export interface ParamEntry {
   outReg: number;
 }
 
-export interface SegmentRecord {
-  kind: number;
+export interface SegmentRecord extends SegmentCode {
   guardS1: number[];
   guardV4: number[];
-  opCount: number;
-  words: number[];
+  ops: number[][];
 }
 
 export interface ProgramSerializeInput {
+  constIndex(value: number): number;
   consts: number[];
   activeLanes: number;
   numV4: number;
@@ -91,6 +49,8 @@ export interface ProgramSerializeInput {
   modDepthConsts: number[];
   modGroups: Array<{ paramIdx: number; routes: CompiledModRoute[] }>;
   segments: SegmentRecord[];
+  constS1: Map<number, number>;
+  constV4: Map<number, number>;
   convolverKeys: Array<[number, number]>;
   paramSlots: Map<string, number>;
   bypassSlots: Map<string, number>;
@@ -126,20 +86,59 @@ function appendModGroups(
   }
 }
 
-function appendSegmentsAndConvolvers(
-  words: number[],
-  segments: SegmentRecord[],
-  convolverKeys: Array<[number, number]>
-): void {
+/** The kernel only needs each segment's guards and solver calls; the rest is emitted as WASM. */
+function appendSegments(words: number[], segments: SegmentRecord[]): void {
   words.push(segments.length);
   for (const seg of segments) {
     words.push(seg.kind, seg.guardS1.length, ...seg.guardS1, seg.guardV4.length, ...seg.guardV4);
-    words.push(seg.opCount, ...seg.words);
+    const solvers = seg.ops.filter((op) => op[0] >= SOLVER_OPCODE_BASE);
+    words.push(solvers.length, ...solvers.flat());
   }
-  if (convolverKeys.length > 0) {
-    words.push(convolverKeys.length);
-    for (const [lo, hi] of convolverKeys) words.push(lo, hi);
+}
+
+/** Constants are inlined in emitted code; only those visible in memory are uploaded. */
+function appendConstRegisters(
+  words: number[],
+  code: ProgramCode,
+  constIndex: (value: number) => number
+): void {
+  const memory = memoryRegisters(code);
+  const entries: number[][] = [];
+  for (const [reg, v] of code.constS1)
+    if (memory.s1.has(reg)) entries.push([0, reg, constIndex(v)]);
+  for (const [reg, v] of code.constV4)
+    if (memory.v4.has(reg)) entries.push([1, reg, constIndex(v)]);
+  words.push(entries.length, ...entries.flat());
+}
+
+function appendConvolvers(words: number[], convolverKeys: Array<[number, number]>): void {
+  if (convolverKeys.length === 0) return;
+  words.push(convolverKeys.length);
+  for (const [lo, hi] of convolverKeys) words.push(lo, hi);
+}
+
+/** Registers read or written by parameters, modulation, guards, outputs or the host. */
+function hostRegisters(inp: ProgramSerializeInput, outputs: number[], polySinks: number[]) {
+  const s1 = new Set(outputs);
+  const v4 = new Set(polySinks);
+  const add = (poly: boolean, reg: number | undefined) => {
+    if (reg !== undefined) (poly ? v4 : s1).add(reg);
+  };
+  for (const p of inp.params) add((p.flags & PARAM_FLAG_POLY) !== 0, p.outReg);
+  for (const { routes } of inp.modGroups) {
+    for (const r of routes) {
+      add((r.flags & ROUTE_FLAG_SOURCE_POLY) !== 0, r.srcReg);
+      add((r.flags & ROUTE_FLAG_SIDE_POLY) !== 0, r.sideReg);
+    }
   }
+  for (const seg of inp.segments) {
+    for (const reg of seg.guardS1) add(false, reg);
+    for (const reg of seg.guardV4) add(true, reg);
+  }
+  for (const { poly, reg, regR, regMono } of inp.signalRegs.values()) {
+    for (const r of [reg, regR, regMono]) add(poly, r);
+  }
+  return { hostS1: s1, hostV4: v4 };
 }
 
 export function serializeProgramTape(
@@ -168,9 +167,21 @@ export function serializeProgramTape(
   }
   for (const dc of inp.modDepthConsts) words.push(dc);
   appendModGroups(words, inp.modGroups);
-  appendSegmentsAndConvolvers(words, inp.segments, inp.convolverKeys);
+  appendSegments(words, inp.segments);
+  const code: ProgramCode = {
+    activeLanes: inp.activeLanes,
+    numV4: inp.numV4,
+    segments: inp.segments,
+    states: inp.states,
+    constS1: inp.constS1,
+    constV4: inp.constV4,
+    ...hostRegisters(inp, [outLReg, outRReg], [polySinkLReg, polySinkRReg]),
+  };
+  appendConstRegisters(words, code, (v) => inp.constIndex(v));
+  appendConvolvers(words, inp.convolverKeys);
 
   return {
+    code,
     words: new Uint32Array(words),
     consts: new Float64Array(inp.consts),
     activeLanes: inp.activeLanes,

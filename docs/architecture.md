@@ -12,6 +12,17 @@ Vite compiles the TypeScript application and a separate AudioWorklet module. [ma
 4. [ensemble.ts](../frontend/src/engine/ensemble.ts) schedules events, allocates voices across 1–4 melodic instrument parts (`parts[0..3]`, where extra instruments terminate in `instout` and fold into `parts[0]`'s compositional `strips`, sends and `summer`), coordinates drum pads and renders into left and right buffers. [plan.ts](../frontend/src/engine/plan.ts) binds sockets and controls to executable operations. [engine.ts](../frontend/src/engine/engine.ts) also provides a single-engine render path. Start with `Ensemble` to reproduce whole-session behavior.
 5. [visualFeed.ts](../frontend/src/audio/visualFeed.ts), [cableMeter.ts](../frontend/src/audio/cableMeter.ts) and [playheads.ts](../frontend/src/audio/playheads.ts) supply display data. For a visualization that drifts from playback, check which voice is monitored and which state the worklet publishes before changing the drawing code.
 
+## From a graph to machine code
+
+Each instrument part is compiled to its own WebAssembly module whenever its graph changes. Turning a knob writes a value and compiles nothing.
+
+1. [compiler.ts](../frontend/src/engine/dsp/compiler.ts) orders the nodes and runs each module's `trace`. [program.ts](../frontend/src/engine/dsp/program.ts) records the result as small operations ([ops.ts](../frontend/src/engine/dsp/ops.ts)) on shared and per-voice registers, grouped into segments that run every sample or every 64 samples.
+2. [emitProgram.ts](../frontend/src/engine/dsp/emit/emitProgram.ts) turns the segments into one module. Arithmetic, state access and branches become WebAssembly instructions, with two voices per SIMD value. Registers stay in locals unless another segment, a solver or the host reads them.
+3. [programSlot.ts](../frontend/src/audio/programSlot.ts) installs the module in the kernel's function table. Both share one memory.
+4. The Rust [kernel](../crates/dsp-kernel/src/kernel.rs) owns parameters, modulation, state and the frame loop, and calls the emitted code for each segment that is due. Emitted code calls back for [solvers](../crates/dsp-kernel/src/solvers/mod.rs) and transcendental functions.
+
+A change to module maths only touches TypeScript. Run `make wasm` after changing Rust.
+
 ## Three independent routing decisions
 
 **What does the signal mean?** [bindings.ts](../frontend/src/engine/bindings.ts) describes domains, units, rates and lifetimes. Pitch is a MIDI note number, velocity is held intensity, gate is a state and trigger is a pulse. A stereo pair, a note collection and a scalar each have different representations. A cable must satisfy its destination's input signature. A modulation mapping instead transforms a source into a parameter change.
@@ -40,7 +51,7 @@ For example, a base level of 0.25 plus velocity 0.8 at depth 0.65 gives 0.77. If
 ## Add a module
 
 1. Find a similar module in [modules.ts](../frontend/src/modules/modules.ts) or one of its imported families. Choose a stable type ID and declare the accepted input domains, output domains, parameter ranges, defaults, units and description. IDs and socket names appear in saved patches.
-2. Implement `prepare(ctx)` directly or supply the corresponding [kernel](../frontend/src/modules/kernels.ts). It returns a tick function. Read input cells through `r`, write output cells through `o`, read converted parameters from `p`, and keep DSP state in `s`. Use `sr` for sample-rate-dependent calculations. Allocate buffers during preparation and reuse them during rendering.
+2. Implement `trace(ctx)` or supply the corresponding trace in [kernels.ts](../frontend/src/modules/kernels.ts). It runs once per graph build and describes one sample of work: read inputs through `ctx.r` and parameters through `ctx.p`, write maths in the `ctx.dsp` template tag, keep DSP state in `ctx.state`, and publish sockets with `ctx.setOutput`. Use `ctx.sr` for sample-rate-dependent calculations. Reach for a solver in [solvers.ts](../frontend/src/engine/dsp/solvers.ts) when the work needs a loop over memory, such as a delay line, reverb or resonator bank.
 3. Add the type to [catalog.ts](../frontend/src/components/catalog.ts) and run `make reference` to regenerate [agent-reference.md](../frontend/public/agent-reference.md). If it needs a live display, trace [visualSpec.ts](../frontend/src/components/visualSpec.ts) through the worklet feed to [visualPanels.ts](../frontend/src/components/visualPanels.ts).
 4. Exercise an actual patch. Check rejected connections, overlapping notes and release tails, bypass, text export and reimport. For a shared effect, verify where voices sum. For a new factory patch, identify a connection whose removal should audibly change the result.
 

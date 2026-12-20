@@ -9,9 +9,9 @@ pub mod sampler;
 
 use std::collections::BTreeMap;
 
+use crate::kernel::{Bounds, SampleSlab, StateSlot, WordCursor};
 use crate::opcodes::*;
 use crate::simd::F64x4;
-use crate::vm::{Bounds, SampleSlab, StateSlot, WordCursor};
 use convolver::StereoConvolverInstance;
 use sampler::{SAMPLER_STATE_STRIDE, SamplePlayInputs};
 

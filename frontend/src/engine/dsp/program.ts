@@ -1,26 +1,30 @@
 import type { Parameter } from "../model";
 import {
-  OP_CONST_S1,
-  OP_CONST_V4,
-  OP_EXTRACT_LANE_TO_S1,
-  OP_REDUCE_V4_TO_S1,
-  OP_SPLAT_S1_TO_V4,
-  OP_VOICE_INDEX_V4,
-  OP_WRITE_LANE_FROM_S1,
   REDUCE_SUM,
-  S1_BINARY_BASE,
-  S1_SELECT_BASE,
-  S1_TERNARY_BASE,
-  S1_UNARY_BASE,
   SEG_POLY_SAMPLE,
   SEG_POLY_TICK16,
   SEG_SHARED_SAMPLE,
   SEG_SHARED_TICK16,
+} from "../../audio/wasmAbi";
+import {
+  OP_ELSE,
+  OP_END,
+  OP_EXTRACT_LANE_TO_S1,
+  OP_IF_GT_S1,
+  OP_REDUCE_V4_TO_S1,
+  OP_SPLAT_S1_TO_V4,
+  OP_VOICE_INDEX_V4,
+  OP_WRITE_LANE_FROM_S1,
+  S1_BINARY_BASE,
+  S1_SELECT_BASE,
+  S1_TERNARY_BASE,
+  S1_UNARY_BASE,
+  UNARY_MOVE,
   V4_BINARY_BASE,
   V4_SELECT_BASE,
   V4_TERNARY_BASE,
   V4_UNARY_BASE,
-} from "../../audio/wasmAbi";
+} from "./ops";
 import {
   analogCircuitToIndex,
   buildAnalogControlGroup,
@@ -30,7 +34,6 @@ import {
   type ModRouteInput,
 } from "./paramEncoding";
 import {
-  emitLazyBranchOnSegment,
   type ParamEntry,
   type SegmentRecord,
   serializeProgramTape,
@@ -58,7 +61,6 @@ import type {
 export { analogCircuitToIndex, type ModRouteInput };
 
 interface SegmentBuffer extends SegmentRecord {
-  poly: boolean;
   splatCache: Map<number, SignalExpr>;
 }
 
@@ -73,6 +75,9 @@ export class ProgramBuilder {
   readonly consts: number[] = [];
   private readonly constMap = new Map<number, number>();
   private readonly globalConstCache = new Map<number, SignalExpr>();
+  /** Values of registers that hold constants, by register index. */
+  readonly constS1 = new Map<number, number>();
+  readonly constV4 = new Map<number, number>();
   readonly states: StateEntry[] = [];
   readonly params: ParamEntry[] = [];
   readonly modDepthConsts: number[] = [];
@@ -147,7 +152,7 @@ export class ProgramBuilder {
   }
 
   private flushSegment(): void {
-    if (this.currentSeg && this.currentSeg.opCount > 0) this.segments.push(this.currentSeg);
+    if (this.currentSeg && this.currentSeg.ops.length > 0) this.segments.push(this.currentSeg);
     this.currentSeg = null;
   }
 
@@ -160,8 +165,7 @@ export class ProgramBuilder {
       poly,
       guardS1,
       guardV4,
-      opCount: 0,
-      words: [],
+      ops: [],
       splatCache: new Map(),
     };
   }
@@ -201,9 +205,7 @@ export class ProgramBuilder {
   }
 
   emitOp(...words: number[]): void {
-    const seg = this.activeSegment();
-    seg.opCount++;
-    seg.words.push(...words);
+    this.activeSegment().ops.push(words);
   }
 
   constExpr(value: number, forcePoly?: boolean): SignalExpr {
@@ -213,7 +215,7 @@ export class ProgramBuilder {
     const hit = this.globalConstCache.get(key);
     if (hit) return hit;
     const reg = this.allocReg(poly);
-    this.emitOp(poly ? OP_CONST_V4 : OP_CONST_S1, reg, cIdx);
+    (poly ? this.constV4 : this.constS1).set(reg, this.consts[cIdx]);
     const expr = this.makeExpr(poly, reg, value);
     this.globalConstCache.set(key, expr);
     return expr;
@@ -245,17 +247,24 @@ export class ProgramBuilder {
   }
 
   emitLazyGtS1(lhsS1: Expr, rhsS1: Expr, ifTrue: () => DspArg, ifFalse: () => DspArg): SignalExpr {
-    return emitLazyBranchOnSegment(
-      this.activeSegment(),
-      (p) => this.allocReg(p),
-      (...w) => this.emitOp(...w),
-      (a, p) => this.coerceArg(a, p),
-      (p, r) => this.makeExpr(p, r),
-      lhsS1,
-      rhsS1,
-      ifTrue,
-      ifFalse
-    );
+    const seg = this.activeSegment();
+    const { poly } = seg;
+    const dst = this.allocReg(poly);
+    // Splats made inside one arm do not exist on the other path.
+    const splats = seg.splatCache;
+    const arm = (value: () => DspArg) => {
+      seg.splatCache = new Map(splats);
+      const src = this.coerceArg(value(), poly).reg;
+      this.emitOp((poly ? V4_UNARY_BASE : S1_UNARY_BASE) + UNARY_MOVE, src, dst);
+      if (this.currentSeg !== seg) throw new Error("A lazy branch cannot change DSP segment.");
+    };
+    this.emitOp(OP_IF_GT_S1, lhsS1.reg, rhsS1.reg);
+    arm(ifTrue);
+    this.emitOp(OP_ELSE);
+    arm(ifFalse);
+    this.emitOp(OP_END);
+    seg.splatCache = splats;
+    return this.makeExpr(poly, dst);
   }
 
   private emitAlignedMath(s1Base: number, v4Base: number, off: number, args: Expr[]): SignalExpr {

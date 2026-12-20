@@ -4,8 +4,8 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::kernel::SampleSlab;
 use crate::math;
-use crate::vm::SampleSlab;
 
 const BLOCK: usize = 256;
 const FFT_N: usize = 512;

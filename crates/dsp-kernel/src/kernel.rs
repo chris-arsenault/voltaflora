@@ -1,4 +1,4 @@
-//! Domain-agnostic multi-group (`1..=32` voice) SIMD expression, modulation, state-pool, and block VM.
+//! Program loading, parameters, modulation, state and frame scheduling around emitted segment code.
 
 use alloc::collections::BTreeMap;
 use alloc::vec;
@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use crate::math;
 use crate::opcodes::*;
-use crate::simd::{F64x4, Mask4, U64x4, xorshift64_bipolar, xorshift64_bipolar_s};
+use crate::simd::F64x4;
 use crate::solvers::convolver::StereoConvolverInstance;
 use crate::solvers::{
     SolverArena, SolverExecCtx, SolverOp, decode_solver_op, run_poly_solver, run_shared_solver,
@@ -45,204 +45,6 @@ pub struct ModulatedParam {
     pub routes: Vec<ModRoute>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum UnaryKind {
-    Move,
-    Neg,
-    Abs,
-    Sqrt,
-    Floor,
-    Round,
-    SinTurns,
-    CosTurns,
-    SinRad,
-    CosRad,
-    TanHalfPi,
-    TanRad,
-    Atan,
-    Tanh,
-    Exp2,
-    Exp,
-    Log2,
-    Ln,
-    Log10,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum BinaryKind {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Min,
-    Max,
-    Pow,
-    RemEuclid,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum TernaryKind {
-    Fma,
-    Clamp,
-    Lerp,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum CmpKind {
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum DecodedOp {
-    ConstV4 {
-        dst: usize,
-        val: f64,
-    },
-    ConstS1 {
-        dst: usize,
-        val: f64,
-    },
-    JumpIfLeS1 {
-        lhs: usize,
-        rhs: usize,
-        skip: usize,
-    },
-    Jump {
-        skip: usize,
-    },
-    SplatS1ToV4 {
-        src: usize,
-        dst: usize,
-    },
-    ExtractLaneToS1 {
-        src: usize,
-        lane: usize,
-        dst: usize,
-    },
-    ReduceV4ToS1 {
-        src: usize,
-        method: u32,
-        dst: usize,
-    },
-    WriteLaneFromS1 {
-        src: usize,
-        lane: usize,
-        dst: usize,
-    },
-    VoiceIndexV4 {
-        dst: usize,
-    },
-    StateReadV4 {
-        slot: usize,
-        offset: usize,
-        dst: usize,
-    },
-    StateWriteV4 {
-        slot: usize,
-        offset: usize,
-        src: usize,
-    },
-    StateReadS1 {
-        slot: usize,
-        offset: usize,
-        dst: usize,
-    },
-    StateWriteS1 {
-        slot: usize,
-        offset: usize,
-        src: usize,
-    },
-    NoiseBipolarV4 {
-        slot: usize,
-        offset: usize,
-        dst: usize,
-    },
-    NoiseBipolarS1 {
-        slot: usize,
-        offset: usize,
-        dst: usize,
-    },
-    StateIndexReadV4 {
-        slot: usize,
-        base: usize,
-        max_len: usize,
-        idx: usize,
-        dst: usize,
-    },
-    StateIndexReadS1 {
-        slot: usize,
-        base: usize,
-        max_len: usize,
-        idx: usize,
-        dst: usize,
-    },
-    StateIndexWriteS1 {
-        slot: usize,
-        base: usize,
-        max_len: usize,
-        idx: usize,
-        src: usize,
-    },
-    UnaryV4 {
-        kind: UnaryKind,
-        src: usize,
-        dst: usize,
-    },
-    UnaryS1 {
-        kind: UnaryKind,
-        src: usize,
-        dst: usize,
-    },
-    BinaryV4 {
-        kind: BinaryKind,
-        lhs: usize,
-        rhs: usize,
-        dst: usize,
-    },
-    BinaryS1 {
-        kind: BinaryKind,
-        lhs: usize,
-        rhs: usize,
-        dst: usize,
-    },
-    TernaryV4 {
-        kind: TernaryKind,
-        a: usize,
-        b: usize,
-        c: usize,
-        dst: usize,
-    },
-    TernaryS1 {
-        kind: TernaryKind,
-        a: usize,
-        b: usize,
-        c: usize,
-        dst: usize,
-    },
-    SelectV4 {
-        cmp: CmpKind,
-        lhs: usize,
-        rhs: usize,
-        t: usize,
-        f: usize,
-        dst: usize,
-    },
-    SelectS1 {
-        cmp: CmpKind,
-        lhs: usize,
-        rhs: usize,
-        t: usize,
-        f: usize,
-        dst: usize,
-    },
-    Solver(SolverOp),
-}
-
 #[derive(Clone, Debug)]
 pub struct Segment {
     pub tick16: bool,
@@ -252,7 +54,7 @@ pub struct Segment {
     pub prev_s1: Vec<u64>,
     pub prev_v4: Vec<u64>,
     pub initialized: bool,
-    pub ops: Vec<DecodedOp>,
+    pub solvers: Vec<SolverOp>,
 }
 
 #[derive(Clone, Debug)]
@@ -368,6 +170,9 @@ pub struct ExtStreamTarget {
     pub sub: usize,
 }
 
+/// `(segment, v4 register base, group, idle lane bits, active lane bits)`.
+pub type ProgramFn = extern "C" fn(u32, usize, u32, u32, u32);
+
 pub struct KernelInstance {
     pub sample_rate: f64,
     pub active_lanes: usize,
@@ -385,13 +190,14 @@ pub struct KernelInstance {
     pub actual_params: Vec<f64>,
     pub param_specs: Vec<ParamSpec>,
     pub static_params: Vec<usize>,
+    /// Constants read through memory, rewritten when a voice wakes.
+    pub const_regs_v4: Vec<(usize, f64)>,
     pub modulated_params: Vec<ModulatedParam>,
     pub mod_depths: Vec<f64>,
     pub mod_activity: Vec<f64>,
     pub mod_smooth: Vec<F64x4>,
     pub regs_v4: Vec<F64x4>,
     pub regs_s1: Vec<f64>,
-    pub init_consts_v4: Vec<(usize, f64)>,
     pub state_slots: Vec<StateSlot>,
     pub state_keys: Vec<u64>,
     pub state_pool: BTreeMap<u64, Vec<f64>>,
@@ -401,6 +207,8 @@ pub struct KernelInstance {
     pub fdn8_layout: crate::solvers::delays::Fdn8Layout,
     pub solver_arena: SolverArena,
     pub segments: Vec<Segment>,
+    /// Emitted WASM entry point; `None` until the host installs code for the loaded program.
+    pub program: Option<ProgramFn>,
     pub ext_targets: Vec<ExtStreamTarget>,
     pub ext_target_words: Vec<u32>,
     pub ext_stream: Vec<f64>,
@@ -456,253 +264,6 @@ impl ParamSpec {
         };
         if self.round_int { y.round_js() } else { y }
     }
-}
-
-fn decode_unary(code: u32) -> Option<UnaryKind> {
-    Some(match code {
-        UNARY_MOVE => UnaryKind::Move,
-        UNARY_NEG => UnaryKind::Neg,
-        UNARY_ABS => UnaryKind::Abs,
-        UNARY_SQRT => UnaryKind::Sqrt,
-        UNARY_FLOOR => UnaryKind::Floor,
-        UNARY_ROUND => UnaryKind::Round,
-        UNARY_SIN_TURNS => UnaryKind::SinTurns,
-        UNARY_COS_TURNS => UnaryKind::CosTurns,
-        UNARY_SIN_RAD => UnaryKind::SinRad,
-        UNARY_COS_RAD => UnaryKind::CosRad,
-        UNARY_TAN_HALF_PI => UnaryKind::TanHalfPi,
-        UNARY_TAN_RAD => UnaryKind::TanRad,
-        UNARY_ATAN => UnaryKind::Atan,
-        UNARY_TANH => UnaryKind::Tanh,
-        UNARY_EXP2 => UnaryKind::Exp2,
-        UNARY_EXP => UnaryKind::Exp,
-        UNARY_LOG2 => UnaryKind::Log2,
-        UNARY_LN => UnaryKind::Ln,
-        UNARY_LOG10 => UnaryKind::Log10,
-        _ => return None,
-    })
-}
-
-fn decode_binary(code: u32) -> Option<BinaryKind> {
-    Some(match code {
-        BINARY_ADD => BinaryKind::Add,
-        BINARY_SUB => BinaryKind::Sub,
-        BINARY_MUL => BinaryKind::Mul,
-        BINARY_DIV => BinaryKind::Div,
-        BINARY_MIN => BinaryKind::Min,
-        BINARY_MAX => BinaryKind::Max,
-        BINARY_POW => BinaryKind::Pow,
-        BINARY_REM_EUCLID => BinaryKind::RemEuclid,
-        _ => return None,
-    })
-}
-
-fn decode_ternary(code: u32) -> Option<TernaryKind> {
-    Some(match code {
-        TERNARY_FMA => TernaryKind::Fma,
-        TERNARY_CLAMP => TernaryKind::Clamp,
-        TERNARY_LERP => TernaryKind::Lerp,
-        _ => return None,
-    })
-}
-
-fn decode_cmp(code: u32) -> Option<CmpKind> {
-    Some(match code {
-        CMP_EQ => CmpKind::Eq,
-        CMP_NE => CmpKind::Ne,
-        CMP_LT => CmpKind::Lt,
-        CMP_LE => CmpKind::Le,
-        CMP_GT => CmpKind::Gt,
-        CMP_GE => CmpKind::Ge,
-        _ => return None,
-    })
-}
-
-#[inline(never)]
-fn eval_unary_v4_transcendental(kind: UnaryKind, v: F64x4) -> F64x4 {
-    match kind {
-        UnaryKind::SinTurns => math::sin_turns_v4(v),
-        UnaryKind::CosTurns => math::cos_turns_v4(v),
-        UnaryKind::SinRad => math::sin_rad_v4(v),
-        UnaryKind::CosRad => math::cos_rad_v4(v),
-        UnaryKind::TanHalfPi => math::tan_half_pi_v4(v),
-        UnaryKind::TanRad => math::tan_rad_v4(v),
-        UnaryKind::Atan => math::atan_v4(v),
-        UnaryKind::Tanh => math::tanh_v4(v),
-        UnaryKind::Exp2 => math::exp2_v4(v),
-        UnaryKind::Exp => math::exp_v4(v),
-        UnaryKind::Log2 => math::log2_v4(v),
-        UnaryKind::Ln => math::ln_v4(v),
-        UnaryKind::Log10 => math::log10_v4(v),
-        _ => v,
-    }
-}
-
-#[inline(always)]
-pub(crate) fn eval_unary_v4(kind: UnaryKind, v: F64x4) -> F64x4 {
-    match kind {
-        UnaryKind::Move => v,
-        UnaryKind::Neg => -v,
-        UnaryKind::Abs => v.abs(),
-        UnaryKind::Sqrt => v.max(F64x4::zero()).sqrt(),
-        UnaryKind::Floor => v.floor(),
-        UnaryKind::Round => v.round_js(),
-        other => eval_unary_v4_transcendental(other, v),
-    }
-}
-
-#[inline(never)]
-fn eval_unary_s1_transcendental(kind: UnaryKind, v: f64) -> f64 {
-    match kind {
-        UnaryKind::SinTurns => math::sin_turns_s(v),
-        UnaryKind::CosTurns => math::cos_turns_s(v),
-        UnaryKind::SinRad => math::sin_rad_s(v),
-        UnaryKind::CosRad => math::cos_rad_s(v),
-        UnaryKind::TanHalfPi => math::tan_half_pi_s(v),
-        UnaryKind::TanRad => math::tan_rad_s(v),
-        UnaryKind::Atan => math::atan_s(v),
-        UnaryKind::Tanh => math::tanh_s(v),
-        UnaryKind::Exp2 => math::exp2_s(v),
-        UnaryKind::Exp => math::exp_s(v),
-        UnaryKind::Log2 => math::log2_s(v),
-        UnaryKind::Ln => math::ln_s(v),
-        UnaryKind::Log10 => math::log10_s(v),
-        _ => v,
-    }
-}
-
-#[inline(always)]
-pub(crate) fn eval_unary_s1(kind: UnaryKind, v: f64) -> f64 {
-    match kind {
-        UnaryKind::Move => v,
-        UnaryKind::Neg => -v,
-        UnaryKind::Abs => v.abs(),
-        UnaryKind::Sqrt => math::sqrt_s(v),
-        UnaryKind::Floor => math::floor_s(v),
-        UnaryKind::Round => math::round_js_s(v),
-        other => eval_unary_s1_transcendental(other, v),
-    }
-}
-
-#[inline(never)]
-fn eval_binary_v4_slow(kind: BinaryKind, a: F64x4, b: F64x4) -> F64x4 {
-    match kind {
-        BinaryKind::Pow => math::pow_v4(a, b),
-        BinaryKind::RemEuclid => a.rem_euclid(b),
-        _ => a,
-    }
-}
-
-#[inline(always)]
-pub(crate) fn eval_binary_v4(kind: BinaryKind, a: F64x4, b: F64x4) -> F64x4 {
-    match kind {
-        BinaryKind::Add => a + b,
-        BinaryKind::Sub => a - b,
-        BinaryKind::Mul => a * b,
-        BinaryKind::Div => {
-            let safe_b = F64x4::select(b.eq_mask(F64x4::zero()), F64x4::splat(1e-300), b);
-            F64x4::select(b.eq_mask(F64x4::zero()), F64x4::zero(), a / safe_b)
-        }
-        BinaryKind::Min => a.min(b),
-        BinaryKind::Max => a.max(b),
-        other => eval_binary_v4_slow(other, a, b),
-    }
-}
-
-#[inline(never)]
-fn eval_binary_s1_slow(kind: BinaryKind, a: f64, b: f64) -> f64 {
-    match kind {
-        BinaryKind::Pow => math::pow_s(a, b),
-        BinaryKind::RemEuclid => math::rem_euclid_s(a, b),
-        _ => a,
-    }
-}
-
-#[inline(always)]
-pub(crate) fn eval_binary_s1(kind: BinaryKind, a: f64, b: f64) -> f64 {
-    match kind {
-        BinaryKind::Add => a + b,
-        BinaryKind::Sub => a - b,
-        BinaryKind::Mul => a * b,
-        BinaryKind::Div => {
-            if b == 0.0 {
-                0.0
-            } else {
-                a / b
-            }
-        }
-        BinaryKind::Min => {
-            if a < b {
-                a
-            } else {
-                b
-            }
-        }
-        BinaryKind::Max => {
-            if a > b {
-                a
-            } else {
-                b
-            }
-        }
-        other => eval_binary_s1_slow(other, a, b),
-    }
-}
-
-#[inline(always)]
-pub(crate) fn eval_ternary_v4(kind: TernaryKind, a: F64x4, b: F64x4, c: F64x4) -> F64x4 {
-    match kind {
-        TernaryKind::Fma => a.fma(b, c),
-        TernaryKind::Clamp => a.clamp(b, c),
-        TernaryKind::Lerp => {
-            let raw = a + (b - a) * c;
-            let at_one = F64x4::select(c.eq_mask(F64x4::one()), b, raw);
-            F64x4::select(c.eq_mask(F64x4::zero()), a, at_one)
-        }
-    }
-}
-
-#[inline(always)]
-pub(crate) fn eval_ternary_s1(kind: TernaryKind, a: f64, b: f64, c: f64) -> f64 {
-    match kind {
-        TernaryKind::Fma => a * b + c,
-        TernaryKind::Clamp => a.clamp(b, c),
-        TernaryKind::Lerp => {
-            if c == 0.0 {
-                a
-            } else if c == 1.0 {
-                b
-            } else {
-                a + (b - a) * c
-            }
-        }
-    }
-}
-
-#[inline(always)]
-pub(crate) fn eval_select_v4(cmp: CmpKind, lhs: F64x4, rhs: F64x4, t: F64x4, f: F64x4) -> F64x4 {
-    let mask = match cmp {
-        CmpKind::Eq => lhs.eq_mask(rhs),
-        CmpKind::Ne => lhs.ne_mask(rhs),
-        CmpKind::Lt => lhs.lt_mask(rhs),
-        CmpKind::Le => lhs.le_mask(rhs),
-        CmpKind::Gt => lhs.gt_mask(rhs),
-        CmpKind::Ge => lhs.ge_mask(rhs),
-    };
-    F64x4::select(mask, t, f)
-}
-
-#[inline(always)]
-pub(crate) fn eval_select_s1(cmp: CmpKind, lhs: f64, rhs: f64, t: f64, f: f64) -> f64 {
-    let cond = match cmp {
-        CmpKind::Eq => lhs == rhs,
-        CmpKind::Ne => lhs != rhs,
-        CmpKind::Lt => lhs < rhs,
-        CmpKind::Le => lhs <= rhs,
-        CmpKind::Gt => lhs > rhs,
-        CmpKind::Ge => lhs >= rhs,
-    };
-    if cond { t } else { f }
 }
 
 fn reduce_poly_lanes(
@@ -826,289 +387,6 @@ impl Bounds {
     }
 }
 
-fn decode_transfer_op(
-    op: u32,
-    cur: &mut WordCursor<'_>,
-    b: &Bounds,
-    consts: &[f64],
-) -> Option<DecodedOp> {
-    match op {
-        OP_CONST_V4 => {
-            let dst = b.check_v4(cur.next_usize()?)?;
-            let cidx = b.check_const(cur.next_usize()?)?;
-            Some(DecodedOp::ConstV4 {
-                dst,
-                val: consts[cidx],
-            })
-        }
-        OP_CONST_S1 => {
-            let dst = b.check_s1(cur.next_usize()?)?;
-            let cidx = b.check_const(cur.next_usize()?)?;
-            Some(DecodedOp::ConstS1 {
-                dst,
-                val: consts[cidx],
-            })
-        }
-        OP_JUMP_IF_LE_S1 => Some(DecodedOp::JumpIfLeS1 {
-            lhs: b.check_s1(cur.next_usize()?)?,
-            rhs: b.check_s1(cur.next_usize()?)?,
-            skip: cur.next_usize()?,
-        }),
-        OP_JUMP => Some(DecodedOp::Jump {
-            skip: cur.next_usize()?,
-        }),
-        OP_SPLAT_S1_TO_V4 => Some(DecodedOp::SplatS1ToV4 {
-            src: b.check_s1(cur.next_usize()?)?,
-            dst: b.check_v4(cur.next_usize()?)?,
-        }),
-        OP_EXTRACT_LANE_TO_S1 => {
-            let src = b.check_v4(cur.next_usize()?)?;
-            let lane = cur.next_usize()?;
-            if lane >= b.active_lanes.div_ceil(4) * 4 {
-                return None;
-            }
-            Some(DecodedOp::ExtractLaneToS1 {
-                src,
-                lane,
-                dst: b.check_s1(cur.next_usize()?)?,
-            })
-        }
-        OP_REDUCE_V4_TO_S1 => Some(DecodedOp::ReduceV4ToS1 {
-            src: b.check_v4(cur.next_usize()?)?,
-            method: cur.next_u32()?,
-            dst: b.check_s1(cur.next_usize()?)?,
-        }),
-        OP_WRITE_LANE_FROM_S1 => {
-            let src = b.check_s1(cur.next_usize()?)?;
-            let lane = cur.next_usize()?;
-            if lane >= b.active_lanes.div_ceil(4) * 4 {
-                return None;
-            }
-            Some(DecodedOp::WriteLaneFromS1 {
-                src,
-                lane,
-                dst: b.check_v4(cur.next_usize()?)?,
-            })
-        }
-        OP_VOICE_INDEX_V4 => Some(DecodedOp::VoiceIndexV4 {
-            dst: b.check_v4(cur.next_usize()?)?,
-        }),
-        _ => None,
-    }
-}
-
-fn decode_indexed_state_op(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<DecodedOp> {
-    match op {
-        OP_STATE_INDEX_READ_V4 => {
-            let slot_in = cur.next_usize()?;
-            let base = cur.next_usize()?;
-            let max_len = cur.next_usize()?.max(1);
-            let (slot, _) = b.check_state(slot_in, base, max_len, false)?;
-            Some(DecodedOp::StateIndexReadV4 {
-                slot,
-                base,
-                max_len,
-                idx: b.check_v4(cur.next_usize()?)?,
-                dst: b.check_v4(cur.next_usize()?)?,
-            })
-        }
-        OP_STATE_INDEX_READ_S1 => {
-            let slot_in = cur.next_usize()?;
-            let base = cur.next_usize()?;
-            let max_len = cur.next_usize()?.max(1);
-            let (slot, _) = b.check_state(slot_in, base, max_len, false)?;
-            Some(DecodedOp::StateIndexReadS1 {
-                slot,
-                base,
-                max_len,
-                idx: b.check_s1(cur.next_usize()?)?,
-                dst: b.check_s1(cur.next_usize()?)?,
-            })
-        }
-        OP_STATE_INDEX_WRITE_S1 => {
-            let slot_in = cur.next_usize()?;
-            let base = cur.next_usize()?;
-            let max_len = cur.next_usize()?.max(1);
-            let (slot, _) = b.check_state(slot_in, base, max_len, false)?;
-            Some(DecodedOp::StateIndexWriteS1 {
-                slot,
-                base,
-                max_len,
-                idx: b.check_s1(cur.next_usize()?)?,
-                src: b.check_s1(cur.next_usize()?)?,
-            })
-        }
-        _ => None,
-    }
-}
-
-fn decode_state_op(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<DecodedOp> {
-    if let Some(res) = decode_indexed_state_op(op, cur, b) {
-        return Some(res);
-    }
-    match op {
-        OP_STATE_READ_V4 => {
-            let (slot, offset) = b.check_poly_field(cur.next_usize()?, cur.next_usize()?)?;
-            Some(DecodedOp::StateReadV4 {
-                slot,
-                offset,
-                dst: b.check_v4(cur.next_usize()?)?,
-            })
-        }
-        OP_STATE_WRITE_V4 => {
-            let (slot, offset) = b.check_poly_field(cur.next_usize()?, cur.next_usize()?)?;
-            Some(DecodedOp::StateWriteV4 {
-                slot,
-                offset,
-                src: b.check_v4(cur.next_usize()?)?,
-            })
-        }
-        OP_STATE_READ_S1 => {
-            let (slot, offset) = b.check_state(cur.next_usize()?, cur.next_usize()?, 1, false)?;
-            Some(DecodedOp::StateReadS1 {
-                slot,
-                offset,
-                dst: b.check_s1(cur.next_usize()?)?,
-            })
-        }
-        OP_STATE_WRITE_S1 => {
-            let (slot, offset) = b.check_state(cur.next_usize()?, cur.next_usize()?, 1, false)?;
-            Some(DecodedOp::StateWriteS1 {
-                slot,
-                offset,
-                src: b.check_s1(cur.next_usize()?)?,
-            })
-        }
-        OP_NOISE_BIPOLAR_V4 => {
-            let (slot, offset) = b.check_state(cur.next_usize()?, cur.next_usize()?, 4, true)?;
-            Some(DecodedOp::NoiseBipolarV4 {
-                slot,
-                offset,
-                dst: b.check_v4(cur.next_usize()?)?,
-            })
-        }
-        OP_NOISE_BIPOLAR_S1 => {
-            let (slot, offset) = b.check_state(cur.next_usize()?, cur.next_usize()?, 1, false)?;
-            Some(DecodedOp::NoiseBipolarS1 {
-                slot,
-                offset,
-                dst: b.check_s1(cur.next_usize()?)?,
-            })
-        }
-        _ => None,
-    }
-}
-
-fn decode_special_op(
-    op: u32,
-    cur: &mut WordCursor<'_>,
-    b: &Bounds,
-    consts: &[f64],
-) -> Option<DecodedOp> {
-    if op < OP_STATE_READ_V4 {
-        decode_transfer_op(op, cur, b, consts)
-    } else {
-        decode_state_op(op, cur, b)
-    }
-}
-
-fn decode_v4_op(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<DecodedOp> {
-    if (V4_UNARY_BASE..V4_BINARY_BASE).contains(&op) {
-        return Some(DecodedOp::UnaryV4 {
-            kind: decode_unary(op - V4_UNARY_BASE)?,
-            src: b.check_v4(cur.next_usize()?)?,
-            dst: b.check_v4(cur.next_usize()?)?,
-        });
-    }
-    if (V4_BINARY_BASE..V4_TERNARY_BASE).contains(&op) {
-        return Some(DecodedOp::BinaryV4 {
-            kind: decode_binary(op - V4_BINARY_BASE)?,
-            lhs: b.check_v4(cur.next_usize()?)?,
-            rhs: b.check_v4(cur.next_usize()?)?,
-            dst: b.check_v4(cur.next_usize()?)?,
-        });
-    }
-    if (V4_TERNARY_BASE..V4_SELECT_BASE).contains(&op) {
-        return Some(DecodedOp::TernaryV4 {
-            kind: decode_ternary(op - V4_TERNARY_BASE)?,
-            a: b.check_v4(cur.next_usize()?)?,
-            b: b.check_v4(cur.next_usize()?)?,
-            c: b.check_v4(cur.next_usize()?)?,
-            dst: b.check_v4(cur.next_usize()?)?,
-        });
-    }
-    if (V4_SELECT_BASE..S1_UNARY_BASE).contains(&op) {
-        return Some(DecodedOp::SelectV4 {
-            cmp: decode_cmp(op - V4_SELECT_BASE)?,
-            lhs: b.check_v4(cur.next_usize()?)?,
-            rhs: b.check_v4(cur.next_usize()?)?,
-            t: b.check_v4(cur.next_usize()?)?,
-            f: b.check_v4(cur.next_usize()?)?,
-            dst: b.check_v4(cur.next_usize()?)?,
-        });
-    }
-    None
-}
-
-fn decode_s1_op(op: u32, cur: &mut WordCursor<'_>, b: &Bounds) -> Option<DecodedOp> {
-    if (S1_UNARY_BASE..S1_BINARY_BASE).contains(&op) {
-        return Some(DecodedOp::UnaryS1 {
-            kind: decode_unary(op - S1_UNARY_BASE)?,
-            src: b.check_s1(cur.next_usize()?)?,
-            dst: b.check_s1(cur.next_usize()?)?,
-        });
-    }
-    if (S1_BINARY_BASE..S1_TERNARY_BASE).contains(&op) {
-        return Some(DecodedOp::BinaryS1 {
-            kind: decode_binary(op - S1_BINARY_BASE)?,
-            lhs: b.check_s1(cur.next_usize()?)?,
-            rhs: b.check_s1(cur.next_usize()?)?,
-            dst: b.check_s1(cur.next_usize()?)?,
-        });
-    }
-    if (S1_TERNARY_BASE..S1_SELECT_BASE).contains(&op) {
-        return Some(DecodedOp::TernaryS1 {
-            kind: decode_ternary(op - S1_TERNARY_BASE)?,
-            a: b.check_s1(cur.next_usize()?)?,
-            b: b.check_s1(cur.next_usize()?)?,
-            c: b.check_s1(cur.next_usize()?)?,
-            dst: b.check_s1(cur.next_usize()?)?,
-        });
-    }
-    if (S1_SELECT_BASE..SOLVER_OPCODE_BASE).contains(&op) {
-        return Some(DecodedOp::SelectS1 {
-            cmp: decode_cmp(op - S1_SELECT_BASE)?,
-            lhs: b.check_s1(cur.next_usize()?)?,
-            rhs: b.check_s1(cur.next_usize()?)?,
-            t: b.check_s1(cur.next_usize()?)?,
-            f: b.check_s1(cur.next_usize()?)?,
-            dst: b.check_s1(cur.next_usize()?)?,
-        });
-    }
-    None
-}
-
-fn decode_one_op(
-    cur: &mut WordCursor<'_>,
-    seg_poly: bool,
-    b: &Bounds,
-    consts: &[f64],
-    arena: &mut SolverArena,
-) -> Option<DecodedOp> {
-    let op = cur.next_u32()?;
-    if op < V4_UNARY_BASE {
-        decode_special_op(op, cur, b, consts)
-    } else if op < S1_UNARY_BASE {
-        decode_v4_op(op, cur, b)
-    } else if op < SOLVER_OPCODE_BASE {
-        decode_s1_op(op, cur, b)
-    } else {
-        Some(DecodedOp::Solver(decode_solver_op(
-            op, seg_poly, cur, b, consts, 256, arena,
-        )?))
-    }
-}
-
 #[inline(always)]
 fn eval_mod_response_v4(raw: F64x4, r: &ModRoute) -> F64x4 {
     let mut v = match r.src_kind as u32 {
@@ -1160,13 +438,13 @@ impl KernelInstance {
             actual_params: Vec::new(),
             param_specs: Vec::new(),
             static_params: Vec::new(),
+            const_regs_v4: Vec::new(),
             modulated_params: Vec::new(),
             mod_depths: Vec::new(),
             mod_activity: Vec::new(),
             mod_smooth: Vec::new(),
             regs_v4: Vec::new(),
             regs_s1: Vec::new(),
-            init_consts_v4: Vec::new(),
             state_slots: Vec::new(),
             state_keys: Vec::new(),
             state_pool: BTreeMap::new(),
@@ -1176,6 +454,7 @@ impl KernelInstance {
             fdn8_layout: crate::solvers::delays::compute_fdn8_layout(sr),
             solver_arena: SolverArena::default(),
             segments: Vec::new(),
+            program: None,
             ext_targets: Vec::new(),
             ext_target_words: Vec::new(),
             ext_stream: Vec::new(),
@@ -1373,6 +652,9 @@ impl KernelInstance {
         else {
             return false;
         };
+        let Some(const_regs) = parse_const_regs(&mut cur, consts, &bounds) else {
+            return false;
+        };
         let Some((convolvers, convolver_keys)) =
             parse_convolvers(&mut cur, &segments, active_lanes, &mut self.convolver_pool)
         else {
@@ -1412,20 +694,15 @@ impl KernelInstance {
         self.mod_smooth = vec![F64x4::zero(); num_mods * num_groups];
         self.regs_v4 = vec![F64x4::zero(); num_v4 * num_groups];
         self.regs_s1 = vec![0.0; num_s1];
-        self.init_consts_v4.clear();
-        for seg in &segments {
-            for &op in &seg.ops {
-                match op {
-                    DecodedOp::ConstS1 { dst, val } => self.regs_s1[dst] = val,
-                    DecodedOp::ConstV4 { dst, val } => {
-                        self.init_consts_v4.push((dst, val));
-                        let v = F64x4::splat(val);
-                        for g in 0..num_groups {
-                            self.regs_v4[g * num_v4 + dst] = v;
-                        }
-                    }
-                    _ => {}
+        self.const_regs_v4.clear();
+        for &(is_v4, reg, val) in &const_regs {
+            if is_v4 {
+                self.const_regs_v4.push((reg, val));
+                for g in 0..num_groups {
+                    self.regs_v4[g * num_v4 + reg] = F64x4::splat(val);
                 }
+            } else {
+                self.regs_s1[reg] = val;
             }
         }
         self.state_slots = state_slots;
@@ -1434,6 +711,7 @@ impl KernelInstance {
         self.convolver_keys = convolver_keys;
         self.solver_arena = solver_arena;
         self.segments = segments;
+        self.program = None;
         self.ext_targets.clear();
         self.ext_frames = 0;
         self.watch_targets.clear();
@@ -1491,23 +769,20 @@ impl KernelInstance {
     pub fn set_lane_idle_mask(&mut self, idle_mask: u32) {
         let prev = self.lane_idle_mask;
         self.lane_idle_mask = idle_mask;
-        if prev == idle_mask || self.num_v4_per_group == 0 {
-            return;
-        }
         let nv4 = self.num_v4_per_group;
         for g in 0..self.num_groups {
             let newly_awake = ((prev & !idle_mask) >> (g * 4)) & 0xf;
-            if newly_awake != 0 {
-                let g_base = g * nv4;
-                for &(dst, val) in &self.init_consts_v4 {
-                    self.regs_v4[g_base + dst] = F64x4::splat(val);
-                }
-                for &p_idx in &self.static_params {
-                    let spec = self.param_specs[p_idx];
-                    if spec.is_v4 {
-                        self.regs_v4[g_base + spec.out_reg] =
-                            F64x4::splat(self.actual_params[p_idx]);
-                    }
+            if newly_awake == 0 {
+                continue;
+            }
+            let regs = &mut self.regs_v4[g * nv4..(g + 1) * nv4];
+            for &(reg, val) in &self.const_regs_v4 {
+                regs[reg] = F64x4::splat(val);
+            }
+            for &p_idx in &self.static_params {
+                let spec = self.param_specs[p_idx];
+                if spec.is_v4 {
+                    regs[spec.out_reg] = F64x4::splat(self.actual_params[p_idx]);
                 }
             }
         }
@@ -1584,18 +859,20 @@ impl KernelInstance {
         }
     }
 
-    pub fn render(&mut self, frames: usize) {
+    pub fn set_program(&mut self, program: ProgramFn) {
+        self.program = Some(program);
+    }
+
+    fn begin_render(&mut self, frames: usize) {
         if self.out_l.len() < frames {
             self.out_l.resize(frames, 0.0);
             self.out_r.resize(frames, 0.0);
             self.out_l_f64.resize(frames, 0.0);
             self.out_r_f64.resize(frames, 0.0);
         }
-        if !self.watch_targets.is_empty() {
-            let needed = self.watch_targets.len().saturating_mul(frames);
-            if self.watch_stream.len() < needed {
-                self.watch_stream.resize(needed, 0.0);
-            }
+        let watched = self.watch_targets.len().saturating_mul(frames);
+        if self.watch_stream.len() < watched {
+            self.watch_stream.resize(watched, 0.0);
         }
         for i in 0..self.static_params.len() {
             let p_idx = self.static_params[i];
@@ -1603,87 +880,96 @@ impl KernelInstance {
                 self.refresh_single_param_register(p_idx);
             }
         }
-
-        with_slabs_read(|slab_store| {
-            for frame in 0..frames {
-                self.render_single_frame(frame, slab_store);
-            }
-        });
-        self.ext_frames = 0;
     }
 
-    pub(crate) fn dispatch_segment(&mut self, seg_idx: usize, slab_store: &GlobalSlabStore) {
-        let ng = self.num_groups;
-        let nv4 = self.num_v4_per_group;
-        let mut sctx = SolverExecCtx {
-            sr: self.sample_rate,
-            frame_counter: self.frame_counter,
-            active_lanes: self.active_lanes,
-            fdn8_layout: &self.fdn8_layout,
-            arena: &self.solver_arena,
-            slabs: &slab_store.slabs,
-            slab_gens: &slab_store.slab_gens,
-            convolvers: &mut self.convolvers,
-        };
-        if self.segments[seg_idx].poly {
-            let is_tick = self.segments[seg_idx].tick16;
-            for g in 0..ng {
-                let grp_idle = ((self.lane_idle_mask >> (g * 4)) & 0xf) as u8;
-                let max_sub = self.active_lanes.saturating_sub(g * 4).min(4);
-                let active_mask = (((1_u8 << max_sub) - 1) & !grp_idle) & 0xf;
-                if active_mask == 0 {
-                    continue;
-                }
-                run_poly_group_ops(
-                    &self.segments[seg_idx].ops,
-                    g,
-                    nv4,
-                    grp_idle,
-                    active_mask,
-                    !is_tick,
-                    &mut self.regs_v4,
-                    &self.regs_s1,
-                    &mut self.state_slots,
-                    &mut sctx,
-                );
-            }
-        } else {
-            run_shared_ops(
-                &self.segments[seg_idx].ops,
-                self.active_lanes,
-                nv4,
-                &mut self.regs_v4,
-                &mut self.regs_s1,
-                &mut self.state_slots,
-                &mut sctx,
-            );
-        }
-    }
-
-    fn render_single_frame(&mut self, frame: usize, slab_store: &GlobalSlabStore) {
-        let ng = self.num_groups;
-        let nv4 = self.num_v4_per_group;
+    /// Applies host inputs and modulation; returns whether control-rate segments are due.
+    fn begin_frame(&mut self, frame: usize) -> bool {
         self.apply_ext_frame(frame);
         let is_tick = self.param_dirty || (self.frame_counter & 63) == 0;
         self.param_dirty = false;
         if !self.modulated_params.is_empty() {
             self.eval_modulated_params();
         }
-        for seg_idx in 0..self.segments.len() {
-            if self.segments[seg_idx].tick16
-                && !((is_tick || !self.segments[seg_idx].initialized)
-                    && should_run_tick_segment(
-                        &mut self.segments[seg_idx],
-                        &self.regs_s1,
-                        &self.regs_v4,
-                        ng,
-                        nv4,
-                    ))
-            {
-                continue;
-            }
-            self.dispatch_segment(seg_idx, slab_store);
+        is_tick
+    }
+
+    /// Returns `Some(is_poly)` when segment `idx` must run this frame.
+    fn segment_due(&mut self, idx: usize, is_tick: bool) -> Option<bool> {
+        let seg = &mut self.segments[idx];
+        let due = !seg.tick16
+            || ((is_tick || !seg.initialized)
+                && should_run_tick_segment(
+                    seg,
+                    &self.regs_s1,
+                    &self.regs_v4,
+                    self.num_groups,
+                    self.num_v4_per_group,
+                ));
+        due.then_some(seg.poly)
+    }
+
+    /// Register base, idle bits and active bits for a voice group, or `None` when it is asleep.
+    fn group_call(&mut self, group: usize) -> Option<(usize, u32, u32)> {
+        let idle = (self.lane_idle_mask >> (group * 4)) & 0xf;
+        let lanes = self.active_lanes.saturating_sub(group * 4).min(4);
+        let active = ((1_u32 << lanes) - 1) & !idle;
+        if active == 0 {
+            return None;
         }
+        let base = self.regs_v4[group * self.num_v4_per_group..].as_mut_ptr();
+        Some((base as usize, idle, active))
+    }
+
+    pub fn solve(&mut self, seg: usize, solver: usize, group: usize, active_mask: u8) {
+        let nv4 = self.num_v4_per_group;
+        let seg = &self.segments[seg];
+        let op = seg.solvers[solver];
+        with_slabs_read(|slab_store| {
+            let mut ctx = SolverExecCtx {
+                sr: self.sample_rate,
+                frame_counter: self.frame_counter,
+                active_lanes: self.active_lanes,
+                fdn8_layout: &self.fdn8_layout,
+                arena: &self.solver_arena,
+                slabs: &slab_store.slabs,
+                slab_gens: &slab_store.slab_gens,
+                convolvers: &mut self.convolvers,
+            };
+            if seg.poly {
+                let v4 = &mut self.regs_v4[group * nv4..(group + 1) * nv4];
+                run_poly_solver(
+                    op,
+                    group,
+                    active_mask,
+                    v4,
+                    &self.regs_s1,
+                    &mut self.state_slots,
+                    &mut ctx,
+                );
+            } else {
+                run_shared_solver(
+                    op,
+                    nv4,
+                    &self.regs_v4,
+                    &mut self.regs_s1,
+                    &mut self.state_slots,
+                    &mut ctx,
+                );
+            }
+        });
+    }
+
+    pub fn reduce_voices(&self, reg: usize, method: u32) -> f64 {
+        reduce_poly_lanes(
+            &self.regs_v4,
+            self.num_v4_per_group,
+            self.active_lanes,
+            reg,
+            method,
+        )
+    }
+
+    fn end_frame(&mut self, frame: usize) {
         let l_val = self.out_l_reg.map_or(0.0, |r| self.regs_s1[r]);
         let r_val = self.out_r_reg.map_or(0.0, |r| self.regs_s1[r]);
         self.out_l_f64[frame] = l_val;
@@ -1700,7 +986,7 @@ impl KernelInstance {
                         let g = wt.sub >> 2;
                         let sub = wt.sub & 3;
                         self.regs_v4
-                            .get(g * nv4 + wt.target)
+                            .get(g * self.num_v4_per_group + wt.target)
                             .map_or(0.0, |v| v.lane(sub))
                     }
                     2 => self
@@ -1715,6 +1001,40 @@ impl KernelInstance {
         }
         self.frame_counter = self.frame_counter.wrapping_add(1);
     }
+}
+
+/// Renders `frames` samples. Emitted code calls back into the kernel for solvers, so no Rust borrow
+/// of the instance is held across a program call.
+///
+/// # Safety
+/// `ptr` must be a valid `KernelInstance` pointer with no outstanding references.
+pub unsafe fn render(ptr: *mut KernelInstance, frames: usize) {
+    let (program, segments, groups) = {
+        let inst = unsafe { &mut *ptr };
+        inst.begin_render(frames);
+        (inst.program, inst.segments.len(), inst.num_groups)
+    };
+    for frame in 0..frames {
+        let is_tick = unsafe { &mut *ptr }.begin_frame(frame);
+        if let Some(run) = program {
+            for seg in 0..segments {
+                match unsafe { &mut *ptr }.segment_due(seg, is_tick) {
+                    Some(false) => run(seg as u32, 0, 0, 0, 1),
+                    Some(true) => {
+                        for group in 0..groups {
+                            let call = unsafe { &mut *ptr }.group_call(group);
+                            if let Some((base, idle, active)) = call {
+                                run(seg as u32, base, group as u32, idle, active);
+                            }
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        unsafe { &mut *ptr }.end_frame(frame);
+    }
+    unsafe { &mut *ptr }.ext_frames = 0;
 }
 
 #[inline(always)]
@@ -1936,20 +1256,11 @@ fn parse_segments(
         for _ in 0..gv4_count {
             guard_v4.push(b.check_v4(cur.next_usize()?)?);
         }
-        let op_count = cur.next_usize()?;
-        let mut ops = Vec::with_capacity(op_count);
-        for _ in 0..op_count {
-            ops.push(decode_one_op(cur, poly, b, consts, arena)?);
-        }
-        for (idx, &op) in ops.iter().enumerate() {
-            match op {
-                DecodedOp::JumpIfLeS1 { skip, .. } | DecodedOp::Jump { skip }
-                    if idx.checked_add(1)?.checked_add(skip)? > ops.len() =>
-                {
-                    return None;
-                }
-                _ => {}
-            }
+        let solver_count = cur.next_usize()?;
+        let mut solvers = Vec::with_capacity(solver_count);
+        for _ in 0..solver_count {
+            let op = cur.next_u32()?;
+            solvers.push(decode_solver_op(op, poly, cur, b, consts, 256, arena)?);
         }
         segments.push(Segment {
             tick16,
@@ -1959,10 +1270,30 @@ fn parse_segments(
             guard_s1,
             guard_v4,
             initialized: false,
-            ops,
+            solvers,
         });
     }
     Some(segments)
+}
+
+fn parse_const_regs(
+    cur: &mut WordCursor<'_>,
+    consts: &[f64],
+    b: &Bounds,
+) -> Option<Vec<(bool, usize, f64)>> {
+    let count = cur.next_usize()?;
+    let mut regs = Vec::with_capacity(count);
+    for _ in 0..count {
+        let is_v4 = cur.next_u32()? != 0;
+        let raw = cur.next_usize()?;
+        let reg = if is_v4 {
+            b.check_v4(raw)?
+        } else {
+            b.check_s1(raw)?
+        };
+        regs.push((is_v4, reg, consts[b.check_const(cur.next_usize()?)?]));
+    }
+    Some(regs)
 }
 
 fn parse_convolvers(
@@ -1996,8 +1327,8 @@ fn parse_convolvers(
         }
     }
     for seg in segments {
-        for op in &seg.ops {
-            if let DecodedOp::Solver(SolverOp::FftConvolver { conv_idx, .. }) = *op {
+        for op in &seg.solvers {
+            if let SolverOp::FftConvolver { conv_idx, .. } = *op {
                 let needed = if seg.poly {
                     conv_idx.saturating_add(active_lanes)
                 } else {
@@ -2043,326 +1374,4 @@ pub(crate) fn should_run_tick_segment(
     }
     seg.initialized = true;
     changed
-}
-
-#[inline(always)]
-pub(crate) fn idle_mask_to_simd(idle_bits: u8) -> Mask4 {
-    F64x4::new(
-        if (idle_bits & 1) != 0 { 1.0 } else { 0.0 },
-        if (idle_bits & 2) != 0 { 1.0 } else { 0.0 },
-        if (idle_bits & 4) != 0 { 1.0 } else { 0.0 },
-        if (idle_bits & 8) != 0 { 1.0 } else { 0.0 },
-    )
-    .gt_mask(F64x4::splat(0.5))
-}
-
-#[inline(always)]
-pub(crate) fn should_jump_le(a: f64, b: f64) -> bool {
-    a.partial_cmp(&b) != Some(core::cmp::Ordering::Greater)
-}
-
-#[inline(always)]
-fn write_v4(dst: &mut F64x4, val: F64x4, reg_idle: Option<Mask4>) {
-    *dst = if let Some(imask) = reg_idle {
-        F64x4::select(imask, *dst, val)
-    } else {
-        val
-    };
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn run_single_poly_group_op(
-    op: DecodedOp,
-    group: usize,
-    num_v4: usize,
-    idle_mask: Option<Mask4>,
-    reg_idle: Option<Mask4>,
-    active_mask: u8,
-    all_v4: &mut [F64x4],
-    s1: &[f64],
-    states: &mut [StateSlot],
-    sctx: &mut SolverExecCtx<'_>,
-) {
-    let v4 = &mut all_v4[group * num_v4..(group + 1) * num_v4];
-    match op {
-        DecodedOp::ConstV4 { dst, val } => write_v4(&mut v4[dst], F64x4::splat(val), reg_idle),
-        DecodedOp::SplatS1ToV4 { src, dst } => {
-            write_v4(&mut v4[dst], F64x4::splat(s1[src]), reg_idle);
-        }
-        DecodedOp::VoiceIndexV4 { dst } => {
-            let b = (group * 4) as f64;
-            write_v4(
-                &mut v4[dst],
-                F64x4::new(b, b + 1.0, b + 2.0, b + 3.0),
-                reg_idle,
-            );
-        }
-        DecodedOp::StateReadV4 { slot, offset, dst } => {
-            let per_lane = states[slot].group_stride >> 2;
-            let base = group * states[slot].group_stride + offset;
-            let st = &states[slot].data;
-            let val = F64x4::new(
-                st[base],
-                st[base + per_lane],
-                st[base + per_lane * 2],
-                st[base + per_lane * 3],
-            );
-            write_v4(&mut v4[dst], val, reg_idle);
-        }
-        DecodedOp::StateWriteV4 { slot, offset, src } => {
-            let per_lane = states[slot].group_stride >> 2;
-            let base = group * states[slot].group_stride + offset;
-            let st = &mut states[slot].data;
-            let val = if let Some(imask) = idle_mask {
-                let prev = F64x4::new(
-                    st[base],
-                    st[base + per_lane],
-                    st[base + per_lane * 2],
-                    st[base + per_lane * 3],
-                );
-                F64x4::select(imask, prev, v4[src])
-            } else {
-                v4[src]
-            };
-            let arr = val.to_array();
-            st[base] = arr[0];
-            st[base + per_lane] = arr[1];
-            st[base + per_lane * 2] = arr[2];
-            st[base + per_lane * 3] = arr[3];
-        }
-        DecodedOp::StateIndexReadV4 {
-            slot,
-            base,
-            max_len,
-            idx,
-            dst,
-        } => {
-            let tbl = &states[slot].data[base..base + max_len];
-            let idxs = v4[idx].to_array();
-            let val = F64x4::from_array(idxs.map(|f| {
-                let k = (math::floor_s(f) as isize).clamp(0, (max_len - 1) as isize) as usize;
-                tbl[k]
-            }));
-            write_v4(&mut v4[dst], val, reg_idle);
-        }
-        DecodedOp::NoiseBipolarV4 { slot, offset, dst } => {
-            let base = group * states[slot].group_stride + offset;
-            let st = &mut states[slot].data[base..base + 4];
-            let g_salt = ((group as u64) * 4 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-            let mut seeds = U64x4::new(
-                if st[0].to_bits() == 0 {
-                    g_salt | 1
-                } else {
-                    st[0].to_bits()
-                },
-                if st[1].to_bits() == 0 {
-                    g_salt.wrapping_add(2) | 1
-                } else {
-                    st[1].to_bits()
-                },
-                if st[2].to_bits() == 0 {
-                    g_salt.wrapping_add(4) | 1
-                } else {
-                    st[2].to_bits()
-                },
-                if st[3].to_bits() == 0 {
-                    g_salt.wrapping_add(6) | 1
-                } else {
-                    st[3].to_bits()
-                },
-            );
-            let val = xorshift64_bipolar(&mut seeds);
-            write_v4(&mut v4[dst], val, reg_idle);
-            let next_st = if let Some(imask) = idle_mask {
-                F64x4::select(
-                    imask,
-                    F64x4::new(st[0], st[1], st[2], st[3]),
-                    F64x4::from_bits(seeds),
-                )
-            } else {
-                F64x4::from_bits(seeds)
-            };
-            st.copy_from_slice(&next_st.to_array());
-        }
-        DecodedOp::UnaryV4 { kind, src, dst } => {
-            let val = eval_unary_v4(kind, v4[src]);
-            write_v4(&mut v4[dst], val, reg_idle);
-        }
-        DecodedOp::BinaryV4 {
-            kind,
-            lhs,
-            rhs,
-            dst,
-        } => {
-            let val = eval_binary_v4(kind, v4[lhs], v4[rhs]);
-            write_v4(&mut v4[dst], val, reg_idle);
-        }
-        DecodedOp::TernaryV4 { kind, a, b, c, dst } => {
-            let val = eval_ternary_v4(kind, v4[a], v4[b], v4[c]);
-            write_v4(&mut v4[dst], val, reg_idle);
-        }
-        DecodedOp::SelectV4 {
-            cmp,
-            lhs,
-            rhs,
-            t,
-            f,
-            dst,
-        } => {
-            let val = eval_select_v4(cmp, v4[lhs], v4[rhs], v4[t], v4[f]);
-            write_v4(&mut v4[dst], val, reg_idle);
-        }
-        DecodedOp::Solver(sop) => run_poly_solver(sop, group, active_mask, v4, s1, states, sctx),
-        _ => {}
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_poly_group_ops(
-    ops: &[DecodedOp],
-    group: usize,
-    num_v4: usize,
-    idle_bits: u8,
-    active_mask: u8,
-    mask_v4_regs: bool,
-    all_v4: &mut [F64x4],
-    s1: &[f64],
-    states: &mut [StateSlot],
-    sctx: &mut SolverExecCtx<'_>,
-) {
-    let idle_mask = (idle_bits != 0).then(|| idle_mask_to_simd(idle_bits));
-    let reg_idle = mask_v4_regs.then_some(idle_mask).flatten();
-    let mut pc = 0;
-    while pc < ops.len() {
-        let op = ops[pc];
-        pc += 1;
-        match op {
-            DecodedOp::JumpIfLeS1 { lhs, rhs, skip } => {
-                if should_jump_le(s1[lhs], s1[rhs]) {
-                    pc += skip;
-                }
-            }
-            DecodedOp::Jump { skip } => pc += skip,
-            other => run_single_poly_group_op(
-                other,
-                group,
-                num_v4,
-                idle_mask,
-                reg_idle,
-                active_mask,
-                all_v4,
-                s1,
-                states,
-                sctx,
-            ),
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn run_single_shared_op(
-    op: DecodedOp,
-    active_lanes: usize,
-    num_v4: usize,
-    all_v4: &mut [F64x4],
-    s1: &mut [f64],
-    states: &mut [StateSlot],
-    sctx: &mut SolverExecCtx<'_>,
-) {
-    match op {
-        DecodedOp::ConstS1 { dst, val } => s1[dst] = val,
-        DecodedOp::ExtractLaneToS1 { src, lane, dst } => {
-            let g = lane >> 2;
-            s1[dst] = all_v4[g * num_v4 + src].lane(lane & 3);
-        }
-        DecodedOp::WriteLaneFromS1 { src, lane, dst } => {
-            let g = lane >> 2;
-            let idx = g * num_v4 + dst;
-            all_v4[idx] = all_v4[idx].with_lane(lane & 3, s1[src]);
-        }
-        DecodedOp::ReduceV4ToS1 { src, method, dst } => {
-            s1[dst] = reduce_poly_lanes(all_v4, num_v4, active_lanes, src, method);
-        }
-        DecodedOp::StateReadS1 { slot, offset, dst } => s1[dst] = states[slot].data[offset],
-        DecodedOp::StateWriteS1 { slot, offset, src } => states[slot].data[offset] = s1[src],
-        DecodedOp::StateIndexReadS1 {
-            slot,
-            base,
-            max_len,
-            idx,
-            dst,
-        } => {
-            let k = (math::floor_s(s1[idx]) as isize).clamp(0, (max_len - 1) as isize) as usize;
-            s1[dst] = states[slot].data[base + k];
-        }
-        DecodedOp::StateIndexWriteS1 {
-            slot,
-            base,
-            max_len,
-            idx,
-            src,
-        } => {
-            let k = (math::floor_s(s1[idx]) as isize).clamp(0, (max_len - 1) as isize) as usize;
-            states[slot].data[base + k] = s1[src];
-        }
-        DecodedOp::NoiseBipolarS1 { slot, offset, dst } => {
-            let raw_bits = states[slot].data[offset].to_bits();
-            let mut seed = if raw_bits == 0 {
-                0x9E37_79B9_7F4A_7C15
-            } else {
-                raw_bits
-            };
-            s1[dst] = xorshift64_bipolar_s(&mut seed);
-            states[slot].data[offset] = f64::from_bits(seed);
-        }
-        DecodedOp::UnaryS1 { kind, src, dst } => s1[dst] = eval_unary_s1(kind, s1[src]),
-        DecodedOp::BinaryS1 {
-            kind,
-            lhs,
-            rhs,
-            dst,
-        } => {
-            s1[dst] = eval_binary_s1(kind, s1[lhs], s1[rhs]);
-        }
-        DecodedOp::TernaryS1 { kind, a, b, c, dst } => {
-            s1[dst] = eval_ternary_s1(kind, s1[a], s1[b], s1[c]);
-        }
-        DecodedOp::SelectS1 {
-            cmp,
-            lhs,
-            rhs,
-            t,
-            f,
-            dst,
-        } => {
-            s1[dst] = eval_select_s1(cmp, s1[lhs], s1[rhs], s1[t], s1[f]);
-        }
-        DecodedOp::Solver(sop) => run_shared_solver(sop, num_v4, all_v4, s1, states, sctx),
-        _ => {}
-    }
-}
-
-fn run_shared_ops(
-    ops: &[DecodedOp],
-    active_lanes: usize,
-    num_v4: usize,
-    all_v4: &mut [F64x4],
-    s1: &mut [f64],
-    states: &mut [StateSlot],
-    sctx: &mut SolverExecCtx<'_>,
-) {
-    let mut pc = 0;
-    while pc < ops.len() {
-        let op = ops[pc];
-        pc += 1;
-        match op {
-            DecodedOp::JumpIfLeS1 { lhs, rhs, skip } => {
-                if should_jump_le(s1[lhs], s1[rhs]) {
-                    pc += skip;
-                }
-            }
-            DecodedOp::Jump { skip } => pc += skip,
-            other => run_single_shared_op(other, active_lanes, num_v4, all_v4, s1, states, sctx),
-        }
-    }
 }

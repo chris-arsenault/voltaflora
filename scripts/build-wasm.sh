@@ -24,7 +24,7 @@ if [[ "${1:-}" == "--lint" ]]; then
   cargo test --manifest-path "$manifest"
 fi
 
-RUSTFLAGS="-C target-feature=+simd128" cargo build \
+RUSTFLAGS="-C target-feature=+simd128 -C link-arg=--export-table -C link-arg=--growable-table" cargo build \
   --manifest-path "$manifest" \
   --target wasm32-unknown-unknown \
   --release

@@ -34,7 +34,7 @@ import {
   UNARY_TAN_HALF_PI,
   UNARY_TAN_RAD,
   UNARY_TANH,
-} from "../../audio/wasmAbi";
+} from "./ops";
 import type { ProgramBuilder } from "./program";
 import type { Expr } from "./types";
 

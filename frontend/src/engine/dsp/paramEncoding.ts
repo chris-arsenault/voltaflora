@@ -82,6 +82,10 @@ export interface ModRouteInput {
   sideDomain?: string;
 }
 
+export const ROUTE_FLAG_SOURCE_POLY = 1;
+export const ROUTE_FLAG_SIDE_POLY = 4;
+export const PARAM_FLAG_POLY = 1 << 9;
+
 export interface CompiledModRoute {
   modIdx: number;
   flags: number;
@@ -96,9 +100,9 @@ export interface CompiledModRoute {
 function buildRouteFlags(r: ModRouteInput, srcKind: number, pol: number): number {
   let flags = (srcKind & 0xff) << 8;
   flags |= (pol & 0xff) << 16;
-  if (r.srcExpr.poly) flags |= 1;
+  if (r.srcExpr.poly) flags |= ROUTE_FLAG_SOURCE_POLY;
   if (r.sideExpr) flags |= 2;
-  if (r.sideExpr?.poly) flags |= 4;
+  if (r.sideExpr?.poly) flags |= ROUTE_FLAG_SIDE_POLY;
   if (r.sideDomain === "pitch") flags |= 8;
   return flags;
 }
@@ -148,7 +152,7 @@ export function encodeParameterEntry(
 } {
   const isPoly = routes.some((r) => r.srcExpr.poly || Boolean(r.sideExpr?.poly));
   const { taper, roundInt } = resolveTaper(spec);
-  const flags = (taper & 0xff) | (roundInt ? 1 << 8 : 0) | (isPoly ? 1 << 9 : 0);
+  const flags = (taper & 0xff) | (roundInt ? 1 << 8 : 0) | (isPoly ? PARAM_FLAG_POLY : 0);
   const outReg = allocReg(isPoly);
   return {
     paramEntry: {

@@ -1,137 +1,45 @@
 import { describe, expect, test } from "vitest";
-import {
-  BINARY_ADD,
-  BINARY_MUL,
-  MOD_SRC_BIPOLAR,
-  OP_CONST_S1,
-  OP_CONST_V4,
-  OP_REDUCE_V4_TO_S1,
-  OP_SPLAT_S1_TO_V4,
-  OP_STATE_READ_V4,
-  OP_STATE_WRITE_V4,
-  OP_VOICE_INDEX_V4,
-  POLARITY_NATIVE,
-  PROGRAM_MAGIC,
-  REDUCE_SUM,
-  S1_BINARY_BASE,
-  SEG_POLY_SAMPLE,
-  SEG_SHARED_SAMPLE,
-  SEG_SHARED_TICK16,
-  TAPER_LINEAR,
-  UNARY_SIN_TURNS,
-  V4_BINARY_BASE,
-  V4_UNARY_BASE,
-} from "../src/audio/wasmAbi";
+import { REDUCE_SUM } from "../src/audio/wasmAbi";
 import { DspKernelHandle } from "../src/audio/wasmInstance";
 import { TracedGraphRuntime } from "../src/engine/dsp/compiler";
+import { createDspTag } from "../src/engine/dsp/expr";
+import { BINARY_MUL, S1_BINARY_BASE } from "../src/engine/dsp/ops";
 import { collectReferencedExternals, getTracedRegistry } from "../src/engine/dsp/partSignals";
-import type { CompiledProgramTape } from "../src/engine/dsp/types";
+import { ProgramBuilder } from "../src/engine/dsp/program";
+import type { CompiledProgramTape, Expr } from "../src/engine/dsp/types";
 import type { Patch } from "../src/engine/model";
 import { make } from "../src/modules/modules";
 
-const TICK_OPS = [OP_CONST_S1, 1, 3, S1_BINARY_BASE + BINARY_MUL, 0, 0, 5];
-
-const POLY_SAMPLE_OPS = [
-  OP_VOICE_INDEX_V4,
-  0,
-  OP_CONST_V4,
-  1,
-  3,
-  V4_BINARY_BASE + BINARY_ADD,
-  0,
-  1,
-  0,
-  OP_CONST_V4,
-  1,
-  3,
-  V4_BINARY_BASE + BINARY_MUL,
-  0,
-  1,
-  0,
-  OP_STATE_READ_V4,
-  0,
-  0,
-  1,
-  V4_BINARY_BASE + BINARY_ADD,
-  1,
-  0,
-  2,
-  OP_STATE_WRITE_V4,
-  0,
-  0,
-  2,
-  V4_UNARY_BASE + UNARY_SIN_TURNS,
-  2,
-  3,
-  OP_SPLAT_S1_TO_V4,
-  0,
-  4,
-  V4_BINARY_BASE + BINARY_MUL,
-  3,
-  4,
-  5,
-];
-
-const SHARED_SAMPLE_OPS = [OP_REDUCE_V4_TO_S1, 5, REDUCE_SUM, 7];
-
-function buildEightVoiceSineProgram(stateKeyLo: number): {
-  words: Uint32Array;
-  consts: Float64Array;
-} {
-  const consts = new Float64Array([0.0, 1.0, 0.25, 0.01, 0.5, 1.0, 1.0, 0.0, 1.0]);
-  const modFlags = (POLARITY_NATIVE << 16) | (MOD_SRC_BIPOLAR << 8);
-  const words = new Uint32Array([
-    PROGRAM_MAGIC,
-    1,
-    1,
-    6,
-    8,
-    8,
-    7,
-    7,
-    1,
-    stateKeyLo,
-    0x0000cafe,
-    1,
-    4,
-    0,
-    0,
-    TAPER_LINEAR,
-    0,
-    1,
-    2,
-    0,
-    4,
-    1,
-    0,
-    1,
-    0,
-    modFlags,
-    6,
-    0,
-    5,
-    6,
-    7,
-    8,
-    3,
-    SEG_SHARED_TICK16,
-    1,
-    0,
-    0,
-    2,
-    ...TICK_OPS,
-    SEG_POLY_SAMPLE,
-    0,
-    0,
-    11,
-    ...POLY_SAMPLE_OPS,
-    SEG_SHARED_SAMPLE,
-    0,
-    0,
-    1,
-    ...SHARED_SAMPLE_OPS,
+/** Eight voices at rising rates, scaled by the square of a modulated level and summed. */
+function buildEightVoiceSineProgram() {
+  const b = new ProgramBuilder(48000, 8, "kernel-test");
+  const modSource = b.makeExpr(false, b.allocReg(false));
+  const level = b.defineParameter(null, [0, 1, 0.25, ""], 0.25, [
+    {
+      modIdx: b.registerModDepth(0),
+      mapping: { src: "mod", dest: "level", depth: 0, curve: 1 },
+      srcExpr: modSource,
+      srcDomain: "cv",
+    },
   ]);
-  return { words, consts };
+  const dsp = createDspTag(b);
+  const gain = b.makeExpr(false, b.allocReg(false));
+  b.beginTick16Segment(false, [level], () =>
+    b.emitOp(S1_BINARY_BASE + BINARY_MUL, level.reg, level.reg, gain.reg)
+  );
+  const phase = b.allocStateVar("osc", "phase", true);
+  let next!: Expr;
+  let voice!: Expr;
+  b.beginSampleSegment(true, () => {
+    next = dsp`${phase.read()} + (${b.emitVoiceIndex()} + 1) * 0.01`;
+    phase.write(next);
+    voice = dsp`sinTurns(${next}) * ${gain}`;
+  });
+  b.signalRegs.set("phase", { poly: true, reg: next.reg });
+  const out = b.emitReduceVoices(voice, REDUCE_SUM);
+  const tape = b.finish(out.reg, out.reg);
+  const phaseAt = (lane: number) => ((lane >> 2) * tape.numV4 + next.reg) * 4 + (lane & 3);
+  return { tape, modReg: modSource.reg, phaseAt };
 }
 
 function buildPolyParityPatch(): Patch {
@@ -231,12 +139,12 @@ function verifyBlockVsScalarQuantum(
   ).toBeLessThan(1e-11);
 }
 
-describe("DSP Rust WASM hyperkernel Phase 1 (VFD2 multi-group SIMD)", () => {
-  test("runs 8-voice (2-group) SIMD math, updates params/mods live, and retains state across re-trace", () => {
+describe("Emitted part programs on the DSP kernel", () => {
+  test("runs eight voices in two groups, updates params and mods live, and keeps state across reloads", () => {
     const kernel = new DspKernelHandle(48000);
     try {
-      const prog = buildEightVoiceSineProgram(0x1234);
-      kernel.loadProgram(prog.words, prog.consts);
+      const prog = buildEightVoiceSineProgram();
+      kernel.loadProgram(prog.tape);
 
       const left = new Float32Array(128);
       const right = new Float32Array(128);
@@ -254,21 +162,22 @@ describe("DSP Rust WASM hyperkernel Phase 1 (VFD2 multi-group SIMD)", () => {
       expect(peakAfter).toBeGreaterThan(peakBefore * 2.5);
       expect(kernel.effectiveParamsView()[0]).toBeCloseTo(0.9, 12);
 
-      kernel.regsS1View()[6] = 0.2;
+      kernel.regsS1View()[prog.modReg] = 0.2;
       kernel.setModDepth(0, 0.5);
       kernel.renderInto(leftLoud, rightLoud);
       expect(kernel.modActivityView()[0]).toBeCloseTo(0.1, 12);
       expect(kernel.effectiveParamsView()[0]).toBe(1.0);
 
-      // Group 0 reg 2 is at offset 2*4 = 8; Group 1 reg 2 is at offset (6 + 2)*4 = 32
       const v4Snap = Float64Array.from(kernel.regsV4View());
-      kernel.loadProgram(prog.words, prog.consts);
+      kernel.loadProgram(prog.tape);
       const oneL = new Float32Array(1);
       const oneR = new Float32Array(1);
       kernel.renderInto(oneL, oneR);
       const v4Next = kernel.regsV4View();
-      expect(v4Next[8]).toBeCloseTo(v4Snap[8] + 0.01 * 0.01, 12);
-      expect(v4Next[35]).toBeCloseTo(v4Snap[35] + 7.01 * 0.01, 12);
+      for (const lane of [0, 7]) {
+        const at = prog.phaseAt(lane);
+        expect(v4Next[at]).toBeCloseTo(v4Snap[at] + (lane + 1) * 0.01, 12);
+      }
 
       kernel.uploadSlab(1, 48000, new Float32Array([0.25, -0.25]), new Float32Array([0.5, -0.5]));
       kernel.freeSlab(1);
@@ -278,7 +187,7 @@ describe("DSP Rust WASM hyperkernel Phase 1 (VFD2 multi-group SIMD)", () => {
   });
 });
 
-describe("DSP Rust WASM hyperkernel superword block parity & O(1) live bindings", () => {
+describe("Block and single-frame rendering", () => {
   test("maintains 128-frame block vs 1-frame sample parity across poly voices, tick16, ZDF filter, delay/reverb, watchStream, and O(1) live param tweaks", () => {
     const patch = buildPolyParityPatch();
     const opts = {

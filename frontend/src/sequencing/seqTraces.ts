@@ -1,4 +1,4 @@
-import { OP_STATE_READ_S1 } from "../audio/wasmAbi";
+import { OP_STATE_READ_S1 } from "../engine/dsp/ops";
 import {
   emitSeqAxisShared,
   emitSeqTimerShared,

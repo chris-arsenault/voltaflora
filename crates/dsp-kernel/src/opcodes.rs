@@ -1,7 +1,7 @@
 //! Shared binary program format and opcode constants for the DSP hyperkernel.
 //! Domain-agnostic by construction: contains zero synth/effect catalog identifiers.
 
-pub const PROGRAM_MAGIC: u32 = 0x5646_4432; // "VFD2" (multi-group 1..32 voice SIMD)
+pub const PROGRAM_MAGIC: u32 = 0x5646_4433; // "VFD3" (solver segments; arithmetic is emitted as WASM)
 pub const MAX_VOICE_LANES: usize = 32;
 pub const MAX_VOICE_GROUPS: usize = MAX_VOICE_LANES / 4;
 
@@ -30,7 +30,7 @@ pub const SEG_SHARED_SAMPLE: u32 = 2;
 pub const SEG_POLY_TICK16: u32 = 3;
 pub const SEG_POLY_SAMPLE: u32 = 4;
 
-// Cross-voice reduction modes for OP_REDUCE_V4_TO_S1
+// Cross-voice reduction modes for `kernel_reduce_voices`
 pub const REDUCE_SUM: u32 = 0;
 pub const REDUCE_EQUAL_POWER: u32 = 1; // sum / sqrt(N)
 pub const REDUCE_MEAN: u32 = 2; // sum / N
@@ -41,86 +41,7 @@ pub const REDUCE_COUNT_POS: u32 = 6;
 pub const REDUCE_ANY_POS: u32 = 7;
 pub const REDUCE_ALL_POS: u32 = 8;
 
-// Constants & cross-width transfers
-pub const OP_CONST_V4: u32 = 0x0001;
-pub const OP_CONST_S1: u32 = 0x0002;
-pub const OP_SPLAT_S1_TO_V4: u32 = 0x0003;
-pub const OP_EXTRACT_LANE_TO_S1: u32 = 0x0004;
-pub const OP_REDUCE_V4_TO_S1: u32 = 0x0005;
-pub const OP_WRITE_LANE_FROM_S1: u32 = 0x0006;
-pub const OP_VOICE_INDEX_V4: u32 = 0x0007; // writes [4*g, 4*g+1, 4*g+2, 4*g+3] into dst_v4
-pub const OP_JUMP_IF_LE_S1: u32 = 0x0008; // if s1[lhs] <= s1[rhs] { pc += skip }
-pub const OP_JUMP: u32 = 0x0009; // pc += skip
-
-// Persistent state slots (survive structural graph re-traces by 64-bit state_key)
-pub const OP_STATE_READ_V4: u32 = 0x0010;
-pub const OP_STATE_WRITE_V4: u32 = 0x0011;
-pub const OP_STATE_READ_S1: u32 = 0x0012;
-pub const OP_STATE_WRITE_S1: u32 = 0x0013;
-pub const OP_NOISE_BIPOLAR_V4: u32 = 0x0014;
-pub const OP_NOISE_BIPOLAR_S1: u32 = 0x0015;
-// Dynamic indexed read/write into a state slot: offset = base + floor(idx_reg)
-pub const OP_STATE_INDEX_READ_V4: u32 = 0x0016;
-pub const OP_STATE_INDEX_READ_S1: u32 = 0x0017;
-pub const OP_STATE_INDEX_WRITE_S1: u32 = 0x0018;
-
-// Unary opcodes (0x0100 + kind for V4, 0x0200 + kind for S1)
-pub const UNARY_MOVE: u32 = 0x00;
-pub const UNARY_NEG: u32 = 0x01;
-pub const UNARY_ABS: u32 = 0x02;
-pub const UNARY_SQRT: u32 = 0x03;
-pub const UNARY_FLOOR: u32 = 0x04;
-pub const UNARY_ROUND: u32 = 0x05;
-pub const UNARY_SIN_TURNS: u32 = 0x06;
-pub const UNARY_COS_TURNS: u32 = 0x07;
-pub const UNARY_SIN_RAD: u32 = 0x08;
-pub const UNARY_COS_RAD: u32 = 0x09;
-pub const UNARY_TAN_HALF_PI: u32 = 0x0A;
-pub const UNARY_TAN_RAD: u32 = 0x0B;
-pub const UNARY_ATAN: u32 = 0x0C;
-pub const UNARY_TANH: u32 = 0x0D;
-pub const UNARY_EXP2: u32 = 0x0E;
-pub const UNARY_EXP: u32 = 0x0F;
-pub const UNARY_LOG2: u32 = 0x10;
-pub const UNARY_LN: u32 = 0x11;
-pub const UNARY_LOG10: u32 = 0x12;
-
-// Binary opcodes (0x0140 + kind for V4, 0x0240 + kind for S1)
-pub const BINARY_ADD: u32 = 0x00;
-pub const BINARY_SUB: u32 = 0x01;
-pub const BINARY_MUL: u32 = 0x02;
-pub const BINARY_DIV: u32 = 0x03;
-pub const BINARY_MIN: u32 = 0x04;
-pub const BINARY_MAX: u32 = 0x05;
-pub const BINARY_POW: u32 = 0x06;
-pub const BINARY_REM_EUCLID: u32 = 0x07;
-
-// Ternary & comparison-select opcodes (0x0180 + kind for V4, 0x0280 + kind for S1)
-pub const TERNARY_FMA: u32 = 0x00; // a * b + c
-pub const TERNARY_CLAMP: u32 = 0x01; // clamp(a, b, c)
-pub const TERNARY_LERP: u32 = 0x02; // a + (b - a) * c
-
-// Quaternary select opcodes (0x01C0 + kind for V4, 0x02C0 + kind for S1):
-// if lhs <cmp> rhs { if_true } else { if_false }
-pub const CMP_EQ: u32 = 0x00;
-pub const CMP_NE: u32 = 0x01;
-pub const CMP_LT: u32 = 0x02;
-pub const CMP_LE: u32 = 0x03;
-pub const CMP_GT: u32 = 0x04;
-pub const CMP_GE: u32 = 0x05;
-
-pub const V4_UNARY_BASE: u32 = 0x0100;
-pub const V4_BINARY_BASE: u32 = 0x0140;
-pub const V4_TERNARY_BASE: u32 = 0x0180;
-pub const V4_SELECT_BASE: u32 = 0x01C0;
-
-pub const S1_UNARY_BASE: u32 = 0x0200;
-pub const S1_BINARY_BASE: u32 = 0x0240;
-pub const S1_TERNARY_BASE: u32 = 0x0280;
-pub const S1_SELECT_BASE: u32 = 0x02C0;
-
 // Domain-agnostic stateful DSP solver opcodes (0x0300..0x033F)
-pub const SOLVER_OPCODE_BASE: u32 = 0x0300;
 pub const OP_TABLE_LERP_V4: u32 = 0x0301;
 pub const OP_TABLE_LERP_S1: u32 = 0x0302;
 pub const OP_DELAY_READ_V4: u32 = 0x0303;

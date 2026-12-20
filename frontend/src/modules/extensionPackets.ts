@@ -1,4 +1,8 @@
-import { OP_STATE_INDEX_READ_S1, OP_STATE_INDEX_READ_V4, OP_STATE_READ_S1 } from "../audio/wasmAbi";
+import {
+  OP_STATE_INDEX_READ_S1,
+  OP_STATE_INDEX_READ_V4,
+  OP_STATE_READ_S1,
+} from "../engine/dsp/ops";
 import {
   emitEventTransformShared,
   emitFramePushShared,

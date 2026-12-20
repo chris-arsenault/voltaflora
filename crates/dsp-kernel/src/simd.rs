@@ -1,4 +1,4 @@
-//! Portable 4-lane `F64x4` (`[f64x2; 2]` on `wasm32` `+simd128`) and `U64x4` SIMD wrappers.
+//! Portable 4-lane `F64x4` SIMD wrapper (`[f64x2; 2]` on `wasm32` `+simd128`) and voice noise.
 //! Maps directly to twin `core::arch::wasm32::v128` (`f64x2_*` / `u64x2_*`) vectors on `wasm32`
 //! and falls back to `[f64; 4]` / `[u64; 4]` on native hosts for deterministic `cargo test`.
 
@@ -14,10 +14,6 @@ mod imp {
     #[derive(Clone, Copy, Debug)]
     #[repr(C, align(16))]
     pub struct Mask4(pub v128, pub v128);
-
-    #[derive(Clone, Copy, Debug)]
-    #[repr(C, align(16))]
-    pub struct U64x4(pub v128, pub v128);
 
     impl F64x4 {
         #[inline(always)]
@@ -63,16 +59,6 @@ mod imp {
             let mut out = [0.0_f64; 4];
             unsafe { self.store_ptr(out.as_mut_ptr()) };
             out
-        }
-
-        #[inline(always)]
-        pub fn lane0(self) -> f64 {
-            f64x2_extract_lane::<0>(self.0)
-        }
-
-        #[inline(always)]
-        pub fn set_lane0(&mut self, val: f64) {
-            self.0 = f64x2_replace_lane::<0>(self.0, val);
         }
 
         #[inline(always)]
@@ -144,11 +130,6 @@ mod imp {
         }
 
         #[inline(always)]
-        pub fn ne_mask(self, other: Self) -> Mask4 {
-            Mask4(f64x2_ne(self.0, other.0), f64x2_ne(self.1, other.1))
-        }
-
-        #[inline(always)]
         pub fn lt_mask(self, other: Self) -> Mask4 {
             Mask4(f64x2_lt(self.0, other.0), f64x2_lt(self.1, other.1))
         }
@@ -174,11 +155,6 @@ mod imp {
                 v128_bitselect(if_true.0, if_false.0, mask.0),
                 v128_bitselect(if_true.1, if_false.1, mask.1),
             )
-        }
-
-        #[inline(always)]
-        pub fn from_bits(bits: U64x4) -> Self {
-            Self(bits.0, bits.1)
         }
     }
 
@@ -228,39 +204,6 @@ mod imp {
             i64x2_all_true(v128_and(self.0, self.1))
         }
     }
-
-    impl U64x4 {
-        #[inline(always)]
-        pub fn splat(v: u64) -> Self {
-            let s = u64x2_splat(v);
-            Self(s, s)
-        }
-
-        #[inline(always)]
-        pub fn new(a: u64, b: u64, c: u64, d: u64) -> Self {
-            Self(u64x2(a, b), u64x2(c, d))
-        }
-
-        #[inline(always)]
-        pub fn shl<const N: u32>(self) -> Self {
-            Self(u64x2_shl(self.0, N), u64x2_shl(self.1, N))
-        }
-
-        #[inline(always)]
-        pub fn shr_u<const N: u32>(self) -> Self {
-            Self(u64x2_shr(self.0, N), u64x2_shr(self.1, N))
-        }
-
-        #[inline(always)]
-        pub fn bit_or(self, rhs: Self) -> Self {
-            Self(v128_or(self.0, rhs.0), v128_or(self.1, rhs.1))
-        }
-
-        #[inline(always)]
-        pub fn bit_xor(self, rhs: Self) -> Self {
-            Self(v128_xor(self.0, rhs.0), v128_xor(self.1, rhs.1))
-        }
-    }
 }
 
 #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
@@ -274,10 +217,6 @@ mod imp {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     #[repr(C, align(16))]
     pub struct Mask4(pub [bool; 4]);
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    #[repr(C, align(16))]
-    pub struct U64x4(pub [u64; 4]);
 
     impl F64x4 {
         #[inline(always)]
@@ -312,16 +251,6 @@ mod imp {
         #[inline(always)]
         pub fn to_array(self) -> [f64; 4] {
             self.0
-        }
-
-        #[inline(always)]
-        pub fn lane0(self) -> f64 {
-            self.0[0]
-        }
-
-        #[inline(always)]
-        pub fn set_lane0(&mut self, val: f64) {
-            self.0[0] = val;
         }
 
         #[inline(always)]
@@ -433,16 +362,6 @@ mod imp {
         }
 
         #[inline(always)]
-        pub fn ne_mask(self, other: Self) -> Mask4 {
-            Mask4([
-                self.0[0] != other.0[0],
-                self.0[1] != other.0[1],
-                self.0[2] != other.0[2],
-                self.0[3] != other.0[3],
-            ])
-        }
-
-        #[inline(always)]
         pub fn lt_mask(self, other: Self) -> Mask4 {
             Mask4([
                 self.0[0] < other.0[0],
@@ -506,11 +425,6 @@ mod imp {
                     if_false.0[3]
                 },
             ])
-        }
-
-        #[inline(always)]
-        pub fn from_bits(bits: U64x4) -> Self {
-            Self(bits.0.map(f64::from_bits))
         }
     }
 
@@ -580,51 +494,9 @@ mod imp {
             self.0[0] && self.0[1] && self.0[2] && self.0[3]
         }
     }
-
-    impl U64x4 {
-        #[inline(always)]
-        pub fn splat(v: u64) -> Self {
-            Self([v; 4])
-        }
-
-        #[inline(always)]
-        pub fn new(a: u64, b: u64, c: u64, d: u64) -> Self {
-            Self([a, b, c, d])
-        }
-
-        #[inline(always)]
-        pub fn shl<const N: u32>(self) -> Self {
-            Self(self.0.map(|x| x << N))
-        }
-
-        #[inline(always)]
-        pub fn shr_u<const N: u32>(self) -> Self {
-            Self(self.0.map(|x| x >> N))
-        }
-
-        #[inline(always)]
-        pub fn bit_or(self, rhs: Self) -> Self {
-            Self([
-                self.0[0] | rhs.0[0],
-                self.0[1] | rhs.0[1],
-                self.0[2] | rhs.0[2],
-                self.0[3] | rhs.0[3],
-            ])
-        }
-
-        #[inline(always)]
-        pub fn bit_xor(self, rhs: Self) -> Self {
-            Self([
-                self.0[0] ^ rhs.0[0],
-                self.0[1] ^ rhs.0[1],
-                self.0[2] ^ rhs.0[2],
-                self.0[3] ^ rhs.0[3],
-            ])
-        }
-    }
 }
 
-pub use imp::{F64x4, Mask4, U64x4};
+pub use imp::{F64x4, Mask4};
 
 impl F64x4 {
     #[inline(always)]
@@ -637,26 +509,6 @@ impl F64x4 {
         Self::splat(1.0)
     }
 
-    #[inline(always)]
-    pub fn sum_lanes(self, active_lanes: usize) -> f64 {
-        let a = self.to_array();
-        match active_lanes {
-            0 => 0.0,
-            1 => a[0],
-            2 => a[0] + a[1],
-            3 => a[0] + a[1] + a[2],
-            _ => (a[0] + a[1]) + (a[2] + a[3]),
-        }
-    }
-
-    #[inline(always)]
-    pub fn rem_euclid(self, rhs: Self) -> Self {
-        let safe_rhs = Self::select(rhs.eq_mask(Self::zero()), Self::one(), rhs);
-        let q = (self / safe_rhs).floor();
-        let r = self - q * safe_rhs;
-        Self::select(rhs.eq_mask(Self::zero()), Self::zero(), r)
-    }
-
     /// Exact match for ECMAScript `Math.round(x)` (ties round toward `+inf`).
     #[inline(always)]
     pub fn round_js(self) -> Self {
@@ -665,22 +517,14 @@ impl F64x4 {
     }
 }
 
-/// 4-lane independent xorshift64 PRNG returning bipolar `[-1.0, 1.0)` `f64` samples.
-#[inline(always)]
-pub fn xorshift64_bipolar(state: &mut U64x4) -> F64x4 {
-    let mut x = *state;
-    x = x.bit_xor(x.shl::<13>());
-    x = x.bit_xor(x.shr_u::<7>());
-    x = x.bit_xor(x.shl::<17>());
-    *state = x;
-    // Place top 52 random bits into IEEE-754 f64 [2.0, 4.0) mantissa and subtract 3.0 -> [-1.0, 1.0).
-    let bits = x.shr_u::<12>().bit_or(U64x4::splat(0x4000_0000_0000_0000));
-    F64x4::from_bits(bits) - F64x4::splat(3.0)
+/// Seed for a noise cell that has never been drawn from, distinct for every voice lane.
+pub fn default_noise_seed(lane: u32) -> u64 {
+    let group_salt = (u64::from(lane & !3) + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    group_salt.wrapping_add(u64::from(lane & 3) * 2) | 1
 }
 
-/// Scalar xorshift64 PRNG returning bipolar `[-1.0, 1.0)` `f64` samples (matches lane 0 of `xorshift64_bipolar`).
-#[inline(always)]
-pub fn xorshift64_bipolar_s(state: &mut u64) -> f64 {
+/// Xorshift64 PRNG returning bipolar `[-1.0, 1.0)` samples.
+pub fn xorshift64_bipolar(state: &mut u64) -> f64 {
     let mut x = *state;
     x ^= x << 13;
     x ^= x >> 7;
