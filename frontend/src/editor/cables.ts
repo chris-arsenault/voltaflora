@@ -78,10 +78,10 @@ export function cablePath(start: any, end: any, box: any, i: number, pointer?: a
       b: r.bottom - box.top,
     };
   };
-  const from = start.closest("article,.channel,.padOut"),
-    to = end.closest("article,.channel,.padOut");
   const notes = start.closest("[data-zone=notes]");
-  const src = bounds(from || notes),
+  const from = notes ? null : start.closest("article,.channel,.padOut");
+  const to = end.closest("article,.channel,.padOut");
+  const src = bounds(notes || from),
     dst = bounds(to);
   const thinOut = from?.matches(".narrow"),
     thinIn = to.matches(".narrow");

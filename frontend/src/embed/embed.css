@@ -52,8 +52,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 7px 10px;
   background: var(--vf-surface);
   border-bottom: 1px solid var(--vf-border);
   flex: none;
@@ -105,6 +105,7 @@
 .vf-meta {
   display: flex;
   flex-direction: column;
+  flex: 1 1 140px;
   min-width: 0;
   margin-left: 2px;
 }
@@ -120,42 +121,46 @@
 
 .vf-phrase {
   font:
-    11px/1.2 "SFMono-Regular",
+    10.5px/1.2 "SFMono-Regular",
     Consolas,
     monospace;
   color: var(--vf-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .vf-policy-tag {
-  padding: 3px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: #1f2826;
   border: 1px solid #33433e;
   color: #b4d8c5;
   font:
-    11px/1.2 "SFMono-Regular",
+    10.5px/1.2 "SFMono-Regular",
     Consolas,
     monospace;
   white-space: nowrap;
 }
 
-.vf-open-link {
+.vf-embed .vf-open-link {
   display: inline-flex;
   align-items: center;
   min-height: 27px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 6px;
   border: 1px solid #394b43;
   background: #1c2622;
   color: var(--vf-mint);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 
-.vf-open-link:hover {
+.vf-embed .vf-open-link:hover {
   background: #26362f;
+  color: #c2f9d4;
   text-decoration: none;
 }
 
@@ -202,7 +207,7 @@
 }
 
 .vf-inspect-canvas-wrap {
-  height: 92px;
+  height: 82px;
   width: 100%;
 }
 
@@ -226,9 +231,10 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  min-width: min-content;
-  padding: 10px 20px 34px 12px;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 14px 26px 15px;
 }
 
 .vf-note-bar {
@@ -237,55 +243,69 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 12px;
   padding: 5px 10px;
-  border: 1px solid #333e3b;
-  border-radius: 7px;
-  background: linear-gradient(110deg, #1e2825, #161b1d 60%);
+  border: 1px solid #34433e;
+  border-radius: 8px;
+  background: linear-gradient(110deg, #1f2b27, #161b1d 60%);
 }
 
 .vf-note-title {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  color: #cde3d8;
-  margin-right: 4px;
+  letter-spacing: 0.01em;
+  color: #d6ebe0;
 }
 
 .vf-note-ports {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .vf-note-source {
+  --c: #efb684;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: #121718;
-  border: 1px solid #2a3234;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 30px;
+  min-width: 112px;
+  padding: 3px 10px 3px 7px;
+  border-radius: 6px;
+  background: #13181a;
+  border: 1px solid color-mix(in srgb, var(--c) 32%, #2a3234);
 }
 
-.vf-note-source .vf-jack {
+.vf-embed .vf-jack.is-inline {
   flex-direction: row;
-  gap: 5px;
+  align-items: center;
+  gap: 7px;
+  font:
+    600 12px/1 system-ui,
+    -apple-system,
+    sans-serif;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--c);
 }
 
-.vf-note-source .vf-socket {
+.vf-embed .vf-jack.is-inline .vf-socket {
   width: 16px;
   height: 16px;
+  flex: none;
 }
 
 .vf-note-val {
+  margin-left: auto;
   min-width: 24px;
   text-align: right;
   font:
     11px/1 "SFMono-Regular",
     Consolas,
     monospace;
-  color: #cad5d3;
+  color: #c8d3d1;
 }
 
 .vf-modules {
@@ -301,10 +321,10 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  flex: 1 1 210px;
-  min-width: 200px;
+  flex: 1 1 164px;
+  min-width: 158px;
   max-width: 340px;
-  min-height: 220px;
+  min-height: 204px;
   padding: 0 9px 8px;
   background: var(--vf-card-bg);
   border: 1px solid #3f4548;
@@ -319,10 +339,15 @@
 }
 
 .vf-terminal {
-  flex: 0 0 96px;
-  min-width: 92px;
-  max-width: 112px;
+  flex: 0 0 88px;
+  min-width: 86px;
+  max-width: 98px;
+  padding: 0 7px 8px;
   align-items: center;
+}
+
+.vf-terminal .vf-mod-name {
+  font-size: 12px;
 }
 
 .vf-card-head {
@@ -394,7 +419,7 @@
 .vf-display {
   position: relative;
   flex: 1;
-  min-height: 68px;
+  min-height: 60px;
   margin: 1px 0 5px;
   border: 1px solid #0c1011;
   border-radius: 5px;
@@ -419,7 +444,7 @@
 
 .vf-peak-bar {
   width: 11px;
-  min-height: 92px;
+  min-height: 80px;
   border-radius: 4px;
   background: linear-gradient(to top, #45aa80, #90efb3 67%, #f6d67c 78%, #fd8167 88%);
   box-shadow: 0 0 0 2px #111416;
@@ -439,6 +464,20 @@
   justify-content: space-evenly;
   gap: 3px;
   margin: 2px -3px 5px;
+}
+
+.vf-params:has(.vf-control:nth-child(5)) {
+  gap: 1px;
+  margin-inline: -5px;
+}
+
+.vf-params:has(.vf-control:nth-child(5)) .vf-control svg {
+  width: 100%;
+}
+
+.vf-params:has(.vf-control:nth-child(5)) .vf-control-label,
+.vf-params:has(.vf-control:nth-child(5)) .vf-control-val {
+  font-size: 8.8px;
 }
 
 .vf-control {
@@ -664,9 +703,7 @@
   position: absolute;
   inset: 3px;
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 38% 30%, #fff9, transparent 36%),
-    var(--wire);
+  background: radial-gradient(circle at 38% 30%, #fff9, transparent 36%), var(--wire);
   border: 1px solid #141818;
   box-shadow:
     inset 0 -2px #0005,

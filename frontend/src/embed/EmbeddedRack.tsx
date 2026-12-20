@@ -74,8 +74,6 @@ function ExerciseToolbar({
         <small className="vf-phrase">{blueprint.phraseSummary}</small>
       </div>
 
-      <div className="vf-grow" />
-
       <span className="vf-policy-tag" data-testid="vf-policy-tag">
         {policyLabel}
       </span>

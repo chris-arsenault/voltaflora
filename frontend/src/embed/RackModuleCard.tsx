@@ -57,6 +57,7 @@ export interface SocketViewProps {
   editable: boolean;
   chosenPort: string;
   compatiblePorts: ReadonlySet<string>;
+  socketFirst?: boolean;
   onSelect: (portId: string, isOutput: boolean) => void;
 }
 
@@ -73,6 +74,32 @@ function computePatchingToken(
   return editable && compatiblePorts.has(portId) ? "compatible" : "bad";
 }
 
+function SocketInner({
+  socketFirst,
+  socketClass,
+  wireColor,
+  label,
+}: {
+  socketFirst: boolean;
+  socketClass: string;
+  wireColor: string;
+  label: string;
+}) {
+  const socketEl = <i className={socketClass} data-wire={wireColor || undefined} />;
+  const labelEl = <span className="vf-jack-label">{label}</span>;
+  return socketFirst ? (
+    <>
+      {socketEl}
+      {labelEl}
+    </>
+  ) : (
+    <>
+      {labelEl}
+      {socketEl}
+    </>
+  );
+}
+
 export function RackSocket(props: SocketViewProps) {
   const {
     portId,
@@ -83,6 +110,7 @@ export function RackSocket(props: SocketViewProps) {
     editable,
     chosenPort,
     compatiblePorts,
+    socketFirst = false,
     onSelect,
   } = props;
 
@@ -90,6 +118,7 @@ export function RackSocket(props: SocketViewProps) {
   const sideCls = isOutput ? "out" : "in";
   const editCls = editable ? "is-editable" : "is-locked";
   const polyCls = isPoly ? " many" : "";
+  const inlineCls = socketFirst ? " is-inline" : "";
   const patchCls = patchToken ? ` ${patchToken}` : "";
   const socketClass = wireColor ? "vf-socket plug" : "vf-socket";
   const ariaSide = isOutput ? "output" : "input";
@@ -101,13 +130,17 @@ export function RackSocket(props: SocketViewProps) {
       data-editable={editable ? "true" : "false"}
       aria-label={`${portId} ${ariaSide} socket`}
       aria-disabled={!editable}
-      className={`vf-jack ${sideCls} ${editCls}${polyCls}${patchCls}`}
+      className={`vf-jack ${sideCls} ${editCls}${polyCls}${inlineCls}${patchCls}`}
       onClick={() => {
         if (editable) onSelect(portId, isOutput);
       }}
     >
-      <span className="vf-jack-label">{label}</span>
-      <i className={socketClass} data-wire={wireColor || undefined} />
+      <SocketInner
+        socketFirst={socketFirst}
+        socketClass={socketClass}
+        wireColor={wireColor}
+        label={label}
+      />
     </button>
   );
 }

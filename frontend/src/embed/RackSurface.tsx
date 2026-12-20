@@ -70,6 +70,7 @@ function NoteInputBar({
                 editable={isPortEditable(ctx.policy, portId)}
                 chosenPort={ctx.chosenPort}
                 compatiblePorts={ctx.compatiblePorts}
+                socketFirst={true}
                 onSelect={onPortSelect}
               />
               <b className="vf-note-val" data-note-readout={sig}>

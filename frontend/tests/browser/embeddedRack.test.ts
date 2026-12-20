@@ -11,9 +11,18 @@ const errors: string[] = [];
 
 const EMBED_HARNESS_HTML = `<!doctype html>
 <html>
-  <head><meta charset="utf-8"><title>EmbeddedRack Harness</title></head>
+  <head>
+    <meta charset="utf-8"><title>EmbeddedRack Harness</title>
+    <style>
+      body { background: #121518; margin: 0; padding: 16px; }
+      .host-prose a { color: #2563eb; text-decoration: underline; }
+      .rack-two { margin-top: 16px; }
+    </style>
+  </head>
   <body>
-    <div id="embed-host"></div>
+    <article class="host-prose" style="max-width: 720px; min-height: 2400px; margin: 0 auto;">
+      <div id="embed-host"></div>
+    </article>
     <script type="module">
       import React from "react";
       import { createRoot } from "react-dom/client";
@@ -66,8 +75,21 @@ const EMBED_HARNESS_HTML = `<!doctype html>
           React.createElement(EmbeddedRack, {
             className: "rack-two",
             bundle,
-            title: "Second Exercise",
-            height: 420,
+            title: "First Voice",
+            height: 380,
+            openInVoltafloraUrl: "https://voltaflora.ahara.io/?seed=first-voice",
+            policy: {
+              modules: ["osc", "env", "vca"],
+              editable: {
+                params: {
+                  "osc.Tune": true,
+                  "env.Attack": true,
+                  "env.Decay": true,
+                  "env.Release": true,
+                  "vca.Level": true,
+                },
+              },
+            },
           })
         )
       );
@@ -118,12 +140,48 @@ async function openHarnessPage(): Promise<Page> {
   return page;
 }
 
+async function assertSingleRowAndCables(
+  page: Page,
+  selector: string,
+  expectedNotes: number
+): Promise<void> {
+  const metrics = await page.locator(selector).evaluate((root) => {
+    const rackRect = root.querySelector(".vf-rack")!.getBoundingClientRect();
+    const board = root.querySelector(".vf-board") as HTMLElement;
+    const wires = [...root.querySelectorAll<SVGGElement>(".vf-wire")];
+    const maxWireBottom = Math.max(...wires.map((w) => w.getBoundingClientRect().bottom));
+    const pills = [...root.querySelectorAll<HTMLElement>(".vf-note-source")];
+    const sock = pills[0]!.querySelector(".vf-socket")!.getBoundingClientRect();
+    const label = pills[0]!.querySelector(".vf-jack-label")!.getBoundingClientRect();
+    const cardTops = [...root.querySelectorAll<HTMLElement>(".vf-modules > .vf-card")].map((c) =>
+      Math.round(c.getBoundingClientRect().top)
+    );
+    return {
+      noteCount: pills.length,
+      rackBottom: rackRect.bottom,
+      maxWireBottom,
+      socketBeforeLabel: sock.right <= label.left + 2,
+      uniqueRowCount: new Set(cardTops).size,
+      horizontalOverflow: board.scrollWidth - board.clientWidth,
+    };
+  });
+  expect(metrics.noteCount).toBe(expectedNotes);
+  expect(metrics.maxWireBottom).toBeLessThanOrEqual(metrics.rackBottom + 4);
+  expect(metrics.socketBeforeLabel).toBe(true);
+  expect(metrics.uniqueRowCount).toBe(1);
+  expect(metrics.horizontalOverflow).toBeLessThanOrEqual(1);
+}
+
 test("enforces default-locked controls, clamped parameter sweeps, reset, cables, and inspect panels", async () => {
   const page = await openHarnessPage();
   try {
     const box = await page.locator(".rack-one").boundingBox();
     expect(Math.round(box!.height)).toBe(520);
     expect(await page.locator(".rack-one svg.vf-wires .vf-wire").count()).toBeGreaterThanOrEqual(3);
+
+    await assertSingleRowAndCables(page, ".rack-one", 1);
+    await assertSingleRowAndCables(page, ".rack-two", 2);
+
     expect(await page.locator(".rack-one canvas[data-inspect-target]").count()).toBe(2);
     expect(await page.locator(".rack-one [data-testid=vf-open-link]").getAttribute("href")).toBe(
       "https://voltaflora.ahara.io/?open=lowpass-ex"
