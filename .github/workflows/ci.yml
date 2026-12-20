@@ -17,6 +17,11 @@ jobs:
     uses: chris-arsenault/ahara/.github/workflows/ci.yml@main
     with:
       rust_extra_ci_commands: ./scripts/build-wasm.sh --lint
-      rust_result_inputs: crates/dsp-kernel
+      rust_result_inputs: |
+        .github/workflows/ci.yml
+        backend
+        crates/dsp-kernel
+        db
+        scripts/build-wasm.sh
       rust_extra_ci_artifacts: frontend/src/audio/wasm/dsp_kernel.wasm
     secrets: inherit
