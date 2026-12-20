@@ -202,7 +202,7 @@ test("OIDC PKCE auth journey: sign in, publish private then public effect, star,
     await page.getByRole("button", { name: "+ Publish" }).click();
     const modal = page.getByRole("dialog", { name: "Publish to catalog" });
     await modal.locator("textarea").fill(FX_RECIPE);
-    await modal.locator("select").selectOption("private");
+    await modal.getByLabel("Visibility").selectOption("private");
     await modal.getByPlaceholder(/Musical character/).fill("Private stereo slapback");
     await modal.getByPlaceholder("fm, pad, ambient").fill("delay, custom");
     await modal.getByRole("button", { name: "Save to Catalog" }).click();

@@ -186,6 +186,7 @@ export function PublishMetaFields(p: PublishMetaFieldsProps) {
         <label>
           Visibility
           <select
+            aria-label="Visibility"
             value={p.isOfficial ? "public" : p.visibility}
             disabled={p.isOfficial}
             onChange={hVis}
