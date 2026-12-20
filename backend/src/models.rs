@@ -40,6 +40,8 @@ pub struct CatalogListQuery {
     pub generators: Vec<String>,
     pub controls: Vec<String>,
     pub has_control: Option<bool>,
+    pub is_tutorial: Option<bool>,
+    pub include_tutorials: Option<bool>,
     pub module_category: Option<String>,
     pub module_tag: Option<String>,
     pub bank: Option<String>,
@@ -81,6 +83,7 @@ pub struct CatalogItemSummary {
     pub play_hint: String,
     pub visibility: String,
     pub is_official: bool,
+    pub is_tutorial: bool,
     pub sort_rank: i16,
     pub owner_sub: Option<String>,
     pub author_handle: String,
@@ -187,6 +190,8 @@ pub struct CreateItemRequest {
     #[serde(default)]
     pub is_official: bool,
     #[serde(default)]
+    pub is_tutorial: bool,
+    #[serde(default)]
     pub tags: Vec<String>,
     pub bundle: ComponentBundle,
 }
@@ -202,6 +207,8 @@ pub struct UpdateItemRequest {
     pub visibility: Option<String>,
     #[serde(default)]
     pub is_official: Option<bool>,
+    #[serde(default)]
+    pub is_tutorial: Option<bool>,
     #[serde(default)]
     pub sort_rank: Option<i16>,
     pub tags: Option<Vec<String>>,

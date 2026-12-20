@@ -71,6 +71,10 @@ function buildQueryString(query: CatalogQuery = {}): string {
   setIfPresent(params, "moduleCategory", query.moduleCategory);
   setIfPresent(params, "moduleTag", query.moduleTag);
   if (query.hasControl !== undefined) params.set("hasControl", String(query.hasControl));
+  if (query.isTutorial !== undefined) params.set("isTutorial", String(query.isTutorial));
+  if (query.includeTutorials !== undefined) {
+    params.set("includeTutorials", String(query.includeTutorials));
+  }
   appendList(params, "tag", query.tags);
   appendList(params, "module", query.modules);
   appendList(params, "generator", query.generators);
@@ -258,6 +262,7 @@ export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogI
     playHint: input.playHint ?? "",
     visibility: input.visibility,
     isOfficial: Boolean(input.isOfficial),
+    isTutorial: Boolean(input.isTutorial),
     tags: input.tags,
     bundle,
   });
@@ -275,6 +280,7 @@ function buildUpdatePayload(input: UpdateCatalogInput): Record<string, unknown> 
     ["playHint", input.playHint],
     ["visibility", input.visibility],
     ["isOfficial", input.isOfficial],
+    ["isTutorial", input.isTutorial],
     ["sortRank", input.sortRank],
     ["tags", input.tags],
   ];

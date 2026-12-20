@@ -1,12 +1,17 @@
 import { useCallback, useMemo, useState, type MouseEvent } from "react";
 import type { CatalogFacets, CatalogQuery } from "../catalog/types";
 import { supportsInternalControlFilter } from "./format";
-import { ControlPresenceSection, GroupedTagFacetSection } from "./SeedbankCapabilityFacets";
+import {
+  ControlPresenceSection,
+  GroupedTagFacetSection,
+  TutorialFilterSection,
+} from "./SeedbankCapabilityFacets";
 import { FacetChipSection } from "./SeedbankFacets";
 
 export interface DrawerFilterStripProps {
   query: CatalogQuery;
   facets: CatalogFacets;
+  onUpdateQuery: (patch: Partial<CatalogQuery>) => void;
   onSelectCategory: (category: string) => void;
   onToggleModule: (slug: string) => void;
   onToggleGenerator: (slug: string) => void;
@@ -24,6 +29,7 @@ function countActiveTrayFilters(query: CatalogQuery): number {
     query.hasControl !== undefined,
     Boolean(query.moduleCategory),
     Boolean(query.moduleTag),
+    query.isTutorial === true || query.includeTutorials === true,
   ];
   return listTotal + scalars.filter(Boolean).length;
 }
@@ -72,6 +78,11 @@ function DrawerExpandedTray(p: Omit<DrawerFilterStripProps, "onSelectCategory">)
 
   return (
     <div className="mkDrawerFacetTray">
+      <TutorialFilterSection
+        isTutorial={p.query.isTutorial}
+        includeTutorials={p.query.includeTutorials}
+        onUpdateQuery={p.onUpdateQuery}
+      />
       <FacetChipSection
         title="Generators"
         buckets={p.facets.generators.slice(0, 14)}
@@ -163,6 +174,7 @@ export function DrawerFilterStrip(p: DrawerFilterStripProps) {
         <DrawerExpandedTray
           query={p.query}
           facets={p.facets}
+          onUpdateQuery={p.onUpdateQuery}
           onToggleModule={p.onToggleModule}
           onToggleGenerator={p.onToggleGenerator}
           onToggleControl={p.onToggleControl}

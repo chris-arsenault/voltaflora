@@ -11,6 +11,7 @@ const MIGRATION_003: &str = include_str!("../../db/migrations/003_gzip_agent_tex
 const MIGRATION_004: &str = include_str!("../../db/migrations/004_official_og_author.sql");
 const MIGRATION_005: &str = include_str!("../../db/migrations/005_catalog_categories.sql");
 const MIGRATION_006: &str = include_str!("../../db/migrations/006_tags_audition_modules.sql");
+const MIGRATION_007: &str = include_str!("../../db/migrations/007_item_is_tutorial.sql");
 
 pub fn install_rustls_provider() {
     #[allow(deprecated)]
@@ -89,6 +90,17 @@ pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     }
     if !table_exists(pool, "catalog_tags").await? {
         sqlx::raw_sql(MIGRATION_006).execute(pool).await?;
+    }
+    let has_is_tutorial: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'catalog_items' AND column_name = 'is_tutorial'
+        )",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !has_is_tutorial {
+        sqlx::raw_sql(MIGRATION_007).execute(pool).await?;
     }
     Ok(())
 }

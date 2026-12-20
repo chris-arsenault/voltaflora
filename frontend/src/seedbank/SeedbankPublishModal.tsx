@@ -80,6 +80,7 @@ async function submitPublishedDraft(params: {
   tags: string[];
   visibility: "public" | "private";
   isOfficial: boolean;
+  isTutorial: boolean;
 }): Promise<CatalogItemDetail> {
   const doc =
     params.sourceMode === "studio"
@@ -95,6 +96,7 @@ async function submitPublishedDraft(params: {
     playHint: params.playHint,
     visibility: params.isOfficial ? "public" : params.visibility,
     isOfficial: params.isOfficial,
+    isTutorial: params.isTutorial,
     tags: params.tags,
     doc,
   });
@@ -197,6 +199,7 @@ function usePublishMetaState(
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [visibility, setVisibility] = useState<"public" | "private">("public");
   const [isOfficial, setIsOfficial] = useState(false);
+  const [isTutorial, setIsTutorial] = useState(false);
 
   const effectiveCategory = categories.some((c) => c.name === category)
     ? category
@@ -224,6 +227,7 @@ function usePublishMetaState(
     isAdmin,
     handle,
     isOfficial: effectiveOfficial,
+    isTutorial,
     onTitle: setTitle,
     onSummary: setSummary,
     onCategory: setCategory,
@@ -232,6 +236,7 @@ function usePublishMetaState(
     onTags: setSelectedTags,
     onVis: setVisibility,
     onOfficial,
+    onTutorial: setIsTutorial,
   };
   return {
     title,
@@ -242,6 +247,7 @@ function usePublishMetaState(
     selectedTags,
     visibility,
     isOfficial: effectiveOfficial,
+    isTutorial,
     setTitle,
     meta,
   };
@@ -298,6 +304,7 @@ function usePublishModalForm(
             tags: m.selectedTags,
             visibility: m.visibility,
             isOfficial: m.isOfficial,
+            isTutorial: m.isTutorial,
           })
         );
       } catch (err) {
@@ -310,6 +317,7 @@ function usePublishModalForm(
       m.auditionNotes,
       m.category,
       m.isOfficial,
+      m.isTutorial,
       m.playHint,
       m.selectedTags,
       m.summary,

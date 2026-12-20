@@ -3116,3 +3116,16 @@ a.mkBtnLg {
 .mkSlotPadOption {
   padding: 7px 9px;
 }
+
+.mkTutorialPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: rgba(255, 196, 108, 0.18);
+  border: 1px solid rgba(255, 196, 108, 0.42);
+  color: #ffd99b;
+}

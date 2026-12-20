@@ -226,6 +226,14 @@ fn read_tools() -> Vec<Value> {
                         "type": "boolean",
                         "description": "Filter items by whether they include any deterministic control module (sequencer, arp, clock, Euclidean, Turing, etc.)."
                     },
+                    "is_tutorial": {
+                        "type": "boolean",
+                        "description": "Filter items by tutorial status. True returns only tutorial items; false excludes them (default: tutorial items are excluded)."
+                    },
+                    "include_tutorials": {
+                        "type": "boolean",
+                        "description": "Include tutorial items alongside normal items (default: false; tutorial items are excluded unless include_tutorials=true or is_tutorial=true)."
+                    },
                     "module_category": {
                         "type": "string",
                         "description": "Filter items containing at least one module in this managed module category."
@@ -294,6 +302,10 @@ fn write_tools() -> Vec<Value> {
                         "type": "boolean",
                         "description": "Publish as Official Voltaflora content (admin only; requires visibility='public'; default: false)."
                     },
+                    "is_tutorial": {
+                        "type": "boolean",
+                        "description": "Mark as a tutorial/lesson item (excluded from default Seedbank listings unless explicitly requested; default: false)."
+                    },
                     "tags": {
                         "type": "array",
                         "items": { "type": "string" },
@@ -323,6 +335,10 @@ fn write_tools() -> Vec<Value> {
                     "is_official": {
                         "type": "boolean",
                         "description": "Toggle Official Voltaflora status (admin only; requires visibility='public')."
+                    },
+                    "is_tutorial": {
+                        "type": "boolean",
+                        "description": "Toggle tutorial/lesson status (tutorial items are excluded from default Seedbank listings)."
                     },
                     "sort_rank": {
                         "type": "integer",
@@ -762,6 +778,8 @@ async fn call_list_items(
         generators: opt_string_vec(args, "generators")?.unwrap_or_default(),
         controls: opt_string_vec(args, "controls")?.unwrap_or_default(),
         has_control: opt_bool(args, "has_control")?,
+        is_tutorial: opt_bool(args, "is_tutorial")?,
+        include_tutorials: opt_bool(args, "include_tutorials")?,
         module_category: opt_str(args, "module_category")?.map(str::to_owned),
         module_tag: opt_str(args, "module_tag")?.map(str::to_owned),
         bank: opt_str(args, "bank")?.map(str::to_owned),
@@ -867,6 +885,7 @@ async fn call_create_item(
             .unwrap_or(default_vis)
             .to_owned(),
         is_official,
+        is_tutorial: opt_bool(args, "is_tutorial")?.unwrap_or(false),
         tags: opt_string_vec(args, "tags")?.unwrap_or_default(),
         bundle: built.bundle,
     };
@@ -892,6 +911,7 @@ async fn call_update_item(
         play_hint: opt_str(args, "play_hint")?.map(str::to_owned),
         visibility: opt_str(args, "visibility")?.map(str::to_owned),
         is_official: opt_bool(args, "is_official")?,
+        is_tutorial: opt_bool(args, "is_tutorial")?,
         sort_rank: opt_i16(args, "sort_rank")?,
         tags: opt_string_vec(args, "tags")?,
         bundle,

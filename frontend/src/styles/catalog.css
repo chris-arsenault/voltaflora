@@ -143,6 +143,15 @@ dialog.fileDesk {
   color: #effff7;
 }
 
+.cloudCheckField {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #b7c6c0;
+  cursor: pointer;
+}
+
 .cloudOwnedList {
   display: flex;
   flex-direction: column;

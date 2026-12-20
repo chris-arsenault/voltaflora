@@ -193,6 +193,7 @@ function DetailHeadBar({
           {item.isOfficial && <VerifiedIcon />}
           <span>{authorText}</span>
         </span>
+        {item.isTutorial && <span className="mkTutorialPill">Tutorial</span>}
         {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
       </div>
       <button

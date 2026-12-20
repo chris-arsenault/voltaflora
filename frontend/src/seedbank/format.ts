@@ -26,15 +26,17 @@ export function supportsInternalControlFilter(kind?: CatalogQuery["kind"]): bool
 }
 
 function hasTextOrFacet(q: CatalogQuery): boolean {
-  return Boolean(
-    q.q?.trim() ||
-    q.category ||
-    q.tags?.length ||
-    q.author ||
-    q.hasControl !== undefined ||
-    q.moduleCategory ||
-    q.moduleTag
-  );
+  return [
+    Boolean(q.q?.trim()),
+    Boolean(q.category),
+    Boolean(q.tags?.length),
+    Boolean(q.author),
+    q.hasControl !== undefined,
+    q.isTutorial === true,
+    q.includeTutorials === true,
+    Boolean(q.moduleCategory),
+    Boolean(q.moduleTag),
+  ].some(Boolean);
 }
 
 import { marketRootPath } from "./seedbankBridge";
@@ -49,6 +51,8 @@ export function defaultCatalogQuery(): CatalogQuery {
     generators: [],
     controls: [],
     hasControl: undefined,
+    isTutorial: undefined,
+    includeTutorials: undefined,
     moduleCategory: undefined,
     moduleTag: undefined,
     scope: "all",
@@ -75,6 +79,8 @@ export function readCatalogQueryFromLocation(): CatalogQuery {
     generators: params.getAll("generator").filter(Boolean),
     controls: params.getAll("control").filter(Boolean),
     hasControl: parseBoolParam(params.get("hasControl")),
+    isTutorial: parseBoolParam(params.get("isTutorial")),
+    includeTutorials: parseBoolParam(params.get("includeTutorials")),
     moduleCategory: params.get("moduleCategory") ?? undefined,
     moduleTag: params.get("moduleTag") ?? undefined,
     scope: (params.get("scope") as CatalogQuery["scope"]) ?? "all",
@@ -110,6 +116,10 @@ export function syncCatalogBrowseUrl(query: CatalogQuery): void {
   putOptionalParam(params, "moduleCategory", query.moduleCategory);
   putOptionalParam(params, "moduleTag", query.moduleTag);
   if (query.hasControl !== undefined) params.set("hasControl", String(query.hasControl));
+  if (query.isTutorial !== undefined) params.set("isTutorial", String(query.isTutorial));
+  if (query.includeTutorials !== undefined) {
+    params.set("includeTutorials", String(query.includeTutorials));
+  }
   appendListParams(params, "tag", query.tags);
   appendListParams(params, "module", query.modules);
   appendListParams(params, "generator", query.generators);

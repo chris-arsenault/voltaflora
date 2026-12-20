@@ -36,6 +36,7 @@ interface OwnerFieldsProps {
   visibility: "private" | "public";
   isAdmin: boolean;
   isOfficial: boolean;
+  isTutorial: boolean;
   personalLabel: string;
   studioBooted: boolean;
   replaceSound: boolean;
@@ -49,6 +50,7 @@ interface OwnerFieldsProps {
   onTags: (next: string[]) => void;
   onVis: (e: ChangeEvent<HTMLSelectElement>) => void;
   onOfficial: (next: boolean) => void;
+  onTutorial: (e: ChangeEvent<HTMLInputElement>) => void;
   onReplaceSound: (e: ChangeEvent<HTMLInputElement>) => void;
 }
 
@@ -79,6 +81,10 @@ function OwnerExtendedFields(p: OwnerFieldsProps) {
         value={p.auditionNotes}
         onChange={p.onAuditionNotes}
       />
+      <label className="mkFullField mkCheckField">
+        <input type="checkbox" checked={p.isTutorial} onChange={p.onTutorial} />
+        <span>Tutorial item (excluded from default Seedbank browse)</span>
+      </label>
       {p.studioBooted && (
         <label className="mkFullField mkCheckField">
           <input type="checkbox" checked={p.replaceSound} onChange={p.onReplaceSound} />
@@ -145,6 +151,14 @@ function ownerPanelHeading(isOfficial: boolean, isOwner: boolean): string {
   return "Manage Community Item";
 }
 
+function useTextChange(setter: (v: string) => void) {
+  return useCallback((e: ChangeEvent<HTMLInputElement>) => setter(e.target.value), [setter]);
+}
+
+function useCheckChange(setter: (v: boolean) => void) {
+  return useCallback((e: ChangeEvent<HTMLInputElement>) => setter(e.target.checked), [setter]);
+}
+
 function useOwnerDraftFields(
   item: CatalogItemSummary,
   isAdmin: boolean,
@@ -162,6 +176,7 @@ function useOwnerDraftFields(
   const [selectedTags, setSelectedTags] = useState<string[]>(item.tags);
   const [visibility, setVisibility] = useState<"private" | "public">(item.visibility);
   const [isOfficial, setIsOfficial] = useState(item.isOfficial);
+  const [isTutorial, setIsTutorial] = useState(item.isTutorial);
   const [replaceSound, setReplaceSound] = useState(false);
 
   const onVis = useCallback((e: ChangeEvent<HTMLSelectElement>) => {
@@ -171,23 +186,6 @@ function useOwnerDraftFields(
     setIsOfficial(next);
     if (next) setVisibility("public");
   }, []);
-  const onTitle = useCallback((e: ChangeEvent<HTMLInputElement>) => setTitle(e.target.value), []);
-  const onSummary = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => setSummary(e.target.value),
-    []
-  );
-  const onPlayHint = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => setPlayHint(e.target.value),
-    []
-  );
-  const onSortRank = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => setSortRankText(e.target.value),
-    []
-  );
-  const onReplaceSound = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => setReplaceSound(e.target.checked),
-    []
-  );
 
   const fields: OwnerFieldsProps = {
     title,
@@ -204,20 +202,22 @@ function useOwnerDraftFields(
     visibility,
     isAdmin,
     isOfficial,
+    isTutorial,
     personalLabel: handle ? `Personal (@${handle})` : "Personal / community",
     studioBooted,
     replaceSound,
     itemKind: item.kind,
-    onTitle,
-    onSummary,
+    onTitle: useTextChange(setTitle),
+    onSummary: useTextChange(setSummary),
     onCategory: setCategory,
     onAuditionNotes: setAuditionNotes,
-    onPlayHint,
-    onSortRank,
+    onPlayHint: useTextChange(setPlayHint),
+    onSortRank: useTextChange(setSortRankText),
     onTags: setSelectedTags,
     onVis,
     onOfficial,
-    onReplaceSound,
+    onTutorial: useCheckChange(setIsTutorial),
+    onReplaceSound: useCheckChange(setReplaceSound),
   };
 
   return { fields, setReplaceSound };
@@ -236,6 +236,7 @@ async function buildOwnerUpdatePatch(
     auditionNotes: f.auditionNotes,
     playHint: f.playHint,
     visibility: f.isOfficial ? "public" : f.visibility,
+    isTutorial: f.isTutorial,
     tags: f.selectedTags,
   };
   if (isAdmin) {

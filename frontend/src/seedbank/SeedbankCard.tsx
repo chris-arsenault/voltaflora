@@ -59,6 +59,7 @@ function CardMediaStage({
             ) : (
               <span className="mkCategoryOverlay">{item.category}</span>
             ))}
+          {item.isTutorial && <span className="mkTutorialPill">Tutorial</span>}
           {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
         </div>
         <button

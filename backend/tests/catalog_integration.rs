@@ -22,11 +22,15 @@ const MIG_002: &str = include_str!("../../db/migrations/002_official_catalog.sql
 const MIG_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
 const MIG_004: &str = include_str!("../../db/migrations/004_official_og_author.sql");
 const MIG_005: &str = include_str!("../../db/migrations/005_catalog_categories.sql");
+const MIG_006: &str = include_str!("../../db/migrations/006_tags_audition_modules.sql");
+const MIG_007: &str = include_str!("../../db/migrations/007_item_is_tutorial.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
 const ROLL_004: &str = include_str!("../../db/migrations/rollback/004_official_og_author.sql");
 const ROLL_005: &str = include_str!("../../db/migrations/rollback/005_catalog_categories.sql");
+const ROLL_006: &str = include_str!("../../db/migrations/rollback/006_tags_audition_modules.sql");
+const ROLL_007: &str = include_str!("../../db/migrations/rollback/007_item_is_tutorial.sql");
 
 fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -91,6 +95,16 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_003).execute(pool).await.expect("003 up");
     sqlx::raw_sql(MIG_004).execute(pool).await.expect("004 up");
     sqlx::raw_sql(MIG_005).execute(pool).await.expect("005 up");
+    sqlx::raw_sql(MIG_006).execute(pool).await.expect("006 up");
+    sqlx::raw_sql(MIG_007).execute(pool).await.expect("007 up");
+    sqlx::raw_sql(ROLL_007)
+        .execute(pool)
+        .await
+        .expect("007 down");
+    sqlx::raw_sql(ROLL_006)
+        .execute(pool)
+        .await
+        .expect("006 down");
     sqlx::raw_sql(ROLL_005)
         .execute(pool)
         .await
@@ -507,6 +521,7 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_admin_rbac_and_official_publishing(&pool, &state).await;
     verify_managed_categories_and_facets(&state).await;
     verify_tags_audition_modules_and_search(&state).await;
+    verify_tutorial_flag_and_default_exclusion(&state).await;
 }
 
 async fn send_raw(
@@ -1672,4 +1687,161 @@ Connect vca.Out to instrument
     )
     .await;
     assert_eq!(del_tag["isError"], false);
+}
+
+async fn verify_tutorial_flag_and_default_exclusion(state: &ApiState) {
+    let user = make_jwt("tut-user-sub", "tut_author", "tut@voltaflora.test");
+    let patch_text = [
+        "Voltaflora patch 1 \"Filter Lesson Patch\"",
+        "Add osc as o1",
+        "Add env as e1",
+        "Add vca as v1",
+        "Connect note.Pitch to o1.Pitch",
+        "Connect note.Gate to e1.Gate",
+        "Connect o1.Out to v1.In",
+        "Connect e1.Env to v1.CV",
+        "Connect v1.Out to strips.Main",
+    ]
+    .join("\n");
+
+    let created = mcp_tool(
+        state,
+        &user,
+        "create_item",
+        json!({
+            "title": "Filter Lesson Patch",
+            "agent_text": patch_text,
+            "visibility": "public",
+            "is_tutorial": true
+        }),
+    )
+    .await;
+    assert_eq!(
+        created["isError"], false,
+        "create tutorial failed: {created}"
+    );
+    let created_payload = &created["structuredContent"]["result"];
+    let slug = created_payload["item"]["slug"]
+        .as_str()
+        .expect("tutorial slug")
+        .to_owned();
+    assert_eq!(created_payload["item"]["isTutorial"], true);
+
+    // Direct lookup works normally for tutorial items.
+    let (st_get, get_val) = send(
+        state,
+        Method::GET,
+        &format!("/api/public/items/{slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_get, StatusCode::OK);
+    let detail: CatalogItemDetail = serde_json::from_value(get_val).expect("tutorial detail");
+    assert!(detail.item.is_tutorial);
+
+    // Default public list and MCP list_items exclude tutorial items.
+    let (st_def, def_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&limit=100",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_def, StatusCode::OK);
+    let def_list: CatalogListResponse = serde_json::from_value(def_val).expect("default list");
+    assert!(
+        def_list
+            .items
+            .iter()
+            .all(|i| i.slug != slug && !i.is_tutorial)
+    );
+
+    let mcp_def = mcp_tool(
+        state,
+        &user,
+        "list_items",
+        json!({ "kind": "patch", "limit": 100 }),
+    )
+    .await;
+    assert_eq!(mcp_def["isError"], false);
+    assert!(
+        mcp_def["structuredContent"]["result"]["items"]
+            .as_array()
+            .expect("mcp items")
+            .iter()
+            .all(|i| i["slug"] != slug)
+    );
+
+    // includeTutorials=true includes tutorial items alongside normal items.
+    let (st_inc, inc_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&includeTutorials=true&limit=100",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_inc, StatusCode::OK);
+    let inc_list: CatalogListResponse = serde_json::from_value(inc_val).expect("inc list");
+    assert!(
+        inc_list
+            .items
+            .iter()
+            .any(|i| i.slug == slug && i.is_tutorial)
+    );
+    assert!(inc_list.items.iter().any(|i| !i.is_tutorial));
+
+    // isTutorial=true returns only tutorial items.
+    let (st_only, only_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&isTutorial=true&limit=100",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_only, StatusCode::OK);
+    let only_list: CatalogListResponse = serde_json::from_value(only_val).expect("only list");
+    assert!(only_list.items.iter().any(|i| i.slug == slug));
+    assert!(only_list.items.iter().all(|i| i.is_tutorial));
+
+    // Toggling is_tutorial back to false makes it appear in default listings.
+    let updated = mcp_tool(
+        state,
+        &user,
+        "update_item",
+        json!({ "id_or_slug": slug, "is_tutorial": false }),
+    )
+    .await;
+    assert_eq!(
+        updated["isError"], false,
+        "update tutorial failed: {updated}"
+    );
+    assert_eq!(
+        updated["structuredContent"]["result"]["item"]["isTutorial"],
+        false
+    );
+
+    let (st_after, after_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&limit=100",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_after, StatusCode::OK);
+    let after_list: CatalogListResponse = serde_json::from_value(after_val).expect("after list");
+    assert!(
+        after_list
+            .items
+            .iter()
+            .any(|i| i.slug == slug && !i.is_tutorial)
+    );
+
+    // Clean up test item.
+    let del = mcp_tool(state, &user, "delete_item", json!({ "id_or_slug": slug })).await;
+    assert_eq!(del["isError"], false);
 }

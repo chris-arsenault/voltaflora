@@ -105,6 +105,10 @@ function shareDialogMarkup(defaultTitle: string, canPublish: boolean, configured
       <label id="shareAuditionWrap" class="cloudSummaryField" hidden>1-bar audition notes (optional)
         <textarea id="shareAuditionNotes" class="cloudAuditionArea" rows="3" maxlength="2048" placeholder="Leave blank for the default 1-bar C minor scale, or write Play C4 at 0 for 2 lines…"></textarea>
       </label>
+      <label class="cloudCheckField">
+        <input type="checkbox" id="shareIsTutorial">
+        <span>Tutorial item (excluded from default Seedbank browse)</span>
+      </label>
       <div class="fileActions">${marketAction}</div>
       <div id="shareStatus" class="fileStatus" role="status"></div>
     </div>
@@ -197,6 +201,7 @@ interface ShareFormEls {
   hintEl: HTMLInputElement;
   tagsHost: HTMLElement;
   auditionEl: HTMLTextAreaElement;
+  tutorialEl: HTMLInputElement;
 }
 
 async function submitSharePublish(
@@ -216,6 +221,7 @@ async function submitSharePublish(
     playHint: els.hintEl.value.trim(),
     auditionNotes,
     visibility,
+    isTutorial: els.tutorialEl.checked,
     tags: readSelectedShareTags(els.tagsHost),
     doc,
   });
@@ -281,6 +287,7 @@ export async function shareCurrentProject(): Promise<void> {
     hintEl: document.querySelector<HTMLInputElement>("#sharePlayHint")!,
     tagsHost: document.querySelector<HTMLElement>("#shareTagsHost")!,
     auditionEl: document.querySelector<HTMLTextAreaElement>("#shareAuditionNotes")!,
+    tutorialEl: document.querySelector<HTMLInputElement>("#shareIsTutorial")!,
   };
   const catHintEl = document.querySelector<HTMLElement>("#shareCategoryHint")!;
   const auditionWrap = document.querySelector<HTMLElement>("#shareAuditionWrap")!;

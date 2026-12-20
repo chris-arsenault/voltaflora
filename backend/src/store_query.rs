@@ -62,6 +62,29 @@ fn normalize_slug_list(raw_list: &[String]) -> Vec<String> {
         .collect()
 }
 
+#[derive(Clone, Copy)]
+enum TutorialFilter {
+    Exclude,
+    IncludeAll,
+    OnlyTutorials,
+}
+
+impl TutorialFilter {
+    fn from_query(is_tutorial: Option<bool>, include_tutorials: Option<bool>) -> Self {
+        match is_tutorial {
+            Some(true) => Self::OnlyTutorials,
+            Some(false) => Self::Exclude,
+            None => {
+                if include_tutorials == Some(true) {
+                    Self::IncludeAll
+                } else {
+                    Self::Exclude
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 struct ResolvedFilters {
     q: Option<String>,
@@ -70,6 +93,7 @@ struct ResolvedFilters {
     tags: Vec<String>,
     module_slugs: Vec<String>,
     has_control: Option<bool>,
+    tutorial_filter: TutorialFilter,
     module_category_slugs: Option<Vec<String>>,
     module_tag_slugs: Option<Vec<String>>,
     bank_slug: Option<String>,
@@ -148,6 +172,7 @@ async fn resolve_filters(
         tags: normalize_slug_list(&query.tags),
         module_slugs: required_modules,
         has_control: query.has_control,
+        tutorial_filter: TutorialFilter::from_query(query.is_tutorial, query.include_tutorials),
         module_category_slugs,
         module_tag_slugs,
         bank_slug: query
@@ -198,6 +223,15 @@ fn push_visibility_and_scope(
         _ => {
             qb.push(" AND i.visibility = 'public'");
         }
+    }
+    match filters.tutorial_filter {
+        TutorialFilter::Exclude => {
+            qb.push(" AND i.is_tutorial = FALSE");
+        }
+        TutorialFilter::OnlyTutorials => {
+            qb.push(" AND i.is_tutorial = TRUE");
+        }
+        TutorialFilter::IncludeAll => {}
     }
 }
 
@@ -341,6 +375,7 @@ SELECT
     i.play_hint,
     i.visibility,
     i.is_official,
+    i.is_tutorial,
     i.sort_rank,
     i.owner_sub,
     CASE WHEN i.is_official THEN 'Voltaflora' ELSE COALESCE(u.handle, 'Community') END AS author_handle,
@@ -399,6 +434,7 @@ pub fn map_item_summary_row(
         play_hint: row.get("play_hint"),
         visibility: row.get("visibility"),
         is_official,
+        is_tutorial: row.get("is_tutorial"),
         sort_rank: row.get("sort_rank"),
         owner_sub,
         author_handle: row.get("author_handle"),

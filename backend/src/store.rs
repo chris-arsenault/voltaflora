@@ -411,6 +411,7 @@ impl CatalogStore {
                 owner_sub: &user.sub,
                 category: &category,
                 is_official: req.is_official,
+                is_tutorial: req.is_tutorial,
                 search_text: &search_text,
             },
         )
@@ -570,6 +571,7 @@ struct NewItemRow<'a> {
     owner_sub: &'a str,
     category: &'a str,
     is_official: bool,
+    is_tutorial: bool,
     search_text: &'a str,
 }
 
@@ -585,8 +587,8 @@ async fn insert_catalog_item(
     let item_id: Uuid = sqlx::query_scalar(
         "INSERT INTO catalog_items (
             slug, owner_sub, kind_code, root_sha256, title, summary, category,
-            audition_notes, play_hint, visibility, is_official, search_text
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            audition_notes, play_hint, visibility, is_official, is_tutorial, search_text
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING id",
     )
     .bind(&slug)
@@ -600,6 +602,7 @@ async fn insert_catalog_item(
     .bind(&fields.play_hint)
     .bind(&fields.visibility)
     .bind(meta.is_official)
+    .bind(meta.is_tutorial)
     .bind(meta.search_text)
     .fetch_one(&mut **tx)
     .await?;
@@ -920,6 +923,7 @@ struct UpdatedItemFields {
     category: String,
     visibility: String,
     is_official: bool,
+    is_tutorial: bool,
     sort_rank: i16,
     audition_notes: String,
     play_hint: String,
@@ -966,6 +970,7 @@ fn resolve_updated_item_fields(
         .as_deref()
         .map_or_else(|| Ok(existing.visibility.clone()), validate_visibility)?;
     let is_official = req.is_official.unwrap_or(existing.is_official);
+    let is_tutorial = req.is_tutorial.unwrap_or(existing.is_tutorial);
     if is_official && visibility != "public" {
         return Err(Error::BadRequest(
             "official Voltaflora items must have visibility 'public'".into(),
@@ -986,6 +991,7 @@ fn resolve_updated_item_fields(
         category,
         visibility,
         is_official,
+        is_tutorial,
         sort_rank,
         audition_notes,
         play_hint,
@@ -1010,8 +1016,9 @@ async fn persist_item_update(
         "UPDATE catalog_items
          SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
              audition_notes = $6, play_hint = $7, visibility = $8, is_official = $9,
-             sort_rank = $10, owner_sub = $11, search_text = $12, updated_at = now()
-         WHERE id = $13",
+             is_tutorial = $10, sort_rank = $11, owner_sub = $12, search_text = $13,
+             updated_at = now()
+         WHERE id = $14",
     )
     .bind(bundle.kind_code)
     .bind(&bundle.root_bytes)
@@ -1022,6 +1029,7 @@ async fn persist_item_update(
     .bind(&fields.play_hint)
     .bind(&fields.visibility)
     .bind(fields.is_official)
+    .bind(fields.is_tutorial)
     .bind(fields.sort_rank)
     .bind(owner_sub)
     .bind(&bundle.search_text)

@@ -7,6 +7,7 @@ import {
   ActiveFilterTokens,
   ControlPresenceSection,
   GroupedTagFacetSection,
+  TutorialFilterSection,
 } from "./SeedbankCapabilityFacets";
 
 interface ScopeEntry {
@@ -297,6 +298,11 @@ export function MarketSidebar({
         scope={query.scope ?? "all"}
         authenticated={auth.authenticated}
         onSelectScope={handleSelectScope}
+      />
+      <TutorialFilterSection
+        isTutorial={query.isTutorial}
+        includeTutorials={query.includeTutorials}
+        onUpdateQuery={onUpdateQuery}
       />
       <CategoryDirectory
         buckets={facets.categories}

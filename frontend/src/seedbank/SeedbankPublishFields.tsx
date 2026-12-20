@@ -86,6 +86,7 @@ export interface PublishMetaFieldsProps {
   isAdmin: boolean;
   handle: string | null;
   isOfficial: boolean;
+  isTutorial: boolean;
   onTitle: (v: string) => void;
   onSummary: (v: string) => void;
   onCategory: (v: string) => void;
@@ -94,6 +95,7 @@ export interface PublishMetaFieldsProps {
   onTags: (v: string[]) => void;
   onVis: (v: "public" | "private") => void;
   onOfficial: (v: boolean) => void;
+  onTutorial: (v: boolean) => void;
 }
 
 function PublishLongTextFields({
@@ -144,6 +146,10 @@ export function PublishMetaFields(p: PublishMetaFieldsProps) {
   const hVis = useCallback(
     (e: ChangeEvent<HTMLSelectElement>) =>
       p.onVis(e.target.value === "private" ? "private" : "public"),
+    [p]
+  );
+  const hTutorial = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => p.onTutorial(e.target.checked),
     [p]
   );
   const personalLabel = p.handle ? `Personal (@${p.handle})` : "Personal account";
@@ -203,6 +209,10 @@ export function PublishMetaFields(p: PublishMetaFieldsProps) {
         value={p.auditionNotes}
         onChange={p.onAuditionNotes}
       />
+      <label className="mkFullField mkCheckField">
+        <input type="checkbox" checked={p.isTutorial} onChange={hTutorial} />
+        <span>Tutorial item (excluded from default Seedbank browse)</span>
+      </label>
     </>
   );
 }

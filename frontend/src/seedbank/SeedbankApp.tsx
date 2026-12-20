@@ -148,6 +148,7 @@ function BrowseContent({ mode, cat, audio, tagMap, onToggleModule }: BrowseConte
             <DrawerFilterStrip
               query={query}
               facets={facets}
+              onUpdateQuery={updateQuery}
               onSelectCategory={f.handleSelectCat}
               onToggleModule={onToggleModule}
               onToggleGenerator={f.handleToggleGen}

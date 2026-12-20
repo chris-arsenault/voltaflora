@@ -30,6 +30,67 @@ export function ModuleCapabilityBadges({
   );
 }
 
+export function TutorialFilterSection({
+  isTutorial,
+  includeTutorials,
+  onUpdateQuery,
+}: {
+  isTutorial: boolean | undefined;
+  includeTutorials: boolean | undefined;
+  onUpdateQuery: (patch: Partial<import("../catalog/types").CatalogQuery>) => void;
+}) {
+  const setHide = useCallback(
+    () => onUpdateQuery({ isTutorial: undefined, includeTutorials: undefined, offset: 0 }),
+    [onUpdateQuery]
+  );
+  const setInclude = useCallback(
+    () =>
+      onUpdateQuery({
+        isTutorial: undefined,
+        includeTutorials: includeTutorials ? undefined : true,
+        offset: 0,
+      }),
+    [includeTutorials, onUpdateQuery]
+  );
+  const setOnly = useCallback(
+    () =>
+      onUpdateQuery({
+        isTutorial: isTutorial === true ? undefined : true,
+        includeTutorials: undefined,
+        offset: 0,
+      }),
+    [isTutorial, onUpdateQuery]
+  );
+  const isHide = isTutorial !== true && !includeTutorials;
+
+  return (
+    <div className="mkFacetGroup">
+      <p className="mkFacetTitle">Tutorials</p>
+      <div className="mkFacetList">
+        <button type="button" className="mkChip" aria-pressed={isHide} onClick={setHide}>
+          <span>Hidden</span>
+        </button>
+        <button
+          type="button"
+          className="mkChip"
+          aria-pressed={Boolean(includeTutorials && isTutorial !== true)}
+          onClick={setInclude}
+        >
+          <span>Include</span>
+        </button>
+        <button
+          type="button"
+          className="mkChip"
+          aria-pressed={isTutorial === true}
+          onClick={setOnly}
+        >
+          <span>Only</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ControlPresenceSection({
   hasControl,
   onChange,
@@ -198,6 +259,12 @@ export interface ActiveFilterTokensProps {
   onClearFilters: () => void;
 }
 
+function formatTutorialToken(isTutorial?: boolean, includeTutorials?: boolean): string {
+  if (isTutorial === true) return "Tutorials only";
+  if (includeTutorials) return "Include tutorials";
+  return "";
+}
+
 function ScalarFilterTokens({
   query,
   onUpdateQuery,
@@ -219,14 +286,20 @@ function ScalarFilterTokens({
     () => onUpdateQuery({ moduleTag: undefined, offset: 0 }),
     [onUpdateQuery]
   );
+  const clearTutorials = useCallback(
+    () => onUpdateQuery({ isTutorial: undefined, includeTutorials: undefined, offset: 0 }),
+    [onUpdateQuery]
+  );
   const searchText = query.q?.trim();
   const ctrlLabel = query.hasControl ? "Has control" : "Playable only";
+  const tutorialLabel = formatTutorialToken(query.isTutorial, query.includeTutorials);
 
   return (
     <>
       {searchText && <SingleToken label={`“${searchText}”`} onClick={clearSearch} />}
       {query.category && <SingleToken label={`Category: ${query.category}`} onClick={clearCat} />}
       {query.hasControl !== undefined && <SingleToken label={ctrlLabel} onClick={clearHasCtrl} />}
+      {tutorialLabel && <SingleToken label={tutorialLabel} onClick={clearTutorials} />}
       {query.moduleCategory && (
         <SingleToken label={`Module type: ${query.moduleCategory}`} onClick={clearModCat} />
       )}
