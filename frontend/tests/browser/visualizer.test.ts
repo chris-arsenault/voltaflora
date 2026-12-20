@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { chromium, firefox, webkit, type Browser } from "playwright";
+import { documentOf } from "../../src/documents/documents";
+import { starterSession } from "../../src/editor/starter";
+import { make } from "../../src/modules/modules";
 import { createServer, preview, type PreviewServer, type ViteDevServer } from "vite";
 
 let server: ViteDevServer | PreviewServer;
@@ -124,5 +127,42 @@ test("upgrades unversioned OG-shell favicon links to ?v=2 and records cache evic
       .toBe("2");
   } finally {
     await context.close();
+  }
+});
+
+test("starts the displays when a saved Duplex is drawn before the audio kernel loads", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(20000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  const saved = starterSession();
+  saved.nodes.push(make("complex"));
+  await page.addInitScript(
+    (doc) => {
+      localStorage.setItem("voltaflora-orientation-1", "done");
+      localStorage.setItem("voltaflora-scratch-1", doc);
+    },
+    JSON.stringify(documentOf(saved, "project"))
+  );
+  let releaseKernel = () => {};
+  const kernelHeld = new Promise<void>((release) => (releaseKernel = release));
+  await page.route(/dsp_kernel.*\.wasm/, async (route) => {
+    if (route.request().resourceType() === "fetch") await kernelHeld;
+    await route.continue();
+  });
+  try {
+    await page.goto(url);
+    const duplex = page.locator('[data-display="complex"]');
+    await duplex.waitFor();
+    // The clock is written by the same animation loop that feeds every display.
+    await page.locator("#clock", { hasText: "01.01.01" }).waitFor();
+    const image = () => duplex.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+    const beforeKernel = await image();
+    releaseKernel();
+    await expect.poll(image).not.toBe(beforeKernel);
+    await page.evaluate(() => (document.querySelector("#clock")!.textContent = "waiting"));
+    await expect.poll(() => page.locator("#clock").textContent()).toBe("01.01.01");
+  } finally {
+    releaseKernel();
+    await page.close();
   }
 });

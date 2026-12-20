@@ -3,6 +3,7 @@ import { shape, lfoValue, cycles, syncNames } from "../modules/synthesis";
 import { clamp, types } from "../modules/modules";
 import { getTracedRegistry } from "../engine/dsp/partSignals";
 import { TracedGraphRuntime } from "../engine/dsp/runtime";
+import { canInstantiateWasmSync } from "../audio/wasmInstance";
 import { isConsoleNode } from "../library/instrumentRack";
 export const safe = (x: any) =>
   String(x)
@@ -223,7 +224,9 @@ export function renderSpecial(n: ModuleNode, plot: any, phases: any, selected = 
   } else if (n.t === "lfo")
     line((x: any) => 0.5 - 0.41 * lfoValue(n, (x + (n.phase || 0)) % 1), col, 2);
   else if (n.t === "complex") {
-    // A stopped Duplex preview uses the same oscillators and feedback path.
+    // A stopped Duplex preview uses the same oscillators and feedback path. Startup repaints once
+    // the kernel has loaded.
+    if (!canInstantiateWasmSync()) return;
     const count = clamp(Math.round(96000 / (440 * 2 ** ((n.tune || 0) / 12))), 32, 2048);
     const a: number[] = [],
       b: number[] = [];

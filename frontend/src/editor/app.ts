@@ -18,6 +18,7 @@ import { installPointer } from "./installPointer";
 import { installDrag } from "./installDrag";
 import { installKeys } from "./installKeys";
 import { installOrientation } from "../help/orientation";
+import { preloadWasmKernel } from "../audio/wasmLoader";
 import { initCatalogAuth, onBeforeAuthRedirect } from "../catalog/auth";
 import { installShareHashRouter } from "./shareLink";
 
@@ -83,6 +84,12 @@ document.addEventListener("visibilitychange", () => {
 });
 
 requestAnimationFrame(animate);
+
+// Previews that run the audio kernel stay blank until it arrives. Play reports a failed download.
+void preloadWasmKernel().then(
+  () => paint(),
+  () => {}
+);
 
 let scrollFrame = 0;
 main.addEventListener(

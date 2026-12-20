@@ -25,6 +25,7 @@ export interface VisualCellLike {
 
 export type VisualSnapshot = Record<string, unknown>;
 
+/** Looks its columns up every block, because they move whenever the watch plan is rebuilt. */
 export type BlockWatchJob = (
   watchView: Float64Array,
   wStride: number,
@@ -135,15 +136,10 @@ function pushMonoAudioStream(
     if (abs > st.peak) st.peak = abs;
     left.push(v);
   });
-  let cachedMap: WeakMap<object, WatchColMeta> | null = null;
-  let cachedMeta: WatchColMeta | undefined;
   blockJobs.push((watchView, wStride, frames, colMap) => {
-    if (colMap !== cachedMap) {
-      cachedMap = colMap;
-      cachedMeta = colMap.get(cell);
-    }
-    if (!cachedMeta || cachedMeta.colL < 0) return false;
-    const pk = left.pushStrided(watchView, cachedMeta.colL, wStride, frames);
+    const meta = colMap.get(cell);
+    if (!meta || meta.colL < 0) return false;
+    const pk = left.pushStrided(watchView, meta.colL, wStride, frames);
     if (pk > st.peak) st.peak = pk;
     return true;
   });
@@ -165,17 +161,12 @@ function pushStereoAudioStream(
     left.push(vl);
     right.push(vr);
   });
-  let cachedMap: WeakMap<object, WatchColMeta> | null = null;
-  let cachedMeta: WatchColMeta | undefined;
   blockJobs.push((watchView, wStride, frames, colMap) => {
-    if (colMap !== cachedMap) {
-      cachedMap = colMap;
-      cachedMeta = colMap.get(cell);
-    }
-    if (!cachedMeta || cachedMeta.colL < 0) return false;
-    st.peak = Math.max(st.peak, left.pushStrided(watchView, cachedMeta.colL, wStride, frames));
-    if (cachedMeta.colR >= 0) {
-      st.peakR = Math.max(st.peakR, right.pushStrided(watchView, cachedMeta.colR, wStride, frames));
+    const meta = colMap.get(cell);
+    if (!meta || meta.colL < 0) return false;
+    st.peak = Math.max(st.peak, left.pushStrided(watchView, meta.colL, wStride, frames));
+    if (meta.colR >= 0) {
+      st.peakR = Math.max(st.peakR, right.pushStrided(watchView, meta.colR, wStride, frames));
     } else {
       for (let f = 0; f < frames; f++) right.push(0);
     }
@@ -223,20 +214,15 @@ function registerDecimatedStream(
     const vr = cfg.stereo ? cell.r || 0 : 0;
     stepDecimatedSample(st, cfg, v, vr, Boolean(cell.changed), cell.pitch, cell.vel);
   });
-  let cachedMap: WeakMap<object, WatchColMeta> | null = null;
-  let cachedMeta: WatchColMeta | undefined;
   blockJobs.push((watchView, wStride, frames, colMap) => {
-    if (colMap !== cachedMap) {
-      cachedMap = colMap;
-      cachedMeta = colMap.get(cell);
-    }
-    if (!cachedMeta || cachedMeta.colL < 0) return false;
+    const meta = colMap.get(cell);
+    if (!meta || meta.colL < 0) return false;
     if (isPureCv) {
-      advancePureCvBlock(st, cfg.step, cfg.left, watchView, wStride, cachedMeta.colL, frames);
+      advancePureCvBlock(st, cfg.step, cfg.left, watchView, wStride, meta.colL, frames);
     } else if (isPureBinary) {
-      advancePureBinaryBlock(st, cfg.step, cfg.left, watchView, wStride, cachedMeta.colL, frames);
+      advancePureBinaryBlock(st, cfg.step, cfg.left, watchView, wStride, meta.colL, frames);
     } else {
-      advanceGeneralDecimatedBlock(st, cfg, watchView, wStride, cachedMeta, cell, frames);
+      advanceGeneralDecimatedBlock(st, cfg, watchView, wStride, meta, cell, frames);
     }
     return true;
   });
