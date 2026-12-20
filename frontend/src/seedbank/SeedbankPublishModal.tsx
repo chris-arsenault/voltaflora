@@ -1,10 +1,12 @@
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCatalogAuth } from "../catalog/auth";
 import { saveCatalogItem } from "../catalog/client";
 import type { CatalogItemDetail } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { parseUploadedInputToDocument } from "./format";
 import { readLiveStudioDocument } from "./seedbankBridge";
 import { PlayIcon } from "./SeedbankIcons";
+import { PublishMetaFields, type PublishMetaFieldsProps } from "./SeedbankPublishFields";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketPublishModalProps {
@@ -12,76 +14,6 @@ export interface MarketPublishModalProps {
   studioBooted?: boolean;
   onClose: () => void;
   onPublished: (created: CatalogItemDetail) => void;
-}
-
-interface PublishMetaFieldsProps {
-  title: string;
-  summary: string;
-  category: string;
-  tagsText: string;
-  visibility: "public" | "private";
-  onTitle: (v: string) => void;
-  onSummary: (v: string) => void;
-  onCategory: (v: string) => void;
-  onTags: (v: string) => void;
-  onVis: (v: "public" | "private") => void;
-}
-
-function PublishMetaFields(p: PublishMetaFieldsProps) {
-  const hTitle = useCallback((e: ChangeEvent<HTMLInputElement>) => p.onTitle(e.target.value), [p]);
-  const hCat = useCallback((e: ChangeEvent<HTMLInputElement>) => p.onCategory(e.target.value), [p]);
-  const hTags = useCallback((e: ChangeEvent<HTMLInputElement>) => p.onTags(e.target.value), [p]);
-  const hSum = useCallback((e: ChangeEvent<HTMLInputElement>) => p.onSummary(e.target.value), [p]);
-  const hVis = useCallback(
-    (e: ChangeEvent<HTMLSelectElement>) =>
-      p.onVis(e.target.value === "private" ? "private" : "public"),
-    [p]
-  );
-
-  return (
-    <>
-      <div className="mkModalGrid">
-        <label>
-          Title
-          <input
-            maxLength={96}
-            placeholder="e.g. Velvet Bell Pad"
-            value={p.title}
-            onChange={hTitle}
-          />
-        </label>
-        <label>
-          Visibility
-          <select value={p.visibility} onChange={hVis}>
-            <option value="public">Shared (public Seedbank &amp; library)</option>
-            <option value="private">Private (only visible to me)</option>
-          </select>
-        </label>
-        <label>
-          Category
-          <input maxLength={48} value={p.category} onChange={hCat} />
-        </label>
-        <label>
-          Tags
-          <input
-            maxLength={120}
-            placeholder="fm, pad, ambient"
-            value={p.tagsText}
-            onChange={hTags}
-          />
-        </label>
-      </div>
-      <label className="mkFullField">
-        Summary
-        <input
-          maxLength={240}
-          placeholder="Musical character, macro controls, or playing tips…"
-          value={p.summary}
-          onChange={hSum}
-        />
-      </label>
-    </>
-  );
 }
 
 function PublishSourceFields({
@@ -121,6 +53,7 @@ async function submitPublishedDraft(params: {
   category: string;
   tagsText: string;
   visibility: "public" | "private";
+  isOfficial: boolean;
 }): Promise<CatalogItemDetail> {
   const doc =
     params.sourceMode === "studio"
@@ -136,7 +69,8 @@ async function submitPublishedDraft(params: {
     title: resolvedTitle,
     summary: params.summary,
     category: params.category.trim() || "General",
-    visibility: params.visibility,
+    visibility: params.isOfficial ? "public" : params.visibility,
+    isOfficial: params.isOfficial,
     tags,
     doc,
   });
@@ -217,31 +151,45 @@ function usePublishSourceState(
   };
 }
 
-function usePublishMetaState() {
+function usePublishMetaState(isAdmin: boolean, handle: string | null) {
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [category, setCategory] = useState("General");
   const [tagsText, setTagsText] = useState("");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
+  const [isOfficial, setIsOfficial] = useState(false);
+
+  const onOfficial = useCallback((official: boolean) => {
+    setIsOfficial(official);
+    if (official) setVisibility("public");
+  }, []);
+
+  const effectiveOfficial = isAdmin && isOfficial;
+  const meta: PublishMetaFieldsProps = {
+    title,
+    summary,
+    category,
+    tagsText,
+    visibility,
+    isAdmin,
+    handle,
+    isOfficial: effectiveOfficial,
+    onTitle: setTitle,
+    onSummary: setSummary,
+    onCategory: setCategory,
+    onTags: setTagsText,
+    onVis: setVisibility,
+    onOfficial,
+  };
   return {
     title,
     summary,
     category,
     tagsText,
     visibility,
+    isOfficial: effectiveOfficial,
     setTitle,
-    meta: {
-      title,
-      summary,
-      category,
-      tagsText,
-      visibility,
-      onTitle: setTitle,
-      onSummary: setSummary,
-      onCategory: setCategory,
-      onTags: setTagsText,
-      onVis: setVisibility,
-    },
+    meta,
   };
 }
 
@@ -250,7 +198,8 @@ function usePublishModalForm(
   studioBooted: boolean,
   onPublished: (created: CatalogItemDetail) => void
 ) {
-  const m = usePublishMetaState();
+  const auth = useCatalogAuth();
+  const m = usePublishMetaState(auth.isAdmin, auth.handle);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const src = usePublishSourceState(studioBooted, m.setTitle, setErrorMsg);
@@ -282,6 +231,7 @@ function usePublishModalForm(
             category: m.category,
             tagsText: m.tagsText,
             visibility: m.visibility,
+            isOfficial: m.isOfficial,
           })
         );
       } catch (err) {
@@ -292,6 +242,7 @@ function usePublishModalForm(
     },
     [
       m.category,
+      m.isOfficial,
       m.summary,
       m.tagsText,
       m.title,

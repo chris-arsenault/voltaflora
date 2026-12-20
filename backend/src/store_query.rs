@@ -1,4 +1,5 @@
 use crate::agent_text::{bank_badge, kind_code, kind_name, module_badge};
+use crate::auth::UserClaims;
 use crate::error::{Error, Result};
 use crate::models::{
     CatalogFacets, CatalogItemSummary, CatalogListQuery, CatalogListResponse, FacetBucket,
@@ -7,6 +8,21 @@ use crate::models::{
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Viewer<'a> {
+    pub sub: &'a str,
+    pub is_admin: bool,
+}
+
+impl<'a> Viewer<'a> {
+    pub fn from_claims(claims: &'a UserClaims) -> Self {
+        Self {
+            sub: &claims.sub,
+            is_admin: claims.is_admin(),
+        }
+    }
+}
 
 pub fn decode_module_badges(slugs: &[String]) -> Vec<ModuleBadge> {
     slugs.iter().map(|s| module_badge(s)).collect()
@@ -110,7 +126,9 @@ fn push_visibility_and_scope(
 ) {
     match (filters.scope.as_str(), viewer_sub) {
         ("mine", Some(sub)) => {
-            qb.push(" AND i.owner_sub = ").push_bind(sub.to_owned());
+            qb.push(" AND i.owner_sub = ")
+                .push_bind(sub.to_owned())
+                .push(" AND i.is_official = FALSE");
         }
         ("starred", Some(sub)) => {
             qb.push(" AND (i.visibility = 'public' OR i.owner_sub = ")
@@ -178,7 +196,7 @@ fn push_bitmask_and_author_filters(qb: &mut QueryBuilder<'_, Postgres>, filters:
         if author.eq_ignore_ascii_case("voltaflora") {
             qb.push(" AND i.is_official = TRUE");
         } else {
-            qb.push(" AND lower(u.handle) = lower(")
+            qb.push(" AND i.is_official = FALSE AND lower(u.handle) = lower(")
                 .push_bind(author.clone())
                 .push(")");
         }
@@ -224,7 +242,7 @@ SELECT
     i.visibility,
     i.is_official,
     i.owner_sub,
-    COALESCE(u.handle, CASE WHEN i.is_official THEN 'Voltaflora' ELSE 'Community' END) AS author_handle,
+    CASE WHEN i.is_official THEN 'Voltaflora' ELSE COALESCE(u.handle, 'Community') END AS author_handle,
     (SELECT COUNT(*) FROM user_stars s WHERE s.item_id = i.id) AS star_count,
     COALESCE((SELECT array_agg(t.tag ORDER BY t.tag) FROM catalog_item_tags t WHERE t.item_id = i.id), ARRAY[]::text[]) AS tags,
     c.module_slugs,
@@ -246,15 +264,17 @@ SELECT
     i.updated_at,
 ";
 
-pub fn map_item_summary_row(row: &PgRow, viewer_sub: Option<&str>) -> CatalogItemSummary {
+pub fn map_item_summary_row(row: &PgRow, viewer: Option<Viewer<'_>>) -> CatalogItemSummary {
     let kc: i16 = row.get("kind_code");
     let kind = kind_name(kc).to_owned();
     let root_bytes: Vec<u8> = row.get("root_sha256");
+    let is_official: bool = row.get("is_official");
     let owner_sub: Option<String> = row.get("owner_sub");
-    let is_owner = match (viewer_sub, owner_sub.as_deref()) {
-        (Some(v), Some(o)) => v == o,
+    let is_owner = match (viewer, owner_sub.as_deref()) {
+        (Some(v), Some(o)) => v.sub == o,
         _ => false,
     };
+    let can_edit = viewer.is_some_and(|v| v.is_admin || (is_owner && !is_official));
     let module_slugs: Vec<String> = row.get("module_slugs");
     let bank_slugs: Vec<String> = row.get("bank_slugs");
     let bpm_x100: i32 = row.get("bpm_x100");
@@ -273,10 +293,11 @@ pub fn map_item_summary_row(row: &PgRow, viewer_sub: Option<&str>) -> CatalogIte
         audition_style: row.get("audition_style"),
         play_hint: row.get("play_hint"),
         visibility: row.get("visibility"),
-        is_official: row.get("is_official"),
+        is_official,
         owner_sub,
         author_handle: row.get("author_handle"),
         is_owner,
+        can_edit,
         starred: row.get("starred"),
         star_count: row.get("star_count"),
         tags: row.get("tags"),
@@ -303,8 +324,9 @@ pub fn map_item_summary_row(row: &PgRow, viewer_sub: Option<&str>) -> CatalogIte
 pub async fn query_catalog_list(
     pool: &PgPool,
     query: &CatalogListQuery,
-    viewer_sub: Option<&str>,
+    viewer: Option<Viewer<'_>>,
 ) -> Result<CatalogListResponse> {
+    let viewer_sub = viewer.map(|v| v.sub);
     let filters = resolve_filters(query, viewer_sub)?;
     let limit = query.limit.clamp(1, 100);
     let offset = query.offset.max(0);
@@ -340,7 +362,7 @@ pub async fn query_catalog_list(
     let rows = list_qb.build().fetch_all(pool).await?;
     let items = rows
         .iter()
-        .map(|row| map_item_summary_row(row, viewer_sub))
+        .map(|row| map_item_summary_row(row, viewer))
         .collect();
     let facets = query_facets(pool, &filters, viewer_sub).await?;
 
@@ -564,8 +586,9 @@ pub async fn query_sub_components(
 pub async fn query_single_item_summary(
     pool: &PgPool,
     slug_or_id: &str,
-    viewer_sub: Option<&str>,
+    viewer: Option<Viewer<'_>>,
 ) -> Result<(CatalogItemSummary, Vec<u8>)> {
+    let viewer_sub = viewer.map(|v| v.sub);
     let parsed_uuid = Uuid::parse_str(slug_or_id).ok();
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(ITEM_SUMMARY_SELECT);
     if let Some(sub) = viewer_sub {
@@ -597,6 +620,6 @@ pub async fn query_single_item_summary(
         )));
     }
     let root_bytes: Vec<u8> = row.get("root_sha256");
-    let summary = map_item_summary_row(&row, viewer_sub);
+    let summary = map_item_summary_row(&row, viewer);
     Ok((summary, root_bytes))
 }

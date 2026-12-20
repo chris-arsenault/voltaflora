@@ -77,6 +77,7 @@ pub struct CatalogItemSummary {
     pub owner_sub: Option<String>,
     pub author_handle: String,
     pub is_owner: bool,
+    pub can_edit: bool,
     pub starred: bool,
     pub star_count: i64,
     pub tags: Vec<String>,
@@ -166,6 +167,8 @@ pub struct CreateItemRequest {
     #[serde(default = "default_visibility")]
     pub visibility: String,
     #[serde(default)]
+    pub is_official: bool,
+    #[serde(default)]
     pub tags: Vec<String>,
     pub bundle: ComponentBundle,
 }
@@ -179,6 +182,8 @@ pub struct UpdateItemRequest {
     pub audition_style: Option<String>,
     pub play_hint: Option<String>,
     pub visibility: Option<String>,
+    #[serde(default)]
+    pub is_official: Option<bool>,
     pub tags: Option<Vec<String>>,
     pub bundle: Option<ComponentBundle>,
 }
@@ -197,6 +202,7 @@ pub struct UserProfile {
     pub sub: String,
     pub handle: String,
     pub display_name: String,
+    pub role: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

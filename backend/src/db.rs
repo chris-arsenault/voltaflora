@@ -8,6 +8,7 @@ const RDS_CA_BUNDLE: &[u8] = include_bytes!("../certs/rds-global-bundle.pem");
 const MIGRATION_001: &str = include_str!("../../db/migrations/001_catalog.sql");
 const MIGRATION_002: &str = include_str!("../../db/migrations/002_official_catalog.sql");
 const MIGRATION_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
+const MIGRATION_004: &str = include_str!("../../db/migrations/004_official_og_author.sql");
 
 pub fn install_rustls_provider() {
     #[allow(deprecated)]
@@ -72,5 +73,6 @@ pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     if !has_slugs {
         sqlx::raw_sql(MIGRATION_003).execute(pool).await?;
     }
+    sqlx::raw_sql(MIGRATION_004).execute(pool).await?;
     Ok(())
 }

@@ -20,22 +20,29 @@ use voltaflora::{
 const MIG_001: &str = include_str!("../../db/migrations/001_catalog.sql");
 const MIG_002: &str = include_str!("../../db/migrations/002_official_catalog.sql");
 const MIG_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
+const MIG_004: &str = include_str!("../../db/migrations/004_official_og_author.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
+const ROLL_004: &str = include_str!("../../db/migrations/rollback/004_official_og_author.sql");
 
-fn make_jwt(sub: &str, username: &str, email: &str) -> String {
+fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
     let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
         json!({
             "sub": sub,
             "username": username,
             "email": email,
+            "ahara_roles": roles,
             "token_use": "access"
         })
         .to_string(),
     );
     format!("{header}.{payload}.sig")
+}
+
+fn make_jwt(sub: &str, username: &str, email: &str) -> String {
+    make_jwt_with_roles(sub, username, email, &[])
 }
 
 async fn send(
@@ -80,6 +87,11 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_001).execute(pool).await.expect("001 up");
     sqlx::raw_sql(MIG_002).execute(pool).await.expect("002 up");
     sqlx::raw_sql(MIG_003).execute(pool).await.expect("003 up");
+    sqlx::raw_sql(MIG_004).execute(pool).await.expect("004 up");
+    sqlx::raw_sql(ROLL_004)
+        .execute(pool)
+        .await
+        .expect("004 down");
     sqlx::raw_sql(ROLL_003)
         .execute(pool)
         .await
@@ -485,6 +497,7 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_search_facets_lineage_and_og(&pool, &state).await;
     verify_boundary_rejections_and_user_crud(&state).await;
     verify_mcp_protocol_and_crud(&state).await;
+    verify_admin_rbac_and_official_publishing(&pool, &state).await;
 }
 
 async fn send_raw(
@@ -963,4 +976,216 @@ Hits 1 at 0 8
     let after_del = mcp_tool(state, &alice, "get_item", json!({ "id_or_slug": slug })).await;
     assert_eq!(after_del["isError"], true);
     assert_eq!(after_del["structuredContent"]["code"], "not_found");
+}
+
+async fn verify_admin_rbac_and_official_publishing(pool: &PgPool, state: &ApiState) {
+    let admin = make_jwt_with_roles(
+        "sub-admin-chris",
+        "chris",
+        "chris@example.com",
+        &["voltaflora:admin"],
+    );
+    let user = make_jwt_with_roles(
+        "sub-regular-dana",
+        "dana",
+        "dana@example.com",
+        &["voltaflora:member"],
+    );
+
+    // /api/me and MCP get_me reflect federated role from ahara_roles.
+    let (st_admin_me, admin_me) = send(state, Method::GET, "/api/me", Some(&admin), None).await;
+    assert_eq!(st_admin_me, StatusCode::OK);
+    assert_eq!(admin_me["user"]["role"], "admin");
+    let (st_user_me, user_me) = send(state, Method::GET, "/api/me", Some(&user), None).await;
+    assert_eq!(st_user_me, StatusCode::OK);
+    assert_eq!(user_me["user"]["role"], "user");
+
+    let mcp_admin_me = mcp_tool(state, &admin, "get_me", json!({})).await;
+    assert_eq!(
+        mcp_admin_me["structuredContent"]["result"]["user"]["role"],
+        "admin"
+    );
+
+    let patch_text = r#"Voltaflora patch 1 "RBAC Patch"
+Voices 4
+Add osc
+Add env
+Add vca
+Connect note.Pitch to osc.Pitch
+Connect note.Gate to env.Gate
+Connect osc.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+"#;
+
+    // Regular user cannot publish official items via MCP or REST.
+    let user_official_mcp = mcp_tool(
+        state,
+        &user,
+        "create_item",
+        json!({
+            "title": "Fake Official",
+            "visibility": "public",
+            "is_official": true,
+            "agent_text": patch_text,
+        }),
+    )
+    .await;
+    assert_eq!(user_official_mcp["isError"], true);
+    assert_eq!(user_official_mcp["structuredContent"]["code"], "forbidden");
+
+    // Admin cannot publish a private official item.
+    let private_official = mcp_tool(
+        state,
+        &admin,
+        "create_item",
+        json!({
+            "title": "Private Official",
+            "visibility": "private",
+            "is_official": true,
+            "agent_text": patch_text,
+        }),
+    )
+    .await;
+    assert_eq!(private_official["isError"], true);
+    assert_eq!(
+        private_official["structuredContent"]["code"],
+        "invalid_input"
+    );
+
+    // Same admin account publishes an Official Voltaflora item (defaults to visibility=public)
+    // AND a personal item under @chris.
+    let created_official = mcp_tool(
+        state,
+        &admin,
+        "create_item",
+        json!({
+            "title": "Official Studio Lead",
+            "summary": "Published by admin as official Voltaflora",
+            "category": "Leads",
+            "is_official": true,
+            "agent_text": patch_text,
+        }),
+    )
+    .await;
+    assert_eq!(
+        created_official["isError"], false,
+        "official create failed: {created_official}"
+    );
+    let official_item = &created_official["structuredContent"]["result"]["item"];
+    let official_slug = official_item["slug"].as_str().unwrap().to_owned();
+    assert_eq!(official_item["isOfficial"], true);
+    assert_eq!(official_item["visibility"], "public");
+    assert_eq!(official_item["authorHandle"], "Voltaflora");
+    assert_eq!(official_item["canEdit"], true);
+
+    // OpenGraph view also renders 'Voltaflora' for admin-published official items.
+    let og_author: String =
+        sqlx::query_scalar("SELECT author_label FROM public_catalog_og WHERE slug = $1")
+            .bind(&official_slug)
+            .fetch_one(pool)
+            .await
+            .expect("og row");
+    assert_eq!(og_author, "Voltaflora");
+
+    // Same admin publishes personal content via MCP (is_official omitted -> false).
+    let created_personal = mcp_tool(
+        state,
+        &admin,
+        "create_item",
+        json!({
+            "title": "Chris Personal Sketch",
+            "visibility": "public",
+            "agent_text": patch_text,
+        }),
+    )
+    .await;
+    assert_eq!(created_personal["isError"], false);
+    let personal_item = &created_personal["structuredContent"]["result"]["item"];
+    let personal_slug = personal_item["slug"].as_str().unwrap().to_owned();
+    assert_eq!(personal_item["isOfficial"], false);
+    assert_eq!(personal_item["authorHandle"], "chris");
+    assert_eq!(personal_item["canEdit"], true);
+
+    // scope=mine contains only Chris's personal item, not the official one.
+    let (_, mine_val) = send(
+        state,
+        Method::GET,
+        "/api/items?scope=mine",
+        Some(&admin),
+        None,
+    )
+    .await;
+    let mine_list: CatalogListResponse = serde_json::from_value(mine_val).expect("mine list");
+    assert!(mine_list.items.iter().any(|i| i.slug == personal_slug));
+    assert!(!mine_list.items.iter().any(|i| i.slug == official_slug));
+
+    // Regular user sees canEdit=false on official items and cannot edit/delete them.
+    let (st_detail, detail_val) = send(
+        state,
+        Method::GET,
+        &format!("/api/items/{official_slug}"),
+        Some(&user),
+        None,
+    )
+    .await;
+    assert_eq!(st_detail, StatusCode::OK);
+    assert_eq!(detail_val["item"]["canEdit"], false);
+    let (st_forbid, _) = send(
+        state,
+        Method::PUT,
+        &format!("/api/items/{official_slug}"),
+        Some(&user),
+        Some(json!({ "title": "Tampered" })),
+    )
+    .await;
+    assert_eq!(st_forbid, StatusCode::FORBIDDEN);
+
+    // Admin can demote an official item to personal, then promote it back, and delete it.
+    let (st_demote, demoted_val) = send(
+        state,
+        Method::PUT,
+        &format!("/api/items/{official_slug}"),
+        Some(&admin),
+        Some(json!({ "isOfficial": false })),
+    )
+    .await;
+    assert_eq!(st_demote, StatusCode::OK);
+    assert_eq!(demoted_val["item"]["isOfficial"], false);
+    assert_eq!(demoted_val["item"]["authorHandle"], "chris");
+
+    let promoted = mcp_tool(
+        state,
+        &admin,
+        "update_item",
+        json!({ "id_or_slug": official_slug, "is_official": true, "title": "Official Studio Lead v2" }),
+    )
+    .await;
+    assert_eq!(promoted["isError"], false);
+    assert_eq!(
+        promoted["structuredContent"]["result"]["item"]["isOfficial"],
+        true
+    );
+    assert_eq!(
+        promoted["structuredContent"]["result"]["item"]["authorHandle"],
+        "Voltaflora"
+    );
+
+    // Admin can delete both the official item and the personal item.
+    let del_official = mcp_tool(
+        state,
+        &admin,
+        "delete_item",
+        json!({ "id_or_slug": official_slug }),
+    )
+    .await;
+    assert_eq!(del_official["isError"], false);
+    let del_personal = mcp_tool(
+        state,
+        &admin,
+        "delete_item",
+        json!({ "id_or_slug": personal_slug }),
+    )
+    .await;
+    assert_eq!(del_personal["isError"], false);
 }

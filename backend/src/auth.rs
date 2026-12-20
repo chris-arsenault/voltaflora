@@ -2,11 +2,26 @@ use crate::error::{Error, Result};
 use base64::Engine;
 use serde::Deserialize;
 
+pub const VOLTAFLORA_ADMIN_ROLE: &str = "voltaflora:admin";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserClaims {
     pub sub: String,
     pub username: Option<String>,
     pub email: Option<String>,
+    pub roles: Vec<String>,
+}
+
+impl UserClaims {
+    pub fn is_admin(&self) -> bool {
+        self.roles
+            .iter()
+            .any(|role| role.eq_ignore_ascii_case(VOLTAFLORA_ADMIN_ROLE))
+    }
+
+    pub fn role(&self) -> &'static str {
+        if self.is_admin() { "admin" } else { "user" }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -17,6 +32,8 @@ struct RawTokenClaims {
     cognito_username: Option<String>,
     preferred_username: Option<String>,
     email: Option<String>,
+    #[serde(default)]
+    ahara_roles: Vec<String>,
 }
 
 pub fn extract_bearer(auth_header: Option<&str>) -> Result<&str> {
@@ -59,6 +76,7 @@ pub fn authenticate_header(auth_header: Option<&str>) -> Result<UserClaims> {
         sub,
         username,
         email: raw.email.filter(|s| !s.trim().is_empty()),
+        roles: raw.ahara_roles,
     })
 }
 
@@ -116,4 +134,45 @@ pub fn derive_base_handle(claims: &UserClaims) -> String {
         .take(8)
         .collect();
     format!("synth-{}", short.to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn bearer_with_claims(claims: serde_json::Value) -> String {
+        let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+        format!("Bearer {header}.{payload}.sig")
+    }
+
+    #[test]
+    fn parses_ahara_roles_for_user_and_admin() {
+        let user_tok = bearer_with_claims(json!({
+            "sub": "sub-user",
+            "username": "alice",
+            "ahara_roles": ["sulion:admin", "voltaflora:member"]
+        }));
+        let user = authenticate_header(Some(&user_tok)).expect("user claims");
+        assert!(!user.is_admin());
+        assert_eq!(user.role(), "user");
+
+        let admin_tok = bearer_with_claims(json!({
+            "sub": "sub-admin",
+            "username": "chris",
+            "ahara_roles": ["sulion:admin", "voltaflora:admin"]
+        }));
+        let admin = authenticate_header(Some(&admin_tok)).expect("admin claims");
+        assert!(admin.is_admin());
+        assert_eq!(admin.role(), "admin");
+
+        let no_roles_tok = bearer_with_claims(json!({
+            "sub": "sub-plain",
+            "username": "bob"
+        }));
+        let plain = authenticate_header(Some(&no_roles_tok)).expect("plain claims");
+        assert!(!plain.is_admin());
+        assert_eq!(plain.role(), "user");
+    }
 }

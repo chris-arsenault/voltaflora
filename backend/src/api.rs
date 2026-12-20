@@ -3,6 +3,7 @@ use crate::error::{Error, Result};
 use crate::mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply};
 use crate::models::{CatalogListQuery, CreateItemRequest, UpdateItemRequest};
 use crate::store::CatalogStore;
+use crate::store_query::Viewer;
 use lambda_http::{
     Body, Request, RequestExt, Response,
     http::{HeaderMap, StatusCode},
@@ -54,18 +55,26 @@ impl ApiState {
     }
 
     pub fn resolve_cors_origin(&self, headers: &HeaderMap) -> String {
-        if let Some(req_origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
-            if self.allowed_origins.iter().any(|o| o == req_origin) {
-                return req_origin.to_owned();
-            }
-            if self.allow_localhost && is_localhost_origin(req_origin) {
-                return req_origin.to_owned();
-            }
+        if let Some(matched) = self.match_allowed_origin(headers) {
+            return matched;
         }
         self.allowed_origins
             .first()
             .cloned()
             .unwrap_or_else(|| "https://voltaflora.ahara.io".to_owned())
+    }
+
+    pub fn resolve_public_cors_origin(&self, headers: &HeaderMap) -> String {
+        self.match_allowed_origin(headers)
+            .unwrap_or_else(|| "*".to_owned())
+    }
+
+    fn match_allowed_origin(&self, headers: &HeaderMap) -> Option<String> {
+        let req_origin = headers.get("origin").and_then(|v| v.to_str().ok())?;
+        if self.allowed_origins.iter().any(|o| o == req_origin) {
+            return Some(req_origin.to_owned());
+        }
+        (self.allow_localhost && is_localhost_origin(req_origin)).then(|| req_origin.to_owned())
     }
 }
 
@@ -294,7 +303,10 @@ async fn route_authenticated_get(
         if query.scope.as_deref() == Some("all") {
             query.scope = Some("all_accessible".to_owned());
         }
-        let list = state.store.list_items(&query, Some(&claims.sub)).await?;
+        let list = state
+            .store
+            .list_items(&query, Some(Viewer::from_claims(claims)))
+            .await?;
         return Ok(json_response(
             StatusCode::OK,
             origin,
@@ -307,7 +319,7 @@ async fn route_authenticated_get(
         if let Some(slug) = rest.strip_suffix("/bundle") {
             let bundle = state
                 .store
-                .get_item_bundle(&decode_percent(slug), Some(&claims.sub))
+                .get_item_bundle(&decode_percent(slug), Some(Viewer::from_claims(claims)))
                 .await?;
             return Ok(json_response(
                 StatusCode::OK,
@@ -320,7 +332,7 @@ async fn route_authenticated_get(
         if !rest.contains('/') {
             let detail = state
                 .store
-                .get_item_detail(&decode_percent(rest), Some(&claims.sub))
+                .get_item_detail(&decode_percent(rest), Some(Viewer::from_claims(claims)))
                 .await?;
             return Ok(json_response(
                 StatusCode::OK,
@@ -533,9 +545,82 @@ pub async fn handle_request(
     req: Request,
     state: &ApiState,
 ) -> std::result::Result<Response<Body>, lambda_http::Error> {
-    let origin = state.resolve_cors_origin(req.headers());
+    let origin = if req.uri().path().starts_with("/api/public/") {
+        state.resolve_public_cors_origin(req.headers())
+    } else {
+        state.resolve_cors_origin(req.headers())
+    };
     match dispatch(&req, state, &origin).await {
         Ok(resp) => Ok(resp),
         Err(err) => Ok(error_response(&err, &origin)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lambda_http::http::Request as HttpRequest;
+    use sqlx::PgPool;
+
+    fn test_state() -> ApiState {
+        let pool = PgPool::connect_lazy("postgres://localhost/voltaflora_test").expect("lazy pool");
+        ApiState::new(
+            CatalogStore::new(pool),
+            "https://voltaflora.ahara.io,https://pathiel.ahara.io",
+            false,
+        )
+    }
+
+    #[tokio::test]
+    async fn public_routes_allow_cross_origin_reads_while_private_routes_stay_restricted() {
+        let state = test_state();
+
+        let preflight_pathiel = HttpRequest::builder()
+            .method("OPTIONS")
+            .uri("/api/public/items/subtractive-intro/bundle")
+            .header("origin", "https://pathiel.ahara.io")
+            .body(Body::Empty)
+            .expect("preflight request");
+        let resp_pathiel = handle_request(preflight_pathiel, &state).await.expect("ok");
+        assert_eq!(resp_pathiel.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            resp_pathiel
+                .headers()
+                .get("access-control-allow-origin")
+                .and_then(|v| v.to_str().ok()),
+            Some("https://pathiel.ahara.io")
+        );
+
+        let preflight_other = HttpRequest::builder()
+            .method("OPTIONS")
+            .uri("/api/public/components/abc/bundle")
+            .header("origin", "https://preview.example.edu")
+            .body(Body::Empty)
+            .expect("external public preflight");
+        let resp_other = handle_request(preflight_other, &state).await.expect("ok");
+        assert_eq!(resp_other.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            resp_other
+                .headers()
+                .get("access-control-allow-origin")
+                .and_then(|v| v.to_str().ok()),
+            Some("*")
+        );
+
+        let private_req = HttpRequest::builder()
+            .method("GET")
+            .uri("/api/me")
+            .header("origin", "https://preview.example.edu")
+            .body(Body::Empty)
+            .expect("private request");
+        let resp_private = handle_request(private_req, &state).await.expect("ok");
+        assert_eq!(resp_private.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            resp_private
+                .headers()
+                .get("access-control-allow-origin")
+                .and_then(|v| v.to_str().ok()),
+            Some("https://voltaflora.ahara.io")
+        );
     }
 }

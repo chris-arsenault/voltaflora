@@ -27,6 +27,7 @@ export interface CatalogItemSummary {
   ownerSub: string | null;
   authorHandle: string;
   isOwner: boolean;
+  canEdit: boolean;
   starred: boolean;
   starCount: number;
   tags: string[];
@@ -112,6 +113,7 @@ export interface SaveCatalogInput {
   auditionStyle?: string;
   playHint?: string;
   visibility: "private" | "public";
+  isOfficial?: boolean;
   tags: string[];
   doc: Record<string, unknown>;
 }
@@ -123,6 +125,7 @@ export interface UpdateCatalogInput {
   auditionStyle?: string;
   playHint?: string;
   visibility?: "private" | "public";
+  isOfficial?: boolean;
   tags?: string[];
   doc?: Record<string, unknown>;
 }
@@ -131,6 +134,7 @@ export interface UserProfile {
   sub: string;
   handle: string;
   displayName: string;
+  role: "user" | "admin";
 }
 
 export interface StarResponse {

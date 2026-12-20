@@ -1,6 +1,8 @@
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCatalogAuth } from "../catalog/auth";
 import { deleteCatalogItem, updateCatalogItem } from "../catalog/client";
-import type { CatalogItemDetail } from "../catalog/types";
+import type { CatalogItemDetail, CatalogItemSummary, UpdateCatalogInput } from "../catalog/types";
+import { PublishAsField } from "./SeedbankPublishFields";
 
 export interface MarketOwnerPanelProps {
   detail: CatalogItemDetail;
@@ -14,11 +16,15 @@ interface OwnerFieldsProps {
   category: string;
   tagsText: string;
   visibility: "private" | "public";
+  isAdmin: boolean;
+  isOfficial: boolean;
+  personalLabel: string;
   onTitle: (e: ChangeEvent<HTMLInputElement>) => void;
   onSummary: (e: ChangeEvent<HTMLInputElement>) => void;
   onCat: (e: ChangeEvent<HTMLInputElement>) => void;
   onTags: (e: ChangeEvent<HTMLInputElement>) => void;
   onVis: (e: ChangeEvent<HTMLSelectElement>) => void;
+  onOfficial: (next: boolean) => void;
 }
 
 function OwnerFields(p: OwnerFieldsProps) {
@@ -30,11 +36,23 @@ function OwnerFields(p: OwnerFieldsProps) {
       </label>
       <label>
         Visibility
-        <select value={p.visibility} onChange={p.onVis} aria-label="Item visibility">
+        <select
+          value={p.isOfficial ? "public" : p.visibility}
+          disabled={p.isOfficial}
+          onChange={p.onVis}
+          aria-label="Item visibility"
+        >
           <option value="public">Shared (Seedbank &amp; library)</option>
           <option value="private">Private (only me)</option>
         </select>
       </label>
+      {p.isAdmin && (
+        <PublishAsField
+          label={p.personalLabel}
+          isOfficial={p.isOfficial}
+          onOfficial={p.onOfficial}
+        />
+      )}
       <label>
         Category
         <input maxLength={48} value={p.category} onChange={p.onCat} />
@@ -51,15 +69,19 @@ function OwnerFields(p: OwnerFieldsProps) {
   );
 }
 
-function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelProps) {
-  const { item } = detail;
+function ownerPanelHeading(isOfficial: boolean, isOwner: boolean): string {
+  if (isOfficial) return "Manage Official Item";
+  if (isOwner) return "Manage Your Item";
+  return "Manage Community Item";
+}
+
+function useOwnerDraftFields(item: CatalogItemSummary, isAdmin: boolean, handle: string | null) {
   const [title, setTitle] = useState(item.title);
   const [summary, setSummary] = useState(item.summary);
   const [category, setCategory] = useState(item.category);
   const [tagsText, setTagsText] = useState(item.tags.join(", "));
   const [visibility, setVisibility] = useState<"private" | "public">(item.visibility);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [isOfficial, setIsOfficial] = useState(item.isOfficial);
 
   const onTitle = useCallback((e: ChangeEvent<HTMLInputElement>) => setTitle(e.target.value), []);
   const onSummary = useCallback(
@@ -71,6 +93,44 @@ function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelPro
   const onVis = useCallback((e: ChangeEvent<HTMLSelectElement>) => {
     setVisibility(e.target.value === "private" ? "private" : "public");
   }, []);
+  const onOfficial = useCallback((next: boolean) => {
+    setIsOfficial(next);
+    if (next) setVisibility("public");
+  }, []);
+
+  const personalLabel = handle ? `Personal (@${handle})` : "Personal / community";
+  return {
+    title,
+    summary,
+    category,
+    tagsText,
+    visibility,
+    isOfficial,
+    fields: {
+      title,
+      summary,
+      category,
+      tagsText,
+      visibility,
+      isAdmin,
+      isOfficial,
+      personalLabel,
+      onTitle,
+      onSummary,
+      onCat,
+      onTags,
+      onVis,
+      onOfficial,
+    },
+  };
+}
+
+function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelProps) {
+  const auth = useCatalogAuth();
+  const { item } = detail;
+  const draft = useOwnerDraftFields(item, auth.isAdmin, auth.handle);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const handleSave = useCallback(
     async (e: FormEvent) => {
@@ -78,11 +138,19 @@ function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelPro
       setBusy(true);
       setNotice("");
       try {
-        const tags = tagsText
+        const tags = draft.tagsText
           .split(/[,\s]+/)
           .map((t) => t.trim())
           .filter(Boolean);
-        onUpdated(await updateCatalogItem(item.id, { title, summary, category, visibility, tags }));
+        const patch: UpdateCatalogInput = {
+          title: draft.title,
+          summary: draft.summary,
+          category: draft.category,
+          visibility: draft.isOfficial ? "public" : draft.visibility,
+          tags,
+        };
+        if (auth.isAdmin) patch.isOfficial = draft.isOfficial;
+        onUpdated(await updateCatalogItem(item.id, patch));
         setNotice("Saved changes.");
       } catch (err) {
         setNotice(err instanceof Error ? err.message : "Could not update item.");
@@ -90,7 +158,17 @@ function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelPro
         setBusy(false);
       }
     },
-    [category, item.id, onUpdated, summary, tagsText, title, visibility]
+    [
+      auth.isAdmin,
+      draft.category,
+      draft.isOfficial,
+      draft.summary,
+      draft.tagsText,
+      draft.title,
+      draft.visibility,
+      item.id,
+      onUpdated,
+    ]
   );
 
   const handleDelete = useCallback(async () => {
@@ -105,18 +183,8 @@ function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelPro
   }, [item.id, onDeleted]);
 
   return {
-    fields: {
-      title,
-      summary,
-      category,
-      tagsText,
-      visibility,
-      onTitle,
-      onSummary,
-      onCat,
-      onTags,
-      onVis,
-    },
+    heading: ownerPanelHeading(item.isOfficial, item.isOwner),
+    fields: draft.fields,
     busy,
     notice,
     handleSave,
@@ -125,10 +193,10 @@ function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelPro
 }
 
 export function MarketOwnerPanel(props: MarketOwnerPanelProps) {
-  const { fields, busy, notice, handleSave, handleDelete } = useOwnerFormState(props);
+  const { heading, fields, busy, notice, handleSave, handleDelete } = useOwnerFormState(props);
   return (
     <section className="mkDetailSection">
-      <h2>Manage Your Item</h2>
+      <h2>{heading}</h2>
       <form className="mkOwnerForm" onSubmit={handleSave}>
         <OwnerFields {...fields} />
         <div className="mkDetailActions mkFullField">

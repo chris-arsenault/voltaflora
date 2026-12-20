@@ -7,6 +7,7 @@ use crate::mcp_docs::{doc_url, list_resources, read_guide, read_module_reference
 use crate::models::{
     CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CreateItemRequest, UpdateItemRequest,
 };
+use crate::store_query::Viewer;
 use serde_json::{Map, Value, json};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -142,7 +143,7 @@ fn read_tools() -> Vec<Value> {
     vec![
         tool(
             "get_me",
-            "Return the signed-in user's Voltaflora profile (sub, handle, displayName).",
+            "Return the signed-in user's Voltaflora profile (sub, handle, displayName, role).",
             schema(json!({}), &[]),
         ),
         tool(
@@ -212,7 +213,7 @@ fn write_tools() -> Vec<Value> {
     vec![
         tool(
             "create_item",
-            "Create a new Seedbank catalog item from Voltaflora 1 plain agent text. Validates syntax/wiring, decomposes composite kinds into normalized sub-components, and saves under the signed-in user.",
+            "Create a new Seedbank catalog item from Voltaflora 1 plain agent text. Validates syntax/wiring, decomposes composite kinds into normalized sub-components, and saves under the signed-in user (or as Official Voltaflora content when is_official is true for admin accounts).",
             schema(
                 json!({
                     "title": { "type": "string", "minLength": 1, "maxLength": 96, "description": "Display title (1-96 characters)." },
@@ -222,7 +223,11 @@ fn write_tools() -> Vec<Value> {
                     "visibility": {
                         "type": "string",
                         "enum": ["private", "public"],
-                        "description": "Visibility (default: 'private')."
+                        "description": "Visibility (default: 'private', or 'public' when is_official is true)."
+                    },
+                    "is_official": {
+                        "type": "boolean",
+                        "description": "Publish as Official Voltaflora content (admin only; requires visibility='public'; default: false)."
                     },
                     "tags": {
                         "type": "array",
@@ -237,15 +242,19 @@ fn write_tools() -> Vec<Value> {
         ),
         tool(
             "update_item",
-            "Partially update an owned, non-official Seedbank item. Omitted fields are preserved; providing agent_text validates, re-decomposes, and replaces the item's document.",
+            "Partially update a Seedbank item (own personal items for users; any official or community item for admins). Omitted fields are preserved; providing agent_text validates, re-decomposes, and replaces the item's document.",
             schema(
                 json!({
-                    "id_or_slug": { "type": "string", "description": "Owned item slug or UUID." },
+                    "id_or_slug": { "type": "string", "description": "Item slug or UUID." },
                     "title": { "type": "string", "minLength": 1, "maxLength": 96 },
                     "agent_text": { "type": "string", "description": "Replacement Voltaflora 1 plain-text document." },
                     "summary": { "type": "string", "maxLength": 500 },
                     "category": { "type": "string", "maxLength": 48 },
                     "visibility": { "type": "string", "enum": ["private", "public"] },
+                    "is_official": {
+                        "type": "boolean",
+                        "description": "Toggle Official Voltaflora status (admin only; requires visibility='public')."
+                    },
                     "tags": { "type": "array", "items": { "type": "string" } },
                     "audition_style": { "type": "string", "maxLength": 32 },
                     "play_hint": { "type": "string", "maxLength": 120 }
@@ -255,10 +264,10 @@ fn write_tools() -> Vec<Value> {
         ),
         tool(
             "delete_item",
-            "Permanently delete an owned, non-official Seedbank item and garbage-collect any orphaned components.",
+            "Permanently delete a Seedbank item (own personal items for users; official or community items for admins) and garbage-collect any orphaned components.",
             schema(
                 json!({
-                    "id_or_slug": { "type": "string", "description": "Owned item slug or UUID." }
+                    "id_or_slug": { "type": "string", "description": "Item slug or UUID." }
                 }),
                 &["id_or_slug"],
             ),
@@ -574,7 +583,10 @@ async fn call_list_items(
         limit,
         offset,
     };
-    let resp = state.store.list_items(&query, Some(&claims.sub)).await?;
+    let resp = state
+        .store
+        .list_items(&query, Some(Viewer::from_claims(claims)))
+        .await?;
     let next_offset = if offset + (resp.items.len() as i64) < resp.total {
         Some(offset + (resp.items.len() as i64))
     } else {
@@ -602,15 +614,16 @@ async fn call_get_item(
 ) -> Result<Value> {
     let id_or_slug = req_str(args, "id_or_slug")?;
     let include_text = opt_bool(args, "include_text")?.unwrap_or(true);
+    let viewer = Viewer::from_claims(claims);
     let detail = state
         .store
-        .get_item_detail(id_or_slug, Some(&claims.sub))
+        .get_item_detail(id_or_slug, Some(viewer))
         .await?;
     let mut payload = item_detail_with_urls(&detail, &state.app_base_url);
     if include_text {
         let bundle = state
             .store
-            .get_item_bundle(id_or_slug, Some(&claims.sub))
+            .get_item_bundle(id_or_slug, Some(viewer))
             .await?;
         let text = extract_component_text(&bundle, &bundle.root_sha256)?;
         payload
@@ -654,13 +667,18 @@ async fn call_create_item(
     let title = req_str(args, "title")?.to_owned();
     let agent_text = req_str(args, "agent_text")?;
     let built = build_bundle_from_agent_text(agent_text)?;
+    let is_official = opt_bool(args, "is_official")?.unwrap_or(false);
+    let default_vis = if is_official { "public" } else { "private" };
     let req = CreateItemRequest {
         title,
         summary: opt_str(args, "summary")?.unwrap_or("").to_owned(),
         category: opt_str(args, "category")?.unwrap_or("General").to_owned(),
         audition_style: opt_str(args, "audition_style")?.unwrap_or("").to_owned(),
         play_hint: opt_str(args, "play_hint")?.unwrap_or("").to_owned(),
-        visibility: opt_str(args, "visibility")?.unwrap_or("private").to_owned(),
+        visibility: opt_str(args, "visibility")?
+            .unwrap_or(default_vis)
+            .to_owned(),
+        is_official,
         tags: opt_string_vec(args, "tags")?.unwrap_or_default(),
         bundle: built.bundle,
     };
@@ -685,6 +703,7 @@ async fn call_update_item(
         audition_style: opt_str(args, "audition_style")?.map(str::to_owned),
         play_hint: opt_str(args, "play_hint")?.map(str::to_owned),
         visibility: opt_str(args, "visibility")?.map(str::to_owned),
+        is_official: opt_bool(args, "is_official")?,
         tags: opt_string_vec(args, "tags")?,
         bundle,
     };
@@ -700,7 +719,7 @@ async fn call_delete_item(
     let id_or_slug = req_str(args, "id_or_slug")?;
     let existing = state
         .store
-        .get_item_detail(id_or_slug, Some(&claims.sub))
+        .get_item_detail(id_or_slug, Some(Viewer::from_claims(claims)))
         .await?;
     state.store.delete_item(claims, id_or_slug).await?;
     Ok(json!({

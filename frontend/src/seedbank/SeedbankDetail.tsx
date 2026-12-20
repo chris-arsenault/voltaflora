@@ -350,7 +350,7 @@ export function MarketDetail(props: MarketDetailProps) {
         </section>
       )}
 
-      {item.isOwner && (
+      {item.canEdit && (
         <MarketOwnerPanel detail={detail} onUpdated={onUpdated} onDeleted={onDeleted} />
       )}
     </div>

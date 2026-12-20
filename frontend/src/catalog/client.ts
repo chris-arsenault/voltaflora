@@ -178,6 +178,7 @@ export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogI
     auditionStyle: input.auditionStyle ?? "",
     playHint: input.playHint ?? "",
     visibility: input.visibility,
+    isOfficial: Boolean(input.isOfficial),
     tags: input.tags,
     bundle,
   });
@@ -186,18 +187,25 @@ export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogI
   return created;
 }
 
+function buildUpdatePayload(input: UpdateCatalogInput): Record<string, unknown> {
+  const entries: [string, unknown][] = [
+    ["title", input.title?.trim()],
+    ["summary", input.summary?.trim()],
+    ["category", input.category !== undefined ? input.category.trim() || "General" : undefined],
+    ["auditionStyle", input.auditionStyle],
+    ["playHint", input.playHint],
+    ["visibility", input.visibility],
+    ["isOfficial", input.isOfficial],
+    ["tags", input.tags],
+  ];
+  return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+}
+
 export async function updateCatalogItem(
   id: string,
   input: UpdateCatalogInput
 ): Promise<CatalogItemDetail> {
-  const payload: Record<string, unknown> = {};
-  if (input.title !== undefined) payload.title = input.title.trim();
-  if (input.summary !== undefined) payload.summary = input.summary.trim();
-  if (input.category !== undefined) payload.category = input.category.trim() || "General";
-  if (input.auditionStyle !== undefined) payload.auditionStyle = input.auditionStyle;
-  if (input.playHint !== undefined) payload.playHint = input.playHint;
-  if (input.visibility !== undefined) payload.visibility = input.visibility;
-  if (input.tags !== undefined) payload.tags = input.tags;
+  const payload = buildUpdatePayload(input);
   if (input.doc !== undefined) {
     payload.bundle = await decomposeDocument(input.doc);
   }

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import {
   getCatalogAuthSnapshot,
+  hasVoltafloraAdminRole,
   isOidcCallbackUrl,
   onBeforeAuthRedirect,
   resetCatalogAuthForTests,
@@ -83,6 +84,16 @@ test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () 
   unsub();
   expect(flushed).toBe(0);
   expect(getCatalogAuthSnapshot().configured).toBe(true);
+  expect(getCatalogAuthSnapshot().isAdmin).toBe(false);
+
+  const makeTok = (claims: Record<string, unknown>) =>
+    `e30.${btoa(JSON.stringify(claims)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}.sig`;
+  expect(hasVoltafloraAdminRole(makeTok({ ahara_roles: ["voltaflora:admin"] }))).toBe(true);
+  expect(
+    hasVoltafloraAdminRole(makeTok({ ahara_roles: ["sulion:admin", "voltaflora:member"] }))
+  ).toBe(false);
+  expect(hasVoltafloraAdminRole(makeTok({}))).toBe(false);
+  expect(hasVoltafloraAdminRole(undefined)).toBe(false);
 });
 
 function createMockCatalogFetch(getBundle: () => ComponentBundle | null): typeof fetch {

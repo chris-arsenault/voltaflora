@@ -8,7 +8,9 @@ use crate::models::{
     CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CatalogListResponse, ComponentBundle,
     ComponentRecord, ComponentRef, CreateItemRequest, StarResponse, UpdateItemRequest, UserProfile,
 };
-use crate::store_query::{query_catalog_list, query_single_item_summary, query_sub_components};
+use crate::store_query::{
+    Viewer, query_catalog_list, query_single_item_summary, query_sub_components,
+};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -24,6 +26,7 @@ impl CatalogStore {
     }
 
     pub async fn upsert_user(&self, claims: &UserClaims) -> Result<UserProfile> {
+        let role = claims.role().to_owned();
         if let Some(existing) =
             sqlx::query("SELECT sub, handle, display_name FROM users WHERE sub = $1")
                 .bind(&claims.sub)
@@ -34,6 +37,7 @@ impl CatalogStore {
                 sub: existing.get("sub"),
                 handle: existing.get("handle"),
                 display_name: existing.get("display_name"),
+                role,
             });
         }
 
@@ -70,6 +74,7 @@ impl CatalogStore {
                         sub: row.get("sub"),
                         handle: row.get("handle"),
                         display_name: row.get("display_name"),
+                        role,
                     });
                 }
                 Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => continue,
@@ -84,18 +89,17 @@ impl CatalogStore {
     pub async fn list_items(
         &self,
         query: &CatalogListQuery,
-        viewer_sub: Option<&str>,
+        viewer: Option<Viewer<'_>>,
     ) -> Result<CatalogListResponse> {
-        query_catalog_list(&self.pool, query, viewer_sub).await
+        query_catalog_list(&self.pool, query, viewer).await
     }
 
     pub async fn get_item_detail(
         &self,
         slug_or_id: &str,
-        viewer_sub: Option<&str>,
+        viewer: Option<Viewer<'_>>,
     ) -> Result<CatalogItemDetail> {
-        let (item, root_bytes) =
-            query_single_item_summary(&self.pool, slug_or_id, viewer_sub).await?;
+        let (item, root_bytes) = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
         let sub_components = query_sub_components(&self.pool, &root_bytes).await?;
         Ok(CatalogItemDetail {
             item,
@@ -106,10 +110,9 @@ impl CatalogStore {
     pub async fn get_item_bundle(
         &self,
         slug_or_id: &str,
-        viewer_sub: Option<&str>,
+        viewer: Option<Viewer<'_>>,
     ) -> Result<ComponentBundle> {
-        let (item, root_bytes) =
-            query_single_item_summary(&self.pool, slug_or_id, viewer_sub).await?;
+        let (item, root_bytes) = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
         self.assemble_bundle(&root_bytes, &item.title).await
     }
 
@@ -246,10 +249,20 @@ impl CatalogStore {
         req: CreateItemRequest,
     ) -> Result<CatalogItemDetail> {
         let user = self.upsert_user(claims).await?;
+        if req.is_official && !claims.is_admin() {
+            return Err(Error::Forbidden(
+                "only admins can publish official Voltaflora items".into(),
+            ));
+        }
         let title = validate_title(&req.title)?;
         let summary = validate_summary(&req.summary)?;
         let category = validate_category(&req.category)?;
         let visibility = validate_visibility(&req.visibility)?;
+        if req.is_official && visibility != "public" {
+            return Err(Error::BadRequest(
+                "official Voltaflora items must have visibility 'public'".into(),
+            ));
+        }
         let tags = sanitize_tags(&req.tags);
         let audition_style = req
             .audition_style
@@ -265,7 +278,12 @@ impl CatalogStore {
             .iter()
             .find(|c| c.sha256 == inspected.root_sha256)
             .expect("root component validated");
-        let search_text = build_search_text(root_comp, &tags, &user.handle);
+        let author_handle = if req.is_official {
+            "Voltaflora"
+        } else {
+            &user.handle
+        };
+        let search_text = build_search_text(root_comp, &tags, author_handle);
 
         let mut tx = self.pool.begin().await?;
         persist_components(&mut tx, &inspected.components).await?;
@@ -275,7 +293,7 @@ impl CatalogStore {
             "INSERT INTO catalog_items (
                 slug, owner_sub, kind_code, root_sha256, title, summary, category,
                 audition_style, play_hint, visibility, is_official, search_text
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11)
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              RETURNING id",
         )
         .bind(&slug)
@@ -288,6 +306,7 @@ impl CatalogStore {
         .bind(&audition_style)
         .bind(&play_hint)
         .bind(&visibility)
+        .bind(req.is_official)
         .bind(&search_text)
         .fetch_one(&mut *tx)
         .await?;
@@ -295,7 +314,7 @@ impl CatalogStore {
         replace_item_tags(&mut tx, item_id, &tags).await?;
         tx.commit().await?;
 
-        self.get_item_detail(&item_id.to_string(), Some(&user.sub))
+        self.get_item_detail(&item_id.to_string(), Some(Viewer::from_claims(claims)))
             .await
     }
 
@@ -306,57 +325,46 @@ impl CatalogStore {
         req: UpdateItemRequest,
     ) -> Result<CatalogItemDetail> {
         let user = self.upsert_user(claims).await?;
+        let viewer = Viewer::from_claims(claims);
         let (existing, old_root_bytes) =
-            query_single_item_summary(&self.pool, id_or_slug, Some(&user.sub)).await?;
-        if existing.owner_sub.as_deref() != Some(&user.sub) || existing.is_official {
-            return Err(Error::Forbidden(
-                "only the item owner can update this catalog entry".into(),
-            ));
-        }
+            query_single_item_summary(&self.pool, id_or_slug, Some(viewer)).await?;
+        ensure_can_update(claims, &user, &existing, &req)?;
 
         let fields = resolve_updated_item_fields(&existing, &req)?;
+        let (new_owner_sub, search_author) =
+            resolve_updated_owner(&self.pool, &user, &existing, fields.is_official).await?;
+
         let mut tx = self.pool.begin().await?;
-        let (new_kind_code, new_root_bytes, search_text) = resolve_updated_bundle(
+        let bundle_update = resolve_updated_bundle(
             &mut tx,
             &existing,
             old_root_bytes,
             req.bundle.as_ref(),
             &fields.tags,
-            &user.handle,
+            &search_author,
         )
         .await?;
-
-        sqlx::query(
-            "UPDATE catalog_items
-             SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
-                 audition_style = $6, play_hint = $7, visibility = $8, search_text = $9, updated_at = now()
-             WHERE id = $10",
+        persist_item_update(
+            &mut tx,
+            existing.id,
+            &bundle_update,
+            &fields,
+            new_owner_sub.as_deref(),
         )
-        .bind(new_kind_code)
-        .bind(&new_root_bytes)
-        .bind(&fields.title)
-        .bind(&fields.summary)
-        .bind(&fields.category)
-        .bind(&fields.audition_style)
-        .bind(&fields.play_hint)
-        .bind(&fields.visibility)
-        .bind(&search_text)
-        .bind(existing.id)
-        .execute(&mut *tx)
         .await?;
-
-        replace_item_tags(&mut tx, existing.id, &fields.tags).await?;
-        gc_orphaned_components(&mut tx).await?;
         tx.commit().await?;
 
-        self.get_item_detail(&existing.id.to_string(), Some(&user.sub))
+        self.get_item_detail(&existing.id.to_string(), Some(viewer))
             .await
     }
 
     pub async fn delete_item(&self, claims: &UserClaims, id_or_slug: &str) -> Result<()> {
         let (existing, _) =
-            query_single_item_summary(&self.pool, id_or_slug, Some(&claims.sub)).await?;
-        if existing.owner_sub.as_deref() != Some(&claims.sub) || existing.is_official {
+            query_single_item_summary(&self.pool, id_or_slug, Some(Viewer::from_claims(claims)))
+                .await?;
+        if !claims.is_admin()
+            && (existing.owner_sub.as_deref() != Some(&claims.sub) || existing.is_official)
+        {
             return Err(Error::Forbidden(
                 "only the item owner can delete this catalog entry".into(),
             ));
@@ -379,7 +387,9 @@ impl CatalogStore {
         starred: bool,
     ) -> Result<StarResponse> {
         let user = self.upsert_user(claims).await?;
-        let (item, _) = query_single_item_summary(&self.pool, id_or_slug, Some(&user.sub)).await?;
+        let (item, _) =
+            query_single_item_summary(&self.pool, id_or_slug, Some(Viewer::from_claims(claims)))
+                .await?;
 
         if starred {
             sqlx::query(
@@ -409,6 +419,56 @@ impl CatalogStore {
             star_count,
         })
     }
+}
+
+fn ensure_can_update(
+    claims: &UserClaims,
+    user: &UserProfile,
+    existing: &CatalogItemSummary,
+    req: &UpdateItemRequest,
+) -> Result<()> {
+    if !claims.is_admin()
+        && (existing.owner_sub.as_deref() != Some(&user.sub) || existing.is_official)
+    {
+        return Err(Error::Forbidden(
+            "only the item owner can update this catalog entry".into(),
+        ));
+    }
+    if req.is_official.is_some() && !claims.is_admin() {
+        return Err(Error::Forbidden(
+            "only admins can change official Voltaflora status".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn resolve_updated_owner(
+    pool: &PgPool,
+    user: &UserProfile,
+    existing: &CatalogItemSummary,
+    next_is_official: bool,
+) -> Result<(Option<String>, String)> {
+    let new_owner_sub = if !next_is_official && existing.owner_sub.is_none() {
+        Some(user.sub.clone())
+    } else {
+        existing.owner_sub.clone()
+    };
+    if next_is_official {
+        return Ok((new_owner_sub, "Voltaflora".to_owned()));
+    }
+    if !existing.is_official {
+        return Ok((new_owner_sub, existing.author_handle.clone()));
+    }
+    let handle = match new_owner_sub.as_deref() {
+        Some(sub) if sub == user.sub => user.handle.clone(),
+        Some(sub) => sqlx::query_scalar::<_, String>("SELECT handle FROM users WHERE sub = $1")
+            .bind(sub)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or_else(|| "Community".to_owned()),
+        None => "Community".to_owned(),
+    };
+    Ok((new_owner_sub, handle))
 }
 
 fn validate_title(raw: &str) -> Result<String> {
@@ -693,6 +753,7 @@ struct UpdatedItemFields {
     summary: String,
     category: String,
     visibility: String,
+    is_official: bool,
     audition_style: String,
     play_hint: String,
     tags: Vec<String>,
@@ -722,6 +783,12 @@ fn resolve_updated_item_fields(
         .visibility
         .as_deref()
         .map_or_else(|| Ok(existing.visibility.clone()), validate_visibility)?;
+    let is_official = req.is_official.unwrap_or(existing.is_official);
+    if is_official && visibility != "public" {
+        return Err(Error::BadRequest(
+            "official Voltaflora items must have visibility 'public'".into(),
+        ));
+    }
     let audition_style = truncate_trimmed(
         req.audition_style
             .as_deref()
@@ -739,10 +806,51 @@ fn resolve_updated_item_fields(
         summary,
         category,
         visibility,
+        is_official,
         audition_style,
         play_hint,
         tags,
     })
+}
+
+struct BundleUpdate {
+    kind_code: i16,
+    root_bytes: Vec<u8>,
+    search_text: String,
+}
+
+async fn persist_item_update(
+    tx: &mut Transaction<'_, Postgres>,
+    item_id: Uuid,
+    bundle: &BundleUpdate,
+    fields: &UpdatedItemFields,
+    owner_sub: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE catalog_items
+         SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
+             audition_style = $6, play_hint = $7, visibility = $8, is_official = $9,
+             owner_sub = $10, search_text = $11, updated_at = now()
+         WHERE id = $12",
+    )
+    .bind(bundle.kind_code)
+    .bind(&bundle.root_bytes)
+    .bind(&fields.title)
+    .bind(&fields.summary)
+    .bind(&fields.category)
+    .bind(&fields.audition_style)
+    .bind(&fields.play_hint)
+    .bind(&fields.visibility)
+    .bind(fields.is_official)
+    .bind(owner_sub)
+    .bind(&bundle.search_text)
+    .bind(item_id)
+    .execute(&mut **tx)
+    .await?;
+
+    replace_item_tags(tx, item_id, &fields.tags).await?;
+    gc_orphaned_components(tx).await?;
+    Ok(())
 }
 
 async fn resolve_updated_bundle(
@@ -752,11 +860,15 @@ async fn resolve_updated_bundle(
     bundle: Option<&ComponentBundle>,
     tags: &[String],
     handle: &str,
-) -> Result<(i16, Vec<u8>, String)> {
+) -> Result<BundleUpdate> {
     let Some(bundle) = bundle else {
-        let kc = kind_code(&existing.kind).unwrap_or(1);
-        let st = build_existing_search_text(existing, tags, handle);
-        return Ok((kc, old_root_bytes, st));
+        let kind_code = kind_code(&existing.kind).unwrap_or(1);
+        let search_text = build_existing_search_text(existing, tags, handle);
+        return Ok(BundleUpdate {
+            kind_code,
+            root_bytes: old_root_bytes,
+            search_text,
+        });
     };
     let inspected = inspect_and_validate_bundle(bundle)?;
     persist_components(tx, &inspected.components).await?;
@@ -765,6 +877,10 @@ async fn resolve_updated_bundle(
         .iter()
         .find(|c| c.sha256 == inspected.root_sha256)
         .expect("root present");
-    let st = build_search_text(root_comp, tags, handle);
-    Ok((root_comp.kind_code, inspected.root_sha256, st))
+    let search_text = build_search_text(root_comp, tags, handle);
+    Ok(BundleUpdate {
+        kind_code: root_comp.kind_code,
+        root_bytes: inspected.root_sha256,
+        search_text,
+    })
 }

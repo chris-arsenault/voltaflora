@@ -2,10 +2,13 @@ import { useSyncExternalStore } from "react";
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import { getCatalogConfig, hasCognitoAuth } from "./config";
 
+const VOLTAFLORA_ADMIN_ROLE = "voltaflora:admin";
+
 export interface AuthSnapshot {
   ready: boolean;
   configured: boolean;
   authenticated: boolean;
+  isAdmin: boolean;
   sub: string | null;
   handle: string | null;
   email: string | null;
@@ -22,6 +25,7 @@ let cachedSnapshot: AuthSnapshot = {
   ready: false,
   configured: false,
   authenticated: false,
+  isAdmin: false,
   sub: null,
   handle: null,
   email: null,
@@ -64,17 +68,30 @@ function resolveDisplayHandle(user: User | null): string | null {
   return user.profile.sub?.slice(0, 8) ?? "Account";
 }
 
+export function hasVoltafloraAdminRole(accessToken: string | undefined): boolean {
+  const claims = parseJwtPayload(accessToken);
+  const raw = claims.ahara_roles;
+  if (!Array.isArray(raw)) return false;
+  return raw.some(
+    (entry) => typeof entry === "string" && entry.toLowerCase() === VOLTAFLORA_ADMIN_ROLE
+  );
+}
+
+function resolveEmail(user: User | null): string | null {
+  return typeof user?.profile.email === "string" ? user.profile.email : null;
+}
+
 function rebuildSnapshot(): void {
   const configured = hasCognitoAuth();
-  const active = Boolean(currentUser && !currentUser.expired);
+  const activeUser = currentUser && !currentUser.expired ? currentUser : null;
   cachedSnapshot = {
     ready: authReady || !configured,
     configured,
-    authenticated: active,
-    sub: active ? (currentUser?.profile.sub ?? null) : null,
-    handle: active ? resolveDisplayHandle(currentUser) : null,
-    email:
-      active && typeof currentUser?.profile.email === "string" ? currentUser.profile.email : null,
+    authenticated: activeUser !== null,
+    isAdmin: hasVoltafloraAdminRole(activeUser?.access_token),
+    sub: activeUser?.profile.sub ?? null,
+    handle: resolveDisplayHandle(activeUser),
+    email: resolveEmail(activeUser),
   };
 }
 
