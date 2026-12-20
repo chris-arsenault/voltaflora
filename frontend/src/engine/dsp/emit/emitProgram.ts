@@ -13,7 +13,7 @@ import {
   V4_UNARY_BASE,
 } from "../ops";
 import { ENTRY_SIGNATURE, KERNEL_IMPORTS, SEGMENT_SIGNATURE, type Signature } from "./imports";
-import { memoryRegisters, type ProgramCode, type SegmentCode } from "./registers";
+import type { ProgramCode, SegmentCode } from "./registers";
 import {
   emitScalarBinary,
   emitScalarSelect,
@@ -91,7 +91,7 @@ const FUNCREF = 0x70;
 const IMPORT_INDEX = new Map(KERNEL_IMPORTS.map(([name], i) => [name, i]));
 
 export function emitProgram(code: ProgramCode, at: KernelAddresses): Uint8Array<ArrayBuffer> {
-  const ctx: ProgramContext = { code, at, memory: memoryRegisters(code), imports: IMPORT_INDEX };
+  const ctx: ProgramContext = { code, at, imports: IMPORT_INDEX };
   const count = code.segments.length;
   const signatures = [SEGMENT_SIGNATURE, ENTRY_SIGNATURE, ...KERNEL_IMPORTS.map(([, s]) => s)];
   const firstSegment = KERNEL_IMPORTS.length;

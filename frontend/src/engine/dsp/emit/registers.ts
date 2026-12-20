@@ -36,9 +36,13 @@ export interface ProgramCode {
   readonly states: ReadonlyArray<{ readonly isPoly: boolean; readonly stride: number }>;
   readonly constS1: ReadonlyMap<number, number>;
   readonly constV4: ReadonlyMap<number, number>;
-  /** Registers the kernel or host reads or writes outside emitted code. */
-  readonly hostS1: ReadonlySet<number>;
-  readonly hostV4: ReadonlySet<number>;
+  /** Registers kept in kernel memory because something outside one segment can see them. */
+  readonly memory: RegisterSets;
+}
+
+export interface RegisterSets {
+  readonly s1: Set<number>;
+  readonly v4: Set<number>;
 }
 
 interface Operands {
@@ -91,10 +95,12 @@ function addAll(target: Set<number>, values: readonly number[]): void {
   for (const v of values) target.add(v);
 }
 
-/** Registers shared between segments, solvers, the kernel or the host live in kernel memory. */
-export function memoryRegisters(code: ProgramCode): { s1: Set<number>; v4: Set<number> } {
-  const s1 = new Set(code.hostS1);
-  const v4 = new Set(code.hostV4);
+/** Adds registers shared between segments or with solvers to those the kernel and host use. */
+export function memoryRegisters(
+  segments: readonly SegmentCode[],
+  host: RegisterSets
+): RegisterSets {
+  const { s1, v4 } = host;
   const firstS1 = new Map<number, number>();
   const firstV4 = new Map<number, number>();
   const visit = (reg: number, seg: number, first: Map<number, number>, memory: Set<number>) => {
@@ -102,7 +108,7 @@ export function memoryRegisters(code: ProgramCode): { s1: Set<number>; v4: Set<n
     if (owner === undefined) first.set(reg, seg);
     else if (owner !== seg) memory.add(reg);
   };
-  code.segments.forEach((seg, i) => {
+  segments.forEach((seg, i) => {
     for (const op of seg.ops) {
       if (op[0] >= SOLVER_OPCODE_BASE) {
         // Solver words mix registers with literals, so every word counts as both kinds.

@@ -15,7 +15,6 @@ export interface KernelAddresses {
 export interface ProgramContext {
   readonly code: ProgramCode;
   readonly at: KernelAddresses;
-  readonly memory: { readonly s1: ReadonlySet<number>; readonly v4: ReadonlySet<number> };
   /** Function index of each imported kernel helper. */
   readonly imports: ReadonlyMap<string, number>;
 }
@@ -135,7 +134,8 @@ export class SegmentEmitter {
       this.w.getLocal(local);
       return;
     }
-    if (!this.ctx.memory.s1.has(reg)) throw new Error(`Register s1[${reg}] read before write.`);
+    if (!this.ctx.code.memory.s1.has(reg))
+      throw new Error(`Register s1[${reg}] read before write.`);
     this.w.i32Const(this.scalarAddress(reg));
     this.w.f64Load();
     this.w.teeLocal(local);
@@ -147,7 +147,7 @@ export class SegmentEmitter {
     const local = this.scalarLocal(reg);
     this.w.setLocal(local);
     this.loadedS1.add(reg);
-    if (!this.ctx.memory.s1.has(reg)) return;
+    if (!this.ctx.code.memory.s1.has(reg)) return;
     this.w.i32Const(this.scalarAddress(reg));
     this.w.getLocal(local);
     this.w.f64Store();
@@ -176,7 +176,8 @@ export class SegmentEmitter {
   }
 
   private loadV4(reg: number): void {
-    if (!this.ctx.memory.v4.has(reg)) throw new Error(`Register v4[${reg}] read before write.`);
+    if (!this.ctx.code.memory.v4.has(reg))
+      throw new Error(`Register v4[${reg}] read before write.`);
     for (let h = 0; h < this.halves; h++) {
       this.w.getLocal(PARAM.base);
       this.w.v128Load(reg * V4_BYTES + h * 16);
@@ -192,7 +193,7 @@ export class SegmentEmitter {
       this.w.setLocal(this.voiceLocal(reg, h));
     }
     this.loadedV4.add(reg);
-    if (!this.ctx.memory.v4.has(reg)) return;
+    if (!this.ctx.code.memory.v4.has(reg)) return;
     const masked = this.seg.kind !== SEG_POLY_TICK16;
     for (let h = 0; h < this.halves; h++) {
       const offset = reg * V4_BYTES + h * 16;
@@ -255,8 +256,9 @@ export class SegmentEmitter {
 
   /** Forgets cached copies of shared registers after a solver may have rewritten them. */
   reloadShared(): void {
-    for (const r of this.ctx.memory.s1) this.loadedS1.delete(r);
-    for (const r of this.ctx.memory.v4) this.loadedV4.delete(r);
+    const { s1, v4 } = this.ctx.code.memory;
+    for (const r of this.loadedS1) if (s1.has(r)) this.loadedS1.delete(r);
+    for (const r of this.loadedV4) if (v4.has(r)) this.loadedV4.delete(r);
   }
 
   beginIf(): void {

@@ -1,5 +1,10 @@
 import { PROGRAM_MAGIC, SOLVER_OPCODE_BASE } from "../../audio/wasmAbi";
-import { memoryRegisters, type ProgramCode, type SegmentCode } from "./emit/registers";
+import {
+  memoryRegisters,
+  type ProgramCode,
+  type RegisterSets,
+  type SegmentCode,
+} from "./emit/registers";
 import {
   type CompiledModRoute,
   PARAM_FLAG_POLY,
@@ -102,7 +107,7 @@ function appendConstRegisters(
   code: ProgramCode,
   constIndex: (value: number) => number
 ): void {
-  const memory = memoryRegisters(code);
+  const { memory } = code;
   const entries: number[][] = [];
   for (const [reg, v] of code.constS1)
     if (memory.s1.has(reg)) entries.push([0, reg, constIndex(v)]);
@@ -118,7 +123,11 @@ function appendConvolvers(words: number[], convolverKeys: Array<[number, number]
 }
 
 /** Registers read or written by parameters, modulation, guards, outputs or the host. */
-function hostRegisters(inp: ProgramSerializeInput, outputs: number[], polySinks: number[]) {
+function hostRegisters(
+  inp: ProgramSerializeInput,
+  outputs: number[],
+  polySinks: number[]
+): RegisterSets {
   const s1 = new Set(outputs);
   const v4 = new Set(polySinks);
   const add = (poly: boolean, reg: number | undefined) => {
@@ -138,7 +147,7 @@ function hostRegisters(inp: ProgramSerializeInput, outputs: number[], polySinks:
   for (const { poly, reg, regR, regMono } of inp.signalRegs.values()) {
     for (const r of [reg, regR, regMono]) add(poly, r);
   }
-  return { hostS1: s1, hostV4: v4 };
+  return { s1, v4 };
 }
 
 export function serializeProgramTape(
@@ -175,7 +184,10 @@ export function serializeProgramTape(
     states: inp.states,
     constS1: inp.constS1,
     constV4: inp.constV4,
-    ...hostRegisters(inp, [outLReg, outRReg], [polySinkLReg, polySinkRReg]),
+    memory: memoryRegisters(
+      inp.segments,
+      hostRegisters(inp, [outLReg, outRReg], [polySinkLReg, polySinkRReg])
+    ),
   };
   appendConstRegisters(words, code, (v) => inp.constIndex(v));
   appendConvolvers(words, inp.convolverKeys);
