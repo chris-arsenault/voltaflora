@@ -63,21 +63,40 @@ async fn table_exists(pool: &PgPool, table_name: &str) -> Result<bool, sqlx::Err
     .await
 }
 
+async fn column_exists(
+    pool: &PgPool,
+    table_name: &str,
+    column_name: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2
+        )",
+    )
+    .bind(table_name)
+    .bind(column_name)
+    .fetch_one(pool)
+    .await
+}
+
 async fn ensure_base_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
     if !table_exists(pool, "catalog_items").await? {
         sqlx::raw_sql(MIGRATION_001).execute(pool).await?;
         sqlx::raw_sql(MIGRATION_002).execute(pool).await?;
     }
-    let has_slugs: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'components' AND column_name = 'module_slugs'
-        )",
-    )
-    .fetch_one(pool)
-    .await?;
-    if !has_slugs {
+    if !column_exists(pool, "components", "module_slugs").await? {
         sqlx::raw_sql(MIGRATION_003).execute(pool).await?;
+    }
+    Ok(())
+}
+
+async fn ensure_taxonomy_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
+    if !table_exists(pool, "catalog_categories").await? {
+        sqlx::raw_sql(MIGRATION_005).execute(pool).await?;
+    }
+    if !table_exists(pool, "catalog_tags").await? {
+        sqlx::raw_sql(MIGRATION_006).execute(pool).await?;
     }
     Ok(())
 }
@@ -85,21 +104,8 @@ async fn ensure_base_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
 pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     ensure_base_tables(pool).await?;
     sqlx::raw_sql(MIGRATION_004).execute(pool).await?;
-    if !table_exists(pool, "catalog_categories").await? {
-        sqlx::raw_sql(MIGRATION_005).execute(pool).await?;
-    }
-    if !table_exists(pool, "catalog_tags").await? {
-        sqlx::raw_sql(MIGRATION_006).execute(pool).await?;
-    }
-    let has_is_tutorial: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'catalog_items' AND column_name = 'is_tutorial'
-        )",
-    )
-    .fetch_one(pool)
-    .await?;
-    if !has_is_tutorial {
+    ensure_taxonomy_tables(pool).await?;
+    if !column_exists(pool, "catalog_items", "is_tutorial").await? {
         sqlx::raw_sql(MIGRATION_007).execute(pool).await?;
     }
     Ok(())
