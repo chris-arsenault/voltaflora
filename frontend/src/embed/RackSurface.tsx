@@ -4,8 +4,9 @@ import type { ModuleNode } from "../engine/model";
 import { polyPort } from "../engine/voices";
 import { RackModuleCard, RackSocket } from "./RackModuleCard";
 import { syncScopedAccentVariables } from "./livePaint";
-import { isPortEditable, resolveWireColor } from "./policy";
+import { resolveWireColor } from "./policy";
 import type { ExerciseBlueprint, ModuleCardHandlers, VisibleCardContext } from "./types";
+import { useRackWireDrag } from "./wirePatching";
 
 function renderRackCablesSvg(
   rackEl: HTMLElement,
@@ -17,6 +18,7 @@ function renderRackCablesSvg(
   svgEl.setAttribute("width", String(Math.round(box.width)));
   svgEl.setAttribute("height", String(Math.round(box.height)));
 
+  const loose = svgEl.querySelector(".vf-wire-loose");
   const sockets = new Map<string | undefined, Element>();
   for (const el of rackEl.querySelectorAll<HTMLElement>("[data-port]")) {
     sockets.set(el.dataset.port, el);
@@ -39,6 +41,7 @@ function renderRackCablesSvg(
     );
   });
   svgEl.innerHTML = parts.join("");
+  if (loose) svgEl.append(loose);
 }
 
 function NoteInputBar({
@@ -67,8 +70,9 @@ function NoteInputBar({
                 isOutput={true}
                 isPoly={true}
                 wireColor={connected ? col : ""}
-                editable={isPortEditable(ctx.policy, portId)}
+                editable={ctx.editablePorts.has(portId)}
                 chosenPort={ctx.chosenPort}
+                chosenIsOutput={ctx.chosenIsOutput}
                 compatiblePorts={ctx.compatiblePorts}
                 socketFirst={true}
                 onSelect={onPortSelect}
@@ -116,8 +120,9 @@ function TerminalCard({
           isOutput={false}
           isPoly={false}
           wireColor={terminalColor}
-          editable={isPortEditable(ctx.policy, blueprint.terminalPort)}
+          editable={ctx.editablePorts.has(blueprint.terminalPort)}
           chosenPort={ctx.chosenPort}
+          chosenIsOutput={ctx.chosenIsOutput}
           compatiblePorts={ctx.compatiblePorts}
           onSelect={onPortSelect}
         />
@@ -144,6 +149,8 @@ export function RackSurface({
   const boardRef = useRef<HTMLDivElement>(null);
   const rackRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+
+  useRackWireDrag(boardRef, rackRef, svgRef, ctx, handlers);
 
   useLayoutEffect(() => {
     const rackEl = rackRef.current;

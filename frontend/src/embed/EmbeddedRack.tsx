@@ -28,23 +28,33 @@ interface ExerciseToolbarProps {
   blueprint: ExerciseBlueprint;
   running: boolean;
   editableCount: number;
+  hasEditableWires: boolean;
   openInVoltafloraUrl?: string;
   onTogglePlay: () => void;
   onReset: () => void;
+}
+
+function formatPolicyLabel(editableCount: number, hasEditableWires: boolean): string {
+  if (editableCount > 0) {
+    const countWord = editableCount === 1 ? "control" : "controls";
+    return hasEditableWires
+      ? `${editableCount} unlocked ${countWord} + patching`
+      : `${editableCount} unlocked ${countWord}`;
+  }
+  return hasEditableWires ? "Patching unlocked" : "Read-only audition";
 }
 
 function ExerciseToolbar({
   blueprint,
   running,
   editableCount,
+  hasEditableWires,
   openInVoltafloraUrl,
   onTogglePlay,
   onReset,
 }: ExerciseToolbarProps) {
   const playCls = running ? "vf-btn vf-btn-active" : "vf-btn vf-btn-primary";
-  const countWord = editableCount === 1 ? "control" : "controls";
-  const policyLabel =
-    editableCount > 0 ? `${editableCount} unlocked ${countWord}` : "Read-only audition";
+  const policyLabel = formatPolicyLabel(editableCount, hasEditableWires);
 
   return (
     <header className="vf-toolbar">
@@ -118,6 +128,7 @@ function EmbeddedRackContent({
         blueprint={ctrl.blueprint}
         running={ctrl.running}
         editableCount={ctrl.editableCount}
+        hasEditableWires={ctrl.cardContext.editablePorts.size > 0}
         openInVoltafloraUrl={openInVoltafloraUrl}
         onTogglePlay={ctrl.togglePlay}
         onReset={ctrl.resetExercise}

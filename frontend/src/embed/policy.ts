@@ -1,7 +1,8 @@
 import { agentTextToDocument } from "../documents/agentGzip";
 import { composeDocument } from "../documents/componentGraph";
 import { isExpression } from "../engine/expression";
-import type { Mapping, ModuleNode, Session } from "../engine/model";
+import type { Mapping, ModuleNode, Session, Wire } from "../engine/model";
+import { signature } from "../engine/voices";
 import { FIXED_TYPES } from "../library/instrumentRack";
 import { buildDocumentAuditionPlan } from "../library/listenDocument";
 import { clamp, types } from "../modules/modules";
@@ -81,7 +82,56 @@ function matchesAllowlist(
 
 export function isPortEditable(policy: RackExercisePolicy | undefined, portId: string): boolean {
   const [nodeId] = portId.split(".");
-  return matchesAllowlist(policy?.editable?.wires, [portId, `${nodeId}.*`]);
+  const tokens = [portId, `${nodeId}.*`, nodeId];
+  if (portId === "strips.Main") {
+    tokens.push("instrument", "instrument.*", "instrument.In");
+  }
+  return matchesAllowlist(policy?.editable?.wires, tokens);
+}
+
+function collectRenderedPorts(blueprint: ExerciseBlueprint): Set<string> {
+  const rendered = new Set<string>([blueprint.terminalPort]);
+  for (const sig of blueprint.notePorts) {
+    rendered.add(`note.${sig}`);
+  }
+  const visibleSet = new Set(blueprint.visibleIds);
+  for (const n of blueprint.session.nodes) {
+    if (!visibleSet.has(n.id) || !types[n.t]) continue;
+    const sig = signature(n, types[n.t]);
+    for (const k of Object.keys(sig.inputs)) rendered.add(`${n.id}.${k}`);
+    for (const k of Object.keys(sig.outputs)) rendered.add(`${n.id}.${k}`);
+  }
+  return rendered;
+}
+
+function addBaselineWirePartners(
+  editable: Set<string>,
+  rendered: ReadonlySet<string>,
+  baselineWires: readonly Wire[],
+  policy: RackExercisePolicy | undefined
+): void {
+  for (const [src, dst] of baselineWires) {
+    if (!rendered.has(src) || !rendered.has(dst)) continue;
+    const edgeAllowed = matchesAllowlist(policy?.editable?.wires, [`${src}->${dst}`]);
+    if (edgeAllowed || editable.has(src) || editable.has(dst)) {
+      editable.add(src);
+      editable.add(dst);
+    }
+  }
+}
+
+export function buildEditablePortSet(
+  blueprint: ExerciseBlueprint,
+  baselineWires: readonly Wire[],
+  policy: RackExercisePolicy | undefined
+): Set<string> {
+  const rendered = collectRenderedPorts(blueprint);
+  const editable = new Set<string>();
+  for (const portId of rendered) {
+    if (isPortEditable(policy, portId)) editable.add(portId);
+  }
+  addBaselineWirePartners(editable, rendered, baselineWires, policy);
+  return editable;
 }
 
 export function isModEditable(policy: RackExercisePolicy | undefined, mod: Mapping): boolean {

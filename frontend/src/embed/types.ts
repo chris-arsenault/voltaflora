@@ -81,7 +81,9 @@ export interface VisibleCardContext {
   poly: Set<string>;
   copies: number;
   chosenPort: string;
+  chosenIsOutput: boolean;
   compatiblePorts: ReadonlySet<string>;
+  editablePorts: ReadonlySet<string>;
   policy?: RackExercisePolicy;
 }
 
@@ -91,4 +93,8 @@ export type ModuleCardHandlers = {
   onToggleAnalog: (node: ModuleNode) => void;
   onToggleBypass: (node: ModuleNode) => void;
   onPortSelect: (portId: string, isOutput: boolean) => void;
+  onArmPort: (portId: string, isOutput: boolean) => void;
+  onConnectPorts: (sourcePort: string, destPort: string) => void;
+  onDisconnectInput: (destPort: string, armSource: boolean) => string;
+  onCancelPortChoice: () => void;
 };

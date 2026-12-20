@@ -6,13 +6,7 @@ import { supportsAnalog } from "../modules/analog";
 import { types } from "../modules/modules";
 import { mapping as sampleMap } from "../samples/sampleBanks";
 import { RackKnob } from "./RackKnob";
-import {
-  getParamAccess,
-  isAnalogEditable,
-  isBypassEditable,
-  isPortEditable,
-  resolveWireColor,
-} from "./policy";
+import { getParamAccess, isAnalogEditable, isBypassEditable, resolveWireColor } from "./policy";
 import type { ModuleCardHandlers, RackExercisePolicy, VisibleCardContext } from "./types";
 
 function isSamplerControlShown(n: ModuleNode, k: string): boolean {
@@ -56,6 +50,7 @@ export interface SocketViewProps {
   wireColor: string;
   editable: boolean;
   chosenPort: string;
+  chosenIsOutput: boolean;
   compatiblePorts: ReadonlySet<string>;
   socketFirst?: boolean;
   onSelect: (portId: string, isOutput: boolean) => void;
@@ -63,6 +58,7 @@ export interface SocketViewProps {
 
 function computePatchingToken(
   chosenPort: string,
+  chosenIsOutput: boolean,
   portId: string,
   isOutput: boolean,
   editable: boolean,
@@ -70,8 +66,9 @@ function computePatchingToken(
 ): string {
   if (!chosenPort) return "";
   if (chosenPort === portId) return "is-chosen";
-  if (isOutput) return "";
-  return editable && compatiblePorts.has(portId) ? "compatible" : "bad";
+  if (editable && compatiblePorts.has(portId)) return "compatible";
+  if (chosenIsOutput === isOutput) return "";
+  return "bad";
 }
 
 function SocketInner({
@@ -109,12 +106,20 @@ export function RackSocket(props: SocketViewProps) {
     wireColor,
     editable,
     chosenPort,
+    chosenIsOutput,
     compatiblePorts,
     socketFirst = false,
     onSelect,
   } = props;
 
-  const patchToken = computePatchingToken(chosenPort, portId, isOutput, editable, compatiblePorts);
+  const patchToken = computePatchingToken(
+    chosenPort,
+    chosenIsOutput,
+    portId,
+    isOutput,
+    editable,
+    compatiblePorts
+  );
   const sideCls = isOutput ? "out" : "in";
   const editCls = editable ? "is-editable" : "is-locked";
   const polyCls = isPoly ? " many" : "";
@@ -127,6 +132,7 @@ export function RackSocket(props: SocketViewProps) {
     <button
       type="button"
       data-port={portId}
+      data-side={sideCls}
       data-editable={editable ? "true" : "false"}
       aria-label={`${portId} ${ariaSide} socket`}
       aria-disabled={!editable}
@@ -245,34 +251,41 @@ export interface RackModuleCardProps {
   handlers: ModuleCardHandlers;
 }
 
+function renderModuleSocket(
+  nodeId: string,
+  portKey: string,
+  isOutput: boolean,
+  ctx: VisibleCardContext,
+  onSelect: (portId: string, isOutput: boolean) => void
+) {
+  const portId = `${nodeId}.${portKey}`;
+  const edge = ctx.session.wires.find((w) => (isOutput ? w[0] === portId : w[1] === portId));
+  return (
+    <RackSocket
+      key={portId}
+      portId={portId}
+      label={portKey === "Pair" ? "Stereo" : portKey}
+      isOutput={isOutput}
+      isPoly={polyPort(ctx.poly, edge?.[0] || portId)}
+      wireColor={edge ? resolveWireColor(ctx.session, edge[0]) : ""}
+      editable={ctx.editablePorts.has(portId)}
+      chosenPort={ctx.chosenPort}
+      chosenIsOutput={ctx.chosenIsOutput}
+      compatiblePorts={ctx.compatiblePorts}
+      onSelect={onSelect}
+    />
+  );
+}
+
 export function RackModuleCard({ node, ctx, handlers }: RackModuleCardProps) {
   const def = types[node.t];
   if (!def) return null;
   const sig = signature(node, def);
-  const { session, poly, copies, policy, chosenPort, compatiblePorts } = ctx;
+  const { session, poly, copies, policy } = ctx;
   const visibleParams = Object.keys(node.p).filter((k) => isControlShown(session, node, k));
   const badge = resolveVoiceBadge(node, poly, copies);
   const cardCls = node.bypass ? "vf-card is-bypassed" : "vf-card";
-  const displayName = typeof node.alias === "string" && node.alias ? node.alias : def.name;
-
-  const renderPort = (portKey: string, isOutput: boolean) => {
-    const portId = `${node.id}.${portKey}`;
-    const edge = session.wires.find((w) => (isOutput ? w[0] === portId : w[1] === portId));
-    return (
-      <RackSocket
-        key={portId}
-        portId={portId}
-        label={portKey === "Pair" ? "Stereo" : portKey}
-        isOutput={isOutput}
-        isPoly={polyPort(poly, edge?.[0] || portId)}
-        wireColor={edge ? resolveWireColor(session, edge[0]) : ""}
-        editable={isPortEditable(policy, portId)}
-        chosenPort={chosenPort}
-        compatiblePorts={compatiblePorts}
-        onSelect={handlers.onPortSelect}
-      />
-    );
-  };
+  const displayName = resolveDisplayName(node, def);
 
   return (
     <article data-id={node.id} data-accent={def.color} className={cardCls}>
@@ -308,9 +321,13 @@ export function RackModuleCard({ node, ctx, handlers }: RackModuleCardProps) {
         })}
       </div>
       <div className="vf-jacks">
-        {Object.keys(sig.inputs).map((k) => renderPort(k, false))}
+        {Object.keys(sig.inputs).map((k) =>
+          renderModuleSocket(node.id, k, false, ctx, handlers.onPortSelect)
+        )}
         <div className="vf-grow" />
-        {Object.keys(sig.outputs).map((k) => renderPort(k, true))}
+        {Object.keys(sig.outputs).map((k) =>
+          renderModuleSocket(node.id, k, true, ctx, handlers.onPortSelect)
+        )}
       </div>
     </article>
   );

@@ -3,10 +3,10 @@ import { renderModuleCanvas } from "../components/panelCanvas";
 import { pitchLabel } from "../components/visualPanels";
 import type { Session, Wire } from "../engine/model";
 import { faderPosition } from "../engine/values";
-import { resolve } from "../engine/voices";
-import { ports, validate } from "../modules/modules";
+import { resolve, signature } from "../engine/voices";
+import { types, validate } from "../modules/modules";
 import { paintInspectCanvases } from "./inspectPaint";
-import { isPortEditable } from "./policy";
+import { buildEditablePortSet } from "./policy";
 import type { ExerciseBlueprint, RackExercisePolicy } from "./types";
 
 export function syncScopedAccentVariables(rootEl: HTMLElement): void {
@@ -122,31 +122,61 @@ export function candidatePatchValid(session: Session, nextWires: Wire[]): boolea
   }
 }
 
+function collectRenderedOutputs(blueprint: ExerciseBlueprint): string[] {
+  const list = blueprint.notePorts.map((sig) => `note.${sig}`);
+  const visibleSet = new Set(blueprint.visibleIds);
+  for (const n of blueprint.session.nodes) {
+    if (!visibleSet.has(n.id) || !types[n.t]) continue;
+    const sig = signature(n, types[n.t]);
+    for (const k of Object.keys(sig.outputs)) list.push(`${n.id}.${k}`);
+  }
+  return list;
+}
+
+function collectRenderedInputs(blueprint: ExerciseBlueprint): string[] {
+  const list: string[] = [];
+  const visibleSet = new Set(blueprint.visibleIds);
+  for (const n of blueprint.session.nodes) {
+    if (!visibleSet.has(n.id) || !types[n.t]) continue;
+    const sig = signature(n, types[n.t]);
+    for (const k of Object.keys(sig.inputs)) list.push(`${n.id}.${k}`);
+  }
+  list.push(blueprint.terminalPort);
+  return list;
+}
+
+export function computeCompatiblePorts(
+  blueprint: ExerciseBlueprint,
+  session: Session,
+  chosenPort: string,
+  chosenIsOutput: boolean,
+  editablePorts: ReadonlySet<string>
+): Set<string> {
+  const compatible = new Set<string>();
+  if (!chosenPort || !editablePorts.has(chosenPort)) return compatible;
+
+  const candidates = chosenIsOutput
+    ? collectRenderedInputs(blueprint)
+    : collectRenderedOutputs(blueprint);
+
+  for (const targetPort of candidates) {
+    if (!editablePorts.has(targetPort)) continue;
+    const src = chosenIsOutput ? chosenPort : targetPort;
+    const dst = chosenIsOutput ? targetPort : chosenPort;
+    const nextWires: Wire[] = session.wires.filter(([, d]) => d !== dst).concat([[src, dst]]);
+    if (candidatePatchValid(session, nextWires)) {
+      compatible.add(targetPort);
+    }
+  }
+  return compatible;
+}
+
 export function computeCompatibleInputs(
   blueprint: ExerciseBlueprint,
   session: Session,
   sourcePort: string,
   policy: RackExercisePolicy | undefined
 ): Set<string> {
-  const compatible = new Set<string>();
-  if (!sourcePort || !isPortEditable(policy, sourcePort)) return compatible;
-  const outTypes = ports(session, "outputs");
-  const inTypes = ports(session, "inputs");
-  const srcDomain = outTypes[sourcePort];
-  if (!srcDomain) return compatible;
-
-  const allowedNodes = new Set([...blueprint.visibleIds, blueprint.terminalNodeId]);
-  for (const [destPort, accepted] of Object.entries(inTypes)) {
-    const [destNodeId] = destPort.split(".");
-    if (!allowedNodes.has(destNodeId)) continue;
-    if (!isPortEditable(policy, destPort)) continue;
-    if (!accepted?.includes(srcDomain)) continue;
-    const nextWires: Wire[] = session.wires
-      .filter(([, dst]) => dst !== destPort)
-      .concat([[sourcePort, destPort]]);
-    if (candidatePatchValid(session, nextWires)) {
-      compatible.add(destPort);
-    }
-  }
-  return compatible;
+  const editable = buildEditablePortSet(blueprint, session.wires, policy);
+  return computeCompatiblePorts(blueprint, session, sourcePort, true, editable);
 }

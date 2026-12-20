@@ -717,8 +717,21 @@
   outline-offset: 2px;
 }
 
+.vf-jack.snapped .vf-socket {
+  outline: 2.5px solid var(--vf-mint);
+  outline-offset: 3px;
+}
+
 .vf-jack.bad {
   opacity: 0.32;
+}
+
+.vf-wire-loose {
+  fill: none;
+  stroke-width: 3.2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+  opacity: 0.92;
 }
 
 .vf-wires {

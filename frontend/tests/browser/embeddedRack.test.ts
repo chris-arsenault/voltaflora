@@ -88,6 +88,7 @@ const EMBED_HARNESS_HTML = `<!doctype html>
                   "env.Release": true,
                   "vca.Level": true,
                 },
+                wires: ["vca.In", "osc.Pitch", "instrument"],
               },
             },
           })
@@ -240,6 +241,50 @@ test("lazy-boots AudioContext on Play, pauses sibling embedded racks, and closes
     await expect
       .poll(async () => (await readCtxStates()).every((state) => state === "closed"))
       .toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
+test("disconnects and reconnects wires via output-first click, input-first click, and pointer drag", async () => {
+  const page = await openHarnessPage();
+  try {
+    const wires = page.locator(".rack-two svg.vf-wires .vf-wire");
+    const initialCount = await wires.count();
+    const pitchOut = page.locator('.rack-two [data-port="note.Pitch"]');
+    const pitchIn = page.locator('.rack-two [data-port="osc.Pitch"]');
+    const mainOut = page.locator('.rack-two [data-port="vca.Out"]');
+    const mainIn = page.locator('.rack-two [data-port="strips.Main"]');
+
+    // 1. Click occupied input to unplug, then click output -> input to reconnect
+    await pitchIn.click();
+    expect(await wires.count()).toBe(initialCount - 1);
+    await pitchOut.click();
+    await pitchIn.click();
+    expect(await wires.count()).toBe(initialCount);
+
+    // 2. Click occupied input to unplug, then click empty input -> output to reconnect
+    await pitchIn.click();
+    expect(await wires.count()).toBe(initialCount - 1);
+    await pitchIn.click();
+    await pitchOut.click();
+    expect(await wires.count()).toBe(initialCount);
+
+    // 3. Drag occupied Audio Out input onto empty space to unplug, then drag vca.Out -> Audio Out In
+    await mainIn.scrollIntoViewIfNeeded();
+    const inBox = (await mainIn.boundingBox())!;
+    const outBox = (await mainOut.boundingBox())!;
+    await page.mouse.move(inBox.x + inBox.width / 2, inBox.y + inBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(inBox.x - 40, inBox.y - 60, { steps: 5 });
+    await page.mouse.up();
+    expect(await wires.count()).toBe(initialCount - 1);
+
+    await page.mouse.move(outBox.x + outBox.width / 2, outBox.y + outBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(inBox.x + inBox.width / 2, inBox.y + inBox.height / 2, { steps: 6 });
+    await page.mouse.up();
+    expect(await wires.count()).toBe(initialCount);
   } finally {
     await page.close();
   }

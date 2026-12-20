@@ -2,6 +2,7 @@ import "./embed.css";
 
 export { EmbeddedRack } from "./EmbeddedRack";
 export {
+  buildEditablePortSet,
   buildExerciseBlueprint,
   clampParamByPolicy,
   countEditableCapabilities,

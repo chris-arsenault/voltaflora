@@ -6,12 +6,12 @@ import { laneCount } from "../engine/programs";
 import { resolve } from "../engine/voices";
 import { isAnalogFilter, resolveAnalog, supportsAnalog } from "../modules/analog";
 import { collectInspectedModuleIds } from "./inspectPaint";
-import { candidatePatchValid, computeCompatibleInputs, paintEmbeddedRackFrame } from "./livePaint";
+import { computeCompatiblePorts, paintEmbeddedRackFrame } from "./livePaint";
 import {
+  buildEditablePortSet,
   buildExerciseBlueprint,
   clampParamByPolicy,
   countEditableCapabilities,
-  isPortEditable,
 } from "./policy";
 import type {
   EmbeddedRackProps,
@@ -20,37 +20,18 @@ import type {
   RackExercisePolicy,
   VisibleCardContext,
 } from "./types";
+import {
+  NO_CHOICE,
+  resolvePortClick,
+  tryConnectPair,
+  tryDisconnectInput,
+  type ChosenPortState,
+} from "./wirePatching";
 
 interface LoadedExerciseState {
   blueprint: ExerciseBlueprint | null;
   baseline: Session | null;
   error: string | null;
-}
-
-function nextSessionForInputClick(
-  bp: ExerciseBlueprint,
-  chosenPort: string,
-  portId: string,
-  policy: RackExercisePolicy | undefined
-): { nextSession: Session | null; nextChosen: string } {
-  const session = bp.session;
-  if (chosenPort) {
-    const compat = computeCompatibleInputs(bp, session, chosenPort, policy);
-    if (!compat.has(portId)) return { nextSession: null, nextChosen: "" };
-    const nextWires = session.wires
-      .filter(([, dst]) => dst !== portId)
-      .concat([[chosenPort, portId]]);
-    return { nextSession: { ...session, wires: nextWires }, nextChosen: "" };
-  }
-  const existing = session.wires.find(([, dst]) => dst === portId);
-  if (!existing || !isPortEditable(policy, existing[0])) {
-    return { nextSession: null, nextChosen: "" };
-  }
-  const remaining = session.wires.filter(([, dst]) => dst !== portId);
-  if (!candidatePatchValid(session, remaining)) {
-    return { nextSession: null, nextChosen: "" };
-  }
-  return { nextSession: { ...session, wires: remaining }, nextChosen: existing[0] };
 }
 
 function toggleAnalogOnNode(target: ModuleNode): ModuleNode {
@@ -129,7 +110,7 @@ function useLoadedBlueprint(props: EmbeddedRackProps) {
     baseline: null,
     error: null,
   });
-  const [chosenPort, setChosenPort] = useState("");
+  const [chosen, setChosen] = useState<ChosenPortState>(NO_CHOICE);
   const [running, setRunning] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
@@ -155,7 +136,7 @@ function useLoadedBlueprint(props: EmbeddedRackProps) {
           ...collectInspectedModuleIds(bp.session, policy?.inspect),
         ]);
         runtimeRef.current = rt;
-        setChosenPort("");
+        setChosen(NO_CHOICE);
         setRunning(false);
         setAudioError(null);
         setLoaded({ blueprint: bp, baseline, error: null });
@@ -176,17 +157,15 @@ function useLoadedBlueprint(props: EmbeddedRackProps) {
     };
   }, [agentText, bundle, componentSha256, docProp, policy, sampleBaseUrl, title]);
 
-  return { runtimeRef, loaded, setLoaded, chosenPort, setChosenPort, running, audioError };
+  return { runtimeRef, loaded, setLoaded, chosen, setChosen, running, audioError };
 }
 
-function useMutationHandlers(
+function useNodeControlHandlers(
   blueprint: ExerciseBlueprint | null,
   policy: RackExercisePolicy | undefined,
-  chosenPort: string,
-  setChosenPort: (updater: string | ((prev: string) => string)) => void,
   replaceSession: (next: Session, syncWorklet: boolean) => void,
   runtimeRef: RefObject<WorkletRackSession | null>
-): ModuleCardHandlers {
+) {
   const onParamChange = useCallback(
     (nodeId: string, paramKey: string, nextValue: number) => {
       if (!blueprint) return;
@@ -233,24 +212,58 @@ function useMutationHandlers(
     [blueprint, replaceSession]
   );
 
+  return { onParamChange, onModDepthChange, onToggleAnalog, onToggleBypass };
+}
+
+function usePortPatchHandlers(
+  blueprint: ExerciseBlueprint | null,
+  editablePorts: ReadonlySet<string>,
+  chosen: ChosenPortState,
+  setChosen: (next: ChosenPortState) => void,
+  replaceSession: (next: Session, syncWorklet: boolean) => void
+) {
   const onPortSelect = useCallback(
     (portId: string, isOutput: boolean) => {
-      if (!blueprint || !isPortEditable(policy, portId)) return;
-      if (isOutput) {
-        setChosenPort((prev) => (prev === portId ? "" : portId));
-        return;
-      }
-      const res = nextSessionForInputClick(blueprint, chosenPort, portId, policy);
-      setChosenPort(res.nextChosen);
+      if (!blueprint) return;
+      const res = resolvePortClick(blueprint.session, editablePorts, chosen, portId, isOutput);
+      setChosen(res.nextChosen);
       if (res.nextSession) replaceSession(res.nextSession, true);
     },
-    [blueprint, chosenPort, policy, replaceSession, setChosenPort]
+    [blueprint, chosen, editablePorts, replaceSession, setChosen]
   );
 
-  return useMemo(
-    () => ({ onParamChange, onModDepthChange, onToggleAnalog, onToggleBypass, onPortSelect }),
-    [onModDepthChange, onParamChange, onPortSelect, onToggleAnalog, onToggleBypass]
+  const onArmPort = useCallback(
+    (portId: string, isOutput: boolean) => {
+      if (editablePorts.has(portId)) setChosen({ port: portId, isOutput });
+    },
+    [editablePorts, setChosen]
   );
+
+  const onConnectPorts = useCallback(
+    (sourcePort: string, destPort: string) => {
+      if (!blueprint) return;
+      const next = tryConnectPair(blueprint.session, editablePorts, sourcePort, destPort);
+      setChosen(NO_CHOICE);
+      if (next) replaceSession(next, true);
+    },
+    [blueprint, editablePorts, replaceSession, setChosen]
+  );
+
+  const onDisconnectInput = useCallback(
+    (destPort: string, armSource: boolean): string => {
+      if (!blueprint) return "";
+      const res = tryDisconnectInput(blueprint.session, editablePorts, destPort);
+      if (!res) return "";
+      replaceSession(res.nextSession, true);
+      setChosen(armSource ? { port: res.removedSource, isOutput: true } : NO_CHOICE);
+      return res.removedSource;
+    },
+    [blueprint, editablePorts, replaceSession, setChosen]
+  );
+
+  const onCancelPortChoice = useCallback(() => setChosen(NO_CHOICE), [setChosen]);
+
+  return { onPortSelect, onArmPort, onConnectPorts, onDisconnectInput, onCancelPortChoice };
 }
 
 export interface EmbeddedRackController {
@@ -269,9 +282,15 @@ export interface EmbeddedRackController {
 
 function useVisibleCardView(
   blueprint: ExerciseBlueprint | null,
-  chosenPort: string,
+  baseline: Session | null,
+  chosen: ChosenPortState,
   policy: RackExercisePolicy | undefined
 ) {
+  const editablePorts = useMemo(() => {
+    if (!blueprint) return new Set<string>();
+    return buildEditablePortSet(blueprint, baseline?.wires ?? blueprint.session.wires, policy);
+  }, [baseline, blueprint, policy]);
+
   const visibleNodes = useMemo(() => {
     if (!blueprint) return [];
     const byId = new Map(blueprint.session.nodes.map((n) => [n.id, n]));
@@ -282,32 +301,40 @@ function useVisibleCardView(
 
   const cardContext: VisibleCardContext | null = useMemo(() => {
     if (!blueprint) return null;
-    const compatiblePorts = chosenPort
-      ? computeCompatibleInputs(blueprint, blueprint.session, chosenPort, policy)
+    const compatiblePorts = chosen.port
+      ? computeCompatiblePorts(
+          blueprint,
+          blueprint.session,
+          chosen.port,
+          chosen.isOutput,
+          editablePorts
+        )
       : new Set<string>();
     return {
       session: blueprint.session,
       poly: resolve(blueprint.session),
       copies: laneCount(blueprint.session),
-      chosenPort,
+      chosenPort: chosen.port,
+      chosenIsOutput: chosen.isOutput,
       compatiblePorts,
+      editablePorts,
       policy,
     };
-  }, [blueprint, chosenPort, policy]);
+  }, [blueprint, chosen, editablePorts, policy]);
 
   const editableCount = useMemo(
     () => countEditableCapabilities(policy, visibleNodes),
     [policy, visibleNodes]
   );
 
-  return { visibleNodes, cardContext, editableCount };
+  return { editablePorts, visibleNodes, cardContext, editableCount };
 }
 
 export function useEmbeddedRack(
   props: EmbeddedRackProps,
   rootRef: RefObject<HTMLDivElement | null>
 ): EmbeddedRackController {
-  const { runtimeRef, loaded, setLoaded, chosenPort, setChosenPort, running, audioError } =
+  const { runtimeRef, loaded, setLoaded, chosen, setChosen, running, audioError } =
     useLoadedBlueprint(props);
   const [revision, setRevision] = useState(0);
   const blueprint = loaded.blueprint;
@@ -325,14 +352,16 @@ export function useEmbeddedRack(
     [runtimeRef, setLoaded]
   );
 
-  const handlers = useMutationHandlers(
+  const { editablePorts, visibleNodes, cardContext, editableCount } = useVisibleCardView(
     blueprint,
-    props.policy,
-    chosenPort,
-    setChosenPort,
-    replaceSession,
-    runtimeRef
+    loaded.baseline,
+    chosen,
+    props.policy
   );
+
+  const ctrlH = useNodeControlHandlers(blueprint, props.policy, replaceSession, runtimeRef);
+  const patchH = usePortPatchHandlers(blueprint, editablePorts, chosen, setChosen, replaceSession);
+  const handlers: ModuleCardHandlers = useMemo(() => ({ ...ctrlH, ...patchH }), [ctrlH, patchH]);
 
   const togglePlay = useCallback(() => {
     const rt = runtimeRef.current;
@@ -344,7 +373,7 @@ export function useEmbeddedRack(
   const resetExercise = useCallback(() => {
     if (!loaded.baseline || !loaded.blueprint) return;
     const restored = structuredClone(loaded.baseline);
-    setChosenPort("");
+    setChosen(NO_CHOICE);
     const rt = runtimeRef.current;
     if (rt) {
       rt.setSession(restored);
@@ -355,13 +384,7 @@ export function useEmbeddedRack(
       prev.blueprint ? { ...prev, blueprint: { ...prev.blueprint, session: restored } } : prev
     );
     setRevision((r) => r + 1);
-  }, [loaded.baseline, loaded.blueprint, runtimeRef, setChosenPort, setLoaded]);
-
-  const { visibleNodes, cardContext, editableCount } = useVisibleCardView(
-    blueprint,
-    chosenPort,
-    props.policy
-  );
+  }, [loaded.baseline, loaded.blueprint, runtimeRef, setChosen, setLoaded]);
 
   return {
     blueprint,
