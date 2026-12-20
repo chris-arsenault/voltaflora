@@ -1,0 +1,119 @@
+import { driver, type Driver } from "driver.js";
+import "driver.js/dist/driver.css";
+import { dlg } from "../editor/dom";
+import { draw } from "../editor/draw";
+import { foot } from "../editor/scratchpad";
+import { folded } from "../editor/selection";
+import { studioState } from "../editor/state";
+import {
+  ALLOWED_POPOVERS,
+  applyStopView,
+  resolveVisibleTarget,
+  scrollIntoMain,
+} from "./orientation";
+import { resolveStudioTarget, type SpotlightSpec } from "./spotlightTargets";
+
+let activeSpotlight: Driver | null = null;
+let detachListeners: (() => void) | null = null;
+
+export function dismissStudioSpotlight(): void {
+  detachListeners?.();
+  detachListeners = null;
+  const current = activeSpotlight;
+  activeSpotlight = null;
+  current?.destroy();
+}
+
+function unfoldZone(zone: string | undefined): boolean {
+  const curFolded = folded as Set<string>;
+  if (!zone || !curFolded.has(zone)) return false;
+  curFolded.delete(zone);
+  return true;
+}
+
+function prepareSpotlightElement(spec: SpotlightSpec): HTMLElement {
+  const unfoldedMain = unfoldZone(spec.unfold);
+  const unfoldedDrums = spec.view === "rack-drums" && unfoldZone("main");
+  const viewChanged = applyStopView(spec);
+  if (unfoldedMain || unfoldedDrums || viewChanged) draw();
+
+  if (spec.variations) document.querySelector("#tracks")?.classList.add("revealed");
+  if (spec.scratchpad && !studioState.scratch) {
+    studioState.scratch = true;
+    foot();
+  }
+
+  const target = resolveVisibleTarget(spec.selector);
+  scrollIntoMain(target);
+  return target;
+}
+
+/**
+ * Switches view if needed and shows a non-blocking Driver.js spotlight on a studio control.
+ * Dismisses automatically on click, interaction, or Escape while leaving the new view open.
+ */
+export function spotlightStudioTarget(rawTarget: string, label?: string): boolean {
+  const spec = resolveStudioTarget(rawTarget);
+  if (!spec) return false;
+
+  dismissStudioSpotlight();
+  if (dlg.open) dlg.close();
+
+  const element = prepareSpotlightElement(spec);
+  const reducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const cleanup = () => {
+    detachListeners?.();
+    detachListeners = null;
+  };
+
+  const spot = driver({
+    animate: !reducedMotion && !navigator.webdriver,
+    duration: 180,
+    overlayOpacity: 0.45,
+    overlayClickBehavior: "close",
+    allowClose: true,
+    stagePadding: 6,
+    stageRadius: 8,
+    popoverClass: "voltaflora-tour voltaflora-spotlight",
+    disableActiveInteraction: false,
+    showButtons: ["close"],
+    onHighlighted: (_element, _step, { state }) => {
+      window.focus();
+      state.popover?.closeButton.focus({ preventScroll: true });
+    },
+    onDestroyed: () => {
+      if (activeSpotlight === spot) activeSpotlight = null;
+      cleanup();
+    },
+  });
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") dismissStudioSpotlight();
+  };
+  const onElementInteract = () => {
+    window.setTimeout(dismissStudioSpotlight, 0);
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+  element.addEventListener("pointerdown", onElementInteract, true);
+  detachListeners = () => {
+    window.removeEventListener("keydown", onKeyDown, true);
+    element.removeEventListener("pointerdown", onElementInteract, true);
+  };
+
+  activeSpotlight = spot;
+  spot.highlight({
+    element,
+    disableActiveInteraction: false,
+    allowedElements: ALLOWED_POPOVERS,
+    popover: {
+      title: label?.trim() || spec.title,
+      description: spec.text,
+      side: spec.side,
+      align: "start",
+    },
+  });
+  return true;
+}

@@ -13,7 +13,7 @@ import { markOrientationSeen, openHelp, registerTourRunner } from "./helpStore";
 import { TOUR_STOPS, type TourStop } from "./stops";
 import { DEFAULT_TOPIC } from "./topics";
 
-const ALLOWED_POPOVERS = ["#controlHint", "#cableMenu", ".swingPop", ".cableHit", ".wire"];
+export const ALLOWED_POPOVERS = ["#controlHint", "#cableMenu", ".swingPop", ".cableHit", ".wire"];
 
 let activeTour: Driver | null = null;
 
@@ -55,7 +55,7 @@ function captureViewState(): SavedViewState {
   };
 }
 
-function replaceFolded(source: Iterable<string>): boolean {
+export function replaceFolded(source: Iterable<string>): boolean {
   const next = new Set(source);
   const cur = folded as Set<string>;
   if (cur.size === next.size && [...cur].every((z) => next.has(z))) return false;
@@ -79,7 +79,7 @@ function applySequencePage(pageName: string): boolean {
   return changed;
 }
 
-function applyStopView(stop: TourStop): boolean {
+export function applyStopView(stop: Pick<TourStop, "view">): boolean {
   switch (stop.view) {
     case "rack-main":
       return applyRackFocus(null);
@@ -114,7 +114,7 @@ function syncAuxiliaryBars(stop: TourStop, initial: SavedViewState): void {
   }
 }
 
-function scrollIntoMain(target: HTMLElement): void {
+export function scrollIntoMain(target: HTMLElement): void {
   if (!main.contains(target)) return;
   const mainRect = main.getBoundingClientRect();
   const box = target.getBoundingClientRect();
@@ -125,7 +125,7 @@ function scrollIntoMain(target: HTMLElement): void {
   else if (box.right > mainRect.right) main.scrollLeft += box.right - mainRect.right;
 }
 
-function resolveVisibleTarget(selector: string): HTMLElement {
+export function resolveVisibleTarget(selector: string): HTMLElement {
   let cursor: HTMLElement | null = document.querySelector<HTMLElement>(selector);
   while (cursor) {
     const box = cursor.getBoundingClientRect();
