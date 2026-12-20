@@ -17,7 +17,12 @@ interface ModuleCategoryRowProps {
   onDelete: (id: string, reassignTo?: string) => Promise<void>;
 }
 
-function useModuleCatRowState({ cat, peers, onSave, onDelete }: Omit<ModuleCategoryRowProps, "busy">) {
+function useModuleCatRowState({
+  cat,
+  peers,
+  onSave,
+  onDelete,
+}: Omit<ModuleCategoryRowProps, "busy">) {
   const [name, setName] = useState(cat.name);
   const [description, setDescription] = useState(cat.description);
   const [sortText, setSortText] = useState(String(cat.sortOrder));
@@ -30,7 +35,12 @@ function useModuleCatRowState({ cat, peers, onSave, onDelete }: Omit<ModuleCateg
 
   const handleSave = useCallback(() => {
     const parsed = Number.parseInt(sortText, 10);
-    void onSave(cat.id, name.trim(), description.trim(), Number.isNaN(parsed) ? cat.sortOrder : parsed);
+    void onSave(
+      cat.id,
+      name.trim(),
+      description.trim(),
+      Number.isNaN(parsed) ? cat.sortOrder : parsed
+    );
   }, [cat.id, cat.sortOrder, description, name, onSave, sortText]);
 
   const handleDeleteClick = useCallback(() => {
@@ -50,9 +60,15 @@ function useModuleCatRowState({ cat, peers, onSave, onDelete }: Omit<ModuleCateg
     targetId,
     dirty,
     handleName: useCallback((e: ChangeEvent<HTMLInputElement>) => setName(e.target.value), []),
-    handleDesc: useCallback((e: ChangeEvent<HTMLInputElement>) => setDescription(e.target.value), []),
+    handleDesc: useCallback(
+      (e: ChangeEvent<HTMLInputElement>) => setDescription(e.target.value),
+      []
+    ),
     handleSort: useCallback((e: ChangeEvent<HTMLInputElement>) => setSortText(e.target.value), []),
-    handleTarget: useCallback((e: ChangeEvent<HTMLSelectElement>) => setTargetId(e.target.value), []),
+    handleTarget: useCallback(
+      (e: ChangeEvent<HTMLSelectElement>) => setTargetId(e.target.value),
+      []
+    ),
     handleSave,
     handleDeleteClick,
     handleConfirm: useCallback(() => void onDelete(cat.id, targetId), [cat.id, onDelete, targetId]),
@@ -66,7 +82,12 @@ function ModuleCategoryRow({ cat, peers, busy, onSave, onDelete }: ModuleCategor
   return (
     <li className="mkCatRow">
       <div className="mkCatRowMain">
-        <input maxLength={48} value={r.name} onChange={r.handleName} aria-label={`Category ${cat.name}`} />
+        <input
+          maxLength={48}
+          value={r.name}
+          onChange={r.handleName}
+          aria-label={`Category ${cat.name}`}
+        />
         <input
           type="number"
           min={0}
@@ -76,7 +97,12 @@ function ModuleCategoryRow({ cat, peers, busy, onSave, onDelete }: ModuleCategor
           onChange={r.handleSort}
         />
         <span className="mkCatCount">{cat.moduleCount} mod</span>
-        <button type="button" className="mkBtn mkBtnSm" disabled={busy || !r.dirty} onClick={r.handleSave}>
+        <button
+          type="button"
+          className="mkBtn mkBtnSm"
+          disabled={busy || !r.dirty}
+          onClick={r.handleSave}
+        >
           Save
         </button>
         <button
@@ -152,8 +178,20 @@ function AddSimpleEntryForm({
   );
   return (
     <form className="mkCatAddForm" onSubmit={handleSubmit}>
-      <input maxLength={48} placeholder={placeholder} value={name} onChange={handleName} aria-label={ariaLabel} />
-      <input maxLength={500} placeholder="Description (optional)…" value={desc} onChange={handleDesc} aria-label={`${ariaLabel} description`} />
+      <input
+        maxLength={48}
+        placeholder={placeholder}
+        value={name}
+        onChange={handleName}
+        aria-label={ariaLabel}
+      />
+      <input
+        maxLength={500}
+        placeholder="Description (optional)…"
+        value={desc}
+        onChange={handleDesc}
+        aria-label={`${ariaLabel} description`}
+      />
       <button type="submit" className="mkBtn mkBtnPrimary mkBtnSm" disabled={busy || !name.trim()}>
         {buttonLabel}
       </button>
@@ -220,6 +258,42 @@ export function ModuleCategoriesManager({
   );
 }
 
+function useModuleTagRowState(
+  tag: ModuleTag,
+  onSave: (id: string, label: string, description: string, sortOrder: number) => Promise<void>,
+  onDelete: (id: string) => Promise<void>
+) {
+  const [label, setLabel] = useState(tag.label);
+  const [description, setDescription] = useState(tag.description);
+  const [sortText, setSortText] = useState(String(tag.sortOrder));
+  const dirty =
+    label.trim() !== tag.label ||
+    description.trim() !== tag.description ||
+    Number(sortText) !== tag.sortOrder;
+  const onChangeInput = (setter: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) =>
+    setter(e.target.value);
+  const handleSave = () => {
+    const parsed = Number.parseInt(sortText, 10);
+    void onSave(
+      tag.id,
+      label.trim(),
+      description.trim(),
+      Number.isNaN(parsed) ? tag.sortOrder : parsed
+    );
+  };
+  return {
+    label,
+    description,
+    sortText,
+    dirty,
+    handleLabel: onChangeInput(setLabel),
+    handleDesc: onChangeInput(setDescription),
+    handleSort: onChangeInput(setSortText),
+    handleSave,
+    handleDel: () => void onDelete(tag.id),
+  };
+}
+
 function ModuleTagRow({
   tag,
   busy,
@@ -231,44 +305,41 @@ function ModuleTagRow({
   onSave: (id: string, label: string, description: string, sortOrder: number) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const [label, setLabel] = useState(tag.label);
-  const [description, setDescription] = useState(tag.description);
-  const [sortText, setSortText] = useState(String(tag.sortOrder));
-  const dirty =
-    label.trim() !== tag.label ||
-    description.trim() !== tag.description ||
-    Number(sortText) !== tag.sortOrder;
-
-  const handleLabel = useCallback((e: ChangeEvent<HTMLInputElement>) => setLabel(e.target.value), []);
-  const handleDesc = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => setDescription(e.target.value),
-    []
-  );
-  const handleSort = useCallback((e: ChangeEvent<HTMLInputElement>) => setSortText(e.target.value), []);
-  const handleSave = useCallback(() => {
-    const parsed = Number.parseInt(sortText, 10);
-    void onSave(tag.id, label.trim(), description.trim(), Number.isNaN(parsed) ? tag.sortOrder : parsed);
-  }, [description, label, onSave, sortText, tag.id, tag.sortOrder]);
-  const handleDel = useCallback(() => void onDelete(tag.id), [onDelete, tag.id]);
+  const s = useModuleTagRowState(tag, onSave, onDelete);
 
   return (
     <li className="mkCatRow">
       <div className="mkCatRowMain">
         <code className="mkSlugBadge">#{tag.slug}</code>
-        <input maxLength={48} value={label} onChange={handleLabel} aria-label={`Module tag ${tag.slug}`} />
+        <input
+          maxLength={48}
+          value={s.label}
+          onChange={s.handleLabel}
+          aria-label={`Module tag ${tag.slug}`}
+        />
         <input
           type="number"
           min={0}
           max={9999}
           className="mkCatOrderInput"
-          value={sortText}
-          onChange={handleSort}
+          value={s.sortText}
+          onChange={s.handleSort}
         />
         <span className="mkCatCount">{tag.moduleCount} mod</span>
-        <button type="button" className="mkBtn mkBtnSm" disabled={busy || !dirty} onClick={handleSave}>
+        <button
+          type="button"
+          className="mkBtn mkBtnSm"
+          disabled={busy || !s.dirty}
+          onClick={s.handleSave}
+        >
           Save
         </button>
-        <button type="button" className="mkBtn mkBtnSm mkBtnDanger" disabled={busy} onClick={handleDel}>
+        <button
+          type="button"
+          className="mkBtn mkBtnSm mkBtnDanger"
+          disabled={busy}
+          onClick={s.handleDel}
+        >
           Delete
         </button>
       </div>
@@ -277,8 +348,8 @@ function ModuleTagRow({
         maxLength={500}
         placeholder="Description / criteria…"
         aria-label={`Description for module tag ${tag.slug}`}
-        value={description}
-        onChange={handleDesc}
+        value={s.description}
+        onChange={s.handleDesc}
       />
     </li>
   );

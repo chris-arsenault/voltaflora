@@ -5,6 +5,59 @@ import { useCatalogTags } from "./useCatalogTaxonomy";
 
 const DEFAULT_GROUPS = ["Character", "Playability", "Mood & Style", "Other"];
 
+function useAddTagFormState(
+  defaultGroup: string,
+  onAdd: (label: string, group: string, description: string, sortOrder: number) => Promise<void>
+) {
+  const [label, setLabel] = useState("");
+  const [group, setGroup] = useState(defaultGroup);
+  const [description, setDescription] = useState("");
+  const [sortText, setSortText] = useState("100");
+  const handleLabel = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setLabel(e.target.value),
+    []
+  );
+  const handleGroup = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setGroup(e.target.value),
+    []
+  );
+  const handleDesc = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setDescription(e.target.value),
+    []
+  );
+  const handleSort = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => setSortText(e.target.value),
+    []
+  );
+  const handleSubmit = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      if (!label.trim() || !group.trim()) return;
+      const parsed = Number.parseInt(sortText, 10);
+      await onAdd(
+        label.trim(),
+        group.trim(),
+        description.trim(),
+        Number.isNaN(parsed) ? 100 : parsed
+      );
+      setLabel("");
+      setDescription("");
+    },
+    [description, group, label, onAdd, sortText]
+  );
+  return {
+    label,
+    group,
+    description,
+    sortText,
+    handleLabel,
+    handleGroup,
+    handleDesc,
+    handleSort,
+    handleSubmit,
+  };
+}
+
 function AddTagForm({
   groups,
   busy,
@@ -14,38 +67,51 @@ function AddTagForm({
   busy: boolean;
   onAdd: (label: string, group: string, description: string, sortOrder: number) => Promise<void>;
 }) {
-  const [label, setLabel] = useState("");
-  const [group, setGroup] = useState(groups[0] ?? "Character");
-  const [description, setDescription] = useState("");
-  const [sortText, setSortText] = useState("100");
-  const handleLabel = useCallback((e: ChangeEvent<HTMLInputElement>) => setLabel(e.target.value), []);
-  const handleGroup = useCallback((e: ChangeEvent<HTMLInputElement>) => setGroup(e.target.value), []);
-  const handleDesc = useCallback((e: ChangeEvent<HTMLInputElement>) => setDescription(e.target.value), []);
-  const handleSort = useCallback((e: ChangeEvent<HTMLInputElement>) => setSortText(e.target.value), []);
-  const handleSubmit = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
-      if (!label.trim() || !group.trim()) return;
-      const parsed = Number.parseInt(sortText, 10);
-      await onAdd(label.trim(), group.trim(), description.trim(), Number.isNaN(parsed) ? 100 : parsed);
-      setLabel("");
-      setDescription("");
-    },
-    [description, group, label, onAdd, sortText]
-  );
+  const f = useAddTagFormState(groups[0] ?? "Character", onAdd);
 
   return (
-    <form className="mkCatAddForm" onSubmit={handleSubmit}>
-      <input maxLength={48} placeholder="New tag label…" value={label} onChange={handleLabel} aria-label="New tag label" />
-      <input maxLength={48} list="mkTagGroupList" placeholder="Group" value={group} onChange={handleGroup} aria-label="Tag group" />
-      <input maxLength={500} placeholder="Criteria / description…" value={description} onChange={handleDesc} aria-label="New tag description" />
+    <form className="mkCatAddForm" onSubmit={f.handleSubmit}>
+      <input
+        maxLength={48}
+        placeholder="New tag label…"
+        value={f.label}
+        onChange={f.handleLabel}
+        aria-label="New tag label"
+      />
+      <input
+        maxLength={48}
+        list="mkTagGroupList"
+        placeholder="Group"
+        value={f.group}
+        onChange={f.handleGroup}
+        aria-label="Tag group"
+      />
+      <input
+        maxLength={500}
+        placeholder="Criteria / description…"
+        value={f.description}
+        onChange={f.handleDesc}
+        aria-label="New tag description"
+      />
       <datalist id="mkTagGroupList">
         {groups.map((g) => (
           <option key={g} value={g} />
         ))}
       </datalist>
-      <input type="number" min={0} max={9999} className="mkCatOrderInput" value={sortText} onChange={handleSort} aria-label="New tag sort order" />
-      <button type="submit" className="mkBtn mkBtnPrimary mkBtnSm" disabled={busy || !label.trim()}>
+      <input
+        type="number"
+        min={0}
+        max={9999}
+        className="mkCatOrderInput"
+        value={f.sortText}
+        onChange={f.handleSort}
+        aria-label="New tag sort order"
+      />
+      <button
+        type="submit"
+        className="mkBtn mkBtnPrimary mkBtnSm"
+        disabled={busy || !f.label.trim()}
+      >
         + Add tag
       </button>
     </form>
@@ -110,9 +176,15 @@ function useTagRowState({ tag, peers, onSave, onDelete }: Omit<TagRowProps, "bus
     dirty,
     handleLabel: useCallback((e: ChangeEvent<HTMLInputElement>) => setLabel(e.target.value), []),
     handleGroup: useCallback((e: ChangeEvent<HTMLInputElement>) => setGroup(e.target.value), []),
-    handleDesc: useCallback((e: ChangeEvent<HTMLInputElement>) => setDescription(e.target.value), []),
+    handleDesc: useCallback(
+      (e: ChangeEvent<HTMLInputElement>) => setDescription(e.target.value),
+      []
+    ),
     handleSort: useCallback((e: ChangeEvent<HTMLInputElement>) => setSortText(e.target.value), []),
-    handleTarget: useCallback((e: ChangeEvent<HTMLSelectElement>) => setTargetId(e.target.value), []),
+    handleTarget: useCallback(
+      (e: ChangeEvent<HTMLSelectElement>) => setTargetId(e.target.value),
+      []
+    ),
     handleSave,
     handleDeleteClick,
     handleConfirmMerge: useCallback(
@@ -123,6 +195,51 @@ function useTagRowState({ tag, peers, onSave, onDelete }: Omit<TagRowProps, "bus
   };
 }
 
+function TagMergeBar({
+  tag,
+  peers,
+  busy,
+  targetId,
+  onTargetChange,
+  onConfirm,
+  onCancel,
+}: {
+  tag: CatalogTag;
+  peers: CatalogTag[];
+  busy: boolean;
+  targetId: string;
+  onTargetChange: (e: ChangeEvent<HTMLSelectElement>) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="mkCatMergeBar">
+      <span>
+        Merge {tag.itemCount} item(s) from #{tag.slug} into:
+      </span>
+      <select value={targetId} onChange={onTargetChange} aria-label="Merge target tag">
+        <option value="">Remove tag without merging</option>
+        {peers.map((p) => (
+          <option key={p.id} value={p.id}>
+            #{p.slug} ({p.group})
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="mkBtn mkBtnSm mkBtnDanger"
+        disabled={busy}
+        onClick={onConfirm}
+      >
+        Confirm
+      </button>
+      <button type="button" className="mkBtn mkBtnSm" onClick={onCancel}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
 function TagRow({ tag, peers, busy, onSave, onDelete }: TagRowProps) {
   const r = useTagRowState({ tag, peers, onSave, onDelete });
 
@@ -130,7 +247,12 @@ function TagRow({ tag, peers, busy, onSave, onDelete }: TagRowProps) {
     <li className="mkCatRow">
       <div className="mkCatRowMain">
         <code className="mkSlugBadge">#{tag.slug}</code>
-        <input maxLength={48} value={r.label} onChange={r.handleLabel} aria-label={`Label for ${tag.slug}`} />
+        <input
+          maxLength={48}
+          value={r.label}
+          onChange={r.handleLabel}
+          aria-label={`Label for ${tag.slug}`}
+        />
         <input
           maxLength={48}
           list="mkTagGroupList"
@@ -150,7 +272,12 @@ function TagRow({ tag, peers, busy, onSave, onDelete }: TagRowProps) {
         <span className="mkCatCount">
           {tag.itemCount} {tag.itemCount === 1 ? "item" : "items"}
         </span>
-        <button type="button" className="mkBtn mkBtnSm" disabled={busy || !r.dirty} onClick={r.handleSave}>
+        <button
+          type="button"
+          className="mkBtn mkBtnSm"
+          disabled={busy || !r.dirty}
+          onClick={r.handleSave}
+        >
           Save
         </button>
         <button
@@ -171,30 +298,15 @@ function TagRow({ tag, peers, busy, onSave, onDelete }: TagRowProps) {
         onChange={r.handleDesc}
       />
       {r.merging && (
-        <div className="mkCatMergeBar">
-          <span>
-            Merge {tag.itemCount} item(s) from #{tag.slug} into:
-          </span>
-          <select value={r.targetId} onChange={r.handleTarget} aria-label="Merge target tag">
-            <option value="">Remove tag without merging</option>
-            {peers.map((p) => (
-              <option key={p.id} value={p.id}>
-                #{p.slug} ({p.group})
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="mkBtn mkBtnSm mkBtnDanger"
-            disabled={busy}
-            onClick={r.handleConfirmMerge}
-          >
-            Confirm
-          </button>
-          <button type="button" className="mkBtn mkBtnSm" onClick={r.handleCancelMerge}>
-            Cancel
-          </button>
-        </div>
+        <TagMergeBar
+          tag={tag}
+          peers={peers}
+          busy={busy}
+          targetId={r.targetId}
+          onTargetChange={r.handleTarget}
+          onConfirm={r.handleConfirmMerge}
+          onCancel={r.handleCancelMerge}
+        />
       )}
     </li>
   );

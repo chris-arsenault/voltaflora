@@ -87,7 +87,10 @@ function ModuleMetaRow({
     tags.length !== mod.tags.length ||
     tags.some((t) => !mod.tags.includes(t));
 
-  const handleCat = useCallback((e: ChangeEvent<HTMLSelectElement>) => setCategory(e.target.value), []);
+  const handleCat = useCallback(
+    (e: ChangeEvent<HTMLSelectElement>) => setCategory(e.target.value),
+    []
+  );
   const handleToggleTags = useCallback(() => setEditingTags((v) => !v), []);
   const handleToggleTag = useCallback((slug: string) => {
     setTags((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
@@ -115,7 +118,12 @@ function ModuleMetaRow({
         <button type="button" className="mkBtn mkBtnSm" onClick={handleToggleTags}>
           Tags ({tags.length})
         </button>
-        <button type="button" className="mkBtn mkBtnSm mkBtnPrimary" disabled={busy || !dirty} onClick={handleSave}>
+        <button
+          type="button"
+          className="mkBtn mkBtnSm mkBtnPrimary"
+          disabled={busy || !dirty}
+          onClick={handleSave}
+        >
           Save
         </button>
       </div>
@@ -230,7 +238,9 @@ function ModuleAdminContent({
     return <p className="mkAuthorText">Loading module catalog…</p>;
   }
   if (subTab === "categories") {
-    return <ModuleCategoriesManager categories={categories} busy={busy} runMutation={runMutation} />;
+    return (
+      <ModuleCategoriesManager categories={categories} busy={busy} runMutation={runMutation} />
+    );
   }
   if (subTab === "tags") {
     return <ModuleTagsManager tags={tags} busy={busy} runMutation={runMutation} />;
@@ -243,6 +253,52 @@ function ModuleAdminContent({
       busy={busy}
       onSaveModule={onSaveModule}
     />
+  );
+}
+
+function ModuleAdminTabList({
+  subTab,
+  setSubTab,
+  moduleCount,
+  categoryCount,
+  tagCount,
+}: {
+  subTab: ModuleAdminSubTab;
+  setSubTab: (t: ModuleAdminSubTab) => void;
+  moduleCount: number;
+  categoryCount: number;
+  tagCount: number;
+}) {
+  const tabModules = useCallback(() => setSubTab("modules"), [setSubTab]);
+  const tabCats = useCallback(() => setSubTab("categories"), [setSubTab]);
+  const tabTags = useCallback(() => setSubTab("tags"), [setSubTab]);
+  return (
+    <div className="mkPublishTabs" role="tablist" aria-label="Module metadata sections">
+      <button
+        type="button"
+        className="mkBtn mkBtnSm"
+        aria-pressed={subTab === "modules"}
+        onClick={tabModules}
+      >
+        Modules ({moduleCount})
+      </button>
+      <button
+        type="button"
+        className="mkBtn mkBtnSm"
+        aria-pressed={subTab === "categories"}
+        onClick={tabCats}
+      >
+        Module Categories ({categoryCount})
+      </button>
+      <button
+        type="button"
+        className="mkBtn mkBtnSm"
+        aria-pressed={subTab === "tags"}
+        onClick={tabTags}
+      >
+        Module Tags ({tagCount})
+      </button>
+    </div>
   );
 }
 
@@ -280,24 +336,17 @@ export function SeedbankModuleAdminTab({ onChanged }: { onChanged: () => void })
     [runMutation]
   );
 
-  const tabModules = useCallback(() => setSubTab("modules"), []);
-  const tabCats = useCallback(() => setSubTab("categories"), []);
-  const tabTags = useCallback(() => setSubTab("tags"), []);
   const bannerError = errMsg || error;
 
   return (
     <>
-      <div className="mkPublishTabs" role="tablist" aria-label="Module metadata sections">
-        <button type="button" className="mkBtn mkBtnSm" aria-pressed={subTab === "modules"} onClick={tabModules}>
-          Modules ({modules.length})
-        </button>
-        <button type="button" className="mkBtn mkBtnSm" aria-pressed={subTab === "categories"} onClick={tabCats}>
-          Module Categories ({categories.length})
-        </button>
-        <button type="button" className="mkBtn mkBtnSm" aria-pressed={subTab === "tags"} onClick={tabTags}>
-          Module Tags ({tags.length})
-        </button>
-      </div>
+      <ModuleAdminTabList
+        subTab={subTab}
+        setSubTab={setSubTab}
+        moduleCount={modules.length}
+        categoryCount={categories.length}
+        tagCount={tags.length}
+      />
       {bannerError && <div className="mkAudioBanner error">{bannerError}</div>}
       {statusMsg && <div className="mkAudioBanner">{statusMsg}</div>}
       <ModuleAdminContent

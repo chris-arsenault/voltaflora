@@ -94,7 +94,12 @@ function useCategoryRowState({ cat, peers, onSave, onDelete }: Omit<CategoryRowP
   const handleCancelMerge = useCallback(() => setMerging(false), []);
   const handleSave = useCallback(() => {
     const order = Number.parseInt(orderText, 10);
-    void onSave(cat.id, name.trim(), description.trim(), Number.isNaN(order) ? cat.sortOrder : order);
+    void onSave(
+      cat.id,
+      name.trim(),
+      description.trim(),
+      Number.isNaN(order) ? cat.sortOrder : order
+    );
   }, [cat.id, cat.sortOrder, description, name, onSave, orderText]);
   const handleDeleteClick = useCallback(() => {
     if (cat.itemCount === 0) {

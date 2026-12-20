@@ -133,10 +133,7 @@ export async function createModuleTag(input: CreateModuleTagInput): Promise<Modu
   return created;
 }
 
-export async function updateModuleTag(
-  id: string,
-  input: UpdateModuleTagInput
-): Promise<ModuleTag> {
+export async function updateModuleTag(id: string, input: UpdateModuleTagInput): Promise<ModuleTag> {
   const updated = await apiSend<ModuleTag>(
     "PUT",
     `/api/admin/module-tags/${encodeURIComponent(id)}`,

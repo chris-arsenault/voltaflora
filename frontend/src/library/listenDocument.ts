@@ -61,7 +61,9 @@ function validateOneBarNotes(notes: Session["notes"][number]): void {
   }
   for (const [t, p, d] of notes) {
     if (p < 0 || p > 127 || d <= 0 || t < 0 || t >= 16 || t + d > 16) {
-      throw Error("Audition notes must fit within one 4/4 bar (0 <= time < 16, time + length <= 16).");
+      throw Error(
+        "Audition notes must fit within one 4/4 bar (0 <= time < 16, time + length <= 16)."
+      );
     }
   }
 }
@@ -116,7 +118,12 @@ export function extractBarOneAuditionNotes(session: Session | null | undefined):
   if (!barOne.length) return "";
   const lines = noteLines(barOne);
   const bpm = session?.bpm;
-  if (typeof bpm === "number" && bpm >= 20 && bpm <= 300 && Math.round(bpm) !== DEFAULT_AUDITION_BPM) {
+  if (
+    typeof bpm === "number" &&
+    bpm >= 20 &&
+    bpm <= 300 &&
+    Math.round(bpm) !== DEFAULT_AUDITION_BPM
+  ) {
     return [`Tempo ${Math.round(bpm)}`, ...lines].join("\n");
   }
   return lines.join("\n");
@@ -176,10 +183,7 @@ export function buildPatchAuditionSession(patch: Patch, auditionNotes = ""): Ses
   return g;
 }
 
-function buildFxAuditionPlan(
-  doc: Record<string, unknown>,
-  auditionNotes = ""
-): AuditionRenderPlan {
+function buildFxAuditionPlan(doc: Record<string, unknown>, auditionNotes = ""): AuditionRenderPlan {
   const phrase = parseAuditionNotes(auditionNotes);
   const g = buildCleanPolyVoice("FX Source", 4);
   g.bars = 2;

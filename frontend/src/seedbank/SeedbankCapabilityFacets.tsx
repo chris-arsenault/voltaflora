@@ -9,14 +9,14 @@ export function ControlPresenceSection({
   onChange: (next: boolean | undefined) => void;
 }) {
   const setAny = useCallback(() => onChange(undefined), [onChange]);
-  const setYes = useCallback(() => onChange(hasControl === true ? undefined : true), [
-    hasControl,
-    onChange,
-  ]);
-  const setNo = useCallback(() => onChange(hasControl === false ? undefined : false), [
-    hasControl,
-    onChange,
-  ]);
+  const setYes = useCallback(
+    () => onChange(hasControl === true ? undefined : true),
+    [hasControl, onChange]
+  );
+  const setNo = useCallback(
+    () => onChange(hasControl === false ? undefined : false),
+    [hasControl, onChange]
+  );
 
   return (
     <div className="mkFacetGroup">
@@ -140,7 +140,13 @@ function TokenList({
   return (
     <>
       {values.map((v) => (
-        <button key={`${prefix}:${v}`} type="button" className="mkToken" data-v={v} onClick={handleClick}>
+        <button
+          key={`${prefix}:${v}`}
+          type="button"
+          className="mkToken"
+          data-v={v}
+          onClick={handleClick}
+        >
           <span>
             {prefix}
             {v}

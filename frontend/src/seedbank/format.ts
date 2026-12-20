@@ -24,12 +24,12 @@ export function kindSingularLabel(kind: ShareDocumentKind): string {
 function hasTextOrFacet(q: CatalogQuery): boolean {
   return Boolean(
     q.q?.trim() ||
-      q.category ||
-      q.tags?.length ||
-      q.author ||
-      q.hasControl !== undefined ||
-      q.moduleCategory ||
-      q.moduleTag
+    q.category ||
+    q.tags?.length ||
+    q.author ||
+    q.hasControl !== undefined ||
+    q.moduleCategory ||
+    q.moduleTag
   );
 }
 

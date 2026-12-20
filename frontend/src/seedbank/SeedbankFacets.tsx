@@ -173,10 +173,7 @@ function useSidebarSelections(query: CatalogQuery) {
     () => new Set(query.generators ?? EMPTY_VALUES),
     [query.generators]
   );
-  const selectedControls = useMemo(
-    () => new Set(query.controls ?? EMPTY_VALUES),
-    [query.controls]
-  );
+  const selectedControls = useMemo(() => new Set(query.controls ?? EMPTY_VALUES), [query.controls]);
   const selectedTags = useMemo(() => new Set(query.tags ?? EMPTY_VALUES), [query.tags]);
   return {
     selectedTags,

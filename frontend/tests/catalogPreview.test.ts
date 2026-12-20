@@ -211,7 +211,8 @@ test("all 7 Voltaflora document kinds render non-silent stereo audio previews", 
 
   // Custom 1-bar agent-syntax audition notes render cleanly for both patch and fx,
   // and out-of-bar notes are rejected in strict mode.
-  const customPhrase = "Tempo 120\nPlay C3 at 0 for 4 velocity 0.9\nPlay G3 at 8 for 4 velocity 0.85";
+  const customPhrase =
+    "Tempo 120\nPlay C3 at 0 for 4 velocity 0.9\nPlay G3 at 8 for 4 velocity 0.85";
   const parsed = parseAuditionNotes(customPhrase, true);
   expect(parsed.isCustom).toBe(true);
   expect(parsed.bpm).toBe(120);
@@ -219,6 +220,9 @@ test("all 7 Voltaflora document kinds render non-silent stereo audio previews", 
   expect(() => parseAuditionNotes("Play C4 at 12 for 6", true)).toThrow(/one 4\/4 bar/);
 
   const fxSeed = seeds.find((s) => s.slug === "cathedral-hall")!;
-  const fxRendered = renderAuditionOffline(buildDocumentAuditionPlan(fxSeed.doc, customPhrase), 24000);
+  const fxRendered = renderAuditionOffline(
+    buildDocumentAuditionPlan(fxSeed.doc, customPhrase),
+    24000
+  );
   expect(fxRendered.peak).toBeGreaterThan(1e-4);
 });
