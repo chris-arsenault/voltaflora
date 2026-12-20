@@ -17,6 +17,7 @@ import { draw } from "./draw";
 import { cables } from "./connections";
 import { refreshDepths } from "./modulation";
 import { requestDisplay } from "./samplePanel";
+import { formatVoiceLabel } from "../library/polyphony";
 
 export function rack() {
   studioState.openRibbon = null;
@@ -51,20 +52,13 @@ export function rack() {
       (armedCount
         ? btn("disarm", "REC " + armedCount, "", "auRec", "Disarm automation recording")
         : "") +
-      btn(
-        "voice",
-        String(cfg.voices) + (cfg.unison > 1 ? " × " + cfg.unison : ""),
-        "layers",
-        "ghost",
-        "Voice settings",
-        {
-          title: "Voice settings",
-          fields: [
-            ["Voices", cfg.voices],
-            ["Unison", cfg.unison],
-          ],
-        }
-      ) +
+      btn("voice", formatVoiceLabel(cfg.voices, cfg.unison), "layers", "ghost", "Voice settings", {
+        title: "Voice settings",
+        fields: [
+          ["Voices", cfg.voices],
+          ["Unison", cfg.unison],
+        ],
+      }) +
       btn(
         "routes",
         "<b>" + active().mods.length + "</b>",

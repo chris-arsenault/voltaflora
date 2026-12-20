@@ -20,6 +20,7 @@ import { safe } from "./studio";
 import { clamp } from "../modules/modules";
 import { mountAutomation } from "./automationUi";
 import { instrumentAt } from "../library/multiInstrument";
+import { isValidVoiceCount } from "../library/polyphony";
 
 const opt = (k: any, title: string, v: any, list: any) =>
   `<label>${title}<select data-k="${k}">${list
@@ -153,7 +154,7 @@ export function desk(api: any) {
   const config = { ...defaults, ...inst.gen };
   current = clamp(current, start, end);
   const pitched = page === "Roll";
-  const toolbar = pianoNav(g, api.source, page);
+  const toolbar = pianoNav(g, api.source, page, inst);
   const fields = () => {
     const m = first?.[4] || {};
     return `${first ? `<div class="rail">${num("value", "Velocity", Math.round(first[3] * 127), 1, 127)}${num("dur", "Ticks", Math.round(first[2] * unit), 1, unit * total)}${opt("dynamic", "Dynamic", m.dynamic || "–", ["–", "pp", "p", "mp", "mf", "f", "ff"])}${noteKeys.map((k) => num("note." + k, { pressureEnd: "End pressure", timbreEnd: "End timbre" }[k] || k[0].toUpperCase() + k.slice(1), m[k] ?? (k === "gate" ? (m.staccato ? 0.45 : Math.max(0.8, 1 - 0.09 / first[2])) : k === "strength" ? 1 : 0), k === "bend" ? -1 : 0, 1, 0.01)).join("")}</div>` : ""}`;
@@ -366,6 +367,8 @@ export function desk(api: any) {
     if (!el.dataset.k) return;
     const [k, sub] = el.dataset.k.split("."),
       v = el.type === "number" ? clamp(+el.value, +el.min, +el.max) : el.value;
+    if (k === "polyphony" && isValidVoiceCount(+v))
+      return update(() => (inst.settings.voices = +v));
     if (["offset", "bars", "repeats"].includes(k))
       return update(() => {
         const t = sub ? trackList(g).find((t) => t.track === sub) : g;
@@ -374,10 +377,8 @@ export function desk(api: any) {
         if (k === "offset") t.repeats ??= 1;
       });
     if (k === "snap") snap = v;
-    if (k === "length") {
-      if (!Object.hasOwn(grids, v)) return;
-      length = v;
-    }
+    if (k === "length" && !Object.hasOwn(grids, v)) return;
+    if (k === "length") length = v;
     if (k === "voice") voice = +v;
     if (sel.length && ["length", "voice", "note", "dur", "value", "dynamic"].includes(k))
       return edit(() =>

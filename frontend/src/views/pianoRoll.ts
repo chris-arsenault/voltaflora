@@ -25,6 +25,7 @@ import {
 } from "../sequencing/scales";
 import { count, beat } from "../sequencing/rhythm";
 import { clamp, roots } from "../engine/values";
+import { VOICE_COUNTS, formatVoiceOption, maxSimultaneousNotes } from "../library/polyphony";
 
 const pitch = (p: number) => formatPitch(p);
 const black = (p: number) => Number.isInteger(p) && [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
@@ -387,7 +388,7 @@ export function rollMarkup({ g, config, snap, sel, mode, voice, visible, notatio
   <div class="prGroup">${button("Minus", "Zoom out", false, "", view.zoom <= 1)}${button("Fit", "Fit phrase")}${button("Plus", "Zoom in", false, "", view.zoom >= 128)}</div>
   <details><summary>Edit ${icon("Down")}</summary><div class="prMenu">
    ${menu("All", "Select all", "Ctrl A")}${menu("Copy", "Copy", "Ctrl C")}${menu("Paste", "Paste", "Ctrl V")}${menu("Duplicate", "Duplicate", "Ctrl D")}${menu("Quantize", "Quantize", "Q")}${menu("−1", "Down a semitone", "↓")}${menu("+1", "Up a semitone", "↑")}${menu("Delete", "Delete", "Del")}
-   ${notation ? "" : scoreSelect("voice", "Voice", voice, [1, 2, 3, 4])}
+   ${notation ? "" : scoreSelect("voice", "Score voice", voice, [1, 2, 3, 4])}
   </div></details>
  </div>
  <div class="prEditor">
@@ -406,10 +407,30 @@ export function rollMarkup({ g, config, snap, sel, mode, voice, visible, notatio
  <input id="mid" type="file" hidden accept=".mid,.midi">
  </div>`;
 }
-export function pianoNav(g: Session, source: any, page = "Roll") {
+export function pianoVoicesControl(voices: number, unison: number, maxChord: number): string {
+  const clamped = maxChord > voices;
+  const title = clamped
+    ? `Sequence has ${maxChord}-note chords; increase Voices to hear all notes together`
+    : "Instrument polyphony (Voices)";
+  const opts = VOICE_COUNTS.map(
+    (n) => `<option value="${n}" ${n === voices ? "selected" : ""}>${formatVoiceOption(n)}</option>`
+  ).join("");
+  const uni = unison > 1 ? `<span class="prUnison" title="Unison copies">×${unison}</span>` : "";
+  return `<div class="prVoices${clamped ? " warn" : ""}" title="${title}"><select aria-label="Polyphony" data-k="polyphony">${opts}</select>${uni}<button type="button" data-do="voice" title="Voice settings (unison, glide, steal)" aria-label="Voice settings">${icon("Settings")}</button></div>`;
+}
+export function pianoNav(g: Session, source: any, page = "Roll", inst?: Session) {
+  const polyphony =
+    page === "Roll" && inst
+      ? pianoVoicesControl(
+          inst.settings.voices,
+          inst.settings.unison,
+          maxSimultaneousNotes(inst.notes[0])
+        )
+      : "";
   return `<div class="prNav">
  <div class="prTabs">${["Roll", "Drums", "Automation"].map((k) => '<button data-cmd="page:' + k + '" class="' + (k === page ? "current" : "") + '">' + (k === "Roll" ? icon("Piano") + "Piano roll" : icon(k) + k) + "</button>").join("")}</div>
  <div class="grow"></div>
+ ${polyphony}
  <div class="prBars"><select aria-label="Bars" data-k="bars">${Array.from({ length: 16 }, (_, i) => '<option value="' + (i + 1) + '" ' + (i + 1 === g.bars ? "selected" : "") + ">" + (i + 1) + (i ? " bars" : " bar") + "</option>").join("")}</select></div>
  ${source}${page === "Roll" ? `<details><summary>MIDI ${icon("Down")}</summary><div class="prMenu">${menu("Import MIDI")}${menu("Export MIDI")}</div></details>` : ""}
  </div>`;

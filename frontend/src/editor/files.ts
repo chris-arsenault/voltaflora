@@ -3,6 +3,7 @@ import { picker } from "../components/catalog";
 import { types } from "../modules/modules";
 import { active, selectInstrument, selectRack, folded } from "./selection";
 import { instrumentAt } from "../library/multiInstrument";
+import { formatVoiceLabel } from "../library/polyphony";
 import type { EffectTarget } from "../library/effectRack";
 import { studioState } from "./state";
 import { loadBanks } from "../samples/sampleBanks";
@@ -191,7 +192,14 @@ function commitEarlyRackLoad(next: LoadedDocumentResult, kind: string): boolean 
     studioState.activeInstrument = instrumentIndex;
     dlg.close();
     selectInstrument(instrumentIndex, true);
-    toast(labels[kind] + " loaded · " + instrumentAt(studioState.g, instrumentIndex).name);
+    const loaded = instrumentAt(studioState.g, instrumentIndex);
+    toast(
+      labels[kind] +
+        " loaded · " +
+        loaded.name +
+        " · " +
+        formatVoiceLabel(loaded.settings.voices, loaded.settings.unison)
+    );
     return true;
   }
   if (kind === "kit") {

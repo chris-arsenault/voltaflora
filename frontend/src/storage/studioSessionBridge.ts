@@ -14,6 +14,7 @@ import {
   instrumentCount,
   MAX_INSTRUMENTS,
 } from "../library/multiInstrument";
+import { maxSimultaneousNotes, withDocVoiceCount } from "../library/polyphony";
 import { sounds } from "../modules/percussion";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { documentOf, labels, nameOf, prepare } from "../documents/documents";
@@ -83,13 +84,14 @@ export interface LosslessLoadOptions {
   instrumentIndex?: number | null;
   addNewInstrument?: boolean;
   fxTarget?: EffectTarget | null;
+  voicesOverride?: number | null;
   titleOverride?: string;
   initialPinTag?: string;
   existingProjectId?: string;
 }
 
 export interface StudioSlotSnapshot {
-  instruments: Array<{ index: number; name: string }>;
+  instruments: Array<{ index: number; name: string; voices: number; maxChord: number }>;
   canAddInstrument: boolean;
   activeInstrument: number;
   pads: Array<{ index: number; name: string }>;
@@ -107,10 +109,15 @@ export interface StudioSlotSnapshot {
 export function readStudioSlotSnapshot(): StudioSlotSnapshot {
   const g = studioState.g;
   const totalInst = instrumentCount(g);
-  const instruments = Array.from({ length: totalInst }, (_, index) => ({
-    index,
-    name: instrumentAt(g, index).name || `Instrument ${index + 1}`,
-  }));
+  const instruments = Array.from({ length: totalInst }, (_, index) => {
+    const tr = instrumentAt(g, index);
+    return {
+      index,
+      name: tr.name || `Instrument ${index + 1}`,
+      voices: tr.settings?.voices ?? 4,
+      maxChord: maxSimultaneousNotes(tr.notes?.[0]),
+    };
+  });
   const padCount = g.kit?.pads?.length || g.drums?.length || 0;
   const pads = Array.from({ length: padCount }, (_, index) => {
     const kitPad = g.kit?.pads?.[index];
@@ -247,9 +254,13 @@ export async function loadDocumentLossless(
     return;
   }
   const { baseSession, slot, padIdx, fxTarget } = prepareSlotTarget(kind, options);
+  const docToStage =
+    kind === "patch" && padIdx === null && typeof options.voicesOverride === "number"
+      ? withDocVoiceCount(rawDoc, options.voicesOverride)
+      : rawDoc;
   const staged = prepare(
     baseSession,
-    rawDoc,
+    docToStage,
     studioState.alternate,
     studioState.bank,
     padIdx,

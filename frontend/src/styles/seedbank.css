@@ -3117,6 +3117,49 @@ a.mkBtnLg {
   padding: 7px 9px;
 }
 
+.mkSlotVoicesGroup {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--mk-border);
+  background: rgba(14, 20, 22, 0.72);
+}
+
+.mkSlotVoicesRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mkSlotVoicesLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mk-text);
+}
+
+.mkSlotVoicesLabel small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--mk-muted);
+}
+
+.mkSlotVoicesSelect {
+  min-width: 148px;
+}
+
+.mkSlotVoicesWarn {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: #ffd99b;
+  background: rgba(255, 196, 108, 0.14);
+  border: 1px solid rgba(255, 196, 108, 0.36);
+}
+
 .mkTutorialPill {
   display: inline-flex;
   align-items: center;

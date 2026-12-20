@@ -566,7 +566,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 13
+      "count": 12
     }
   },
   "src/editor/rackLayout.ts": {
