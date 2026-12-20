@@ -107,11 +107,11 @@ body:has(.mkOverlay-full) {
 .mkOverlay .mkHeaderInner,
 .mkOverlay .mkMain {
   width: 100%;
-  max-width: 1480px;
+  max-width: 1920px;
   margin-left: auto;
   margin-right: auto;
-  padding-left: 28px;
-  padding-right: 28px;
+  padding-left: 20px;
+  padding-right: 20px;
 }
 
 /* ============================================================================
@@ -128,11 +128,11 @@ body:has(.mkOverlay-full) {
 }
 
 .mkOverlay .mkDrawerHeader {
-  padding: 12px 16px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
+  gap: 6px;
 }
 
 .mkDrawerTopRow {
@@ -165,12 +165,12 @@ body:has(.mkOverlay-full) {
 }
 
 .mkHeaderInner {
-  min-height: 64px;
+  min-height: 50px;
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding-top: 10px;
-  padding-bottom: 10px;
+  gap: 16px;
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 .mkBrand {
@@ -232,12 +232,12 @@ body:has(.mkOverlay-full) {
 
 .mkOverlay .mkSearchInput {
   width: 100%;
-  height: 40px;
-  padding: 0 64px 0 38px;
-  border-radius: 10px;
+  height: 34px;
+  padding: 0 56px 0 36px;
+  border-radius: 8px;
   border: 1px solid var(--mk-border);
   background: rgba(7, 10, 11, 0.85);
-  font-size: 13.5px;
+  font-size: 13px;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
   transition:
     border-color 0.15s ease,
@@ -384,10 +384,18 @@ a.mkBtnPrimary:hover {
 
 .mkBtnSm,
 a.mkBtnSm {
-  height: 31px;
-  padding: 0 11px;
+  height: 29px;
+  padding: 0 10px;
   font-size: 12px;
   border-radius: 7px;
+}
+
+.mkBtnXs,
+a.mkBtnXs {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 6px;
 }
 
 .mkBtnLg,
@@ -403,208 +411,116 @@ a.mkBtnLg {
    ============================================================================ */
 
 .mkOverlay .mkDeptSection {
-  padding: 26px 0 24px;
+  padding: 8px 0;
   border-bottom: 1px solid var(--mk-border);
-  background: linear-gradient(180deg, rgba(21, 28, 29, 0.55) 0%, rgba(11, 14, 15, 0.2) 100%);
+  background: rgba(15, 20, 21, 0.55);
 }
 
-.mkDeptHeader {
+.mkDeptBar {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 20px;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.mkEyebrow {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--mk-mint);
-  margin-bottom: 4px;
+.mkDeptBar::-webkit-scrollbar {
+  display: none;
 }
 
-.mkStoreTitle {
-  margin: 0;
-  font-size: clamp(20px, 2.1vw, 27px);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
-  color: #f6fbf8;
-}
-
-.mkStoreLead {
-  margin: 0;
-  max-width: 460px;
-  font-size: 13px;
-  color: var(--mk-muted);
-  line-height: 1.5;
-}
-
-.mkDeptGrid {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.mkOverlay .mkDeptCard {
+.mkOverlay .mkDeptTab {
   --dept-accent: var(--mk-mint);
-  min-width: 0;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 98px;
-  padding: 13px 13px 12px;
-  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
   border: 1px solid var(--mk-border);
-  background: linear-gradient(160deg, rgba(25, 33, 34, 0.92), rgba(16, 21, 22, 0.92));
-  text-align: left;
+  background: rgba(22, 29, 30, 0.86);
+  color: var(--mk-muted);
   cursor: pointer;
-  overflow: hidden;
-  box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition:
-    border-color 0.15s ease,
-    background 0.15s ease,
-    transform 0.14s ease,
-    box-shadow 0.15s ease;
+    border-color 0.14s ease,
+    background 0.14s ease,
+    color 0.14s ease;
 }
 
-.mkDeptCard.accent-amber {
+.mkDeptTab.accent-amber {
   --dept-accent: var(--mk-amber);
 }
-.mkDeptCard.accent-violet {
+.mkDeptTab.accent-violet {
   --dept-accent: var(--mk-violet);
 }
-.mkDeptCard.accent-rose {
+.mkDeptTab.accent-rose {
   --dept-accent: var(--mk-rose);
 }
-.mkDeptCard.accent-cyan {
+.mkDeptTab.accent-cyan {
   --dept-accent: var(--mk-cyan);
 }
-.mkDeptCard.accent-ice {
+.mkDeptTab.accent-ice {
   --dept-accent: var(--mk-ice);
 }
-.mkDeptCard.accent-coral {
+.mkDeptTab.accent-coral {
   --dept-accent: var(--mk-coral);
 }
 
-.mkDeptCard:hover {
+.mkDeptTab:hover {
   border-color: color-mix(in srgb, var(--dept-accent) 46%, transparent);
-  transform: translateY(-1px);
-  background: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--dept-accent) 10%, #1b2425),
-    rgba(17, 22, 23, 0.96)
-  );
+  color: var(--mk-text);
 }
 
-.mkDeptCard[aria-pressed="true"] {
+.mkDeptTab[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--dept-accent) 72%, transparent);
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--dept-accent) 19%, #182122),
-    rgba(16, 22, 23, 0.96)
-  );
-  box-shadow:
-    0 6px 20px rgba(0, 0, 0, 0.34),
-    0 0 0 1px color-mix(in srgb, var(--dept-accent) 28%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--dept-accent) 18%, #161e1f);
+  color: #f4fbf8;
 }
 
-.mkDeptCard[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 0;
-  height: 2.5px;
-  border-radius: 3px 3px 0 0;
-  background: var(--dept-accent);
-}
-
-.mkDeptCardTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.mkDeptIcon {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+.mkDeptTabIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--dept-accent) 14%, rgba(255, 255, 255, 0.02));
-  border: 1px solid color-mix(in srgb, var(--dept-accent) 30%, transparent);
   color: var(--dept-accent);
 }
 
-.mkDeptIcon svg {
-  width: 17px;
-  height: 17px;
+.mkDeptTabIcon svg {
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.85;
+  stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.mkDeptCount {
-  font-family: var(--mk-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--mk-muted);
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.mkDeptCard[aria-pressed="true"] .mkDeptCount {
-  color: var(--mk-text);
-  border-color: color-mix(in srgb, var(--dept-accent) 42%, transparent);
-}
-
-.mkDeptCardBody {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .mkDeptLabel {
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--mk-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: inherit;
   letter-spacing: -0.01em;
 }
 
-.mkDeptSub {
+.mkDeptCount {
+  font-family: var(--mk-mono);
   font-size: 11px;
-  color: var(--mk-muted);
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--mk-dim);
+}
+
+.mkDeptTab[aria-pressed="true"] .mkDeptCount {
+  color: var(--dept-accent);
 }
 
 /* ============================================================================
-   Main Container & Featured Spotlight Row
+   Main Container
    ============================================================================ */
 
 .mkOverlay .mkMain {
   flex: 1;
-  padding-top: 26px;
-  padding-bottom: 108px;
+  padding-top: 12px;
+  padding-bottom: 84px;
 }
 
 .mkOverlay .mkSpotlightSection {
@@ -736,22 +652,23 @@ a.mkBtnLg {
 
 .mkBrowseLayout {
   display: grid;
-  grid-template-columns: 262px minmax(0, 1fr);
-  gap: 26px;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 18px;
   align-items: start;
 }
 
 .mkSidebar {
   position: sticky;
-  top: 84px;
+  top: 62px;
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 16px;
-  border-radius: 13px;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 11px;
   border: 1px solid var(--mk-border);
   background: rgba(18, 23, 24, 0.85);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
 
 .mkSidebarTop {
@@ -806,20 +723,20 @@ a.mkBtnLg {
 
 .mkDirItem {
   width: 100%;
-  min-height: 32px;
-  padding: 5px 10px;
-  border-radius: 7px;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--mk-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   transition:
     background 0.12s ease,
     color 0.12s ease;
@@ -851,21 +768,21 @@ a.mkBtnLg {
 .mkFacetList {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 
 .mkFacetList .mkChip,
 .mkLinkedChip {
-  padding: 4px 9px;
-  border-radius: 7px;
+  padding: 2px 7px;
+  border-radius: 6px;
   border: 1px solid var(--mk-border);
   background: rgba(255, 255, 255, 0.025);
   color: var(--mk-muted);
-  font-size: 11.5px;
+  font-size: 11px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   transition:
     border-color 0.12s ease,
     color 0.12s ease;
@@ -900,52 +817,52 @@ a.mkBtnLg {
 .mkToolbarWrap {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-bottom: 18px;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 
 .mkResultsHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .mkResultsHeading {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .mkResultsHeading h2 {
   margin: 0;
-  font-size: 19px;
+  font-size: 15.5px;
   font-weight: 650;
   letter-spacing: -0.015em;
 }
 
 .mkResultsCount {
   font-family: var(--mk-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--mk-muted);
 }
 
 .mkScopeSort {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .mkScopeSort select {
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
   border: 1px solid var(--mk-border-strong);
   background: var(--mk-panel);
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -980,8 +897,14 @@ a.mkBtnLg {
 
 .mkGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(312px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+  gap: 10px;
+}
+
+.mkGrid-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .mkArtwork {
@@ -2165,48 +2088,42 @@ a.mkBtnLg {
 
 .mkOverlay-drawer .mkContainer,
 .mkOverlay-drawer .mkMain {
-  padding-left: 16px;
-  padding-right: 16px;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.mkOverlay-drawer .mkSearchInput {
+  height: 30px;
+  font-size: 12.5px;
 }
 
 .mkOverlay-drawer .mkDeptSection-drawer {
-  padding: 12px 0;
+  padding: 6px 0;
 }
 
-.mkOverlay-drawer .mkDeptGrid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.mkOverlay-drawer .mkDeptCard {
-  min-height: 66px;
-  padding: 8px 10px;
-  gap: 6px;
-  border-radius: 10px;
-}
-
-.mkOverlay-drawer .mkDeptIcon {
-  width: 24px;
-  height: 24px;
+.mkOverlay-drawer .mkDeptTab {
+  height: 26px;
+  padding: 0 8px;
   border-radius: 6px;
-}
-
-.mkOverlay-drawer .mkDeptIcon svg {
-  width: 14px;
-  height: 14px;
+  gap: 5px;
 }
 
 .mkOverlay-drawer .mkDeptLabel {
-  font-size: 12px;
+  font-size: 11.5px;
+}
+
+.mkOverlay-drawer .mkDeptCount {
+  font-size: 10.5px;
 }
 
 .mkOverlay-drawer .mkBrowseLayout-drawer {
   grid-template-columns: 1fr;
 }
 
-.mkOverlay-drawer .mkGrid {
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
-  gap: 14px;
+.mkOverlay-drawer .mkGrid-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .mkOverlay-drawer .mkDetailHero {
@@ -2576,27 +2493,45 @@ a.mkBtnLg {
 .mkDrawerFilters {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.mkDrawerCatBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .mkDrawerCatRow {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 5px;
   align-items: center;
+  flex: 1;
+  min-width: 0;
 }
 
-.mkDrawerCatRow .mkChip {
+.mkDrawerCatRow::-webkit-scrollbar {
+  display: none;
+}
+
+.mkDrawerCatRow .mkChip,
+.mkDrawerMoreBtn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
+  gap: 4px;
+  padding: 3px 8px;
   border-radius: 999px;
   border: 1px solid var(--mk-border);
   background: rgba(16, 20, 22, 0.72);
   color: var(--mk-ink);
-  font-size: 12px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -3163,12 +3098,281 @@ a.mkBtnLg {
 .mkTutorialPill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.03em;
   background: rgba(255, 196, 108, 0.18);
   border: 1px solid rgba(255, 196, 108, 0.42);
   color: #ffd99b;
+}
+
+/* ============================================================================
+   High-Density Row Cards (Drawer) & Compact Cards (Full-Screen)
+   ============================================================================ */
+
+.mkEyebrow {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--mk-mint);
+  margin-bottom: 3px;
+}
+
+.mkRowPlay {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+  box-shadow: none;
+}
+
+.mkRowPlay.kind-project {
+  border-color: rgba(255, 184, 132, 0.55);
+  color: var(--mk-amber);
+}
+.mkRowPlay.kind-fx {
+  border-color: rgba(183, 171, 255, 0.55);
+  color: var(--mk-violet);
+}
+.mkRowPlay.kind-kit,
+.mkRowPlay.kind-drums {
+  border-color: rgba(227, 155, 195, 0.55);
+  color: var(--mk-rose);
+}
+.mkRowPlay.kind-sketch,
+.mkRowPlay.kind-notes {
+  border-color: rgba(133, 203, 238, 0.55);
+  color: var(--mk-cyan);
+}
+
+.mkKindMini {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  backdrop-filter: none;
+  flex-shrink: 0;
+}
+
+.mkCatInline {
+  font-size: 11px;
+  color: var(--mk-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mkCatInlineBtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mkCatInlineBtn:hover {
+  color: var(--mk-mint);
+  text-decoration: underline;
+}
+
+.mkStarBtnCompact {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+  gap: 3px;
+  backdrop-filter: none;
+  flex-shrink: 0;
+}
+
+.mkCard-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.mkCard-row:hover {
+  transform: none;
+  box-shadow: none;
+  background: var(--mk-panel-hi);
+}
+
+.mkRowMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mkRowTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mkRowTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.mkRowSub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mkRowSummary {
+  font-size: 11.5px;
+  color: var(--mk-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mkRowActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mkCard-compact {
+  padding: 10px 12px;
+  gap: 7px;
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.mkCard-compact:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.mkCardTopLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.mkCardTitleStack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mkCompactTitle {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mkCardMetaLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.mkCompactSummary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mk-muted);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mkCardBottomBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.055);
+  min-width: 0;
+}
+
+.mkCompactChips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+
+.mkCompactChips .mkModuleMini {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mkTagInlineBtn {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(137, 223, 191, 0.18);
+  background: rgba(137, 223, 191, 0.07);
+  color: #a9dbc7;
+  font-size: 10.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mkTagInlineBtn:hover {
+  border-color: var(--mk-mint);
+  color: #fff;
+}
+
+.mkCardBottomActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mkSkeletonRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--mk-border);
+  background: var(--mk-panel);
+  pointer-events: none;
+}
+
+.mkSkeletonCard-compact {
+  padding: 10px 12px;
+  gap: 8px;
+  border-radius: 10px;
+}
+
+.mkSkelCircle {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
 }

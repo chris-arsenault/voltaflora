@@ -7,13 +7,7 @@ import type {
   CatalogItemSummary,
   CatalogQuery,
 } from "../catalog/types";
-import {
-  defaultCatalogQuery,
-  isUnfilteredRootQuery,
-  pickSpotlightItems,
-  readCatalogQueryFromLocation,
-  syncCatalogBrowseUrl,
-} from "./format";
+import { defaultCatalogQuery, readCatalogQueryFromLocation, syncCatalogBrowseUrl } from "./format";
 import {
   marketItemPath,
   marketRootPath,
@@ -40,7 +34,6 @@ interface BrowseEffectState {
   authenticated: boolean;
   reloadNonce: number;
   setItems: (items: CatalogItemSummary[]) => void;
-  setSpotlight: React.Dispatch<React.SetStateAction<CatalogItemSummary[]>>;
   setTotal: (total: number) => void;
   setFacets: (facets: CatalogFacets) => void;
   setIsInitialLoading: (v: boolean) => void;
@@ -56,7 +49,6 @@ function useBrowseListEffect(s: BrowseEffectState) {
     authenticated,
     reloadNonce,
     setItems,
-    setSpotlight,
     setTotal,
     setFacets,
     setIsInitialLoading,
@@ -75,9 +67,6 @@ function useBrowseListEffect(s: BrowseEffectState) {
         setItems(res.items);
         setTotal(res.total);
         setFacets(res.facets);
-        if (isUnfilteredRootQuery(query)) {
-          setSpotlight(pickSpotlightItems(res.items));
-        }
         setErrorText("");
       })
       .catch((err: unknown) => {
@@ -104,7 +93,6 @@ function useBrowseListEffect(s: BrowseEffectState) {
     setIsFetchingList,
     setIsInitialLoading,
     setItems,
-    setSpotlight,
     setTotal,
   ]);
 }
@@ -186,7 +174,6 @@ function useStarCatalogItem(
   authenticated: boolean,
   configured: boolean,
   setItems: React.Dispatch<React.SetStateAction<CatalogItemSummary[]>>,
-  setSpotlight: React.Dispatch<React.SetStateAction<CatalogItemSummary[]>>,
   setDetail: React.Dispatch<React.SetStateAction<CatalogItemDetail | null>>
 ) {
   return useCallback(
@@ -199,12 +186,11 @@ function useStarCatalogItem(
       const patchItem = (i: CatalogItemSummary) =>
         i.id === target.id ? { ...i, starred: res.starred, starCount: res.starCount } : i;
       setItems((prev) => prev.map(patchItem));
-      setSpotlight((prev) => prev.map(patchItem));
       setDetail((prev) =>
         prev && prev.item.id === target.id ? { ...prev, item: patchItem(prev.item) } : prev
       );
     },
-    [authenticated, configured, setDetail, setItems, setSpotlight]
+    [authenticated, configured, setDetail, setItems]
   );
 }
 
@@ -273,7 +259,6 @@ function useCatalogState(isFull: boolean) {
     isFull ? readCatalogQueryFromLocation() : defaultCatalogQuery()
   );
   const [items, setItems] = useState<CatalogItemSummary[]>([]);
-  const [spotlight, setSpotlight] = useState<CatalogItemSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<CatalogFacets>(EMPTY_FACETS);
   const [detail, setDetail] = useState<CatalogItemDetail | null>(null);
@@ -290,8 +275,6 @@ function useCatalogState(isFull: boolean) {
     setQuery,
     items,
     setItems,
-    spotlight,
-    setSpotlight,
     total,
     setTotal,
     facets,
@@ -376,7 +359,6 @@ export function useMarketCatalog(
     auth.authenticated,
     auth.configured,
     st.setItems,
-    st.setSpotlight,
     st.setDetail
   );
   const loadMore = useLoadMoreCatalog(
@@ -390,15 +372,11 @@ export function useMarketCatalog(
     st.setErrorText
   );
   const bumpReload = useCallback(() => st.setReloadNonce((n) => n + 1), [st]);
-  const showSpotlight =
-    isFull && !st.activeSlug && isUnfilteredRootQuery(st.query) && st.spotlight.length > 0;
 
   return {
     activeSlug: st.activeSlug,
     query: st.query,
     items: st.items,
-    spotlight: st.spotlight,
-    showSpotlight,
     total: st.total,
     facets: st.facets,
     detail: st.detail,

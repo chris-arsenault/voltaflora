@@ -259,77 +259,66 @@ function SidebarModuleFacets({
   );
 }
 
-export function MarketSidebar({
-  query,
-  facets,
-  onUpdateQuery,
-  onToggleModule,
-  onToggleGenerator,
-  onToggleControl,
-  onSelectCategory,
-  onToggleTag,
-  onSelectModuleCategory,
-  onSelectModuleTag,
-  onClearFilters,
-}: MarketSidebarProps) {
+export function MarketSidebar(p: MarketSidebarProps) {
   const auth = useCatalogAuth();
-  const sel = useSidebarSelections(query);
+  const sel = useSidebarSelections(p.query);
   const handleSelectScope = useCallback(
-    (scope: NonNullable<CatalogQuery["scope"]>) => onUpdateQuery({ scope, offset: 0 }),
-    [onUpdateQuery]
+    (scope: NonNullable<CatalogQuery["scope"]>) => p.onUpdateQuery({ scope, offset: 0 }),
+    [p]
   );
   const handleHasControl = useCallback(
-    (hasControl: boolean | undefined) => onUpdateQuery({ hasControl, offset: 0 }),
-    [onUpdateQuery]
+    (hasControl: boolean | undefined) => p.onUpdateQuery({ hasControl, offset: 0 }),
+    [p]
   );
 
   return (
     <aside className="mkSidebar" aria-label="Catalog filters">
       <div className="mkSidebarTop">
         <span className="mkSidebarHeading">Refine Soundware</span>
-        {hasAnyFilter(query) && (
-          <button type="button" className="mkResetLink" onClick={onClearFilters}>
+        {hasAnyFilter(p.query) && (
+          <button type="button" className="mkResetLink" onClick={p.onClearFilters}>
             Reset all
           </button>
         )}
       </div>
 
       <ScopeDirectory
-        scope={query.scope ?? "all"}
+        scope={p.query.scope ?? "all"}
         authenticated={auth.authenticated}
         onSelectScope={handleSelectScope}
       />
       <TutorialFilterSection
-        isTutorial={query.isTutorial}
-        includeTutorials={query.includeTutorials}
-        onUpdateQuery={onUpdateQuery}
+        isTutorial={p.query.isTutorial}
+        includeTutorials={p.query.includeTutorials}
+        onUpdateQuery={p.onUpdateQuery}
       />
       <CategoryDirectory
-        buckets={facets.categories}
-        activeCategory={query.category}
-        onSelect={onSelectCategory}
+        buckets={p.facets.categories}
+        activeCategory={p.query.category}
+        onSelect={p.onSelectCategory}
       />
       <SidebarModuleFacets
-        query={query}
-        facets={facets}
+        query={p.query}
+        facets={p.facets}
         sel={sel}
-        onToggleGenerator={onToggleGenerator}
-        onToggleControl={onToggleControl}
-        onToggleModule={onToggleModule}
-        onSelectModuleCategory={onSelectModuleCategory}
-        onSelectModuleTag={onSelectModuleTag}
+        onToggleGenerator={p.onToggleGenerator}
+        onToggleControl={p.onToggleControl}
+        onToggleModule={p.onToggleModule}
+        onSelectModuleCategory={p.onSelectModuleCategory}
+        onSelectModuleTag={p.onSelectModuleTag}
         onHasControl={handleHasControl}
       />
       <GroupedTagFacetSection
-        buckets={facets.tags.slice(0, 32)}
+        buckets={p.facets.tags.slice(0, 32)}
         selectedTags={sel.selectedTags}
-        onToggleTag={onToggleTag}
+        onToggleTag={p.onToggleTag}
       />
     </aside>
   );
 }
 
 export interface MarketResultsToolbarProps {
+  mode?: "drawer" | "full";
   query: CatalogQuery;
   total: number;
   activeCategoryDescription?: string;
@@ -341,28 +330,24 @@ export interface MarketResultsToolbarProps {
   onClearFilters: () => void;
 }
 
-export function MarketResultsToolbar({
-  query,
-  total,
-  activeCategoryDescription,
+function ResultsScopeSortSelects({
+  scope,
+  sort,
+  authenticated,
   onUpdateQuery,
-  onToggleModule,
-  onToggleGenerator,
-  onToggleControl,
-  onToggleTag,
-  onClearFilters,
-}: MarketResultsToolbarProps) {
-  const auth = useCatalogAuth();
-  const activeDept = DEPARTMENTS.find((d) => d.value === (query.kind ?? "all")) ?? DEPARTMENTS[0];
-
-  const handleScopeChange = useCallback(
+}: {
+  scope: CatalogQuery["scope"];
+  sort: CatalogQuery["sort"];
+  authenticated: boolean;
+  onUpdateQuery: (patch: Partial<CatalogQuery>) => void;
+}) {
+  const handleScope = useCallback(
     (e: ChangeEvent<HTMLSelectElement>) => {
       onUpdateQuery({ scope: e.target.value as CatalogQuery["scope"], offset: 0 });
     },
     [onUpdateQuery]
   );
-
-  const handleSortChange = useCallback(
+  const handleSort = useCallback(
     (e: ChangeEvent<HTMLSelectElement>) => {
       onUpdateQuery({ sort: e.target.value as CatalogQuery["sort"], offset: 0 });
     },
@@ -370,54 +355,56 @@ export function MarketResultsToolbar({
   );
 
   return (
+    <div className="mkScopeSort">
+      <select aria-label="Catalog scope" value={scope ?? "all"} onChange={handleScope}>
+        <option value="all">All shared</option>
+        <option value="official">Official Voltaflora</option>
+        <option value="community">Community shared</option>
+        {authenticated && <option value="mine">My saved (private &amp; shared)</option>}
+        {authenticated && <option value="starred">Starred favorites</option>}
+      </select>
+      <select aria-label="Sort order" value={sort ?? "featured"} onChange={handleSort}>
+        <option value="featured">Sort: Featured</option>
+        <option value="popular">Sort: Most starred</option>
+        <option value="newest">Sort: Newest</option>
+        <option value="title">Sort: Title (A–Z)</option>
+      </select>
+    </div>
+  );
+}
+
+export function MarketResultsToolbar(p: MarketResultsToolbarProps) {
+  const auth = useCatalogAuth();
+  const activeDept = DEPARTMENTS.find((d) => d.value === (p.query.kind ?? "all")) ?? DEPARTMENTS[0];
+
+  return (
     <div className="mkToolbarWrap">
       <div className="mkResultsHeader">
         <div className="mkResultsHeading">
-          <h2>{activeDept.headline}</h2>
+          {(p.mode ?? "full") === "full" && <h2>{activeDept.headline}</h2>}
           <span className="mkResultsCount">
-            {total} {total === 1 ? "item" : "items"}
+            {p.total} {p.total === 1 ? "item" : "items"}
           </span>
         </div>
-
-        <div className="mkScopeSort">
-          <select
-            aria-label="Catalog scope"
-            value={query.scope ?? "all"}
-            onChange={handleScopeChange}
-          >
-            <option value="all">All shared</option>
-            <option value="official">Official Voltaflora</option>
-            <option value="community">Community shared</option>
-            {auth.authenticated && <option value="mine">My saved (private &amp; shared)</option>}
-            {auth.authenticated && <option value="starred">Starred favorites</option>}
-          </select>
-
-          <select
-            aria-label="Sort order"
-            value={query.sort ?? "featured"}
-            onChange={handleSortChange}
-          >
-            <option value="featured">Sort: Featured</option>
-            <option value="popular">Sort: Most starred</option>
-            <option value="newest">Sort: Newest</option>
-            <option value="title">Sort: Title (A–Z)</option>
-          </select>
-        </div>
+        <ResultsScopeSortSelects
+          scope={p.query.scope}
+          sort={p.query.sort}
+          authenticated={auth.authenticated}
+          onUpdateQuery={p.onUpdateQuery}
+        />
       </div>
-
-      {activeCategoryDescription && (
-        <p className="mkCategoryDescBanner">{activeCategoryDescription}</p>
+      {p.activeCategoryDescription && (
+        <p className="mkCategoryDescBanner">{p.activeCategoryDescription}</p>
       )}
-
-      {hasRefinementTokens(query) && (
+      {hasRefinementTokens(p.query) && (
         <ActiveFilterTokens
-          query={query}
-          onUpdateQuery={onUpdateQuery}
-          onToggleModule={onToggleModule}
-          onToggleGenerator={onToggleGenerator}
-          onToggleControl={onToggleControl}
-          onToggleTag={onToggleTag}
-          onClearFilters={onClearFilters}
+          query={p.query}
+          onUpdateQuery={p.onUpdateQuery}
+          onToggleModule={p.onToggleModule}
+          onToggleGenerator={p.onToggleGenerator}
+          onToggleControl={p.onToggleControl}
+          onToggleTag={p.onToggleTag}
+          onClearFilters={p.onClearFilters}
         />
       )}
     </div>

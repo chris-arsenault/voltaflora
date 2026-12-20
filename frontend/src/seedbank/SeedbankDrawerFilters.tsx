@@ -48,7 +48,7 @@ function hasDrawerMoreFacets(facets: CatalogFacets): boolean {
 function formatDrawerMoreLabel(expanded: boolean, activeCount: number): string {
   if (expanded) return "Hide filters";
   if (activeCount > 0) return `Filters (${activeCount})`;
-  return "Generators, control & tags";
+  return "Filters";
 }
 
 function DrawerExpandedTray(p: Omit<DrawerFilterStripProps, "onSelectCategory">) {
@@ -144,21 +144,23 @@ export function DrawerFilterStrip(p: DrawerFilterStripProps) {
 
   return (
     <div className="mkDrawerFilters" aria-label="Quick filters">
-      <div className="mkDrawerCatRow">
-        {p.facets.categories.map((b) => (
-          <button
-            key={b.value}
-            type="button"
-            className="mkChip"
-            data-val={b.value}
-            title={b.description || undefined}
-            aria-pressed={p.query.category?.toLowerCase() === b.value.toLowerCase()}
-            onClick={handleCatClick}
-          >
-            <span>{b.label}</span>
-            <small>{b.count}</small>
-          </button>
-        ))}
+      <div className="mkDrawerCatBar">
+        <div className="mkDrawerCatRow">
+          {p.facets.categories.map((b) => (
+            <button
+              key={b.value}
+              type="button"
+              className="mkChip"
+              data-val={b.value}
+              title={b.description || undefined}
+              aria-pressed={p.query.category?.toLowerCase() === b.value.toLowerCase()}
+              onClick={handleCatClick}
+            >
+              <span>{b.label}</span>
+              <small>{b.count}</small>
+            </button>
+          ))}
+        </div>
         {hasMoreFacets && (
           <button
             type="button"

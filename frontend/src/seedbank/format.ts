@@ -57,7 +57,7 @@ export function defaultCatalogQuery(): CatalogQuery {
     moduleTag: undefined,
     scope: "all",
     sort: "featured",
-    limit: 60,
+    limit: 100,
     offset: 0,
   };
 }
@@ -85,7 +85,7 @@ export function readCatalogQueryFromLocation(): CatalogQuery {
     moduleTag: params.get("moduleTag") ?? undefined,
     scope: (params.get("scope") as CatalogQuery["scope"]) ?? "all",
     sort: (params.get("sort") as CatalogQuery["sort"]) ?? "featured",
-    limit: 60,
+    limit: 100,
     offset: 0,
   };
 }

@@ -142,6 +142,15 @@ async function verifyMyStudioPinAndImport(page: Page): Promise<void> {
   await expect.poll(() => slotDlg.count()).toBe(0);
 }
 
+async function countVisibleCards(page: Page, selector: string): Promise<number> {
+  return page.evaluate((sel) => {
+    return Array.from(document.querySelectorAll(sel)).filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight;
+    }).length;
+  }, selector);
+}
+
 test("unified Studio Browser journey: My Studio pin/import, drawer detail stacking, full-screen alignment, facets, Kit DAG, and lossless load", async () => {
   const { context, page } = await createConfiguredContext({ width: 1920, height: 1080 });
   try {
@@ -163,6 +172,10 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await page.locator(".mkOverlay-full .mkCard").first().waitFor();
 
     await assertFullScreenLayoutAligned(page);
+    await page.click('.mkKindTab[data-kind="all"]');
+    await expect.poll(() => page.locator(".mkOverlay-full .mkCard").count()).toBeGreaterThan(20);
+    expect(await countVisibleCards(page, ".mkOverlay-full .mkCard")).toBeGreaterThanOrEqual(20);
+
     await page.setViewportSize({ width: 1280, height: 800 });
     await assertFullScreenLayoutAligned(page);
 
@@ -189,7 +202,16 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await expect.poll(() => patchSlotDlg.count()).toBe(0);
     expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
 
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.click(".marketNavLink");
+    await page.locator(".mkOverlay-drawer .mkKindTab[data-kind='all']").click();
+    await expect
+      .poll(() => page.locator(".mkOverlay-drawer .mkCard-row").count())
+      .toBeGreaterThan(20);
+    expect(await countVisibleCards(page, ".mkOverlay-drawer .mkCard-row")).toBeGreaterThanOrEqual(
+      12
+    );
+
     await page.locator(".mkOverlay-drawer .mkKindTab[data-kind='kit']").click();
     await page.locator('.mkCard[data-slug="hybrid-modular-kit"] .mkTitleLink').click();
     await page.getByRole("heading", { name: "Hybrid Modular Kit" }).waitFor();

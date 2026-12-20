@@ -5,7 +5,7 @@ import { openImportSheet, openPinVersionModal, useMarketBridge } from "./seedban
 import { MyStudioPanel } from "./MyStudioPanel";
 import { MarketCard, MarketCardSkeleton } from "./SeedbankCard";
 import { SeedbankCategoryAdminModal } from "./SeedbankCategoryAdminModal";
-import { MarketDepartments, MarketSpotlight } from "./SeedbankDepartments";
+import { MarketDepartments } from "./SeedbankDepartments";
 import { MarketDetail, MarketDetailSkeleton } from "./SeedbankDetail";
 import { DrawerFilterStrip } from "./SeedbankDrawerFilters";
 import { MarketResultsToolbar, MarketSidebar } from "./SeedbankFacets";
@@ -31,6 +31,7 @@ interface BrowseContentProps {
 }
 
 function BrowseResultsGrid({
+  mode,
   cat,
   audio,
   tagMap,
@@ -38,16 +39,18 @@ function BrowseResultsGrid({
   onSelectCategory,
   onToggleTag,
   onClear,
-}: Omit<BrowseContentProps, "mode"> & {
+}: BrowseContentProps & {
   onSelectCategory: (category: string) => void;
   onToggleTag: (slug: string) => void;
   onClear: () => void;
 }) {
+  const variant = mode === "drawer" ? "row" : "card";
+  const gridClass = mode === "drawer" ? "mkGrid mkGrid-rows" : "mkGrid";
   if (cat.isInitialLoading && cat.items.length === 0) {
     return (
-      <div className="mkGrid">
+      <div className={gridClass}>
         {SKELETON_KEYS.map((key) => (
-          <MarketCardSkeleton key={key} />
+          <MarketCardSkeleton key={key} variant={variant} />
         ))}
       </div>
     );
@@ -66,12 +69,13 @@ function BrowseResultsGrid({
   const hasMore = cat.items.length < cat.total;
   return (
     <>
-      <div className="mkGrid">
+      <div className={gridClass}>
         {cat.items.map((item) => (
           <MarketCard
             key={item.id}
             item={item}
             audio={audio}
+            variant={variant}
             tagMap={tagMap}
             onOpenDetail={cat.openDetail}
             onToggleStar={cat.handleStarItem}
@@ -100,7 +104,7 @@ function BrowseResultsGrid({
 }
 
 function BrowseContent({ mode, cat, audio, tagMap, onToggleModule }: BrowseContentProps) {
-  const { query, total, facets, showSpotlight, spotlight, updateQuery, openDetail } = cat;
+  const { query, total, facets, updateQuery } = cat;
   const f = useBrowseFilterHandlers(query, updateQuery);
   const activeCatDesc = query.category
     ? facets.categories.find((b) => b.value.toLowerCase() === query.category?.toLowerCase())
@@ -108,69 +112,63 @@ function BrowseContent({ mode, cat, audio, tagMap, onToggleModule }: BrowseConte
     : undefined;
 
   return (
-    <>
-      {showSpotlight && (
-        <MarketSpotlight items={spotlight} audio={audio} onOpenDetail={openDetail} />
+    <div className={mode === "drawer" ? "mkBrowseLayout mkBrowseLayout-drawer" : "mkBrowseLayout"}>
+      {mode === "full" && (
+        <MarketSidebar
+          query={query}
+          facets={facets}
+          onUpdateQuery={updateQuery}
+          onToggleModule={onToggleModule}
+          onToggleGenerator={f.handleToggleGen}
+          onToggleControl={f.handleToggleCtrl}
+          onSelectCategory={f.handleSelectCat}
+          onToggleTag={f.handleToggleTag}
+          onSelectModuleCategory={f.handleSelectModCat}
+          onSelectModuleTag={f.handleSelectModTag}
+          onClearFilters={f.handleClear}
+        />
       )}
 
-      <div
-        className={mode === "drawer" ? "mkBrowseLayout mkBrowseLayout-drawer" : "mkBrowseLayout"}
-      >
-        {mode === "full" && (
-          <MarketSidebar
+      <section className="mkResultsColumn" aria-label="Catalog items">
+        <MarketResultsToolbar
+          mode={mode}
+          query={query}
+          total={total}
+          activeCategoryDescription={activeCatDesc}
+          onUpdateQuery={updateQuery}
+          onToggleModule={onToggleModule}
+          onToggleGenerator={f.handleToggleGen}
+          onToggleControl={f.handleToggleCtrl}
+          onToggleTag={f.handleToggleTag}
+          onClearFilters={f.handleClear}
+        />
+        {mode === "drawer" && (
+          <DrawerFilterStrip
             query={query}
             facets={facets}
             onUpdateQuery={updateQuery}
+            onSelectCategory={f.handleSelectCat}
             onToggleModule={onToggleModule}
             onToggleGenerator={f.handleToggleGen}
             onToggleControl={f.handleToggleCtrl}
-            onSelectCategory={f.handleSelectCat}
+            onHasControl={f.handleHasControl}
             onToggleTag={f.handleToggleTag}
             onSelectModuleCategory={f.handleSelectModCat}
             onSelectModuleTag={f.handleSelectModTag}
-            onClearFilters={f.handleClear}
           />
         )}
-
-        <section className="mkResultsColumn" aria-label="Catalog items">
-          <MarketResultsToolbar
-            query={query}
-            total={total}
-            activeCategoryDescription={activeCatDesc}
-            onUpdateQuery={updateQuery}
-            onToggleModule={onToggleModule}
-            onToggleGenerator={f.handleToggleGen}
-            onToggleControl={f.handleToggleCtrl}
-            onToggleTag={f.handleToggleTag}
-            onClearFilters={f.handleClear}
-          />
-          {mode === "drawer" && (
-            <DrawerFilterStrip
-              query={query}
-              facets={facets}
-              onUpdateQuery={updateQuery}
-              onSelectCategory={f.handleSelectCat}
-              onToggleModule={onToggleModule}
-              onToggleGenerator={f.handleToggleGen}
-              onToggleControl={f.handleToggleCtrl}
-              onHasControl={f.handleHasControl}
-              onToggleTag={f.handleToggleTag}
-              onSelectModuleCategory={f.handleSelectModCat}
-              onSelectModuleTag={f.handleSelectModTag}
-            />
-          )}
-          <BrowseResultsGrid
-            cat={cat}
-            audio={audio}
-            tagMap={tagMap}
-            onToggleModule={onToggleModule}
-            onSelectCategory={f.handleSelectCat}
-            onToggleTag={f.handleToggleTag}
-            onClear={f.handleClear}
-          />
-        </section>
-      </div>
-    </>
+        <BrowseResultsGrid
+          mode={mode}
+          cat={cat}
+          audio={audio}
+          tagMap={tagMap}
+          onToggleModule={onToggleModule}
+          onSelectCategory={f.handleSelectCat}
+          onToggleTag={f.handleToggleTag}
+          onClear={f.handleClear}
+        />
+      </section>
+    </div>
   );
 }
 
