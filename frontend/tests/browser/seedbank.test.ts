@@ -136,6 +136,10 @@ async function verifyMyStudioPinAndImport(page: Page): Promise<void> {
   await impDlg.locator(".mkDocPreview").waitFor();
   await impDlg.getByRole("button", { name: "Load Effect into Studio" }).click();
   await expect.poll(() => impDlg.count()).toBe(0);
+  const slotDlg = page.getByRole("dialog", { name: "Choose destination slot" });
+  await slotDlg.waitFor();
+  await slotDlg.getByRole("button", { name: /Load into Send A/ }).click();
+  await expect.poll(() => slotDlg.count()).toBe(0);
 }
 
 test("unified Studio Browser journey: My Studio pin/import, drawer detail stacking, full-screen alignment, facets, Kit DAG, and lossless load", async () => {
@@ -146,7 +150,6 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await page.locator("#projectName").press("Tab");
 
     await verifyMyStudioPinAndImport(page);
-    await page.getByRole("button", { name: "Close Seedbank drawer" }).click();
     await expect.poll(() => page.locator(".mkOverlay-drawer").count()).toBe(0);
 
     await page.click('[data-do="loadFx:A"]');
@@ -173,10 +176,21 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await page.getByRole("searchbox", { name: "Search catalog" }).fill("Copper Bells");
     await page.locator('.mkSidebar .mkChip[data-val="resonator"]').first().click();
     await expect.poll(() => page.locator('.mkCard[data-slug="copper-bells"]').count()).toBe(1);
+    await page.locator('.mkCard[data-slug="copper-bells"] .mkTitleLink').click();
+    await page.getByRole("heading", { name: "Copper Bells" }).waitFor();
+    expect(await page.locator(".mkDetailSection .mkCapBadge").count()).toBeGreaterThan(0);
+    await page.getByRole("link", { name: /Use in Voltaflora/ }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+    const patchSlotDlg = page.getByRole("dialog", { name: "Choose destination slot" });
+    await patchSlotDlg.waitFor();
+    expect(await patchSlotDlg.getByRole("button", { name: /Pad 01/ }).isVisible()).toBe(true);
+    await patchSlotDlg.getByRole("button", { name: /\+ New Instrument \(Inst 2\)/ }).click();
+    await patchSlotDlg.getByRole("button", { name: "Add as Inst 2" }).click();
+    await expect.poll(() => patchSlotDlg.count()).toBe(0);
+    expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
 
-    await page.click('.mkKindTab[data-kind="kit"]');
-    await page.getByRole("searchbox", { name: "Search catalog" }).fill("");
-    await page.locator('.mkSidebar .mkChip[data-val="resonator"]').first().click();
+    await page.click(".marketNavLink");
+    await page.locator(".mkOverlay-drawer .mkKindTab[data-kind='kit']").click();
     await page.locator('.mkCard[data-slug="hybrid-modular-kit"] .mkTitleLink').click();
     await page.getByRole("heading", { name: "Hybrid Modular Kit" }).waitFor();
     await page.locator(".mkDocPreview").waitFor();
@@ -184,7 +198,12 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     expect(await page.getByText("Kit Bus Effect").isVisible()).toBe(true);
 
     await page.getByRole("link", { name: "Use Effect in Voltaflora" }).click();
-    await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+    const fxSlotDlg = page.getByRole("dialog", { name: "Choose destination slot" });
+    await fxSlotDlg.waitFor();
+    await fxSlotDlg.getByRole("button", { name: /Send B/ }).click();
+    await fxSlotDlg.getByRole("button", { name: "Load into Send B" }).click();
+    await expect.poll(() => fxSlotDlg.count()).toBe(0);
+    await expect.poll(() => page.locator(".mkOverlay-drawer").count()).toBe(0);
     expect(await page.locator("#projectName").inputValue()).toBe("Untouched Studio Session");
   } finally {
     await context.close();

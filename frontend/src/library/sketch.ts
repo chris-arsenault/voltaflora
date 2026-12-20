@@ -141,6 +141,9 @@ export function addSend(
   if (effect !== "empty" && !Object.hasOwn(stereoFx, effect)) throw Error("Unknown stereo effect");
   const input = make("sendin", id("sendin")),
     output = make("sendout", id("sendout"));
+  const channels = strips(g);
+  const currentSources = activeSources(channels);
+  if (currentSources.length > 2) input.sources = [...currentSources];
   input.section = output.section = key;
   g.nodes.push(input, output);
   if (effect !== "empty") {
@@ -149,8 +152,6 @@ export function addSend(
     insertEffect(g, fx);
     g.nodes.push(fx);
   }
-  const channels = strips(g);
-  const currentSources = activeSources(channels);
   channels.channels.push(key);
   for (const src of currentSources) {
     channels.p[src + "Send" + key] = src === "Main" ? Math.cbrt(initial) : 0;

@@ -1650,6 +1650,18 @@ Connect vca.Out to instrument
     assert_eq!(st_mtag, StatusCode::OK);
     let mtag_resp: CatalogListResponse = serde_json::from_value(mtag_val).expect("mtag resp");
     assert!(!mtag_resp.items.is_empty());
+    assert!(
+        !mtag_resp.facets.module_categories.is_empty(),
+        "module_categories facets should be populated"
+    );
+    assert!(
+        mtag_resp
+            .facets
+            .module_tags
+            .iter()
+            .any(|b| b.value == "analog"),
+        "module_tags facets should include analog"
+    );
 
     // Clean up created tag.
     let del_tag = mcp_tool(

@@ -1,5 +1,34 @@
 import { useCallback, useMemo, type MouseEvent } from "react";
-import type { FacetBucket } from "../catalog/types";
+import type { FacetBucket, ModuleCapabilities } from "../catalog/types";
+
+const CAP_META: ReadonlyArray<[keyof ModuleCapabilities, string, string]> = [
+  ["isGenerator", "GEN", "Sound generator"],
+  ["isControl", "CTRL", "Internal control / sequencer"],
+  ["isModulator", "MOD", "Modulator"],
+  ["isProcessor", "PROC", "Signal processor / effect"],
+  ["isUtility", "UTIL", "Utility / routing"],
+];
+
+export function ModuleCapabilityBadges({
+  capabilities,
+  compact = false,
+}: {
+  capabilities?: ModuleCapabilities;
+  compact?: boolean;
+}) {
+  if (!capabilities) return null;
+  const active = CAP_META.filter(([key]) => capabilities[key]);
+  if (active.length === 0) return null;
+  return (
+    <span className={compact ? "mkCapBadges mkCapBadgesCompact" : "mkCapBadges"}>
+      {active.map(([key, label, desc]) => (
+        <span key={key} className={`mkCapBadge cap-${label.toLowerCase()}`} title={desc}>
+          {label}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function ControlPresenceSection({
   hasControl,
@@ -95,6 +124,7 @@ export function GroupedTagFacetSection({
                   type="button"
                   className="mkChip"
                   data-val={b.value}
+                  title={b.description || undefined}
                   aria-pressed={selectedTags.has(b.value)}
                   onClick={handleClick}
                 >
@@ -181,6 +211,14 @@ function ScalarFilterTokens({
     () => onUpdateQuery({ hasControl: undefined, offset: 0 }),
     [onUpdateQuery]
   );
+  const clearModCat = useCallback(
+    () => onUpdateQuery({ moduleCategory: undefined, offset: 0 }),
+    [onUpdateQuery]
+  );
+  const clearModTag = useCallback(
+    () => onUpdateQuery({ moduleTag: undefined, offset: 0 }),
+    [onUpdateQuery]
+  );
   const searchText = query.q?.trim();
   const ctrlLabel = query.hasControl ? "Has control" : "Playable only";
 
@@ -189,6 +227,12 @@ function ScalarFilterTokens({
       {searchText && <SingleToken label={`“${searchText}”`} onClick={clearSearch} />}
       {query.category && <SingleToken label={`Category: ${query.category}`} onClick={clearCat} />}
       {query.hasControl !== undefined && <SingleToken label={ctrlLabel} onClick={clearHasCtrl} />}
+      {query.moduleCategory && (
+        <SingleToken label={`Module type: ${query.moduleCategory}`} onClick={clearModCat} />
+      )}
+      {query.moduleTag && (
+        <SingleToken label={`Module tag: #${query.moduleTag}`} onClick={clearModTag} />
+      )}
     </>
   );
 }

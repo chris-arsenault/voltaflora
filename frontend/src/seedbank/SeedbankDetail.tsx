@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildMarketplaceItemUrl, buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemDetail, CatalogItemSummary } from "../catalog/types";
+import type { CatalogItemDetail, CatalogItemSummary, CatalogTag } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { DEPARTMENTS } from "./artworkData";
 import { exportDocumentJson, exportDocumentRecipeText, kindSingularLabel } from "./format";
 import { MarketArtwork } from "./SeedbankArtwork";
-import { DetailModulesSection, DetailSpecMatrix, SubComponentRow } from "./SeedbankDetailParts";
+import {
+  DetailCategoryBadge,
+  DetailModulesSection,
+  DetailSpecMatrix,
+  DetailTagList,
+  SubComponentRow,
+} from "./SeedbankDetailParts";
 import { MarketDocumentPreview } from "./SeedbankDocumentPreview";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { MarketOwnerPanel } from "./SeedbankOwnerPanel";
+import { useCatalogTagMap } from "./useCatalogTaxonomy";
 import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
@@ -21,6 +28,8 @@ export interface MarketDetailProps {
   onBackToCategory?: (kind: ShareDocumentKind, category: string) => void;
   onOpenDetail: (slug: string) => void;
   onFilterModule: (slug: string) => void;
+  onFilterModuleCategory?: (category: string) => void;
+  onFilterTag?: (slug: string) => void;
   onToggleStar: () => void;
   onUpdated: (next: CatalogItemDetail) => void;
   onDeleted: () => void;
@@ -142,41 +151,85 @@ function DetailVisualStage({
           <p>{item.playHint}</p>
         </div>
       )}
+      {item.auditionNotes.trim() && (
+        <div className="mkPlayHintBox mkAuditionPreviewBox">
+          <span className="mkEyebrow">Custom 1-Bar Audition Phrase</span>
+          <pre className="mkAuditionPreviewCode">{item.auditionNotes}</pre>
+        </div>
+      )}
     </div>
   );
 }
 
-function DetailCategoryBadge({ category, onClick }: { category: string; onClick?: () => void }) {
-  if (onClick) {
-    return (
-      <button type="button" className="mkStatPill mkStatPillBtn" onClick={onClick}>
-        {category}
+function DetailHeadBar({
+  item,
+  onFilterCategory,
+  onToggleStar,
+}: {
+  item: CatalogItemSummary;
+  onFilterCategory?: () => void;
+  onToggleStar: () => void;
+}) {
+  const authorClass = item.isOfficial ? "mkAuthorBadge official" : "mkAuthorBadge";
+  const authorText = item.isOfficial ? "Voltaflora Studio" : `@${item.authorHandle}`;
+  const hasControl =
+    (item.kind === "patch" || item.kind === "project") &&
+    item.modules.some((m) => m.capabilities?.isControl);
+
+  return (
+    <div className="mkDetailHead">
+      <div className="mkBadgeRow">
+        <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
+        <DetailCategoryBadge category={item.category} onClick={onFilterCategory} />
+        {hasControl && (
+          <span
+            className="mkCapBadge cap-ctrl"
+            title="Includes internal control or sequencing modules"
+          >
+            Internal Control
+          </span>
+        )}
+        <span className={authorClass}>
+          {item.isOfficial && <VerifiedIcon />}
+          <span>{authorText}</span>
+        </span>
+        {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
+      </div>
+      <button
+        type="button"
+        className="mkStarBtn"
+        aria-pressed={item.starred}
+        onClick={onToggleStar}
+      >
+        <StarIcon filled={item.starred} />
+        <span>Star</span>
+        <span>({item.starCount})</span>
       </button>
-    );
-  }
-  return <span className="mkStatPill">{category}</span>;
+    </div>
+  );
 }
 
 function DetailHeroSection({
   item,
+  tagMap,
   isPlaying,
   isLoading,
   onPlay,
   onToggleStar,
   onFilterCategory,
+  onFilterTag,
   loadRootDoc,
 }: {
   item: CatalogItemSummary;
+  tagMap?: Map<string, CatalogTag>;
   isPlaying: boolean;
   isLoading: boolean;
   onPlay: () => void;
   onToggleStar: () => void;
   onFilterCategory?: () => void;
+  onFilterTag?: (slug: string) => void;
   loadRootDoc: () => Promise<Record<string, unknown>>;
 }) {
-  const authorClass = item.isOfficial ? "mkAuthorBadge official" : "mkAuthorBadge";
-  const authorText = item.isOfficial ? "Voltaflora Studio" : `@${item.authorHandle}`;
-
   return (
     <section className="mkDetailHero">
       <DetailVisualStage
@@ -188,48 +241,20 @@ function DetailHeroSection({
       />
 
       <div className="mkDetailInfoCol">
-        <div className="mkDetailHead">
-          <div className="mkBadgeRow">
-            <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
-            <DetailCategoryBadge category={item.category} onClick={onFilterCategory} />
-            <span className={authorClass}>
-              {item.isOfficial && <VerifiedIcon />}
-              <span>{authorText}</span>
-            </span>
-            {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
-          </div>
-          <button
-            type="button"
-            className="mkStarBtn"
-            aria-pressed={item.starred}
-            onClick={onToggleStar}
-          >
-            <StarIcon filled={item.starred} />
-            <span>Star</span>
-            <span>({item.starCount})</span>
-          </button>
-        </div>
-
+        <DetailHeadBar
+          item={item}
+          onFilterCategory={onFilterCategory}
+          onToggleStar={onToggleStar}
+        />
         <h1 className="mkDetailTitle">{item.title}</h1>
         <p className="mkDetailSummary">{item.summary || item.playHint}</p>
-
-        {item.tags.length > 0 && (
-          <div className="mkStatsRow">
-            {item.tags.map((t) => (
-              <span key={t} className="mkTagBadge">
-                #{t}
-              </span>
-            ))}
-          </div>
-        )}
-
+        <DetailTagList tags={item.tags} tagMap={tagMap} onFilterTag={onFilterTag} />
         <DetailExportBar
           item={item}
           isPlaying={isPlaying}
           onPlay={onPlay}
           loadRootDoc={loadRootDoc}
         />
-
         <DetailSpecMatrix item={item} />
       </div>
     </section>
@@ -315,10 +340,13 @@ export function MarketDetail(props: MarketDetailProps) {
     onBackToCategory,
     onOpenDetail,
     onFilterModule,
+    onFilterModuleCategory,
+    onFilterTag,
     onToggleStar,
     onUpdated,
     onDeleted,
   } = props;
+  const tagMap = useCatalogTagMap();
   const { item, subComponents } = detail;
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
@@ -339,15 +367,21 @@ export function MarketDetail(props: MarketDetailProps) {
 
       <DetailHeroSection
         item={item}
+        tagMap={tagMap}
         isPlaying={isPlaying}
         isLoading={isLoading}
         onPlay={handlePlayRoot}
         onToggleStar={onToggleStar}
         onFilterCategory={onBackToCategory ? handleFilterCat : undefined}
+        onFilterTag={onFilterTag}
         loadRootDoc={loadRootDoc}
       />
 
-      <DetailModulesSection item={item} onFilterModule={onFilterModule} />
+      <DetailModulesSection
+        item={item}
+        onFilterModule={onFilterModule}
+        onFilterModuleCategory={onFilterModuleCategory}
+      />
 
       {subComponents.length > 0 && (
         <section className="mkDetailSection">

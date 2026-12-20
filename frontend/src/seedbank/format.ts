@@ -21,6 +21,10 @@ export function kindSingularLabel(kind: ShareDocumentKind): string {
   return labels[kind] ?? kind;
 }
 
+export function supportsInternalControlFilter(kind?: CatalogQuery["kind"]): boolean {
+  return !kind || kind === "all" || kind === "patch" || kind === "project";
+}
+
 function hasTextOrFacet(q: CatalogQuery): boolean {
   return Boolean(
     q.q?.trim() ||

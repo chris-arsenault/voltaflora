@@ -88,6 +88,7 @@ export interface FacetBucket {
   label: string;
   count: number;
   group?: string;
+  description?: string;
 }
 
 export interface CatalogFacets {
@@ -97,6 +98,8 @@ export interface CatalogFacets {
   generators: FacetBucket[];
   controls: FacetBucket[];
   tags: FacetBucket[];
+  moduleCategories: FacetBucket[];
+  moduleTags: FacetBucket[];
 }
 
 export interface CatalogListResponse {

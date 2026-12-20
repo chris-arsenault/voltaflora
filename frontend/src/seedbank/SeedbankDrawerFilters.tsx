@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type MouseEvent } from "react";
 import type { CatalogFacets, CatalogQuery } from "../catalog/types";
+import { supportsInternalControlFilter } from "./format";
 import { ControlPresenceSection, GroupedTagFacetSection } from "./SeedbankCapabilityFacets";
 import { FacetChipSection } from "./SeedbankFacets";
 
@@ -12,6 +13,36 @@ export interface DrawerFilterStripProps {
   onToggleControl: (slug: string) => void;
   onHasControl: (next: boolean | undefined) => void;
   onToggleTag: (tag: string) => void;
+  onSelectModuleCategory: (category: string) => void;
+  onSelectModuleTag: (tag: string) => void;
+}
+
+function countActiveTrayFilters(query: CatalogQuery): number {
+  const lists = [query.generators, query.controls, query.modules, query.tags];
+  const listTotal = lists.reduce((acc, arr) => acc + (arr?.length ?? 0), 0);
+  const scalars = [
+    query.hasControl !== undefined,
+    Boolean(query.moduleCategory),
+    Boolean(query.moduleTag),
+  ];
+  return listTotal + scalars.filter(Boolean).length;
+}
+
+function hasDrawerMoreFacets(facets: CatalogFacets): boolean {
+  return [
+    facets.generators,
+    facets.controls,
+    facets.moduleCategories,
+    facets.moduleTags,
+    facets.modules,
+    facets.tags,
+  ].some((arr) => arr.length > 0);
+}
+
+function formatDrawerMoreLabel(expanded: boolean, activeCount: number): string {
+  if (expanded) return "Hide filters";
+  if (activeCount > 0) return `Filters (${activeCount})`;
+  return "Generators, control & tags";
 }
 
 function DrawerExpandedTray(p: Omit<DrawerFilterStripProps, "onSelectCategory">) {
@@ -19,6 +50,8 @@ function DrawerExpandedTray(p: Omit<DrawerFilterStripProps, "onSelectCategory">)
   const selectedGenerators = useMemo(() => new Set(p.query.generators ?? []), [p.query.generators]);
   const selectedControls = useMemo(() => new Set(p.query.controls ?? []), [p.query.controls]);
   const selectedTags = useMemo(() => new Set(p.query.tags ?? []), [p.query.tags]);
+  const modCatLower = p.query.moduleCategory?.toLowerCase();
+  const modTagLower = p.query.moduleTag?.toLowerCase();
   const isModSelected = useCallback((val: string) => selectedModules.has(val), [selectedModules]);
   const isGenSelected = useCallback(
     (val: string) => selectedGenerators.has(val),
@@ -27,6 +60,14 @@ function DrawerExpandedTray(p: Omit<DrawerFilterStripProps, "onSelectCategory">)
   const isCtrlSelected = useCallback(
     (val: string) => selectedControls.has(val),
     [selectedControls]
+  );
+  const isModCatSelected = useCallback(
+    (val: string) => Boolean(modCatLower && val.toLowerCase() === modCatLower),
+    [modCatLower]
+  );
+  const isModTagSelected = useCallback(
+    (val: string) => Boolean(modTagLower && val.toLowerCase() === modTagLower),
+    [modTagLower]
   );
 
   return (
@@ -37,12 +78,27 @@ function DrawerExpandedTray(p: Omit<DrawerFilterStripProps, "onSelectCategory">)
         isSelected={isGenSelected}
         onSelect={p.onToggleGenerator}
       />
-      <ControlPresenceSection hasControl={p.query.hasControl} onChange={p.onHasControl} />
+      {supportsInternalControlFilter(p.query.kind) && (
+        <ControlPresenceSection hasControl={p.query.hasControl} onChange={p.onHasControl} />
+      )}
       <FacetChipSection
         title="Control Modules"
         buckets={p.facets.controls.slice(0, 12)}
         isSelected={isCtrlSelected}
         onSelect={p.onToggleControl}
+      />
+      <FacetChipSection
+        title="Module Types"
+        buckets={p.facets.moduleCategories.slice(0, 12)}
+        isSelected={isModCatSelected}
+        onSelect={p.onSelectModuleCategory}
+      />
+      <FacetChipSection
+        title="Module Traits"
+        prefix="#"
+        buckets={p.facets.moduleTags.slice(0, 12)}
+        isSelected={isModTagSelected}
+        onSelect={p.onSelectModuleTag}
       />
       <FacetChipSection
         title="All Modules"
@@ -70,12 +126,10 @@ export function DrawerFilterStrip(p: DrawerFilterStripProps) {
     [p]
   );
 
-  const hasMoreFacets =
-    p.facets.generators.length > 0 ||
-    p.facets.controls.length > 0 ||
-    p.facets.modules.length > 0 ||
-    p.facets.tags.length > 0;
+  const hasMoreFacets = hasDrawerMoreFacets(p.facets);
   if (p.facets.categories.length === 0 && !hasMoreFacets) return null;
+
+  const moreLabel = formatDrawerMoreLabel(expanded, countActiveTrayFilters(p.query));
 
   return (
     <div className="mkDrawerFilters" aria-label="Quick filters">
@@ -86,6 +140,7 @@ export function DrawerFilterStrip(p: DrawerFilterStripProps) {
             type="button"
             className="mkChip"
             data-val={b.value}
+            title={b.description || undefined}
             aria-pressed={p.query.category?.toLowerCase() === b.value.toLowerCase()}
             onClick={handleCatClick}
           >
@@ -100,7 +155,7 @@ export function DrawerFilterStrip(p: DrawerFilterStripProps) {
             aria-expanded={expanded}
             onClick={handleToggleMore}
           >
-            {expanded ? "Hide filters" : "Generators, control & tags"}
+            {moreLabel}
           </button>
         )}
       </div>
@@ -113,6 +168,8 @@ export function DrawerFilterStrip(p: DrawerFilterStripProps) {
           onToggleControl={p.onToggleControl}
           onHasControl={p.onHasControl}
           onToggleTag={p.onToggleTag}
+          onSelectModuleCategory={p.onSelectModuleCategory}
+          onSelectModuleTag={p.onSelectModuleTag}
         />
       )}
     </div>

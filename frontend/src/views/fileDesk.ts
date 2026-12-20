@@ -30,6 +30,7 @@ import {
   fetchCloudEntriesForKind,
   loadTargetForFx,
   populateCloudCategorySelect,
+  populateCloudTagPicker,
   renderCloudSaveSection,
   renderOwnedItemsHtml,
   runCloudDeskCommand,
@@ -534,6 +535,7 @@ export function files(api: any, mode = "open", kind = "patch") {
           $("#cloudCategory") as HTMLSelectElement | null,
           kind as ShareDocumentKind
         );
+        void populateCloudTagPicker($("#cloudTagsHost") as HTMLElement | null);
         return;
       }
       const host = $(".cloudSaveHost");
@@ -543,6 +545,7 @@ export function files(api: any, mode = "open", kind = "patch") {
           $("#cloudCategory") as HTMLSelectElement | null,
           kind as ShareDocumentKind
         );
+        void populateCloudTagPicker($("#cloudTagsHost") as HTMLElement | null);
       }
     }
   }

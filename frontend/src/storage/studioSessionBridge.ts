@@ -1,5 +1,20 @@
-import type { EffectTarget } from "../library/effectRack";
-import { defaultEffectTarget } from "../library/effectRack";
+import {
+  defaultEffectTarget,
+  extractEffectRack,
+  formatEffectTarget,
+  hasEffectModules,
+  SEND_BUSES,
+  serializeEffectTarget,
+  type EffectTarget,
+} from "../library/effectRack";
+import { ensureKit } from "../library/kit";
+import {
+  addInstrument,
+  instrumentAt,
+  instrumentCount,
+  MAX_INSTRUMENTS,
+} from "../library/multiInstrument";
+import { sounds } from "../modules/percussion";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { documentOf, labels, nameOf, prepare } from "../documents/documents";
 import { starterSession } from "../editor/starter";
@@ -66,10 +81,77 @@ export interface LosslessLoadOptions {
   targetKind?: ShareDocumentKind;
   padIndex?: number | null;
   instrumentIndex?: number | null;
+  addNewInstrument?: boolean;
   fxTarget?: EffectTarget | null;
   titleOverride?: string;
   initialPinTag?: string;
   existingProjectId?: string;
+}
+
+export interface StudioSlotSnapshot {
+  instruments: Array<{ index: number; name: string }>;
+  canAddInstrument: boolean;
+  activeInstrument: number;
+  pads: Array<{ index: number; name: string }>;
+  activePad: number | null;
+  effects: Array<{
+    key: string;
+    target: EffectTarget;
+    label: string;
+    currentName: string;
+    isEmpty: boolean;
+  }>;
+  defaultFxKey: string;
+}
+
+export function readStudioSlotSnapshot(): StudioSlotSnapshot {
+  const g = studioState.g;
+  const totalInst = instrumentCount(g);
+  const instruments = Array.from({ length: totalInst }, (_, index) => ({
+    index,
+    name: instrumentAt(g, index).name || `Instrument ${index + 1}`,
+  }));
+  const padCount = g.kit?.pads?.length || g.drums?.length || 0;
+  const pads = Array.from({ length: padCount }, (_, index) => {
+    const kitPad = g.kit?.pads?.[index];
+    const drumSound = g.drums?.[index]?.sound ?? index;
+    const fallback = sounds[drumSound] || `Pad ${String(index + 1).padStart(2, "0")}`;
+    return {
+      index,
+      name: kitPad?.patch?.name || fallback,
+    };
+  });
+  const fxTargets: EffectTarget[] = [
+    ...SEND_BUSES.map((bus): EffectTarget => ({ kind: "send", bus })),
+    { kind: "kitBus" },
+  ];
+  const effects = fxTargets.map((target) => {
+    const rack = extractEffectRack(g, target);
+    const isEmpty = !hasEffectModules(rack);
+    const currentName = isEmpty ? "Empty" : nameOf(g, "fx", target) || formatEffectTarget(target);
+    return {
+      key: serializeEffectTarget(target),
+      target,
+      label: formatEffectTarget(target),
+      currentName,
+      isEmpty,
+    };
+  });
+  const defaultFx = defaultEffectTarget(g, studioState.focusPad);
+  const activePad =
+    typeof studioState.focusPad === "number" && Number.isInteger(studioState.focusPad)
+      ? studioState.focusPad
+      : null;
+
+  return {
+    instruments,
+    canAddInstrument: totalInst < MAX_INSTRUMENTS,
+    activeInstrument: clampActiveInstrument(),
+    pads,
+    activePad,
+    effects,
+    defaultFxKey: serializeEffectTarget(defaultFx),
+  };
 }
 
 function resolveTargetPadIndex(padIndex: number | null | undefined): number | null {
@@ -124,6 +206,36 @@ function resolveDisplayName(
   return labels[kind] || "Untitled";
 }
 
+function cloneForNewInstrument(): { baseSession: typeof studioState.g; slot: number } {
+  if (instrumentCount(studioState.g) >= MAX_INSTRUMENTS) {
+    throw Error("Maximum of four instruments reached.");
+  }
+  const baseSession = structuredClone(studioState.g);
+  return { baseSession, slot: addInstrument(baseSession) };
+}
+
+function prepareSlotTarget(kind: ShareDocumentKind, options: LosslessLoadOptions) {
+  const fxTarget =
+    kind === "fx"
+      ? (options.fxTarget ?? defaultEffectTarget(studioState.g, studioState.focusPad))
+      : null;
+  if (options.addNewInstrument && (kind === "patch" || kind === "notes")) {
+    const { baseSession, slot } = cloneForNewInstrument();
+    return { baseSession, slot, padIdx: null, fxTarget };
+  }
+  const slot = options.instrumentIndex ?? clampActiveInstrument();
+  const padIdx = resolveTargetPadIndex(options.padIndex);
+  const baseSession =
+    kind === "patch" && typeof padIdx === "number" && !studioState.g.kit
+      ? (() => {
+          const copy = structuredClone(studioState.g);
+          ensureKit(copy);
+          return copy;
+        })()
+      : studioState.g;
+  return { baseSession, slot, padIdx, fxTarget };
+}
+
 export async function loadDocumentLossless(
   rawDoc: Record<string, unknown>,
   options: LosslessLoadOptions = {}
@@ -134,14 +246,9 @@ export async function loadDocumentLossless(
     await loadProjectLossless(rawDoc, displayName, options);
     return;
   }
-  const slot = options.instrumentIndex ?? clampActiveInstrument();
-  const padIdx = resolveTargetPadIndex(options.padIndex);
-  const fxTarget =
-    kind === "fx"
-      ? (options.fxTarget ?? defaultEffectTarget(studioState.g, studioState.focusPad))
-      : null;
+  const { baseSession, slot, padIdx, fxTarget } = prepareSlotTarget(kind, options);
   const staged = prepare(
-    studioState.g,
+    baseSession,
     rawDoc,
     studioState.alternate,
     studioState.bank,

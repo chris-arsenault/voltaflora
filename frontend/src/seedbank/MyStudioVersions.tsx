@@ -36,7 +36,7 @@ function VersionRow({
       key,
       `${item.name} · ${version.tag}`,
       () => decodeStudioDoc(version.gzB64, item.name),
-      item.kind === "project" ? "Project" : "Keys",
+      "",
       { kindLabel: kindSingularLabel(item.kind) }
     );
   }, [audio, item.kind, item.name, key, version.gzB64, version.tag]);

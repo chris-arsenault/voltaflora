@@ -3,6 +3,7 @@ import { gunzipText, isGzipBytes, parseAnyDocumentInput } from "../documents/age
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { labels } from "../documents/documents";
 import { kindSingularLabel } from "./format";
+import { isSlottedKind, openLoadSlotModal } from "./seedbankBridge";
 import { MarketDocumentPreview } from "./SeedbankDocumentPreview";
 import {
   extractProjectSubParts,
@@ -162,21 +163,40 @@ function useImportModalState(onClose: () => void) {
   return { rawText, parsed, error, busy, handleText, handleFile, runAction };
 }
 
+function loadImportedDoc(
+  kind: ShareDocumentKind,
+  name: string,
+  doc: Record<string, unknown>,
+  onClose: () => void,
+  runAction: (fn: () => Promise<void>) => Promise<void>,
+  initialPinTag?: string
+): void {
+  if (isSlottedKind(kind)) {
+    onClose();
+    openLoadSlotModal({ kind, title: name, doc, closeDrawerOnCommit: true });
+    return;
+  }
+  void runAction(async () => {
+    const { loadDocumentLossless } = await import("../storage/studioSessionBridge");
+    await loadDocumentLossless(doc, { targetKind: kind, titleOverride: name, initialPinTag });
+  });
+}
+
 export function ImportSheetModal({ onClose }: ImportSheetModalProps) {
   const { rawText, parsed, error, busy, handleText, handleFile, runAction } =
     useImportModalState(onClose);
 
   const handleOpenPrimary = useCallback(() => {
     if (!parsed) return;
-    void runAction(async () => {
-      const { loadDocumentLossless } = await import("../storage/studioSessionBridge");
-      await loadDocumentLossless(parsed.doc, {
-        targetKind: parsed.kind,
-        titleOverride: parsed.name,
-        initialPinTag: parsed.kind === "project" ? "Imported" : undefined,
-      });
-    });
-  }, [parsed, runAction]);
+    loadImportedDoc(
+      parsed.kind,
+      parsed.name,
+      parsed.doc,
+      onClose,
+      runAction,
+      parsed.kind === "project" ? "Imported" : undefined
+    );
+  }, [onClose, parsed, runAction]);
 
   const handleSaveCut = useCallback(() => {
     if (!parsed || parsed.kind === "project") return;
@@ -190,12 +210,9 @@ export function ImportSheetModal({ onClose }: ImportSheetModalProps) {
 
   const handleExtractPart = useCallback(
     (part: StudioProjectPart) => {
-      void runAction(async () => {
-        const { loadDocumentLossless } = await import("../storage/studioSessionBridge");
-        await loadDocumentLossless(part.doc, { targetKind: part.kind, titleOverride: part.name });
-      });
+      loadImportedDoc(part.kind, part.name, part.doc, onClose, runAction);
     },
-    [runAction]
+    [onClose, runAction]
   );
 
   return (

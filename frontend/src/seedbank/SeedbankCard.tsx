@@ -1,7 +1,7 @@
 import { useCallback, type MouseEvent } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemSummary, ModuleBadge } from "../catalog/types";
+import type { CatalogItemSummary, CatalogTag, ModuleBadge } from "../catalog/types";
 import { buildHeadlineMetric } from "./artworkData";
 import { buildItemStatPills, kindSingularLabel } from "./format";
 import { MarketArtwork } from "./SeedbankArtwork";
@@ -12,10 +12,12 @@ import type { MarketAudioController } from "./useSeedbankAudio";
 export interface MarketCardProps {
   item: CatalogItemSummary;
   audio: MarketAudioController;
+  tagMap?: Map<string, CatalogTag>;
   onOpenDetail: (slug: string) => void;
   onToggleStar: (item: CatalogItemSummary) => void;
   onFilterModule: (slug: string) => void;
   onFilterCategory?: (category: string) => void;
+  onFilterTag?: (slug: string) => void;
 }
 
 function CardMediaStage({
@@ -86,6 +88,12 @@ function CardMediaStage({
   );
 }
 
+function moduleToneClass(mod: ModuleBadge): string {
+  if (mod.capabilities?.isControl) return "mkModuleMini is-ctrl";
+  if (mod.capabilities?.isGenerator) return "mkModuleMini is-gen";
+  return "mkModuleMini";
+}
+
 function CardModuleRow({
   modules,
   onFilterModule,
@@ -110,9 +118,9 @@ function CardModuleRow({
         <button
           key={mod.slug}
           type="button"
-          className="mkModuleMini"
+          className={moduleToneClass(mod)}
           data-mod={mod.slug}
-          title={`Filter by ${mod.name}`}
+          title={`Filter by ${mod.name} (${mod.family})`}
           onClick={handleClick}
         >
           {mod.name}
@@ -123,16 +131,74 @@ function CardModuleRow({
   );
 }
 
+function CardTagRow({
+  tags,
+  tagMap,
+  onFilterTag,
+}: {
+  tags: string[];
+  tagMap?: Map<string, CatalogTag>;
+  onFilterTag?: (slug: string) => void;
+}) {
+  const handleClick = useCallback(
+    (e: MouseEvent<HTMLButtonElement>) => {
+      const slug = e.currentTarget.dataset.tag;
+      if (slug && onFilterTag) onFilterTag(slug);
+    },
+    [onFilterTag]
+  );
+  if (tags.length === 0) return null;
+  const shown = tags.slice(0, 3);
+  const extra = tags.length - shown.length;
+
+  return (
+    <div className="mkCardTagRow">
+      {shown.map((slug) => {
+        const meta = tagMap?.get(slug);
+        const label = meta?.label ?? slug;
+        const tip = meta?.description
+          ? `${meta.group}: ${meta.description}`
+          : `Filter by #${label}`;
+        return onFilterTag ? (
+          <button
+            key={slug}
+            type="button"
+            className="mkTagBadge mkTagBadgeBtn"
+            data-tag={slug}
+            title={tip}
+            onClick={handleClick}
+          >
+            #{label}
+          </button>
+        ) : (
+          <span key={slug} className="mkTagBadge" title={tip}>
+            #{label}
+          </span>
+        );
+      })}
+      {extra > 0 && <span className="mkModuleOverflow">+{extra}</span>}
+    </div>
+  );
+}
+
 function CardEditorialBody({
   item,
+  tagMap,
   onTitleClick,
   onFilterModule,
+  onFilterTag,
 }: {
   item: CatalogItemSummary;
+  tagMap?: Map<string, CatalogTag>;
   onTitleClick: () => void;
   onFilterModule: (slug: string) => void;
+  onFilterTag?: (slug: string) => void;
 }) {
   const stats = buildItemStatPills(item);
+  const hasControl =
+    (item.kind === "patch" || item.kind === "project") &&
+    item.modules.some((m) => m.capabilities?.isControl);
+
   return (
     <div className="mkCardBody">
       <div className="mkCardHeading">
@@ -148,6 +214,14 @@ function CardEditorialBody({
       <p className="mkSummary">{item.summary || item.playHint || item.category}</p>
 
       <div className="mkStatsRow">
+        {hasControl && (
+          <span
+            className="mkCapBadge cap-ctrl"
+            title="Includes internal control or sequencing modules"
+          >
+            CTRL
+          </span>
+        )}
         {stats.slice(0, 3).map((pill) => (
           <span key={pill} className="mkStatPill">
             {pill}
@@ -156,6 +230,7 @@ function CardEditorialBody({
       </div>
 
       <CardModuleRow modules={item.modules} onFilterModule={onFilterModule} />
+      <CardTagRow tags={item.tags} tagMap={tagMap} onFilterTag={onFilterTag} />
     </div>
   );
 }
@@ -200,10 +275,12 @@ function useCardPlayCallback(
 export function MarketCard({
   item,
   audio,
+  tagMap,
   onOpenDetail,
   onToggleStar,
   onFilterModule,
   onFilterCategory,
+  onFilterTag,
 }: MarketCardProps) {
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
@@ -227,8 +304,10 @@ export function MarketCard({
 
       <CardEditorialBody
         item={item}
+        tagMap={tagMap}
         onTitleClick={handleTitleClick}
         onFilterModule={onFilterModule}
+        onFilterTag={onFilterTag}
       />
 
       <div className="mkCardFooter">

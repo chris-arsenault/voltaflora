@@ -104,6 +104,20 @@ pub async fn list_module_tags(pool: &PgPool) -> Result<Vec<ModuleTag>> {
     Ok(rows.iter().map(map_module_tag_row).collect())
 }
 
+pub async fn load_module_category_map(pool: &PgPool) -> Result<HashMap<String, String>> {
+    let rows = sqlx::query("SELECT slug, category FROM catalog_modules")
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let slug: String = row.get("slug");
+            let category: String = row.get("category");
+            (slug, category)
+        })
+        .collect())
+}
+
 pub async fn list_modules_catalog(pool: &PgPool) -> Result<CatalogModulesResponse> {
     let categories = list_module_categories(pool).await?;
     let tags = list_module_tags(pool).await?;

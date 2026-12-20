@@ -1,8 +1,9 @@
 import { useCallback, type MouseEvent } from "react";
 import { fetchSubComponentDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemSummary, SubComponentSummary } from "../catalog/types";
+import type { CatalogItemSummary, CatalogTag, SubComponentSummary } from "../catalog/types";
 import { formatBytes, formatSubComponentRole, kindSingularLabel } from "./format";
+import { ModuleCapabilityBadges } from "./SeedbankCapabilityFacets";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useSeedbankAudio";
@@ -25,7 +26,7 @@ export function SubComponentRow({ parentSlug, sub, audio, onOpenDetail }: SubCom
   });
 
   const handlePlay = useCallback(() => {
-    audio.toggle(key, roleTitle, () => fetchSubComponentDocument(sub.sha256, roleTitle), "Keys", {
+    audio.toggle(key, roleTitle, () => fetchSubComponentDocument(sub.sha256, roleTitle), "", {
       kindLabel: kindSingularLabel(sub.kind),
       useHref: useUrl,
     });
@@ -126,12 +127,78 @@ export function DetailSpecMatrix({ item }: { item: CatalogItemSummary }) {
   );
 }
 
+export function DetailCategoryBadge({
+  category,
+  onClick,
+}: {
+  category: string;
+  onClick?: () => void;
+}) {
+  if (onClick) {
+    return (
+      <button type="button" className="mkStatPill mkStatPillBtn" onClick={onClick}>
+        {category}
+      </button>
+    );
+  }
+  return <span className="mkStatPill">{category}</span>;
+}
+
+export function DetailTagList({
+  tags,
+  tagMap,
+  onFilterTag,
+}: {
+  tags: string[];
+  tagMap?: Map<string, CatalogTag>;
+  onFilterTag?: (slug: string) => void;
+}) {
+  const handleTagClick = useCallback(
+    (e: MouseEvent<HTMLButtonElement>) => {
+      const slug = e.currentTarget.dataset.tag;
+      if (slug && onFilterTag) onFilterTag(slug);
+    },
+    [onFilterTag]
+  );
+  if (tags.length === 0) return null;
+
+  return (
+    <div className="mkStatsRow">
+      {tags.map((slug) => {
+        const meta = tagMap?.get(slug);
+        const label = meta?.label ?? slug;
+        const tip = meta?.description
+          ? `${meta.group}: ${meta.description}`
+          : `Filter by #${label}`;
+        return onFilterTag ? (
+          <button
+            key={slug}
+            type="button"
+            className="mkTagBadge mkTagBadgeBtn"
+            data-tag={slug}
+            title={tip}
+            onClick={handleTagClick}
+          >
+            #{label}
+          </button>
+        ) : (
+          <span key={slug} className="mkTagBadge" title={tip}>
+            #{label}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function DetailModulesSection({
   item,
   onFilterModule,
+  onFilterModuleCategory,
 }: {
   item: CatalogItemSummary;
   onFilterModule: (slug: string) => void;
+  onFilterModuleCategory?: (category: string) => void;
 }) {
   const handleModClick = useCallback(
     (e: MouseEvent<HTMLButtonElement>) => {
@@ -140,6 +207,14 @@ export function DetailModulesSection({
     },
     [onFilterModule]
   );
+  const handleCatClick = useCallback(
+    (e: MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      const cat = e.currentTarget.dataset.modcat;
+      if (cat && onFilterModuleCategory) onFilterModuleCategory(cat);
+    },
+    [onFilterModuleCategory]
+  );
   if (item.modules.length === 0 && item.sampleBanks.length === 0) return null;
 
   return (
@@ -147,16 +222,33 @@ export function DetailModulesSection({
       <h2>Modules &amp; Sound Sources ({item.modules.length})</h2>
       <div className="mkModuleGrid">
         {item.modules.map((m) => (
-          <button
-            key={m.slug}
-            type="button"
-            className="mkModuleCard mkChip"
-            data-mod={m.slug}
-            onClick={handleModClick}
-          >
-            <strong>{m.name}</strong>
-            <small>{m.family}</small>
-          </button>
+          <div key={m.slug} className="mkModuleCard mkChip">
+            <button
+              type="button"
+              className="mkModuleCardTrigger"
+              data-mod={m.slug}
+              title={`Filter catalog by ${m.name}`}
+              onClick={handleModClick}
+            >
+              <div className="mkModuleCardHead">
+                <strong>{m.name}</strong>
+                <ModuleCapabilityBadges capabilities={m.capabilities} compact />
+              </div>
+            </button>
+            {onFilterModuleCategory ? (
+              <button
+                type="button"
+                className="mkModuleCardCatLink"
+                data-modcat={m.family}
+                title={`Filter catalog by module type: ${m.family}`}
+                onClick={handleCatClick}
+              >
+                {m.family}
+              </button>
+            ) : (
+              <small>{m.family}</small>
+            )}
+          </div>
         ))}
         {item.sampleBanks.map((b) => (
           <div key={b.slug} className="mkModuleCard static">

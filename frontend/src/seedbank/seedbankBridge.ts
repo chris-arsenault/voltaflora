@@ -6,6 +6,21 @@ import type { EffectTarget } from "../library/effectRack";
 export type MarketSurface = "studio" | "drawer" | "full";
 export type DrawerTab = "studio" | "seedbank";
 export type StudioUtilityModal = "none" | "pin" | "import";
+export type SlottedDocumentKind = "patch" | "fx" | "notes";
+
+export function isSlottedKind(kind: string): kind is SlottedDocumentKind {
+  return kind === "patch" || kind === "fx" || kind === "notes";
+}
+
+export interface PendingSlotLoad {
+  kind: SlottedDocumentKind;
+  title: string;
+  doc: Record<string, unknown>;
+  suggestedInstrumentIndex?: number | null;
+  suggestedPadIndex?: number | null;
+  suggestedFxTarget?: EffectTarget | null;
+  closeDrawerOnCommit?: boolean;
+}
 
 export interface DrawerTargetContext {
   kind?: ShareDocumentKind;
@@ -30,6 +45,7 @@ export interface MarketBridgeState {
   surface: MarketSurface;
   drawerTab: DrawerTab;
   activeModal: StudioUtilityModal;
+  pendingLoad: PendingSlotLoad | null;
   studioBooted: boolean;
   drawerTarget: DrawerTargetContext | null;
   targetVersion: number;
@@ -41,6 +57,7 @@ let state: MarketBridgeState = {
   surface: "studio",
   drawerTab: "seedbank",
   activeModal: "none",
+  pendingLoad: null,
   studioBooted: false,
   drawerTarget: null,
   targetVersion: 0,
@@ -122,6 +139,15 @@ export function closeStudioModal(): void {
   setState({ activeModal: "none" });
 }
 
+export function openLoadSlotModal(pendingLoad: PendingSlotLoad): void {
+  setState({ pendingLoad });
+  void ensureMarketMounted();
+}
+
+export function closeLoadSlotModal(): void {
+  setState({ pendingLoad: null });
+}
+
 export function toggleMarketDrawer(tab?: DrawerTab): void {
   if (state.surface === "drawer" && (!tab || state.drawerTab === tab)) {
     setState({ surface: "studio", drawerTarget: null });
@@ -159,11 +185,17 @@ function resolveOpenRequest(req: StudioOpenRequest): StudioOpenRequest {
 
 export async function openItemInStudio(req: StudioOpenRequest): Promise<void> {
   const payload = resolveOpenRequest(req);
-  if (isMarketPath()) window.history.pushState(null, "", "/");
-  setState({ surface: "studio", drawerTarget: null });
+  const fromFull = state.surface === "full" || isMarketPath();
+  if (fromFull) {
+    if (isMarketPath()) window.history.pushState(null, "", "/");
+    setState({ surface: "studio", drawerTarget: null });
+  }
   await ensureStudioBooted();
   const shareMod = await import("../editor/shareLink");
-  await shareMod.openCatalogRequestInStudio(payload);
+  await shareMod.openCatalogRequestInStudio({
+    ...payload,
+    closeDrawerOnCommit: state.surface === "drawer",
+  });
 }
 
 export async function readLiveStudioDocument(

@@ -2,7 +2,7 @@ import { useCallback, useMemo, type ChangeEvent, type MouseEvent } from "react";
 import { useCatalogAuth } from "../catalog/auth";
 import type { CatalogFacets, CatalogQuery, FacetBucket } from "../catalog/types";
 import { DEPARTMENTS } from "./artworkData";
-import { hasAnyFilter, hasRefinementTokens } from "./format";
+import { hasAnyFilter, hasRefinementTokens, supportsInternalControlFilter } from "./format";
 import {
   ActiveFilterTokens,
   ControlPresenceSection,
@@ -91,6 +91,7 @@ function CategoryDirectory({
               type="button"
               className="mkDirItem mkChip"
               data-val={b.value}
+              title={b.description || undefined}
               aria-pressed={selected}
               onClick={handleClick}
             >
@@ -138,6 +139,7 @@ export function FacetChipSection({
             type="button"
             className="mkChip"
             data-val={b.value}
+            title={b.description || undefined}
             aria-pressed={isSelected(b.value)}
             onClick={handleClick}
           >
@@ -162,6 +164,8 @@ export interface MarketSidebarProps {
   onToggleControl: (slug: string) => void;
   onSelectCategory: (category: string) => void;
   onToggleTag: (tag: string) => void;
+  onSelectModuleCategory: (category: string) => void;
+  onSelectModuleTag: (tag: string) => void;
   onClearFilters: () => void;
 }
 
@@ -175,12 +179,83 @@ function useSidebarSelections(query: CatalogQuery) {
   );
   const selectedControls = useMemo(() => new Set(query.controls ?? EMPTY_VALUES), [query.controls]);
   const selectedTags = useMemo(() => new Set(query.tags ?? EMPTY_VALUES), [query.tags]);
+  const modCatLower = query.moduleCategory?.toLowerCase();
+  const modTagLower = query.moduleTag?.toLowerCase();
   return {
     selectedTags,
     isModSelected: useCallback((v: string) => selectedModules.has(v), [selectedModules]),
     isGenSelected: useCallback((v: string) => selectedGenerators.has(v), [selectedGenerators]),
     isCtrlSelected: useCallback((v: string) => selectedControls.has(v), [selectedControls]),
+    isModCatSelected: useCallback(
+      (v: string) => Boolean(modCatLower && v.toLowerCase() === modCatLower),
+      [modCatLower]
+    ),
+    isModTagSelected: useCallback(
+      (v: string) => Boolean(modTagLower && v.toLowerCase() === modTagLower),
+      [modTagLower]
+    ),
   };
+}
+
+function SidebarModuleFacets({
+  query,
+  facets,
+  sel,
+  onToggleGenerator,
+  onToggleControl,
+  onToggleModule,
+  onSelectModuleCategory,
+  onSelectModuleTag,
+  onHasControl,
+}: {
+  query: CatalogQuery;
+  facets: CatalogFacets;
+  sel: ReturnType<typeof useSidebarSelections>;
+  onToggleGenerator: (slug: string) => void;
+  onToggleControl: (slug: string) => void;
+  onToggleModule: (slug: string) => void;
+  onSelectModuleCategory: (category: string) => void;
+  onSelectModuleTag: (tag: string) => void;
+  onHasControl: (next: boolean | undefined) => void;
+}) {
+  return (
+    <>
+      <FacetChipSection
+        title="Generators"
+        buckets={facets.generators.slice(0, 18)}
+        isSelected={sel.isGenSelected}
+        onSelect={onToggleGenerator}
+      />
+      {supportsInternalControlFilter(query.kind) && (
+        <ControlPresenceSection hasControl={query.hasControl} onChange={onHasControl} />
+      )}
+      <FacetChipSection
+        title="Control Modules"
+        buckets={facets.controls.slice(0, 16)}
+        isSelected={sel.isCtrlSelected}
+        onSelect={onToggleControl}
+      />
+      <FacetChipSection
+        title="Module Types"
+        buckets={facets.moduleCategories.slice(0, 16)}
+        isSelected={sel.isModCatSelected}
+        onSelect={onSelectModuleCategory}
+      />
+      <FacetChipSection
+        title="Module Traits"
+        prefix="#"
+        buckets={facets.moduleTags.slice(0, 16)}
+        isSelected={sel.isModTagSelected}
+        onSelect={onSelectModuleTag}
+      />
+      <FacetChipSection
+        title="All Modules"
+        buckets={facets.modules.slice(0, 16)}
+        isSelected={sel.isModSelected}
+        onSelect={onToggleModule}
+      />
+    </>
+  );
 }
 
 export function MarketSidebar({
@@ -192,6 +267,8 @@ export function MarketSidebar({
   onToggleControl,
   onSelectCategory,
   onToggleTag,
+  onSelectModuleCategory,
+  onSelectModuleTag,
   onClearFilters,
 }: MarketSidebarProps) {
   const auth = useCatalogAuth();
@@ -226,24 +303,16 @@ export function MarketSidebar({
         activeCategory={query.category}
         onSelect={onSelectCategory}
       />
-      <FacetChipSection
-        title="Generators"
-        buckets={facets.generators.slice(0, 18)}
-        isSelected={sel.isGenSelected}
-        onSelect={onToggleGenerator}
-      />
-      <ControlPresenceSection hasControl={query.hasControl} onChange={handleHasControl} />
-      <FacetChipSection
-        title="Control Modules"
-        buckets={facets.controls.slice(0, 16)}
-        isSelected={sel.isCtrlSelected}
-        onSelect={onToggleControl}
-      />
-      <FacetChipSection
-        title="All Modules"
-        buckets={facets.modules.slice(0, 16)}
-        isSelected={sel.isModSelected}
-        onSelect={onToggleModule}
+      <SidebarModuleFacets
+        query={query}
+        facets={facets}
+        sel={sel}
+        onToggleGenerator={onToggleGenerator}
+        onToggleControl={onToggleControl}
+        onToggleModule={onToggleModule}
+        onSelectModuleCategory={onSelectModuleCategory}
+        onSelectModuleTag={onSelectModuleTag}
+        onHasControl={handleHasControl}
       />
       <GroupedTagFacetSection
         buckets={facets.tags.slice(0, 32)}
@@ -257,6 +326,7 @@ export function MarketSidebar({
 export interface MarketResultsToolbarProps {
   query: CatalogQuery;
   total: number;
+  activeCategoryDescription?: string;
   onUpdateQuery: (patch: Partial<CatalogQuery>) => void;
   onToggleModule: (slug: string) => void;
   onToggleGenerator: (slug: string) => void;
@@ -268,6 +338,7 @@ export interface MarketResultsToolbarProps {
 export function MarketResultsToolbar({
   query,
   total,
+  activeCategoryDescription,
   onUpdateQuery,
   onToggleModule,
   onToggleGenerator,
@@ -327,6 +398,10 @@ export function MarketResultsToolbar({
           </select>
         </div>
       </div>
+
+      {activeCategoryDescription && (
+        <p className="mkCategoryDescBanner">{activeCategoryDescription}</p>
+      )}
 
       {hasRefinementTokens(query) && (
         <ActiveFilterTokens

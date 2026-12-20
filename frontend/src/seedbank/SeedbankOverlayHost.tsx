@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import { ImportSheetModal } from "./ImportSheetModal";
+import { LoadSlotModal } from "./LoadSlotModal";
 import { PinVersionModal } from "./PinVersionModal";
 import { MarketApp } from "./SeedbankApp";
 import { closeMarket, closeStudioModal, useMarketBridge } from "./seedbankBridge";
@@ -10,11 +11,13 @@ export function MarketOverlayHost() {
   useLayoutEffect(() => {
     if (bridge.surface !== "drawer") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && bridge.activeModal === "none") closeMarket();
+      if (e.key === "Escape" && bridge.activeModal === "none" && !bridge.pendingLoad) {
+        closeMarket();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bridge.activeModal, bridge.surface]);
+  }, [bridge.activeModal, bridge.pendingLoad, bridge.surface]);
 
   const isDrawer = bridge.surface === "drawer";
   const showOverlay = bridge.surface !== "studio";
@@ -32,6 +35,7 @@ export function MarketOverlayHost() {
       )}
       {bridge.activeModal === "pin" && <PinVersionModal onClose={closeStudioModal} />}
       {bridge.activeModal === "import" && <ImportSheetModal onClose={closeStudioModal} />}
+      {bridge.pendingLoad && <LoadSlotModal pending={bridge.pendingLoad} />}
     </>
   );
 }

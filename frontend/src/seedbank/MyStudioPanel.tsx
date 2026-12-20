@@ -116,7 +116,7 @@ function LocalProjectRow({
   );
 
   const handlePlay = useCallback(() => {
-    audio.toggle(playKey, item.name, () => decodeStudioDoc(item.draftGzB64, item.name), "Project", {
+    audio.toggle(playKey, item.name, () => decodeStudioDoc(item.draftGzB64, item.name), "", {
       kindLabel: "Project",
     });
   }, [audio, item.draftGzB64, item.name, playKey]);

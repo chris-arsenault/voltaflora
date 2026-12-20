@@ -29,6 +29,8 @@ const EMPTY_FACETS: CatalogFacets = {
   generators: [],
   controls: [],
   tags: [],
+  moduleCategories: [],
+  moduleTags: [],
 };
 
 interface BrowseEffectState {

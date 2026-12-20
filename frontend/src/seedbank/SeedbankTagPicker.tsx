@@ -141,12 +141,12 @@ export function SeedbankAuditionNotesField({
         <label htmlFor="mkAuditionNotesInput">1-bar audition notes (optional)</label>
         <div className="mkInlineActions">
           {!value.trim() && (
-            <button type="button" className="mkGhostBtn mkSmBtn" onClick={handleInsertScale}>
+            <button type="button" className="mkBtn mkBtnSm mkBtnGhost" onClick={handleInsertScale}>
               Insert C minor template
             </button>
           )}
           {value.trim() && (
-            <button type="button" className="mkGhostBtn mkSmBtn" onClick={handleClear}>
+            <button type="button" className="mkBtn mkBtnSm mkBtnGhost" onClick={handleClear}>
               Reset to default C minor
             </button>
           )}
@@ -155,7 +155,7 @@ export function SeedbankAuditionNotesField({
       <textarea
         id="mkAuditionNotesInput"
         aria-label="1-bar audition notes"
-        className="mkCodeArea mkAuditionArea"
+        className="mkAuditionArea"
         rows={4}
         maxLength={2048}
         placeholder={

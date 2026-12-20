@@ -20,6 +20,7 @@ import {
   updateCatalogItem,
 } from "./client";
 import { buildMarketplaceItemUrl, hasCatalogApi, hasCognitoAuth } from "./config";
+import { listCatalogTags } from "./taxonomyClient";
 import type { CatalogItemSummary } from "./types";
 
 export interface DeskEntry extends Sound {
@@ -173,15 +174,16 @@ export function renderCloudSaveSection(kind: string, ownedItems: CatalogItemSumm
           <option value="">Loading categories…</option>
         </select>
       </label>
-      <label>Tags (comma-separated)
-        <input id="cloudTags" maxlength="120" placeholder="fm, ambient, lead">
-      </label>
       <label>Visibility
         <select id="cloudVisibility">
           <option value="private">Private (only me)</option>
           <option value="public">Shared (Seedbank &amp; library)</option>
         </select>
       </label>
+    </div>
+    <div class="cloudSummaryField">
+      <span>Tags</span>
+      <div id="cloudTagsHost" class="cloudTagChips">Loading managed tags…</div>
     </div>
     <div class="cloudOwnedHost">${renderOwnedItemsHtml(ownedItems)}</div>
   </div>`;
@@ -220,16 +222,39 @@ export async function populateCloudCategorySelect(
   }
 }
 
+export async function populateCloudTagPicker(host: HTMLElement | null): Promise<void> {
+  if (!host || !hasCatalogApi()) return;
+  try {
+    const tags = await listCatalogTags();
+    if (!host.isConnected) return;
+    host.innerHTML = tags
+      .map(
+        (t) =>
+          `<button type="button" class="cloudTagChip" data-tag="${safe(t.slug)}" aria-pressed="false" title="${safe(t.description || t.group)}">#${safe(t.label)}</button>`
+      )
+      .join("");
+    host.onclick = (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-tag]");
+      if (!btn) return;
+      const on = btn.getAttribute("aria-pressed") === "true";
+      if (!on && host.querySelectorAll('button[aria-pressed="true"]').length >= 12) return;
+      btn.setAttribute("aria-pressed", String(!on));
+    };
+  } catch {
+    if (host.isConnected) host.textContent = "Managed tags unavailable.";
+  }
+}
+
 function readCloudFormValues(dialog: HTMLElement) {
   const q = <T extends HTMLElement>(sel: string) => dialog.querySelector<T>(sel);
   const summary = q<HTMLInputElement>("#cloudSummary")?.value.trim() ?? "";
   const category = q<HTMLSelectElement>("#cloudCategory")?.value.trim() ?? "";
-  const rawTags = q<HTMLInputElement>("#cloudTags")?.value ?? "";
   const isPub = q<HTMLSelectElement>("#cloudVisibility")?.value === "public";
   const visibility: "public" | "private" = isPub ? "public" : "private";
-  const tags = rawTags
-    .split(/[,\s]+/)
-    .map((t) => t.trim())
+  const tags = Array.from(
+    dialog.querySelectorAll<HTMLButtonElement>('#cloudTagsHost button[aria-pressed="true"]')
+  )
+    .map((b) => b.dataset.tag ?? "")
     .filter(Boolean);
   return { summary, category, visibility, tags };
 }

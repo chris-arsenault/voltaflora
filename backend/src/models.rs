@@ -141,8 +141,10 @@ pub struct FacetBucket {
     pub value: String,
     pub label: String,
     pub count: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,6 +156,10 @@ pub struct CatalogFacets {
     pub generators: Vec<FacetBucket>,
     pub controls: Vec<FacetBucket>,
     pub tags: Vec<FacetBucket>,
+    #[serde(default)]
+    pub module_categories: Vec<FacetBucket>,
+    #[serde(default)]
+    pub module_tags: Vec<FacetBucket>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { kindSingularLabel } from "./format";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { MyStudioVersions } from "./MyStudioVersions";
-import type { DrawerTargetContext } from "./seedbankBridge";
+import { isSlottedKind, openLoadSlotModal, type DrawerTargetContext } from "./seedbankBridge";
 import type { MarketAudioController } from "./useSeedbankAudio";
 import {
   decodeStudioDoc,
@@ -14,6 +14,29 @@ import {
 
 async function studioBridge() {
   return import("../storage/studioSessionBridge");
+}
+
+function loadStudioPart(
+  kind: StudioProjectPart["kind"],
+  title: string,
+  doc: Record<string, unknown>,
+  drawerTarget: DrawerTargetContext | null
+): void {
+  if (isSlottedKind(kind)) {
+    openLoadSlotModal({
+      kind,
+      title,
+      doc,
+      suggestedInstrumentIndex: drawerTarget?.instrumentIndex,
+      suggestedPadIndex: kind === "patch" ? drawerTarget?.padIndex : null,
+      suggestedFxTarget: kind === "fx" ? drawerTarget?.fxTarget : null,
+      closeDrawerOnCommit: true,
+    });
+    return;
+  }
+  void studioBridge().then((b) =>
+    b.loadDocumentLossless(doc, { targetKind: kind, titleOverride: title })
+  );
 }
 
 export function ProjectPartsDrawer({
@@ -56,7 +79,7 @@ export function ProjectPartsDrawer({
               className={`mkPlayBtn mkVerPlay ${isPlaying ? "playing" : ""}`}
               aria-label={isPlaying ? `Stop ${part.name}` : `Audition ${part.name}`}
               onClick={() =>
-                audio.toggle(key, part.name, async () => part.doc, "Keys", {
+                audio.toggle(key, part.name, async () => part.doc, "", {
                   kindLabel: kindSingularLabel(part.kind),
                 })
               }
@@ -75,16 +98,7 @@ export function ProjectPartsDrawer({
             <button
               type="button"
               className="mkBtn mkBtnSm mkBtnPrimary"
-              onClick={() =>
-                void studioBridge().then((b) =>
-                  b.loadDocumentLossless(part.doc, {
-                    targetKind: part.kind,
-                    titleOverride: part.name,
-                    fxTarget: part.kind === "fx" ? drawerTarget?.fxTarget : undefined,
-                    padIndex: part.kind === "patch" ? drawerTarget?.padIndex : undefined,
-                  })
-                )
-              }
+              onClick={() => loadStudioPart(part.kind, part.name, part.doc, drawerTarget)}
             >
               Load
             </button>
@@ -148,19 +162,13 @@ export function LocalCutRow({
   const toggleVersions = useCallback(() => setShowVersions((v) => !v), []);
 
   const handleLoad = useCallback(() => {
-    void Promise.all([decodeStudioDoc(item.draftGzB64, item.name), studioBridge()]).then(
-      ([doc, bridge]) =>
-        bridge.loadDocumentLossless(doc, {
-          targetKind: item.kind,
-          titleOverride: item.name,
-          fxTarget: item.kind === "fx" ? drawerTarget?.fxTarget : undefined,
-          padIndex: item.kind === "patch" ? drawerTarget?.padIndex : undefined,
-        })
-    );
-  }, [drawerTarget?.fxTarget, drawerTarget?.padIndex, item.draftGzB64, item.kind, item.name]);
+    void decodeStudioDoc(item.draftGzB64, item.name).then((doc) => {
+      loadStudioPart(item.kind, item.name, doc, drawerTarget);
+    });
+  }, [drawerTarget, item.draftGzB64, item.kind, item.name]);
 
   const handlePlay = useCallback(() => {
-    audio.toggle(playKey, item.name, () => decodeStudioDoc(item.draftGzB64, item.name), "Keys", {
+    audio.toggle(playKey, item.name, () => decodeStudioDoc(item.draftGzB64, item.name), "", {
       kindLabel: kindSingularLabel(item.kind),
     });
   }, [audio, item.draftGzB64, item.kind, item.name, playKey]);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { listCatalogModules, listCatalogTags } from "../catalog/taxonomyClient";
 import type { CatalogModulesResponse, CatalogQuery, CatalogTag } from "../catalog/types";
 import { defaultCatalogQuery } from "./format";
@@ -126,6 +126,20 @@ export function useBrowseFilterHandlers(
     (hasControl: boolean | undefined) => updateQuery({ hasControl, offset: 0 }),
     [updateQuery]
   );
+  const handleSelectModCat = useCallback(
+    (mc: string) => {
+      const same = query.moduleCategory?.toLowerCase() === mc.toLowerCase();
+      updateQuery({ moduleCategory: same ? undefined : mc, offset: 0 });
+    },
+    [query.moduleCategory, updateQuery]
+  );
+  const handleSelectModTag = useCallback(
+    (mt: string) => {
+      const same = query.moduleTag?.toLowerCase() === mt.toLowerCase();
+      updateQuery({ moduleTag: same ? undefined : mt, offset: 0 });
+    },
+    [query.moduleTag, updateQuery]
+  );
   const handleClear = useCallback(
     () => updateQuery({ ...defaultCatalogQuery(), author: undefined }),
     [updateQuery]
@@ -136,6 +150,13 @@ export function useBrowseFilterHandlers(
     handleToggleGen,
     handleToggleCtrl,
     handleHasControl,
+    handleSelectModCat,
+    handleSelectModTag,
     handleClear,
   };
+}
+
+export function useCatalogTagMap(): Map<string, CatalogTag> {
+  const { tags } = useCatalogTags();
+  return useMemo(() => new Map(tags.map((t) => [t.slug, t])), [tags]);
 }

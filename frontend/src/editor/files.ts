@@ -175,8 +175,8 @@ function commitEarlyRackLoad(next: LoadedDocumentResult, kind: string): boolean 
     return true;
   }
   if (kind === "patch" && typeof padIndex === "number" && Number.isInteger(padIndex)) {
-    const patch = next.g.kit.pads[padIndex].patch;
-    studioState.g.kit.pads[padIndex].patch = patch;
+    studioState.g = next.g;
+    const patch = studioState.g.kit.pads[padIndex].patch;
     dlg.close();
     selectRack(padIndex);
     toast("Pad " + pad(padIndex + 1) + " loaded · " + patch.name);
