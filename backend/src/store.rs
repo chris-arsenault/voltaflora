@@ -13,10 +13,10 @@ use crate::models::{
     UpdateCategoryRequest, UpdateItemRequest, UpdateModuleCategoryRequest, UpdateModuleMetaRequest,
     UpdateModuleTagRequest, UpdateTagRequest, UserProfile,
 };
-use crate::{store_categories, store_modules, store_tags};
 use crate::store_query::{
     Viewer, query_catalog_list, query_single_item_summary, query_sub_components,
 };
+use crate::{store_categories, store_modules, store_tags};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::HashMap;
 use uuid::Uuid;

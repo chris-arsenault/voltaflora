@@ -48,7 +48,12 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "get_component",
 ];
 
-const DELETE_TOOLS: &[&str] = &["delete_item", "manage_category", "manage_tag", "manage_module"];
+const DELETE_TOOLS: &[&str] = &[
+    "delete_item",
+    "manage_category",
+    "manage_tag",
+    "manage_module",
+];
 
 pub enum McpHttpReply {
     Accepted,

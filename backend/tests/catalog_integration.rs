@@ -1527,7 +1527,10 @@ Connect vca.Out to instrument
         }),
     )
     .await;
-    assert_eq!(created_tag["isError"], false, "create tag failed: {created_tag}");
+    assert_eq!(
+        created_tag["isError"], false,
+        "create tag failed: {created_tag}"
+    );
     assert_eq!(
         created_tag["structuredContent"]["result"]["description"],
         "Soft, rounded harmonic content with gentle high-end roll-off."
@@ -1611,9 +1614,12 @@ Connect vca.Out to instrument
     .await;
     assert_eq!(st_ctrl_yes, StatusCode::OK);
     let ctrl_yes: CatalogListResponse = serde_json::from_value(ctrl_yes_val).expect("ctrl yes");
-    assert!(ctrl_yes.items.iter().all(|it| {
-        it.modules.iter().any(|m| m.capabilities.is_control)
-    }));
+    assert!(
+        ctrl_yes
+            .items
+            .iter()
+            .all(|it| { it.modules.iter().any(|m| m.capabilities.is_control) })
+    );
 
     let (st_ctrl_no, ctrl_no_val) = send(
         state,
@@ -1626,9 +1632,12 @@ Connect vca.Out to instrument
     assert_eq!(st_ctrl_no, StatusCode::OK);
     let ctrl_no: CatalogListResponse = serde_json::from_value(ctrl_no_val).expect("ctrl no");
     assert!(!ctrl_no.items.is_empty());
-    assert!(ctrl_no.items.iter().all(|it| {
-        it.modules.iter().all(|m| !m.capabilities.is_control)
-    }));
+    assert!(
+        ctrl_no
+            .items
+            .iter()
+            .all(|it| { it.modules.iter().all(|m| !m.capabilities.is_control) })
+    );
 
     let (st_mtag, mtag_val) = send(
         state,

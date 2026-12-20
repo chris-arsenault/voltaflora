@@ -497,17 +497,36 @@ async fn route_admin_mutation(
     if path == "/api/admin/categories" && method == "POST" {
         let body: CreateCategoryRequest = parse_body(req.body())?;
         let created = state.store.create_category(claims, body).await?;
-        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+        return Ok(json_response(
+            StatusCode::CREATED,
+            origin,
+            "private, no-store",
+            &created,
+            false,
+        ));
     }
-    if let Some(id) = path.strip_prefix("/api/admin/categories/").filter(|s| !s.contains('/')) {
-        return route_admin_category_mutation(req, state, claims, &decode_percent(id), origin).await;
+    if let Some(id) = path
+        .strip_prefix("/api/admin/categories/")
+        .filter(|s| !s.contains('/'))
+    {
+        return route_admin_category_mutation(req, state, claims, &decode_percent(id), origin)
+            .await;
     }
     if path == "/api/admin/tags" && method == "POST" {
         let body: CreateTagRequest = parse_body(req.body())?;
         let created = state.store.create_tag(claims, body).await?;
-        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+        return Ok(json_response(
+            StatusCode::CREATED,
+            origin,
+            "private, no-store",
+            &created,
+            false,
+        ));
     }
-    if let Some(id) = path.strip_prefix("/api/admin/tags/").filter(|s| !s.contains('/')) {
+    if let Some(id) = path
+        .strip_prefix("/api/admin/tags/")
+        .filter(|s| !s.contains('/'))
+    {
         return route_admin_tag_mutation(req, state, claims, &decode_percent(id), origin).await;
     }
     route_admin_module_mutation(req, state, claims, origin).await
@@ -524,25 +543,55 @@ async fn route_admin_module_mutation(
     if path == "/api/admin/module-categories" && method == "POST" {
         let body: CreateModuleCategoryRequest = parse_body(req.body())?;
         let created = state.store.create_module_category(claims, body).await?;
-        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+        return Ok(json_response(
+            StatusCode::CREATED,
+            origin,
+            "private, no-store",
+            &created,
+            false,
+        ));
     }
-    if let Some(id) = path.strip_prefix("/api/admin/module-categories/").filter(|s| !s.contains('/')) {
-        return route_admin_module_category_item(req, state, claims, &decode_percent(id), origin).await;
+    if let Some(id) = path
+        .strip_prefix("/api/admin/module-categories/")
+        .filter(|s| !s.contains('/'))
+    {
+        return route_admin_module_category_item(req, state, claims, &decode_percent(id), origin)
+            .await;
     }
     if path == "/api/admin/module-tags" && method == "POST" {
         let body: CreateModuleTagRequest = parse_body(req.body())?;
         let created = state.store.create_module_tag(claims, body).await?;
-        return Ok(json_response(StatusCode::CREATED, origin, "private, no-store", &created, false));
+        return Ok(json_response(
+            StatusCode::CREATED,
+            origin,
+            "private, no-store",
+            &created,
+            false,
+        ));
     }
-    if let Some(id) = path.strip_prefix("/api/admin/module-tags/").filter(|s| !s.contains('/')) {
+    if let Some(id) = path
+        .strip_prefix("/api/admin/module-tags/")
+        .filter(|s| !s.contains('/'))
+    {
         return route_admin_module_tag_item(req, state, claims, &decode_percent(id), origin).await;
     }
-    if let Some(slug) = path.strip_prefix("/api/admin/modules/").filter(|s| !s.contains('/'))
+    if let Some(slug) = path
+        .strip_prefix("/api/admin/modules/")
+        .filter(|s| !s.contains('/'))
         && method == "PUT"
     {
         let body: UpdateModuleMetaRequest = parse_body(req.body())?;
-        let updated = state.store.update_module_meta(claims, &decode_percent(slug), body).await?;
-        return Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false));
+        let updated = state
+            .store
+            .update_module_meta(claims, &decode_percent(slug), body)
+            .await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "private, no-store",
+            &updated,
+            false,
+        ));
     }
     Err(Error::NotFound(format!("unknown route {method} {path}")))
 }
@@ -558,13 +607,30 @@ async fn route_admin_tag_mutation(
         "PUT" => {
             let body: UpdateTagRequest = parse_body(req.body())?;
             let updated = state.store.update_tag(claims, id, body).await?;
-            Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false))
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &updated,
+                false,
+            ))
         }
         "DELETE" => {
-            let moved = state.store.delete_tag(claims, id, query_param(req, "reassignTo").as_deref()).await?;
-            Ok(json_response(StatusCode::OK, origin, "private, no-store", &json!({ "deleted": true, "reassignedCount": moved }), false))
+            let moved = state
+                .store
+                .delete_tag(claims, id, query_param(req, "reassignTo").as_deref())
+                .await?;
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &json!({ "deleted": true, "reassignedCount": moved }),
+                false,
+            ))
         }
-        other => Err(Error::NotFound(format!("unknown route {other} /api/admin/tags/{id}"))),
+        other => Err(Error::NotFound(format!(
+            "unknown route {other} /api/admin/tags/{id}"
+        ))),
     }
 }
 
@@ -579,13 +645,30 @@ async fn route_admin_module_category_item(
         "PUT" => {
             let body: UpdateModuleCategoryRequest = parse_body(req.body())?;
             let updated = state.store.update_module_category(claims, id, body).await?;
-            Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false))
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &updated,
+                false,
+            ))
         }
         "DELETE" => {
-            let moved = state.store.delete_module_category(claims, id, query_param(req, "reassignTo").as_deref()).await?;
-            Ok(json_response(StatusCode::OK, origin, "private, no-store", &json!({ "deleted": true, "reassignedCount": moved }), false))
+            let moved = state
+                .store
+                .delete_module_category(claims, id, query_param(req, "reassignTo").as_deref())
+                .await?;
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &json!({ "deleted": true, "reassignedCount": moved }),
+                false,
+            ))
         }
-        other => Err(Error::NotFound(format!("unknown route {other} /api/admin/module-categories/{id}"))),
+        other => Err(Error::NotFound(format!(
+            "unknown route {other} /api/admin/module-categories/{id}"
+        ))),
     }
 }
 
@@ -600,13 +683,30 @@ async fn route_admin_module_tag_item(
         "PUT" => {
             let body: UpdateModuleTagRequest = parse_body(req.body())?;
             let updated = state.store.update_module_tag(claims, id, body).await?;
-            Ok(json_response(StatusCode::OK, origin, "private, no-store", &updated, false))
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &updated,
+                false,
+            ))
         }
         "DELETE" => {
-            let moved = state.store.delete_module_tag(claims, id, query_param(req, "reassignTo").as_deref()).await?;
-            Ok(json_response(StatusCode::OK, origin, "private, no-store", &json!({ "deleted": true, "reassignedCount": moved }), false))
+            let moved = state
+                .store
+                .delete_module_tag(claims, id, query_param(req, "reassignTo").as_deref())
+                .await?;
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &json!({ "deleted": true, "reassignedCount": moved }),
+                false,
+            ))
         }
-        other => Err(Error::NotFound(format!("unknown route {other} /api/admin/module-tags/{id}"))),
+        other => Err(Error::NotFound(format!(
+            "unknown route {other} /api/admin/module-tags/{id}"
+        ))),
     }
 }
 

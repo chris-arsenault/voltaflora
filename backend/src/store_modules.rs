@@ -157,9 +157,10 @@ pub async fn list_modules_catalog(pool: &PgPool) -> Result<CatalogModulesRespons
         } else {
             schema.family.clone()
         };
-        let (category, sort_order, mod_tags) = meta_by_slug
-            .remove(slug)
-            .unwrap_or((default_cat, 100, Vec::new()));
+        let (category, sort_order, mod_tags) =
+            meta_by_slug
+                .remove(slug)
+                .unwrap_or((default_cat, 100, Vec::new()));
         modules.push(CatalogModuleMeta {
             slug: slug.clone(),
             name: schema.name.clone(),
@@ -185,12 +186,11 @@ pub async fn list_modules_catalog(pool: &PgPool) -> Result<CatalogModulesRespons
 }
 
 pub async fn module_slugs_for_category(pool: &PgPool, category: &str) -> Result<Vec<String>> {
-    let slugs: Vec<String> = sqlx::query_scalar(
-        "SELECT slug FROM catalog_modules WHERE lower(category) = lower($1)",
-    )
-    .bind(category.trim())
-    .fetch_all(pool)
-    .await?;
+    let slugs: Vec<String> =
+        sqlx::query_scalar("SELECT slug FROM catalog_modules WHERE lower(category) = lower($1)")
+            .bind(category.trim())
+            .fetch_all(pool)
+            .await?;
     Ok(slugs)
 }
 
@@ -306,11 +306,10 @@ async fn reassign_module_category(
     old_name: &str,
     reassign_to_str: Option<&str>,
 ) -> Result<i64> {
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM catalog_modules WHERE category = $1")
-            .bind(old_name)
-            .fetch_one(&mut **tx)
-            .await?;
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM catalog_modules WHERE category = $1")
+        .bind(old_name)
+        .fetch_one(&mut **tx)
+        .await?;
     let Some(target_raw) = reassign_to_str.map(str::trim).filter(|s| !s.is_empty()) else {
         if count > 0 {
             return Err(Error::Conflict(format!(
@@ -330,7 +329,9 @@ async fn reassign_module_category(
             .bind(target_id)
             .fetch_optional(&mut **tx)
             .await?
-            .ok_or_else(|| Error::NotFound(format!("target module category not found: {target_raw}")))?;
+            .ok_or_else(|| {
+                Error::NotFound(format!("target module category not found: {target_raw}"))
+            })?;
 
     let moved = sqlx::query(
         "UPDATE catalog_modules SET category = $1, updated_at = now() WHERE category = $2",
@@ -502,7 +503,14 @@ pub async fn update_module_meta(
 
     let (next_category, next_sort, validated_tags) =
         resolve_module_meta_updates(pool, &slug, &schema.family, &req).await?;
-    persist_module_meta(pool, &slug, &next_category, next_sort, validated_tags.as_deref()).await?;
+    persist_module_meta(
+        pool,
+        &slug,
+        &next_category,
+        next_sort,
+        validated_tags.as_deref(),
+    )
+    .await?;
     load_single_module_meta(pool, &slug, &schema.name, next_category, next_sort).await
 }
 
@@ -525,10 +533,14 @@ async fn resolve_module_meta_updates(
         .as_ref()
         .map(|r| r.get::<String, _>("category"))
         .unwrap_or(default_cat);
-    let next_category = resolve_module_category(pool, req.category.as_deref(), fallback_cat).await?;
+    let next_category =
+        resolve_module_category(pool, req.category.as_deref(), fallback_cat).await?;
     let next_sort = match req.sort_order {
         Some(v) => validate_sort_order(v)?,
-        None => existing.as_ref().map(|r| r.get("sort_order")).unwrap_or(100),
+        None => existing
+            .as_ref()
+            .map(|r| r.get("sort_order"))
+            .unwrap_or(100),
     };
     let validated_tags = match req.tags.as_deref() {
         Some(list) => Some(resolve_module_tags(pool, list).await?),
