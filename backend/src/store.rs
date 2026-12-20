@@ -5,9 +5,11 @@ use crate::agent_text::{
 use crate::auth::{UserClaims, derive_base_handle};
 use crate::error::{Error, Result};
 use crate::models::{
-    CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CatalogListResponse, ComponentBundle,
-    ComponentRecord, ComponentRef, CreateItemRequest, StarResponse, UpdateItemRequest, UserProfile,
+    CatalogCategory, CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CatalogListResponse,
+    ComponentBundle, ComponentRecord, ComponentRef, CreateCategoryRequest, CreateItemRequest,
+    StarResponse, UpdateCategoryRequest, UpdateItemRequest, UserProfile,
 };
+use crate::store_categories;
 use crate::store_query::{
     Viewer, query_catalog_list, query_single_item_summary, query_sub_components,
 };
@@ -84,6 +86,36 @@ impl CatalogStore {
         Err(Error::Conflict(
             "unable to allocate unique user handle".into(),
         ))
+    }
+
+    pub async fn list_categories(&self, kind: Option<&str>) -> Result<Vec<CatalogCategory>> {
+        store_categories::list_categories(&self.pool, kind).await
+    }
+
+    pub async fn create_category(
+        &self,
+        claims: &UserClaims,
+        req: CreateCategoryRequest,
+    ) -> Result<CatalogCategory> {
+        store_categories::create_category(&self.pool, claims, req).await
+    }
+
+    pub async fn update_category(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        req: UpdateCategoryRequest,
+    ) -> Result<CatalogCategory> {
+        store_categories::update_category(&self.pool, claims, id, req).await
+    }
+
+    pub async fn delete_category(
+        &self,
+        claims: &UserClaims,
+        id: &str,
+        reassign_to: Option<&str>,
+    ) -> Result<i64> {
+        store_categories::delete_category(&self.pool, claims, id, reassign_to).await
     }
 
     pub async fn list_items(
@@ -249,69 +281,40 @@ impl CatalogStore {
         req: CreateItemRequest,
     ) -> Result<CatalogItemDetail> {
         let user = self.upsert_user(claims).await?;
-        if req.is_official && !claims.is_admin() {
-            return Err(Error::Forbidden(
-                "only admins can publish official Voltaflora items".into(),
-            ));
-        }
-        let title = validate_title(&req.title)?;
-        let summary = validate_summary(&req.summary)?;
-        let category = validate_category(&req.category)?;
-        let visibility = validate_visibility(&req.visibility)?;
-        if req.is_official && visibility != "public" {
-            return Err(Error::BadRequest(
-                "official Voltaflora items must have visibility 'public'".into(),
-            ));
-        }
-        let tags = sanitize_tags(&req.tags);
-        let audition_style = req
-            .audition_style
-            .trim()
-            .chars()
-            .take(32)
-            .collect::<String>();
-        let play_hint = req.play_hint.trim().chars().take(120).collect::<String>();
-
+        let fields = validate_create_fields(claims, &req)?;
         let inspected = inspect_and_validate_bundle(&req.bundle)?;
         let root_comp = inspected
             .components
             .iter()
             .find(|c| c.sha256 == inspected.root_sha256)
             .expect("root component validated");
+        let category = store_categories::resolve_category_for_kind(
+            &self.pool,
+            root_comp.kind_code,
+            Some(&req.category),
+        )
+        .await?;
         let author_handle = if req.is_official {
             "Voltaflora"
         } else {
             &user.handle
         };
-        let search_text = build_search_text(root_comp, &tags, author_handle);
+        let search_text = build_search_text(root_comp, &fields.tags, author_handle);
 
         let mut tx = self.pool.begin().await?;
-        persist_components(&mut tx, &inspected.components).await?;
-        let slug = allocate_unique_slug(&mut tx, &title, root_comp.kind_code).await?;
-
-        let item_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO catalog_items (
-                slug, owner_sub, kind_code, root_sha256, title, summary, category,
-                audition_style, play_hint, visibility, is_official, search_text
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-             RETURNING id",
+        let item_id = insert_catalog_item(
+            &mut tx,
+            &inspected.components,
+            root_comp,
+            &fields,
+            NewItemRow {
+                owner_sub: &user.sub,
+                category: &category,
+                is_official: req.is_official,
+                search_text: &search_text,
+            },
         )
-        .bind(&slug)
-        .bind(&user.sub)
-        .bind(root_comp.kind_code)
-        .bind(&root_comp.sha256)
-        .bind(&title)
-        .bind(&summary)
-        .bind(&category)
-        .bind(&audition_style)
-        .bind(&play_hint)
-        .bind(&visibility)
-        .bind(req.is_official)
-        .bind(&search_text)
-        .fetch_one(&mut *tx)
         .await?;
-
-        replace_item_tags(&mut tx, item_id, &tags).await?;
         tx.commit().await?;
 
         self.get_item_detail(&item_id.to_string(), Some(Viewer::from_claims(claims)))
@@ -330,7 +333,7 @@ impl CatalogStore {
             query_single_item_summary(&self.pool, id_or_slug, Some(viewer)).await?;
         ensure_can_update(claims, &user, &existing, &req)?;
 
-        let fields = resolve_updated_item_fields(&existing, &req)?;
+        let mut fields = resolve_updated_item_fields(&existing, &req)?;
         let (new_owner_sub, search_author) =
             resolve_updated_owner(&self.pool, &user, &existing, fields.is_official).await?;
 
@@ -342,6 +345,12 @@ impl CatalogStore {
             req.bundle.as_ref(),
             &fields.tags,
             &search_author,
+        )
+        .await?;
+        fields.category = store_categories::resolve_category_for_kind(
+            &self.pool,
+            bundle_update.kind_code,
+            Some(&fields.category),
         )
         .await?;
         persist_item_update(
@@ -421,6 +430,83 @@ impl CatalogStore {
     }
 }
 
+struct ValidatedCreateFields {
+    title: String,
+    summary: String,
+    visibility: String,
+    audition_style: String,
+    play_hint: String,
+    tags: Vec<String>,
+}
+
+fn validate_create_fields(
+    claims: &UserClaims,
+    req: &CreateItemRequest,
+) -> Result<ValidatedCreateFields> {
+    if req.is_official && !claims.is_admin() {
+        return Err(Error::Forbidden(
+            "only admins can publish official Voltaflora items".into(),
+        ));
+    }
+    let title = validate_title(&req.title)?;
+    let summary = validate_summary(&req.summary)?;
+    let visibility = validate_visibility(&req.visibility)?;
+    if req.is_official && visibility != "public" {
+        return Err(Error::BadRequest(
+            "official Voltaflora items must have visibility 'public'".into(),
+        ));
+    }
+    Ok(ValidatedCreateFields {
+        title,
+        summary,
+        visibility,
+        audition_style: truncate_trimmed(&req.audition_style, 32),
+        play_hint: truncate_trimmed(&req.play_hint, 120),
+        tags: sanitize_tags(&req.tags),
+    })
+}
+
+struct NewItemRow<'a> {
+    owner_sub: &'a str,
+    category: &'a str,
+    is_official: bool,
+    search_text: &'a str,
+}
+
+async fn insert_catalog_item(
+    tx: &mut Transaction<'_, Postgres>,
+    components: &[InspectedComponent],
+    root_comp: &InspectedComponent,
+    fields: &ValidatedCreateFields,
+    meta: NewItemRow<'_>,
+) -> Result<Uuid> {
+    persist_components(tx, components).await?;
+    let slug = allocate_unique_slug(tx, &fields.title, root_comp.kind_code).await?;
+    let item_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO catalog_items (
+            slug, owner_sub, kind_code, root_sha256, title, summary, category,
+            audition_style, play_hint, visibility, is_official, search_text
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         RETURNING id",
+    )
+    .bind(&slug)
+    .bind(meta.owner_sub)
+    .bind(root_comp.kind_code)
+    .bind(&root_comp.sha256)
+    .bind(&fields.title)
+    .bind(&fields.summary)
+    .bind(meta.category)
+    .bind(&fields.audition_style)
+    .bind(&fields.play_hint)
+    .bind(&fields.visibility)
+    .bind(meta.is_official)
+    .bind(meta.search_text)
+    .fetch_one(&mut **tx)
+    .await?;
+    replace_item_tags(tx, item_id, &fields.tags).await?;
+    Ok(item_id)
+}
+
 fn ensure_can_update(
     claims: &UserClaims,
     user: &UserProfile,
@@ -437,6 +523,11 @@ fn ensure_can_update(
     if req.is_official.is_some() && !claims.is_admin() {
         return Err(Error::Forbidden(
             "only admins can change official Voltaflora status".into(),
+        ));
+    }
+    if req.sort_rank.is_some() && !claims.is_admin() {
+        return Err(Error::Forbidden(
+            "only admins can change featured sort rank".into(),
         ));
     }
     Ok(())
@@ -491,17 +582,23 @@ fn validate_summary(raw: &str) -> Result<String> {
     Ok(clean.to_owned())
 }
 
-fn validate_category(raw: &str) -> Result<String> {
+fn validate_category_text(raw: &str) -> Result<String> {
     let clean = raw.trim();
-    if clean.is_empty() {
-        return Ok("General".to_owned());
-    }
-    if clean.chars().count() > 48 {
+    if clean.is_empty() || clean.chars().count() > 48 {
         return Err(Error::BadRequest(
-            "category must not exceed 48 characters".into(),
+            "category must be between 1 and 48 characters".into(),
         ));
     }
     Ok(clean.to_owned())
+}
+
+fn validate_sort_rank(val: i16) -> Result<i16> {
+    if !(0..=9999).contains(&val) {
+        return Err(Error::BadRequest(
+            "sortRank must be between 0 and 9999".into(),
+        ));
+    }
+    Ok(val)
 }
 
 fn validate_visibility(raw: &str) -> Result<String> {
@@ -754,6 +851,7 @@ struct UpdatedItemFields {
     category: String,
     visibility: String,
     is_official: bool,
+    sort_rank: i16,
     audition_style: String,
     play_hint: String,
     tags: Vec<String>,
@@ -778,7 +876,7 @@ fn resolve_updated_item_fields(
     let category = req
         .category
         .as_deref()
-        .map_or_else(|| Ok(existing.category.clone()), validate_category)?;
+        .map_or_else(|| Ok(existing.category.clone()), validate_category_text)?;
     let visibility = req
         .visibility
         .as_deref()
@@ -789,6 +887,9 @@ fn resolve_updated_item_fields(
             "official Voltaflora items must have visibility 'public'".into(),
         ));
     }
+    let sort_rank = req
+        .sort_rank
+        .map_or(Ok(existing.sort_rank), validate_sort_rank)?;
     let audition_style = truncate_trimmed(
         req.audition_style
             .as_deref()
@@ -807,6 +908,7 @@ fn resolve_updated_item_fields(
         category,
         visibility,
         is_official,
+        sort_rank,
         audition_style,
         play_hint,
         tags,
@@ -830,8 +932,8 @@ async fn persist_item_update(
         "UPDATE catalog_items
          SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
              audition_style = $6, play_hint = $7, visibility = $8, is_official = $9,
-             owner_sub = $10, search_text = $11, updated_at = now()
-         WHERE id = $12",
+             sort_rank = $10, owner_sub = $11, search_text = $12, updated_at = now()
+         WHERE id = $13",
     )
     .bind(bundle.kind_code)
     .bind(&bundle.root_bytes)
@@ -842,6 +944,7 @@ async fn persist_item_update(
     .bind(&fields.play_hint)
     .bind(&fields.visibility)
     .bind(fields.is_official)
+    .bind(fields.sort_rank)
     .bind(owner_sub)
     .bind(&bundle.search_text)
     .bind(item_id)

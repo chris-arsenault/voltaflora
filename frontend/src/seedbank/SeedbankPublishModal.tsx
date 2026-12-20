@@ -1,4 +1,4 @@
-import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { useCatalogAuth } from "../catalog/auth";
 import { saveCatalogItem } from "../catalog/client";
 import type { CatalogItemDetail } from "../catalog/types";
@@ -7,6 +7,7 @@ import { parseUploadedInputToDocument } from "./format";
 import { readLiveStudioDocument } from "./seedbankBridge";
 import { PlayIcon } from "./SeedbankIcons";
 import { PublishMetaFields, type PublishMetaFieldsProps } from "./SeedbankPublishFields";
+import { useCatalogCategories } from "./useCatalogCategories";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketPublishModalProps {
@@ -14,6 +15,27 @@ export interface MarketPublishModalProps {
   studioBooted?: boolean;
   onClose: () => void;
   onPublished: (created: CatalogItemDetail) => void;
+}
+
+const VALID_KINDS = new Set<ShareDocumentKind>([
+  "project",
+  "patch",
+  "fx",
+  "kit",
+  "sketch",
+  "notes",
+  "drums",
+]);
+
+function detectKindFromRawText(raw: string): ShareDocumentKind | null {
+  for (const line of raw.split("\n", 16)) {
+    const parts = line.trim().split(" ").filter(Boolean);
+    if (parts.length >= 3 && parts[0].toLowerCase() === "voltaflora" && parts[2] === "1") {
+      const candidate = parts[1].toLowerCase() as ShareDocumentKind;
+      if (VALID_KINDS.has(candidate)) return candidate;
+    }
+  }
+  return null;
 }
 
 function PublishSourceFields({
@@ -51,6 +73,8 @@ async function submitPublishedDraft(params: {
   title: string;
   summary: string;
   category: string;
+  auditionStyle: string;
+  playHint: string;
   tagsText: string;
   visibility: "public" | "private";
   isOfficial: boolean;
@@ -68,7 +92,9 @@ async function submitPublishedDraft(params: {
   return saveCatalogItem({
     title: resolvedTitle,
     summary: params.summary,
-    category: params.category.trim() || "General",
+    category: params.category.trim(),
+    auditionStyle: params.auditionStyle,
+    playHint: params.playHint,
     visibility: params.isOfficial ? "public" : params.visibility,
     isOfficial: params.isOfficial,
     tags,
@@ -108,6 +134,7 @@ function usePublishSourceState(
     studioBooted ? "studio" : "import"
   );
   const [studioKind, setStudioKind] = useState<ShareDocumentKind>("patch");
+  const [importKind, setImportKind] = useState<ShareDocumentKind>("patch");
   const [rawSource, setRawSource] = useState("");
 
   const handleFileChange = useCallback(
@@ -120,6 +147,9 @@ function usePublishSourceState(
         const parsed = await parseUploadedInputToDocument(content);
         if (typeof parsed.name === "string" && parsed.name.trim())
           setTitle((prev) => prev || String(parsed.name));
+        if (typeof parsed.kind === "string" && VALID_KINDS.has(parsed.kind as ShareDocumentKind)) {
+          setImportKind(parsed.kind as ShareDocumentKind);
+        }
         setErrorMsg("");
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Invalid Voltaflora file.");
@@ -128,10 +158,12 @@ function usePublishSourceState(
     [setErrorMsg, setTitle]
   );
 
-  const handleSourceChange = useCallback(
-    (e: ChangeEvent<HTMLTextAreaElement>) => setRawSource(e.target.value),
-    []
-  );
+  const handleSourceChange = useCallback((e: ChangeEvent<HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setRawSource(val);
+    const detected = detectKindFromRawText(val);
+    if (detected) setImportKind(detected);
+  }, []);
   const handleKindChange = useCallback(
     (e: ChangeEvent<HTMLSelectElement>) => setStudioKind(e.target.value as ShareDocumentKind),
     []
@@ -142,6 +174,7 @@ function usePublishSourceState(
   return {
     sourceMode,
     studioKind,
+    activeKind: sourceMode === "studio" ? studioKind : importKind,
     rawSource,
     handleFileChange,
     handleSourceChange,
@@ -151,13 +184,24 @@ function usePublishSourceState(
   };
 }
 
-function usePublishMetaState(isAdmin: boolean, handle: string | null) {
+function usePublishMetaState(
+  activeKind: ShareDocumentKind,
+  isAdmin: boolean,
+  handle: string | null
+) {
+  const { categories, loading: categoriesLoading } = useCatalogCategories(activeKind);
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
-  const [category, setCategory] = useState("General");
+  const [category, setCategory] = useState("");
+  const [auditionStyle, setAuditionStyle] = useState("");
+  const [playHint, setPlayHint] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
   const [isOfficial, setIsOfficial] = useState(false);
+
+  const effectiveCategory = categories.some((c) => c.name === category)
+    ? category
+    : (categories[0]?.name ?? "");
 
   const onOfficial = useCallback((official: boolean) => {
     setIsOfficial(official);
@@ -168,7 +212,11 @@ function usePublishMetaState(isAdmin: boolean, handle: string | null) {
   const meta: PublishMetaFieldsProps = {
     title,
     summary,
-    category,
+    category: effectiveCategory,
+    categories,
+    categoriesLoading,
+    auditionStyle,
+    playHint,
     tagsText,
     visibility,
     isAdmin,
@@ -177,6 +225,8 @@ function usePublishMetaState(isAdmin: boolean, handle: string | null) {
     onTitle: setTitle,
     onSummary: setSummary,
     onCategory: setCategory,
+    onAuditionStyle: setAuditionStyle,
+    onPlayHint: setPlayHint,
     onTags: setTagsText,
     onVis: setVisibility,
     onOfficial,
@@ -184,7 +234,9 @@ function usePublishMetaState(isAdmin: boolean, handle: string | null) {
   return {
     title,
     summary,
-    category,
+    category: effectiveCategory,
+    auditionStyle,
+    playHint,
     tagsText,
     visibility,
     isOfficial: effectiveOfficial,
@@ -199,10 +251,15 @@ function usePublishModalForm(
   onPublished: (created: CatalogItemDetail) => void
 ) {
   const auth = useCatalogAuth();
-  const m = usePublishMetaState(auth.isAdmin, auth.handle);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-  const src = usePublishSourceState(studioBooted, m.setTitle, setErrorMsg);
+  const [titleSeed, setTitleSeed] = useState("");
+  const src = usePublishSourceState(studioBooted, setTitleSeed, setErrorMsg);
+  const m = usePublishMetaState(src.activeKind, auth.isAdmin, auth.handle);
+
+  useEffect(() => {
+    if (titleSeed) m.setTitle((prev) => prev || titleSeed);
+  }, [m, titleSeed]);
 
   const handleAudition = useCallback(() => {
     audio.toggle("draft:upload", m.title || "Draft", async () => {
@@ -229,6 +286,8 @@ function usePublishModalForm(
             title: m.title,
             summary: m.summary,
             category: m.category,
+            auditionStyle: m.auditionStyle,
+            playHint: m.playHint,
             tagsText: m.tagsText,
             visibility: m.visibility,
             isOfficial: m.isOfficial,
@@ -241,8 +300,10 @@ function usePublishModalForm(
       }
     },
     [
+      m.auditionStyle,
       m.category,
       m.isOfficial,
+      m.playHint,
       m.summary,
       m.tagsText,
       m.title,

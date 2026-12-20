@@ -3,22 +3,35 @@ import {
   decomposeDocument,
   type ComponentBundle,
 } from "../documents/componentGraph";
+import type { ShareDocumentKind } from "../documents/documentKinds";
 import { apiGet, apiSend, CatalogApiError } from "./api";
 import { readAccessToken } from "./auth";
 import type {
+  CatalogCategory,
   CatalogItemDetail,
   CatalogListResponse,
   CatalogQuery,
+  CreateCategoryInput,
   SaveCatalogInput,
   StarResponse,
   UpdateCatalogInput,
+  UpdateCategoryInput,
   UserProfile,
 } from "./types";
 
 const bundleCache = new Map<string, ComponentBundle>();
+let categoriesCache: CatalogCategory[] | null = null;
+let categoriesInflight: Promise<CatalogCategory[]> | null = null;
 
 export function clearCatalogBundleCache(): void {
   bundleCache.clear();
+  categoriesCache = null;
+  categoriesInflight = null;
+}
+
+export function invalidateCatalogCategoriesCache(): void {
+  categoriesCache = null;
+  categoriesInflight = null;
 }
 
 function setCachedBundle(key: string, bundle: ComponentBundle): void {
@@ -168,13 +181,68 @@ export async function fetchSubComponentDocument(
   return composeDocument(bundle, sha256, displayName ?? bundle.name);
 }
 
+export async function listCatalogCategories(
+  kind?: ShareDocumentKind,
+  forceRefresh = false
+): Promise<CatalogCategory[]> {
+  if (forceRefresh) invalidateCatalogCategoriesCache();
+  if (!categoriesCache) {
+    categoriesInflight ??= apiGet<{ categories: CatalogCategory[] }>(
+      "/api/public/categories",
+      "none"
+    )
+      .then((res) => {
+        categoriesCache = res.categories;
+        return res.categories;
+      })
+      .finally(() => {
+        categoriesInflight = null;
+      });
+    await categoriesInflight;
+  }
+  const all = categoriesCache ?? [];
+  return kind ? all.filter((c) => c.kind === kind) : all;
+}
+
+export async function createCatalogCategory(input: CreateCategoryInput): Promise<CatalogCategory> {
+  const created = await apiSend<CatalogCategory>("POST", "/api/admin/categories", input);
+  invalidateCatalogCategoriesCache();
+  return created;
+}
+
+export async function updateCatalogCategory(
+  id: string,
+  input: UpdateCategoryInput
+): Promise<CatalogCategory> {
+  const updated = await apiSend<CatalogCategory>(
+    "PUT",
+    `/api/admin/categories/${encodeURIComponent(id)}`,
+    input
+  );
+  invalidateCatalogCategoriesCache();
+  return updated;
+}
+
+export async function deleteCatalogCategory(
+  id: string,
+  reassignTo?: string
+): Promise<{ deleted: boolean; reassignedCount: number }> {
+  const qs = reassignTo ? `?reassignTo=${encodeURIComponent(reassignTo)}` : "";
+  const res = await apiSend<{ deleted: boolean; reassignedCount: number }>(
+    "DELETE",
+    `/api/admin/categories/${encodeURIComponent(id)}${qs}`
+  );
+  invalidateCatalogCategoriesCache();
+  return res;
+}
+
 export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogItemDetail> {
   const namedDoc = { ...input.doc, name: input.title.trim() || (input.doc.name as string) };
   const bundle = await decomposeDocument(namedDoc);
   const created = await apiSend<CatalogItemDetail>("POST", "/api/items", {
     title: input.title.trim(),
     summary: input.summary.trim(),
-    category: input.category.trim() || "General",
+    category: input.category.trim(),
     auditionStyle: input.auditionStyle ?? "",
     playHint: input.playHint ?? "",
     visibility: input.visibility,
@@ -191,11 +259,12 @@ function buildUpdatePayload(input: UpdateCatalogInput): Record<string, unknown> 
   const entries: [string, unknown][] = [
     ["title", input.title?.trim()],
     ["summary", input.summary?.trim()],
-    ["category", input.category !== undefined ? input.category.trim() || "General" : undefined],
+    ["category", input.category !== undefined ? input.category.trim() : undefined],
     ["auditionStyle", input.auditionStyle],
     ["playHint", input.playHint],
     ["visibility", input.visibility],
     ["isOfficial", input.isOfficial],
+    ["sortRank", input.sortRank],
     ["tags", input.tags],
   ];
   return Object.fromEntries(entries.filter(([, value]) => value !== undefined));

@@ -11,6 +11,7 @@ import {
   deleteCatalogItem,
   fetchCatalogItemDocument,
   fetchSubComponentDocument,
+  listCatalogCategories,
   listCatalogItems,
   saveCatalogItem,
   setCatalogItemStar,
@@ -99,6 +100,17 @@ test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () 
 function createMockCatalogFetch(getBundle: () => ComponentBundle | null): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.includes("/api/public/categories")) {
+      return new Response(
+        JSON.stringify({
+          categories: [
+            { id: "c1", kind: "patch", name: "Bass", sortOrder: 10, itemCount: 3 },
+            { id: "c2", kind: "kit", name: "Hybrid Kits", sortOrder: 30, itemCount: 1 },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
     if (url.includes("/api/public/items?")) {
       return new Response(
         JSON.stringify({
@@ -145,6 +157,11 @@ test("catalog client decomposes, lists, reassembles root and sub-components, and
 
     const list = await listCatalogItems({ kind: "kit" });
     expect(list.total).toBe(1);
+
+    const patchCats = await listCatalogCategories("patch");
+    expect(patchCats.map((c) => c.name)).toEqual(["Bass"]);
+    const allCats = await listCatalogCategories();
+    expect(allCats).toHaveLength(2);
 
     const doc = await fetchCatalogItemDocument("saved-hybrid-kit");
     expect(doc.kind).toBe("kit");

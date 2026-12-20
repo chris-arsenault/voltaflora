@@ -13,6 +13,7 @@ import { getCatalogAuthSnapshot, startSignIn } from "./auth";
 import {
   deleteCatalogItem,
   fetchCatalogItemDocument,
+  listCatalogCategories,
   listCatalogItems,
   saveCatalogItem,
   setCatalogItemStar,
@@ -168,7 +169,9 @@ export function renderCloudSaveSection(kind: string, ownedItems: CatalogItemSumm
     </label>
     <div class="cloudSaveGrid">
       <label>Category
-        <input id="cloudCategory" maxlength="48" value="General">
+        <select id="cloudCategory" data-kind="${safe(kind)}">
+          <option value="">Loading categories…</option>
+        </select>
       </label>
       <label>Tags (comma-separated)
         <input id="cloudTags" maxlength="120" placeholder="fm, ambient, lead">
@@ -193,10 +196,34 @@ export interface CloudActionContext {
   refreshCloud: () => Promise<void>;
 }
 
+export async function populateCloudCategorySelect(
+  select: HTMLSelectElement | null,
+  kind: ShareDocumentKind
+): Promise<void> {
+  if (!select) return;
+  try {
+    const categories = await listCatalogCategories(kind);
+    if (!select.isConnected || select.dataset.kind !== kind) return;
+    const prev = select.value;
+    select.innerHTML = categories
+      .map((c) => `<option value="${safe(c.name)}">${safe(c.name)}</option>`)
+      .join("");
+    if (categories.some((c) => c.name === prev)) {
+      select.value = prev;
+    } else if (categories[0]) {
+      select.value = categories[0].name;
+    }
+  } catch {
+    if (select.isConnected) {
+      select.innerHTML = `<option value="">Unavailable</option>`;
+    }
+  }
+}
+
 function readCloudFormValues(dialog: HTMLElement) {
   const q = <T extends HTMLElement>(sel: string) => dialog.querySelector<T>(sel);
   const summary = q<HTMLInputElement>("#cloudSummary")?.value.trim() ?? "";
-  const category = q<HTMLInputElement>("#cloudCategory")?.value.trim() || "General";
+  const category = q<HTMLSelectElement>("#cloudCategory")?.value.trim() ?? "";
   const rawTags = q<HTMLInputElement>("#cloudTags")?.value ?? "";
   const isPub = q<HTMLSelectElement>("#cloudVisibility")?.value === "public";
   const visibility: "public" | "private" = isPub ? "public" : "private";

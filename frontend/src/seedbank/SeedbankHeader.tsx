@@ -19,6 +19,7 @@ export interface MarketHeaderProps {
   onSearchChange: (next: string) => void;
   onNavigateHome: () => void;
   onOpenPublish: () => void;
+  onOpenCategories?: () => void;
 }
 
 function MarketBrandLogo() {
@@ -95,9 +96,11 @@ function MarketSearchInput({
 function FullHeaderActions({
   studioBooted,
   onOpenPublish,
+  onOpenCategories,
 }: {
   studioBooted: boolean;
   onOpenPublish: () => void;
+  onOpenCategories?: () => void;
 }) {
   const auth = useCatalogAuth();
   const handleSignIn = useCallback(() => void startSignIn(), []);
@@ -110,6 +113,11 @@ function FullHeaderActions({
 
   return (
     <div className="mkHeaderRight">
+      {auth.isAdmin && onOpenCategories && (
+        <button type="button" className="mkBtn mkBtnGhost" onClick={onOpenCategories}>
+          Categories
+        </button>
+      )}
       {auth.authenticated && (
         <button type="button" className="mkBtn mkBtnPrimary" onClick={onOpenPublish}>
           + Publish
@@ -143,6 +151,7 @@ function DrawerHeader({
   isFetching,
   onSearchChange,
   onOpenPublish,
+  onOpenCategories,
 }: Omit<MarketHeaderProps, "mode" | "studioBooted" | "onNavigateHome">) {
   const auth = useCatalogAuth();
   const handleExpand = useCallback(() => openMarketFull(activeSlug ?? undefined), [activeSlug]);
@@ -172,6 +181,11 @@ function DrawerHeader({
         </div>
         {drawerTarget?.label && <span className="mkTargetPill">Target: {drawerTarget.label}</span>}
         <div className="mkHeaderRight">
+          {drawerTab === "seedbank" && auth.isAdmin && onOpenCategories && (
+            <button type="button" className="mkBtn mkBtnSm mkBtnGhost" onClick={onOpenCategories}>
+              Categories
+            </button>
+          )}
           {drawerTab === "seedbank" && auth.authenticated && (
             <button type="button" className="mkBtn mkBtnSm mkBtnPrimary" onClick={onOpenPublish}>
               + Publish
@@ -217,6 +231,7 @@ export function MarketHeader(props: MarketHeaderProps) {
         isFetching={props.isFetching}
         onSearchChange={props.onSearchChange}
         onOpenPublish={props.onOpenPublish}
+        onOpenCategories={props.onOpenCategories}
       />
     );
   }
@@ -237,7 +252,11 @@ export function MarketHeader(props: MarketHeaderProps) {
           onSearchChange={props.onSearchChange}
         />
 
-        <FullHeaderActions studioBooted={props.studioBooted} onOpenPublish={props.onOpenPublish} />
+        <FullHeaderActions
+          studioBooted={props.studioBooted}
+          onOpenPublish={props.onOpenPublish}
+          onOpenCategories={props.onOpenCategories}
+        />
       </div>
     </header>
   );

@@ -1,7 +1,10 @@
 use crate::auth::{self, UserClaims};
 use crate::error::{Error, Result};
 use crate::mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply};
-use crate::models::{CatalogListQuery, CreateItemRequest, UpdateItemRequest};
+use crate::models::{
+    CatalogListQuery, CreateCategoryRequest, CreateItemRequest, UpdateCategoryRequest,
+    UpdateItemRequest,
+};
 use crate::store::CatalogStore;
 use crate::store_query::Viewer;
 use lambda_http::{
@@ -167,8 +170,18 @@ fn collect_query_pairs(req: &Request) -> Vec<(String, String)> {
     let map = req.query_string_parameters();
     let mut pairs = Vec::new();
     for key in [
-        "q", "kind", "category", "tag", "module", "bank", "author", "scope", "sort", "limit",
+        "q",
+        "kind",
+        "category",
+        "tag",
+        "module",
+        "bank",
+        "author",
+        "scope",
+        "sort",
+        "limit",
         "offset",
+        "reassignTo",
     ] {
         if let Some(values) = map.all(key) {
             for val in values {
@@ -225,6 +238,20 @@ async fn route_public_api(
     head_only: bool,
 ) -> Result<Response<Body>> {
     let path = req.uri().path().trim_end_matches('/');
+    if path == "/api/public/categories" {
+        let kind = collect_query_pairs(req)
+            .into_iter()
+            .find(|(k, _)| k == "kind")
+            .map(|(_, v)| v);
+        let categories = state.store.list_categories(kind.as_deref()).await?;
+        return Ok(json_response(
+            StatusCode::OK,
+            origin,
+            "public, max-age=15",
+            &json!({ "categories": categories }),
+            head_only,
+        ));
+    }
     if path == "/api/public/items" {
         let query = parse_list_query(req, "all");
         let list = state.store.list_items(&query, None).await?;
@@ -382,6 +409,23 @@ async fn route_authenticated_mutation(
             false,
         ));
     }
+    if path == "/api/admin/categories" && method == "POST" {
+        let body: CreateCategoryRequest = parse_body(req.body())?;
+        let created = state.store.create_category(claims, body).await?;
+        return Ok(json_response(
+            StatusCode::CREATED,
+            origin,
+            "private, no-store",
+            &created,
+            false,
+        ));
+    }
+    if let Some(id_raw) = path.strip_prefix("/api/admin/categories/")
+        && !id_raw.contains('/')
+    {
+        return route_admin_category_mutation(req, state, claims, &decode_percent(id_raw), origin)
+            .await;
+    }
     if let Some(rest) = path.strip_prefix("/api/items/") {
         if let Some(id) = rest.strip_suffix("/star")
             && !id.contains('/')
@@ -408,6 +452,48 @@ async fn route_authenticated_mutation(
         }
     }
     Err(Error::NotFound(format!("unknown route {method} {path}")))
+}
+
+async fn route_admin_category_mutation(
+    req: &Request,
+    state: &ApiState,
+    claims: &UserClaims,
+    id: &str,
+    origin: &str,
+) -> Result<Response<Body>> {
+    match req.method().as_str() {
+        "PUT" => {
+            let body: UpdateCategoryRequest = parse_body(req.body())?;
+            let updated = state.store.update_category(claims, id, body).await?;
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &updated,
+                false,
+            ))
+        }
+        "DELETE" => {
+            let reassign_to = collect_query_pairs(req)
+                .into_iter()
+                .find(|(k, _)| k == "reassignTo")
+                .map(|(_, v)| v);
+            let moved = state
+                .store
+                .delete_category(claims, id, reassign_to.as_deref())
+                .await?;
+            Ok(json_response(
+                StatusCode::OK,
+                origin,
+                "private, no-store",
+                &json!({ "deleted": true, "reassignedCount": moved }),
+                false,
+            ))
+        }
+        other => Err(Error::NotFound(format!(
+            "unknown route {other} /api/admin/categories/{id}"
+        ))),
+    }
 }
 
 async fn handle_star_mutation(

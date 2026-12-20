@@ -9,4 +9,5 @@ pub mod mcp;
 pub mod mcp_docs;
 pub mod models;
 pub mod store;
+pub mod store_categories;
 pub mod store_query;

@@ -15,6 +15,7 @@ export interface MarketCardProps {
   onOpenDetail: (slug: string) => void;
   onToggleStar: (item: CatalogItemSummary) => void;
   onFilterModule: (slug: string) => void;
+  onFilterCategory?: (category: string) => void;
 }
 
 function CardMediaStage({
@@ -23,13 +24,19 @@ function CardMediaStage({
   isLoading,
   onPlay,
   onStar,
+  onFilterCategory,
 }: {
   item: CatalogItemSummary;
   isPlaying: boolean;
   isLoading: boolean;
   onPlay: () => void;
   onStar: () => void;
+  onFilterCategory?: (category: string) => void;
 }) {
+  const handleCatClick = useCallback(() => {
+    if (item.category && onFilterCategory) onFilterCategory(item.category);
+  }, [item.category, onFilterCategory]);
+
   return (
     <div className="mkCardMedia">
       <MarketArtwork item={item} isPlaying={isPlaying} variant="card" />
@@ -37,7 +44,19 @@ function CardMediaStage({
       <div className="mkCardMediaTop">
         <div className="mkBadgeRow">
           <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
-          {item.category && <span className="mkCategoryOverlay">{item.category}</span>}
+          {item.category &&
+            (onFilterCategory ? (
+              <button
+                type="button"
+                className="mkCategoryOverlay mkCategoryOverlayBtn"
+                title={`Filter by ${item.category}`}
+                onClick={handleCatClick}
+              >
+                {item.category}
+              </button>
+            ) : (
+              <span className="mkCategoryOverlay">{item.category}</span>
+            ))}
           {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
         </div>
         <button
@@ -184,6 +203,7 @@ export function MarketCard({
   onOpenDetail,
   onToggleStar,
   onFilterModule,
+  onFilterCategory,
 }: MarketCardProps) {
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
@@ -202,6 +222,7 @@ export function MarketCard({
         isLoading={isLoading}
         onPlay={handlePlay}
         onStar={handleStarClick}
+        onFilterCategory={onFilterCategory}
       />
 
       <CardEditorialBody

@@ -275,6 +275,7 @@ function useCatalogState(isFull: boolean) {
   const [detail, setDetail] = useState<CatalogItemDetail | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(() => !activeSlug);
   const [isFetchingList, setIsFetchingList] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isDetailLoading, setIsDetailLoading] = useState(() => Boolean(activeSlug));
   const [errorText, setErrorText] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -297,6 +298,8 @@ function useCatalogState(isFull: boolean) {
     setIsInitialLoading,
     isFetchingList,
     setIsFetchingList,
+    isLoadingMore,
+    setIsLoadingMore,
     isDetailLoading,
     setIsDetailLoading,
     errorText,
@@ -304,6 +307,44 @@ function useCatalogState(isFull: boolean) {
     reloadNonce,
     setReloadNonce,
   };
+}
+
+function useLoadMoreCatalog(
+  query: CatalogQuery,
+  items: CatalogItemSummary[],
+  total: number,
+  isLoadingMore: boolean,
+  setIsLoadingMore: (v: boolean) => void,
+  setItems: React.Dispatch<React.SetStateAction<CatalogItemSummary[]>>,
+  setTotal: (total: number) => void,
+  setErrorText: (msg: string) => void
+) {
+  return useCallback(async () => {
+    if (isLoadingMore || items.length >= total) return;
+    setIsLoadingMore(true);
+    try {
+      const res = await listCatalogItems({ ...query, offset: items.length });
+      setTotal(res.total);
+      setItems((prev) => {
+        const seen = new Set(prev.map((i) => i.id));
+        const next = res.items.filter((i) => !seen.has(i.id));
+        return [...prev, ...next];
+      });
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : "Could not load more items.");
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [
+    isLoadingMore,
+    items.length,
+    query,
+    setErrorText,
+    setIsLoadingMore,
+    setItems,
+    setTotal,
+    total,
+  ]);
 }
 
 export function useMarketCatalog(
@@ -334,6 +375,16 @@ export function useMarketCatalog(
     st.setSpotlight,
     st.setDetail
   );
+  const loadMore = useLoadMoreCatalog(
+    st.query,
+    st.items,
+    st.total,
+    st.isLoadingMore,
+    st.setIsLoadingMore,
+    st.setItems,
+    st.setTotal,
+    st.setErrorText
+  );
   const bumpReload = useCallback(() => st.setReloadNonce((n) => n + 1), [st]);
   const showSpotlight =
     isFull && !st.activeSlug && isUnfilteredRootQuery(st.query) && st.spotlight.length > 0;
@@ -349,11 +400,13 @@ export function useMarketCatalog(
     detail: st.detail,
     isInitialLoading: st.isInitialLoading,
     isFetchingList: st.isFetchingList,
+    isLoadingMore: st.isLoadingMore,
     isDetailLoading: st.isDetailLoading,
     errorText: st.errorText,
     setDetail: st.setDetail,
     ...nav,
     handleStarItem,
+    loadMore,
     bumpReload,
   };
 }

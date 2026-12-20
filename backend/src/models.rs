@@ -74,6 +74,7 @@ pub struct CatalogItemSummary {
     pub play_hint: String,
     pub visibility: String,
     pub is_official: bool,
+    pub sort_rank: i16,
     pub owner_sub: Option<String>,
     pub author_handle: String,
     pub is_owner: bool,
@@ -158,7 +159,7 @@ pub struct CreateItemRequest {
     pub title: String,
     #[serde(default)]
     pub summary: String,
-    #[serde(default = "default_category")]
+    #[serde(default)]
     pub category: String,
     #[serde(default)]
     pub audition_style: String,
@@ -184,16 +185,39 @@ pub struct UpdateItemRequest {
     pub visibility: Option<String>,
     #[serde(default)]
     pub is_official: Option<bool>,
+    #[serde(default)]
+    pub sort_rank: Option<i16>,
     pub tags: Option<Vec<String>>,
     pub bundle: Option<ComponentBundle>,
 }
 
-fn default_category() -> String {
-    "General".to_owned()
-}
-
 fn default_visibility() -> String {
     "private".to_owned()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogCategory {
+    pub id: Uuid,
+    pub kind: String,
+    pub name: String,
+    pub sort_order: i16,
+    pub item_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCategoryRequest {
+    pub kind: String,
+    pub name: String,
+    pub sort_order: Option<i16>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCategoryRequest {
+    pub name: Option<String>,
+    pub sort_order: Option<i16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

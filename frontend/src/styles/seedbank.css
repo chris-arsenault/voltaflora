@@ -2568,3 +2568,169 @@ a.mkBtnLg {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* ============================================================================
+   Drawer Quick Filters, Pagination, Clickable Category Pills & Category Admin
+   ============================================================================ */
+
+.mkDrawerFilters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.mkDrawerCatRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.mkDrawerCatRow .mkChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--mk-border);
+  background: rgba(16, 20, 22, 0.72);
+  color: var(--mk-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mkDrawerCatRow .mkChip[aria-pressed="true"] {
+  border-color: var(--mk-accent);
+  background: rgba(137, 223, 191, 0.16);
+  color: #e6fff4;
+}
+
+.mkDrawerCatRow .mkChip small {
+  color: var(--mk-muted);
+  font-size: 11px;
+}
+
+.mkDrawerMoreBtn {
+  border-style: dashed !important;
+  color: var(--mk-muted) !important;
+}
+
+.mkDrawerFacetTray {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--mk-border);
+  background: rgba(10, 14, 15, 0.7);
+}
+
+.mkLoadMoreWrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.mkCategoryOverlayBtn {
+  border: 0;
+  cursor: pointer;
+}
+
+.mkCategoryOverlayBtn:hover {
+  filter: brightness(1.15);
+}
+
+.mkStatPillBtn {
+  cursor: pointer;
+}
+
+.mkStatPillBtn:hover {
+  border-color: var(--mk-accent);
+}
+
+.mkCheckField {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.mkCheckField input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
+.mkCatAdminModal {
+  max-width: 680px;
+}
+
+.mkCatAddForm {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.mkCatAddForm input:first-child {
+  flex: 1;
+}
+
+.mkCatOrderInput {
+  width: 78px !important;
+}
+
+.mkCatAdminList {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.mkCatAdminRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--mk-border);
+  background: rgba(12, 16, 18, 0.65);
+}
+
+.mkCatAdminMain {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.mkCatNameInput {
+  flex: 1;
+  min-width: 150px;
+}
+
+.mkCatCountBadge {
+  font-size: 12px;
+  color: var(--mk-muted);
+  min-width: 58px;
+  text-align: right;
+}
+
+.mkCatMergeBar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--mk-border);
+  font-size: 12.5px;
+}
+
+.mkCatMergeBar select {
+  flex: 1;
+  min-width: 140px;
+}

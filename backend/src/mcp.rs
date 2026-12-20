@@ -5,7 +5,8 @@ use crate::auth::UserClaims;
 use crate::error::{Error, Result};
 use crate::mcp_docs::{doc_url, list_resources, read_guide, read_module_reference, read_resource};
 use crate::models::{
-    CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CreateItemRequest, UpdateItemRequest,
+    CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CreateCategoryRequest,
+    CreateItemRequest, UpdateCategoryRequest, UpdateItemRequest,
 };
 use crate::store_query::Viewer;
 use serde_json::{Map, Value, json};
@@ -20,12 +21,13 @@ fn server_instructions(app_base_url: &str) -> String {
     format!(
         "Voltaflora Seedbank MCP server (CRUD over the Voltaflora modular synth & sequencer marketplace). \
 All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are authored in Voltaflora 1 plain agent text. \
-Before creating or editing content, call get_guide (for syntax/examples) and get_module_reference (by module code or family) \
-for exact module codes, sockets, and control ranges. Documentation is also exposed as MCP resources (resources/list, resources/read) \
+Before creating or editing content, call get_guide (for syntax/examples), get_module_reference (by module code or family) \
+for exact module codes, sockets, and control ranges, and list_categories for the valid categories per document kind. \
+Documentation is also exposed as MCP resources (resources/list, resources/read) \
 and published at {guide_url} (authoring guide) and {reference_url} (module reference). \
 Use validate_document to check agent text before saving, get_item to read existing plain agent text before updating, \
-and create_item / update_item / delete_item / set_star to manage Seedbank entries. \
-New items default to visibility='private' unless visibility='public' is explicitly specified."
+and create_item / update_item / delete_item / set_star to manage Seedbank entries (admins can also use manage_category). \
+New items default to visibility='private' unless visibility='public' (or is_official=true) is specified."
     )
 }
 
@@ -34,12 +36,13 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "get_module_reference",
     "validate_document",
     "get_me",
+    "list_categories",
     "list_items",
     "get_item",
     "get_component",
 ];
 
-const DELETE_TOOLS: &[&str] = &["delete_item"];
+const DELETE_TOOLS: &[&str] = &["delete_item", "manage_category"];
 
 pub enum McpHttpReply {
     Accepted,
@@ -147,6 +150,20 @@ fn read_tools() -> Vec<Value> {
             schema(json!({}), &[]),
         ),
         tool(
+            "list_categories",
+            "List the valid Seedbank categories (admin-managed per document kind) and their item counts. Call this before create_item or update_item to choose a valid category.",
+            schema(
+                json!({
+                    "kind": {
+                        "type": "string",
+                        "enum": ["project", "patch", "fx", "kit", "sketch", "notes", "drums"],
+                        "description": "Optional document kind filter."
+                    }
+                }),
+                &[],
+            ),
+        ),
+        tool(
             "list_items",
             "Search and browse Seedbank catalog items visible to the signed-in user (public items plus the user's private items). Advance offset until fewer than limit items return.",
             schema(
@@ -219,7 +236,7 @@ fn write_tools() -> Vec<Value> {
                     "title": { "type": "string", "minLength": 1, "maxLength": 96, "description": "Display title (1-96 characters)." },
                     "agent_text": { "type": "string", "description": "Complete Voltaflora 1 plain-text document." },
                     "summary": { "type": "string", "maxLength": 500, "description": "Short description (up to 500 characters)." },
-                    "category": { "type": "string", "maxLength": 48, "description": "Category label (default: 'General')." },
+                    "category": { "type": "string", "maxLength": 48, "description": "Valid category name for this document kind (call list_categories; defaults to the kind's first category if omitted)." },
                     "visibility": {
                         "type": "string",
                         "enum": ["private", "public"],
@@ -255,6 +272,12 @@ fn write_tools() -> Vec<Value> {
                         "type": "boolean",
                         "description": "Toggle Official Voltaflora status (admin only; requires visibility='public')."
                     },
+                    "sort_rank": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9999,
+                        "description": "Featured ordering rank (lower appears first; admin only)."
+                    },
                     "tags": { "type": "array", "items": { "type": "string" } },
                     "audition_style": { "type": "string", "maxLength": 32 },
                     "play_hint": { "type": "string", "maxLength": 120 }
@@ -281,6 +304,29 @@ fn write_tools() -> Vec<Value> {
                     "starred": { "type": "boolean", "description": "True to star, false to unstar." }
                 }),
                 &["id_or_slug", "starred"],
+            ),
+        ),
+        tool(
+            "manage_category",
+            "Create, rename/reorder, or delete/merge a Seedbank category (admin only). Renaming cascades to existing items; deleting an in-use category requires reassign_to.",
+            schema(
+                json!({
+                    "action": {
+                        "type": "string",
+                        "enum": ["create", "update", "delete"],
+                        "description": "Category management operation."
+                    },
+                    "id": { "type": "string", "description": "Category UUID (required for update and delete)." },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["project", "patch", "fx", "kit", "sketch", "notes", "drums"],
+                        "description": "Document kind (required for create)."
+                    },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 48, "description": "Category label (required for create; optional for update)." },
+                    "sort_order": { "type": "integer", "minimum": 0, "maximum": 9999, "description": "Display sort order (lower appears first)." },
+                    "reassign_to": { "type": "string", "description": "Target category UUID of the same kind to move existing items into before deleting." }
+                }),
+                &["action"],
             ),
         ),
     ]
@@ -482,13 +528,26 @@ async fn dispatch_tool(
         "get_module_reference" => call_get_module_reference(args, &state.app_base_url),
         "validate_document" => call_validate_document(args),
         "get_me" => call_get_me(state, claims).await,
+        "list_categories" => call_list_categories(args, state).await,
         "list_items" => call_list_items(args, state, claims).await,
         "get_item" => call_get_item(args, state, claims).await,
         "get_component" => call_get_component(args, state, claims).await,
+        _ => dispatch_write_tool(name, args, state, claims).await,
+    }
+}
+
+async fn dispatch_write_tool(
+    name: &str,
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    match name {
         "create_item" => call_create_item(args, state, claims).await,
         "update_item" => call_update_item(args, state, claims).await,
         "delete_item" => call_delete_item(args, state, claims).await,
         "set_star" => call_set_star(args, state, claims).await,
+        "manage_category" => call_manage_category(args, state, claims).await,
         other => Err(Error::BadRequest(format!("Unknown tool: {other}"))),
     }
 }
@@ -559,6 +618,12 @@ fn call_validate_document(args: &Map<String, Value>) -> Result<Value> {
 async fn call_get_me(state: &ApiState, claims: &UserClaims) -> Result<Value> {
     let user = state.store.upsert_user(claims).await?;
     Ok(json!({ "user": user }))
+}
+
+async fn call_list_categories(args: &Map<String, Value>, state: &ApiState) -> Result<Value> {
+    let kind = opt_str(args, "kind")?;
+    let categories = state.store.list_categories(kind).await?;
+    Ok(json!({ "categories": categories }))
 }
 
 async fn call_list_items(
@@ -672,7 +737,7 @@ async fn call_create_item(
     let req = CreateItemRequest {
         title,
         summary: opt_str(args, "summary")?.unwrap_or("").to_owned(),
-        category: opt_str(args, "category")?.unwrap_or("General").to_owned(),
+        category: opt_str(args, "category")?.unwrap_or("").to_owned(),
         audition_style: opt_str(args, "audition_style")?.unwrap_or("").to_owned(),
         play_hint: opt_str(args, "play_hint")?.unwrap_or("").to_owned(),
         visibility: opt_str(args, "visibility")?
@@ -704,6 +769,7 @@ async fn call_update_item(
         play_hint: opt_str(args, "play_hint")?.map(str::to_owned),
         visibility: opt_str(args, "visibility")?.map(str::to_owned),
         is_official: opt_bool(args, "is_official")?,
+        sort_rank: opt_i16(args, "sort_rank")?,
         tags: opt_string_vec(args, "tags")?,
         bundle,
     };
@@ -739,6 +805,43 @@ async fn call_set_star(
     let starred = req_bool(args, "starred")?;
     let res = state.store.set_star(claims, id_or_slug, starred).await?;
     Ok(serde_json::to_value(res).unwrap_or_else(|_| json!({})))
+}
+
+async fn call_manage_category(
+    args: &Map<String, Value>,
+    state: &ApiState,
+    claims: &UserClaims,
+) -> Result<Value> {
+    let action = req_str(args, "action")?;
+    match action {
+        "create" => {
+            let req = CreateCategoryRequest {
+                kind: req_str(args, "kind")?.to_owned(),
+                name: req_str(args, "name")?.to_owned(),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let created = state.store.create_category(claims, req).await?;
+            Ok(serde_json::to_value(created).unwrap_or_else(|_| json!({})))
+        }
+        "update" => {
+            let id = req_str(args, "id")?;
+            let req = UpdateCategoryRequest {
+                name: opt_str(args, "name")?.map(str::to_owned),
+                sort_order: opt_i16(args, "sort_order")?,
+            };
+            let updated = state.store.update_category(claims, id, req).await?;
+            Ok(serde_json::to_value(updated).unwrap_or_else(|_| json!({})))
+        }
+        "delete" => {
+            let id = req_str(args, "id")?;
+            let reassign_to = opt_str(args, "reassign_to")?;
+            let moved = state.store.delete_category(claims, id, reassign_to).await?;
+            Ok(json!({ "deleted": true, "reassignedCount": moved }))
+        }
+        other => Err(Error::BadRequest(format!(
+            "Unknown manage_category action '{other}'. Expected 'create', 'update', or 'delete'."
+        ))),
+    }
 }
 
 // ── Response & argument helpers ─────────────────────────────────────────────
@@ -822,6 +925,15 @@ fn opt_i64(args: &Map<String, Value>, key: &str) -> Result<Option<i64>> {
     }
 }
 
+fn opt_i16(args: &Map<String, Value>, key: &str) -> Result<Option<i16>> {
+    match opt_i64(args, key)? {
+        None => Ok(None),
+        Some(v) => i16::try_from(v)
+            .map(Some)
+            .map_err(|_| Error::BadRequest(format!("parameter '{key}' is out of range"))),
+    }
+}
+
 fn opt_string_vec(args: &Map<String, Value>, key: &str) -> Result<Option<Vec<String>>> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -849,7 +961,7 @@ mod tests {
     #[test]
     fn tool_definitions_satisfy_schema_and_annotation_invariants() {
         let list = tools();
-        assert_eq!(list.len(), 11);
+        assert_eq!(list.len(), 13);
 
         let mut names = HashSet::new();
         for item in &list {

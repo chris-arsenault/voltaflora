@@ -18,6 +18,7 @@ export interface MarketDetailProps {
   audio: MarketAudioController;
   onBack: () => void;
   onBackToKind: (kind: ShareDocumentKind) => void;
+  onBackToCategory?: (kind: ShareDocumentKind, category: string) => void;
   onOpenDetail: (slug: string) => void;
   onFilterModule: (slug: string) => void;
   onToggleStar: () => void;
@@ -148,12 +149,24 @@ function DetailVisualStage({
   );
 }
 
+function DetailCategoryBadge({ category, onClick }: { category: string; onClick?: () => void }) {
+  if (onClick) {
+    return (
+      <button type="button" className="mkStatPill mkStatPillBtn" onClick={onClick}>
+        {category}
+      </button>
+    );
+  }
+  return <span className="mkStatPill">{category}</span>;
+}
+
 function DetailHeroSection({
   item,
   isPlaying,
   isLoading,
   onPlay,
   onToggleStar,
+  onFilterCategory,
   loadRootDoc,
 }: {
   item: CatalogItemSummary;
@@ -161,6 +174,7 @@ function DetailHeroSection({
   isLoading: boolean;
   onPlay: () => void;
   onToggleStar: () => void;
+  onFilterCategory?: () => void;
   loadRootDoc: () => Promise<Record<string, unknown>>;
 }) {
   const authorClass = item.isOfficial ? "mkAuthorBadge official" : "mkAuthorBadge";
@@ -180,7 +194,7 @@ function DetailHeroSection({
         <div className="mkDetailHead">
           <div className="mkBadgeRow">
             <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
-            <span className="mkStatPill">{item.category}</span>
+            <DetailCategoryBadge category={item.category} onClick={onFilterCategory} />
             <span className={authorClass}>
               {item.isOfficial && <VerifiedIcon />}
               <span>{authorText}</span>
@@ -301,6 +315,7 @@ export function MarketDetail(props: MarketDetailProps) {
     audio,
     onBack,
     onBackToKind,
+    onBackToCategory,
     onOpenDetail,
     onFilterModule,
     onToggleStar,
@@ -312,6 +327,9 @@ export function MarketDetail(props: MarketDetailProps) {
   const isPlaying = audio.playingKey === previewKey;
   const isLoading = audio.loadingKey === previewKey;
   const { loadRootDoc, handlePlayRoot } = useRootPreview(item, audio, previewKey);
+  const handleFilterCat = useCallback(() => {
+    if (onBackToCategory) onBackToCategory(item.kind, item.category);
+  }, [item.category, item.kind, onBackToCategory]);
 
   return (
     <div className="mkDetail">
@@ -328,6 +346,7 @@ export function MarketDetail(props: MarketDetailProps) {
         isLoading={isLoading}
         onPlay={handlePlayRoot}
         onToggleStar={onToggleStar}
+        onFilterCategory={onBackToCategory ? handleFilterCat : undefined}
         loadRootDoc={loadRootDoc}
       />
 

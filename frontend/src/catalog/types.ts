@@ -24,6 +24,7 @@ export interface CatalogItemSummary {
   playHint: string;
   visibility: "private" | "public";
   isOfficial: boolean;
+  sortRank: number;
   ownerSub: string | null;
   authorHandle: string;
   isOwner: boolean;
@@ -126,8 +127,28 @@ export interface UpdateCatalogInput {
   playHint?: string;
   visibility?: "private" | "public";
   isOfficial?: boolean;
+  sortRank?: number;
   tags?: string[];
   doc?: Record<string, unknown>;
+}
+
+export interface CatalogCategory {
+  id: string;
+  kind: ShareDocumentKind;
+  name: string;
+  sortOrder: number;
+  itemCount: number;
+}
+
+export interface CreateCategoryInput {
+  kind: ShareDocumentKind;
+  name: string;
+  sortOrder?: number;
+}
+
+export interface UpdateCategoryInput {
+  name?: string;
+  sortOrder?: number;
 }
 
 export interface UserProfile {

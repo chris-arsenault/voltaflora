@@ -9,6 +9,7 @@ const MIGRATION_001: &str = include_str!("../../db/migrations/001_catalog.sql");
 const MIGRATION_002: &str = include_str!("../../db/migrations/002_official_catalog.sql");
 const MIGRATION_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
 const MIGRATION_004: &str = include_str!("../../db/migrations/004_official_og_author.sql");
+const MIGRATION_005: &str = include_str!("../../db/migrations/005_catalog_categories.sql");
 
 pub fn install_rustls_provider() {
     #[allow(deprecated)]
@@ -48,17 +49,20 @@ pub async fn connect_from_env() -> Result<PgPool, Box<dyn std::error::Error + Se
     Ok(pool)
 }
 
-pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
-    let exists: bool = sqlx::query_scalar(
+async fn table_exists(pool: &PgPool, table_name: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM information_schema.tables
-            WHERE table_schema = 'public' AND table_name = 'catalog_items'
+            WHERE table_schema = 'public' AND table_name = $1
         )",
     )
+    .bind(table_name)
     .fetch_one(pool)
-    .await?;
+    .await
+}
 
-    if !exists {
+async fn ensure_base_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
+    if !table_exists(pool, "catalog_items").await? {
         sqlx::raw_sql(MIGRATION_001).execute(pool).await?;
         sqlx::raw_sql(MIGRATION_002).execute(pool).await?;
     }
@@ -73,6 +77,14 @@ pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     if !has_slugs {
         sqlx::raw_sql(MIGRATION_003).execute(pool).await?;
     }
+    Ok(())
+}
+
+pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
+    ensure_base_tables(pool).await?;
     sqlx::raw_sql(MIGRATION_004).execute(pool).await?;
+    if !table_exists(pool, "catalog_categories").await? {
+        sqlx::raw_sql(MIGRATION_005).execute(pool).await?;
+    }
     Ok(())
 }

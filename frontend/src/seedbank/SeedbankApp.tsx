@@ -4,8 +4,10 @@ import type { ShareDocumentKind } from "../documents/documentKinds";
 import { openImportSheet, openPinVersionModal, useMarketBridge } from "./seedbankBridge";
 import { MyStudioPanel } from "./MyStudioPanel";
 import { MarketCard, MarketCardSkeleton } from "./SeedbankCard";
+import { SeedbankCategoryAdminModal } from "./SeedbankCategoryAdminModal";
 import { MarketDepartments, MarketSpotlight } from "./SeedbankDepartments";
 import { MarketDetail, MarketDetailSkeleton } from "./SeedbankDetail";
+import { DrawerFilterStrip } from "./SeedbankDrawerFilters";
 import { MarketResultsToolbar, MarketSidebar } from "./SeedbankFacets";
 import { MarketHeader } from "./SeedbankHeader";
 import { MarketPlayerDock } from "./SeedbankPlayerDock";
@@ -30,8 +32,12 @@ function BrowseResultsGrid({
   cat,
   audio,
   onToggleModule,
+  onSelectCategory,
   onClear,
-}: Omit<BrowseContentProps, "mode"> & { onClear: () => void }) {
+}: Omit<BrowseContentProps, "mode"> & {
+  onSelectCategory: (category: string) => void;
+  onClear: () => void;
+}) {
   if (cat.isInitialLoading && cat.items.length === 0) {
     return (
       <div className="mkGrid">
@@ -52,19 +58,37 @@ function BrowseResultsGrid({
       </div>
     );
   }
+  const hasMore = cat.items.length < cat.total;
   return (
-    <div className="mkGrid">
-      {cat.items.map((item) => (
-        <MarketCard
-          key={item.id}
-          item={item}
-          audio={audio}
-          onOpenDetail={cat.openDetail}
-          onToggleStar={cat.handleStarItem}
-          onFilterModule={onToggleModule}
-        />
-      ))}
-    </div>
+    <>
+      <div className="mkGrid">
+        {cat.items.map((item) => (
+          <MarketCard
+            key={item.id}
+            item={item}
+            audio={audio}
+            onOpenDetail={cat.openDetail}
+            onToggleStar={cat.handleStarItem}
+            onFilterModule={onToggleModule}
+            onFilterCategory={onSelectCategory}
+          />
+        ))}
+      </div>
+      {hasMore && (
+        <div className="mkLoadMoreWrap">
+          <button
+            type="button"
+            className="mkBtn"
+            disabled={cat.isLoadingMore}
+            onClick={() => void cat.loadMore()}
+          >
+            {cat.isLoadingMore
+              ? "Loading more…"
+              : `Load more (showing ${cat.items.length} of ${cat.total})`}
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -128,10 +152,20 @@ function BrowseContent({ mode, cat, audio, onToggleModule }: BrowseContentProps)
             onToggleModule={onToggleModule}
             onClearFilters={handleClear}
           />
+          {mode === "drawer" && (
+            <DrawerFilterStrip
+              query={query}
+              facets={facets}
+              onSelectCategory={handleSelectCat}
+              onToggleModule={onToggleModule}
+              onSelectTag={handleSelectTag}
+            />
+          )}
           <BrowseResultsGrid
             cat={cat}
             audio={audio}
             onToggleModule={onToggleModule}
+            onSelectCategory={handleSelectCat}
             onClear={handleClear}
           />
         </section>
@@ -159,6 +193,10 @@ function MarketMainBody({
     (kind: ShareDocumentKind) => cat.updateQuery({ kind, category: undefined, offset: 0 }),
     [cat]
   );
+  const handleBackToCategory = useCallback(
+    (kind: ShareDocumentKind, category: string) => cat.updateQuery({ kind, category, offset: 0 }),
+    [cat]
+  );
 
   if (cat.errorText) {
     return (
@@ -176,6 +214,7 @@ function MarketMainBody({
             audio={audio}
             onBack={cat.navigateHome}
             onBackToKind={handleBackToKind}
+            onBackToCategory={handleBackToCategory}
             onOpenDetail={cat.openDetail}
             onFilterModule={onToggleModule}
             onToggleStar={onDetailStar}
@@ -249,11 +288,9 @@ function DrawerOrMarketContent({
   );
 }
 
-export function MarketApp({ mode = "full" }: MarketAppProps) {
-  const bridge = useMarketBridge();
-  const audio = useMarketAudio();
-  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion);
+function useMarketAppCallbacks(cat: ReturnType<typeof useMarketCatalog>) {
   const [publishOpen, setPublishOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   const handleSearch = useCallback((q: string) => cat.updateQuery({ q, offset: 0 }), [cat]);
   const handleToggleModule = useCallback(
@@ -268,8 +305,6 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
   const handleDetailStar = useCallback(() => {
     if (cat.detail) void cat.handleStarItem(cat.detail.item);
   }, [cat]);
-  const handleOpenPublish = useCallback(() => setPublishOpen(true), []);
-  const handleClosePublish = useCallback(() => setPublishOpen(false), []);
   const handlePublished = useCallback(
     (created: CatalogItemDetail) => {
       setPublishOpen(false);
@@ -283,7 +318,29 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
     cat.navigateHome();
   }, [cat]);
 
+  return {
+    publishOpen,
+    categoriesOpen,
+    handleSearch,
+    handleToggleModule,
+    handleDetailStar,
+    handleOpenPublish: useCallback(() => setPublishOpen(true), []),
+    handleClosePublish: useCallback(() => setPublishOpen(false), []),
+    handleOpenCategories: useCallback(() => setCategoriesOpen(true), []),
+    handleCloseCategories: useCallback(() => setCategoriesOpen(false), []),
+    handlePublished,
+    handleDeleted,
+  };
+}
+
+export function MarketApp({ mode = "full" }: MarketAppProps) {
+  const bridge = useMarketBridge();
+  const audio = useMarketAudio();
+  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion);
+  const cb = useMarketAppCallbacks(cat);
   const isMyStudio = mode === "drawer" && bridge.drawerTab === "studio";
+  const adminInitialKind: ShareDocumentKind =
+    cat.query.kind && cat.query.kind !== "all" ? cat.query.kind : "patch";
 
   return (
     <div className={mode === "drawer" ? "mkShell mkShell-drawer" : "mkShell mkShell-full"}>
@@ -295,9 +352,10 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
         drawerTarget={bridge.drawerTarget}
         searchQuery={cat.query.q ?? ""}
         isFetching={cat.isFetchingList}
-        onSearchChange={handleSearch}
+        onSearchChange={cb.handleSearch}
         onNavigateHome={cat.navigateHome}
-        onOpenPublish={handleOpenPublish}
+        onOpenPublish={cb.handleOpenPublish}
+        onOpenCategories={cb.handleOpenCategories}
       />
       <DrawerOrMarketContent
         mode={mode}
@@ -305,17 +363,24 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
         cat={cat}
         audio={audio}
         drawerTarget={bridge.drawerTarget}
-        onToggleModule={handleToggleModule}
-        onDetailStar={handleDetailStar}
-        onDeleted={handleDeleted}
+        onToggleModule={cb.handleToggleModule}
+        onDetailStar={cb.handleDetailStar}
+        onDeleted={cb.handleDeleted}
       />
       <MarketPlayerDock audio={audio} activeSlug={cat.activeSlug} onOpenDetail={cat.openDetail} />
-      {publishOpen && (
+      {cb.publishOpen && (
         <MarketPublishModal
           audio={audio}
           studioBooted={bridge.studioBooted}
-          onClose={handleClosePublish}
-          onPublished={handlePublished}
+          onClose={cb.handleClosePublish}
+          onPublished={cb.handlePublished}
+        />
+      )}
+      {cb.categoriesOpen && (
+        <SeedbankCategoryAdminModal
+          initialKind={adminInitialKind}
+          onClose={cb.handleCloseCategories}
+          onChanged={cat.bumpReload}
         />
       )}
     </div>

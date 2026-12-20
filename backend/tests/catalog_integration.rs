@@ -21,10 +21,12 @@ const MIG_001: &str = include_str!("../../db/migrations/001_catalog.sql");
 const MIG_002: &str = include_str!("../../db/migrations/002_official_catalog.sql");
 const MIG_003: &str = include_str!("../../db/migrations/003_gzip_agent_text.sql");
 const MIG_004: &str = include_str!("../../db/migrations/004_official_og_author.sql");
+const MIG_005: &str = include_str!("../../db/migrations/005_catalog_categories.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
 const ROLL_004: &str = include_str!("../../db/migrations/rollback/004_official_og_author.sql");
+const ROLL_005: &str = include_str!("../../db/migrations/rollback/005_catalog_categories.sql");
 
 fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -88,6 +90,11 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_002).execute(pool).await.expect("002 up");
     sqlx::raw_sql(MIG_003).execute(pool).await.expect("003 up");
     sqlx::raw_sql(MIG_004).execute(pool).await.expect("004 up");
+    sqlx::raw_sql(MIG_005).execute(pool).await.expect("005 up");
+    sqlx::raw_sql(ROLL_005)
+        .execute(pool)
+        .await
+        .expect("005 down");
     sqlx::raw_sql(ROLL_004)
         .execute(pool)
         .await
@@ -498,6 +505,7 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_boundary_rejections_and_user_crud(&state).await;
     verify_mcp_protocol_and_crud(&state).await;
     verify_admin_rbac_and_official_publishing(&pool, &state).await;
+    verify_managed_categories_and_facets(&state).await;
 }
 
 async fn send_raw(
@@ -677,7 +685,7 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
         json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/list" }),
     )
     .await;
-    assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 11);
+    assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 13);
 
     // MCP resources (guide, module reference, examples) and full doc URLs in doc tools.
     let (res_list_st, res_list) = mcp_call(
@@ -823,7 +831,7 @@ Hits 1 at 0 8
         json!({
             "title": "MCP Sunset",
             "summary": "Authored directly via MCP",
-            "category": "Ambient",
+            "category": "Ambient & Electronic",
             "tags": ["mcp", "lead"],
             "agent_text": project_text,
         }),
@@ -1062,7 +1070,7 @@ Connect vca.Out to instrument
         json!({
             "title": "Official Studio Lead",
             "summary": "Published by admin as official Voltaflora",
-            "category": "Leads",
+            "category": "Lead",
             "is_official": true,
             "agent_text": patch_text,
         }),
@@ -1188,4 +1196,225 @@ Connect vca.Out to instrument
     )
     .await;
     assert_eq!(del_personal["isError"], false);
+}
+
+async fn verify_managed_categories_and_facets(state: &ApiState) {
+    let admin = make_jwt_with_roles(
+        "sub-cat-admin",
+        "chris_cat",
+        "chris_cat@example.com",
+        &["voltaflora:admin"],
+    );
+    let user = make_jwt("sub-cat-user", "maya", "maya@example.com");
+
+    // Public category listing + MCP list_categories return curated & backfilled categories.
+    let (st_cats, cats_val) = send(
+        state,
+        Method::GET,
+        "/api/public/categories?kind=patch",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_cats, StatusCode::OK);
+    let patch_cats = cats_val["categories"].as_array().unwrap();
+    assert!(patch_cats.iter().any(|c| c["name"] == "Bass"));
+    assert!(patch_cats.iter().any(|c| c["name"] == "Lead"));
+    let bass_id = patch_cats.iter().find(|c| c["name"] == "Bass").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mcp_cats = mcp_tool(state, &user, "list_categories", json!({ "kind": "patch" })).await;
+    assert_eq!(mcp_cats["isError"], false);
+    assert!(
+        mcp_cats["structuredContent"]["result"]["categories"]
+            .as_array()
+            .unwrap()
+            .len()
+            >= 10
+    );
+
+    // Free-text categories are rejected with 400 / invalid_input.
+    let patch_text = r#"Voltaflora patch 1 "Cat Check"
+Voices 4
+Add osc
+Add env
+Add vca
+Connect note.Pitch to osc.Pitch
+Connect note.Gate to env.Gate
+Connect osc.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+"#;
+    let bad_cat = mcp_tool(
+        state,
+        &user,
+        "create_item",
+        json!({
+            "title": "Free Text Reject",
+            "category": "Totally Made Up Category",
+            "agent_text": patch_text,
+        }),
+    )
+    .await;
+    assert_eq!(bad_cat["isError"], true);
+    assert_eq!(bad_cat["structuredContent"]["code"], "invalid_input");
+
+    // Non-admin cannot create/manage categories.
+    let (st_forbid, _) = send(
+        state,
+        Method::POST,
+        "/api/admin/categories",
+        Some(&user),
+        Some(json!({ "kind": "patch", "name": "Unauthorized" })),
+    )
+    .await;
+    assert_eq!(st_forbid, StatusCode::FORBIDDEN);
+
+    let mcp_forbid = mcp_tool(
+        state,
+        &user,
+        "manage_category",
+        json!({ "action": "create", "kind": "patch", "name": "Unauthorized" }),
+    )
+    .await;
+    assert_eq!(mcp_forbid["isError"], true);
+    assert_eq!(mcp_forbid["structuredContent"]["code"], "forbidden");
+
+    // Admin creates a category, publishes a patch into it, renames it (cascades!), and merges/deletes it.
+    let (st_new_cat, new_cat) = send(
+        state,
+        Method::POST,
+        "/api/admin/categories",
+        Some(&admin),
+        Some(json!({ "kind": "patch", "name": "Acid & 303", "sortOrder": 15 })),
+    )
+    .await;
+    assert_eq!(st_new_cat, StatusCode::CREATED);
+    let new_cat_id = new_cat["id"].as_str().unwrap().to_owned();
+
+    let created = mcp_tool(
+        state,
+        &admin,
+        "create_item",
+        json!({
+            "title": "Squeltch Test",
+            "category": "acid & 303",
+            "visibility": "public",
+            "agent_text": patch_text,
+        }),
+    )
+    .await;
+    assert_eq!(created["isError"], false);
+    let item_slug = created["structuredContent"]["result"]["item"]["slug"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        created["structuredContent"]["result"]["item"]["category"],
+        "Acid & 303"
+    );
+
+    // Rename category via REST -> cascades automatically to existing items.
+    let (st_ren, ren_cat) = send(
+        state,
+        Method::PUT,
+        &format!("/api/admin/categories/{new_cat_id}"),
+        Some(&admin),
+        Some(json!({ "name": "Acid Lines", "sortOrder": 12 })),
+    )
+    .await;
+    assert_eq!(st_ren, StatusCode::OK);
+    assert_eq!(ren_cat["name"], "Acid Lines");
+
+    let (_, detail_after_rename) = send(
+        state,
+        Method::GET,
+        &format!("/api/public/items/{item_slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(detail_after_rename["item"]["category"], "Acid Lines");
+
+    // Deleting an in-use category without reassignTo returns 409 Conflict.
+    let (st_conflict, _) = send(
+        state,
+        Method::DELETE,
+        &format!("/api/admin/categories/{new_cat_id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(st_conflict, StatusCode::CONFLICT);
+
+    // Deleting with reassignTo moves items atomically and removes the old category.
+    let (st_del_cat, del_cat_val) = send(
+        state,
+        Method::DELETE,
+        &format!("/api/admin/categories/{new_cat_id}?reassignTo={bass_id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(st_del_cat, StatusCode::OK);
+    assert_eq!(del_cat_val["deleted"], true);
+    assert_eq!(del_cat_val["reassignedCount"], 1);
+
+    let (_, detail_after_merge) = send(
+        state,
+        Method::GET,
+        &format!("/api/public/items/{item_slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(detail_after_merge["item"]["category"], "Bass");
+
+    // Selecting a category still returns sibling categories in facets.
+    let (_, filtered_val) = send(
+        state,
+        Method::GET,
+        "/api/public/items?kind=patch&category=Bass",
+        None,
+        None,
+    )
+    .await;
+    let filtered: CatalogListResponse = serde_json::from_value(filtered_val).expect("filtered");
+    assert!(filtered.facets.categories.len() > 1);
+    assert!(filtered.facets.categories.iter().any(|c| c.value == "Bass"));
+
+    // Admin can fix up a seeded official item's category, auditionStyle, playHint, and sortRank.
+    let (st_fix, fixed_val) = send(
+        state,
+        Method::PUT,
+        "/api/items/silver-trace",
+        Some(&admin),
+        Some(json!({
+            "category": "Bass",
+            "auditionStyle": "Bass",
+            "playHint": "Hold low notes for acid slides",
+            "sortRank": 7
+        })),
+    )
+    .await;
+    assert_eq!(st_fix, StatusCode::OK);
+    assert_eq!(fixed_val["item"]["category"], "Bass");
+    assert_eq!(fixed_val["item"]["auditionStyle"], "Bass");
+    assert_eq!(
+        fixed_val["item"]["playHint"],
+        "Hold low notes for acid slides"
+    );
+    assert_eq!(fixed_val["item"]["sortRank"], 7);
+
+    // Clean up test item.
+    let del_item = mcp_tool(
+        state,
+        &admin,
+        "delete_item",
+        json!({ "id_or_slug": item_slug }),
+    )
+    .await;
+    assert_eq!(del_item["isError"], false);
 }

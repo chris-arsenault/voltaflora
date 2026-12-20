@@ -29,6 +29,7 @@ import {
   buildFxTargetSelectHtml,
   fetchCloudEntriesForKind,
   loadTargetForFx,
+  populateCloudCategorySelect,
   renderCloudSaveSection,
   renderOwnedItemsHtml,
   runCloudDeskCommand,
@@ -529,10 +530,20 @@ export function files(api: any, mode = "open", kind = "patch") {
       const ownedHost = $(".cloudOwnedHost");
       if (ownedHost) {
         ownedHost.innerHTML = renderOwnedItemsHtml(ownedCloudItems);
+        void populateCloudCategorySelect(
+          $("#cloudCategory") as HTMLSelectElement | null,
+          kind as ShareDocumentKind
+        );
         return;
       }
       const host = $(".cloudSaveHost");
-      if (host) host.innerHTML = renderCloudSaveSection(kind, ownedCloudItems);
+      if (host) {
+        host.innerHTML = renderCloudSaveSection(kind, ownedCloudItems);
+        void populateCloudCategorySelect(
+          $("#cloudCategory") as HTMLSelectElement | null,
+          kind as ShareDocumentKind
+        );
+      }
     }
   }
   async function refreshCloudForCurrentKind() {

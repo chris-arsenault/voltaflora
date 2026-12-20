@@ -2,6 +2,7 @@ import type { Patch } from "../engine/model";
 import {
   fetchCatalogItemDocument,
   fetchSubComponentDocument,
+  listCatalogCategories,
   saveCatalogItem,
 } from "../catalog/client";
 import { getCatalogAuthSnapshot, isOidcCallbackUrl, startSignIn } from "../catalog/auth";
@@ -76,7 +77,7 @@ function shareDialogMarkup(defaultTitle: string, canPublish: boolean, configured
           </select>
         </label>
         <label>Title<input id="shareTitle" maxlength="96" value="${safe(defaultTitle)}"></label>
-        <label>Category<input id="shareCategory" maxlength="48" value="General"></label>
+        <label>Category<select id="shareCategory"><option value="">Loading…</option></select></label>
       </div>
       <label class="cloudSummaryField">Summary (optional)
         <input id="shareSummary" maxlength="240" placeholder="Musical notes, macro tips, or inspiration…">
@@ -95,6 +96,24 @@ function shareDialogMarkup(defaultTitle: string, canPublish: boolean, configured
   `;
 }
 
+function bindShareCategories(kindEl: HTMLSelectElement, catEl: HTMLSelectElement): void {
+  const sync = async () => {
+    if (!hasCatalogApi()) return;
+    const requestedKind = kindEl.value as DocumentKind;
+    try {
+      const cats = await listCatalogCategories(requestedKind);
+      if (!catEl.isConnected || kindEl.value !== requestedKind) return;
+      catEl.innerHTML = cats
+        .map((c) => `<option value="${safe(c.name)}">${safe(c.name)}</option>`)
+        .join("");
+    } catch {
+      if (catEl.isConnected) catEl.innerHTML = `<option value="">Unavailable</option>`;
+    }
+  };
+  void sync();
+  kindEl.addEventListener("change", () => void sync());
+}
+
 export async function shareCurrentProject(): Promise<void> {
   const auth = getCatalogAuthSnapshot();
   const canPublish = hasCatalogApi() && auth.authenticated;
@@ -103,9 +122,10 @@ export async function shareCurrentProject(): Promise<void> {
 
   const kindEl = document.querySelector<HTMLSelectElement>("#shareKind")!;
   const titleEl = document.querySelector<HTMLInputElement>("#shareTitle")!;
-  const catEl = document.querySelector<HTMLInputElement>("#shareCategory")!;
+  const catEl = document.querySelector<HTMLSelectElement>("#shareCategory")!;
   const sumEl = document.querySelector<HTMLInputElement>("#shareSummary")!;
   const statusEl = document.querySelector<HTMLElement>("#shareStatus")!;
+  bindShareCategories(kindEl, catEl);
 
   const setStatus = (msg: string, isErr = false) => {
     statusEl.textContent = msg;
@@ -126,7 +146,7 @@ export async function shareCurrentProject(): Promise<void> {
         const created = await saveCatalogItem({
           title: titleEl.value.trim() || String(doc.name || "Untitled"),
           summary: sumEl.value.trim(),
-          category: catEl.value.trim() || "General",
+          category: catEl.value.trim(),
           visibility: "public",
           tags: [],
           doc,

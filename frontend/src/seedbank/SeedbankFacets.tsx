@@ -107,7 +107,7 @@ interface FacetChipSectionProps {
   onSelect: (value: string) => void;
 }
 
-function FacetChipSection({
+export function FacetChipSection({
   title,
   buckets,
   prefix = "",

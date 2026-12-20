@@ -154,12 +154,21 @@ fn push_visibility_and_scope(
     }
 }
 
+#[derive(Clone, Copy)]
+enum FacetSkip {
+    None,
+    Kind,
+    Category,
+}
+
 fn push_facet_filters(
     qb: &mut QueryBuilder<'_, Postgres>,
     filters: &ResolvedFilters,
-    skip_kind: bool,
+    skip: FacetSkip,
 ) {
-    if !skip_kind && let Some(kc) = filters.kind_code {
+    if !matches!(skip, FacetSkip::Kind)
+        && let Some(kc) = filters.kind_code
+    {
         qb.push(" AND i.kind_code = ").push_bind(kc);
     }
     if let Some(q) = &filters.q {
@@ -167,7 +176,9 @@ fn push_facet_filters(
             .push_bind(q.clone())
             .push(")");
     }
-    if let Some(cat) = &filters.category {
+    if !matches!(skip, FacetSkip::Category)
+        && let Some(cat) = &filters.category
+    {
         qb.push(" AND lower(i.category) = lower(")
             .push_bind(cat.clone())
             .push(")");
@@ -241,6 +252,7 @@ SELECT
     i.play_hint,
     i.visibility,
     i.is_official,
+    i.sort_rank,
     i.owner_sub,
     CASE WHEN i.is_official THEN 'Voltaflora' ELSE COALESCE(u.handle, 'Community') END AS author_handle,
     (SELECT COUNT(*) FROM user_stars s WHERE s.item_id = i.id) AS star_count,
@@ -294,6 +306,7 @@ pub fn map_item_summary_row(row: &PgRow, viewer: Option<Viewer<'_>>) -> CatalogI
         play_hint: row.get("play_hint"),
         visibility: row.get("visibility"),
         is_official,
+        sort_rank: row.get("sort_rank"),
         owner_sub,
         author_handle: row.get("author_handle"),
         is_owner,
@@ -335,7 +348,7 @@ pub async fn query_catalog_list(
         "SELECT COUNT(*) FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
     );
     push_visibility_and_scope(&mut count_qb, &filters, viewer_sub);
-    push_facet_filters(&mut count_qb, &filters, false);
+    push_facet_filters(&mut count_qb, &filters, FacetSkip::None);
     let total: i64 = count_qb.build_query_scalar().fetch_one(pool).await?;
 
     let mut list_qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(ITEM_SUMMARY_SELECT);
@@ -351,7 +364,7 @@ pub async fn query_catalog_list(
         " FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
     );
     push_visibility_and_scope(&mut list_qb, &filters, viewer_sub);
-    push_facet_filters(&mut list_qb, &filters, false);
+    push_facet_filters(&mut list_qb, &filters, FacetSkip::None);
     push_sort_order(&mut list_qb, &query.sort, filters.q.as_deref());
     list_qb
         .push(" LIMIT ")
@@ -382,7 +395,7 @@ async fn query_facets(
         "SELECT i.kind_code, COUNT(*) AS cnt FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
     );
     push_visibility_and_scope(&mut kind_qb, filters, viewer_sub);
-    push_facet_filters(&mut kind_qb, filters, true);
+    push_facet_filters(&mut kind_qb, filters, FacetSkip::Kind);
     kind_qb.push(" GROUP BY i.kind_code ORDER BY i.kind_code ASC");
     let kind_rows = kind_qb.build().fetch_all(pool).await?;
     let kinds = kind_rows
@@ -429,11 +442,18 @@ async fn query_category_facets(
     viewer_sub: Option<&str>,
 ) -> Result<Vec<FacetBucket>> {
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT i.category, COUNT(*) AS cnt FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
+        "SELECT i.category, COUNT(*) AS cnt
+         FROM catalog_items i
+         JOIN components c ON c.sha256 = i.root_sha256
+         LEFT JOIN catalog_categories cc ON cc.kind_code = i.kind_code AND cc.name = i.category
+         LEFT JOIN users u ON u.sub = i.owner_sub
+         WHERE TRUE",
     );
     push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, false);
-    qb.push(" GROUP BY i.category ORDER BY cnt DESC, i.category ASC LIMIT 24");
+    push_facet_filters(&mut qb, filters, FacetSkip::Category);
+    qb.push(
+        " GROUP BY i.category ORDER BY MIN(COALESCE(cc.sort_order, 200)) ASC, cnt DESC, i.category ASC LIMIT 64",
+    );
     let rows = qb.build().fetch_all(pool).await?;
     Ok(rows
         .into_iter()
@@ -462,7 +482,7 @@ async fn query_module_facets(
          WHERE TRUE",
     );
     push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, false);
+    push_facet_filters(&mut qb, filters, FacetSkip::None);
     qb.push(" GROUP BY mod_slug ORDER BY cnt DESC, mod_slug ASC LIMIT 32");
     let rows = qb.build().fetch_all(pool).await?;
     Ok(rows
@@ -493,7 +513,7 @@ async fn query_tag_facets(
          WHERE TRUE",
     );
     push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, false);
+    push_facet_filters(&mut qb, filters, FacetSkip::None);
     qb.push(" GROUP BY ct.tag ORDER BY cnt DESC, ct.tag ASC LIMIT 32");
     let rows = qb.build().fetch_all(pool).await?;
     Ok(rows
