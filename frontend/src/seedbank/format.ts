@@ -41,54 +41,7 @@ function hasTextOrFacet(q: CatalogQuery): boolean {
 
 import { marketRootPath } from "./seedbankBridge";
 
-export function defaultCatalogQuery(): CatalogQuery {
-  return {
-    q: "",
-    kind: "all",
-    category: undefined,
-    tags: [],
-    modules: [],
-    generators: [],
-    controls: [],
-    hasControl: undefined,
-    isTutorial: undefined,
-    includeTutorials: undefined,
-    moduleCategory: undefined,
-    moduleTag: undefined,
-    scope: "all",
-    sort: "featured",
-    limit: 100,
-    offset: 0,
-  };
-}
-
-function parseBoolParam(raw: string | null): boolean | undefined {
-  if (raw === "true") return true;
-  if (raw === "false") return false;
-  return undefined;
-}
-
-export function readCatalogQueryFromLocation(): CatalogQuery {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    q: params.get("q") ?? "",
-    kind: (params.get("kind") as ShareDocumentKind | "all" | null) ?? "all",
-    category: params.get("category") ?? undefined,
-    tags: params.getAll("tag").filter(Boolean),
-    modules: params.getAll("module").filter(Boolean),
-    generators: params.getAll("generator").filter(Boolean),
-    controls: params.getAll("control").filter(Boolean),
-    hasControl: parseBoolParam(params.get("hasControl")),
-    isTutorial: parseBoolParam(params.get("isTutorial")),
-    includeTutorials: parseBoolParam(params.get("includeTutorials")),
-    moduleCategory: params.get("moduleCategory") ?? undefined,
-    moduleTag: params.get("moduleTag") ?? undefined,
-    scope: (params.get("scope") as CatalogQuery["scope"]) ?? "all",
-    sort: (params.get("sort") as CatalogQuery["sort"]) ?? "featured",
-    limit: 100,
-    offset: 0,
-  };
-}
+export { defaultCatalogQuery, readCatalogQueryFromLocation } from "../catalog/browse";
 
 function putOptionalParam(params: URLSearchParams, key: string, value?: string): void {
   const clean = value?.trim();

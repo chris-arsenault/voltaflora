@@ -151,6 +151,33 @@ async function countVisibleCards(page: Page, selector: string): Promise<number> 
   }, selector);
 }
 
+test("Studio warms Seedbank once, reuses the list on click and opens FX directly", async () => {
+  const { context, page } = await createConfiguredContext();
+  const kinds: string[] = [];
+  try {
+    await page.route("**/api/public/items?*", async (route) => {
+      const url = new URL(route.request().url());
+      kinds.push(url.searchParams.get("kind") ?? "all");
+      await route.continue();
+    });
+    const list = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/public/items");
+    await page.goto(appUrl);
+    const response = await list;
+    expect(response.headers()["content-encoding"]).toBe("gzip");
+    expect(await page.locator(".mkOverlay-drawer").count()).toBe(0);
+    await page.locator(".marketNavLink").click();
+    await page.locator(".mkCard .mkTitleLink").first().waitFor();
+    expect(kinds).toEqual(["all"]);
+
+    await page.keyboard.press("Escape");
+    await page.click('[data-do="loadFx:A"]');
+    await page.locator(".mkCard .mkTitleLink").first().waitFor();
+    expect(kinds).toEqual(["all", "fx"]);
+  } finally {
+    await context.close();
+  }
+});
+
 test("unified Studio Browser journey: My Studio pin/import, drawer detail stacking, full-screen alignment, facets, Kit DAG, and lossless load", async () => {
   const { context, page } = await createConfiguredContext({ width: 1920, height: 1080 });
   try {

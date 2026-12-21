@@ -161,12 +161,11 @@ function useDrawerTargetEffect(
     if (!drawerTarget?.kind) return;
     setActiveSlug(null);
     setDetail(null);
-    setQuery((prev) => ({
-      ...prev,
-      kind: drawerTarget.kind,
-      category: undefined,
-      offset: 0,
-    }));
+    setQuery((prev) =>
+      prev.kind === drawerTarget.kind && !prev.category && !prev.offset
+        ? prev
+        : { ...prev, kind: drawerTarget.kind, category: undefined, offset: 0 }
+    );
   }, [drawerTarget?.kind, setActiveSlug, setDetail, setQuery, targetVersion]);
 }
 
@@ -251,12 +250,14 @@ function useCatalogNavActions(params: {
   return { navigateHome, openDetail, updateQuery };
 }
 
-function useCatalogState(isFull: boolean) {
+function useCatalogState(isFull: boolean, targetKind: CatalogQuery["kind"]) {
   const [activeSlug, setActiveSlug] = useState<string | null>(() =>
     isFull ? readMarketRouteSlug() : null
   );
   const [query, setQuery] = useState<CatalogQuery>(() =>
-    isFull ? readCatalogQueryFromLocation() : defaultCatalogQuery()
+    isFull
+      ? readCatalogQueryFromLocation()
+      : { ...defaultCatalogQuery(), kind: targetKind ?? "all" }
   );
   const [items, setItems] = useState<CatalogItemSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -342,7 +343,7 @@ export function useMarketCatalog(
 ) {
   const auth = useCatalogAuth();
   const isFull = mode === "full";
-  const st = useCatalogState(isFull);
+  const st = useCatalogState(isFull, drawerTarget?.kind);
 
   usePopStateSync(mode, st.setActiveSlug, st.setDetail, st.setQuery);
   useDrawerTargetEffect(drawerTarget, targetVersion, st.setActiveSlug, st.setDetail, st.setQuery);

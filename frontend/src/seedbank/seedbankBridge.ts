@@ -1,5 +1,13 @@
 import { useSyncExternalStore } from "react";
+import { preconnect } from "react-dom";
 import { initCatalogAuth, isOidcCallbackUrl } from "../catalog/auth";
+import {
+  defaultCatalogQuery,
+  prefetchCatalogItems,
+  readCatalogQueryFromLocation,
+} from "../catalog/browse";
+import { getCatalogConfig } from "../catalog/config";
+import { listCatalogTags } from "../catalog/taxonomyClient";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { EffectTarget } from "../library/effectRack";
 
@@ -111,7 +119,17 @@ async function ensureMarketMounted(): Promise<void> {
   mod.mountMarketOverlay();
 }
 
+export function prepareSeedbankDrawer(): void {
+  if (state.surface !== "studio") return;
+  void import("./mountSeedbank").catch(() => undefined);
+  prefetchCatalogItems(defaultCatalogQuery());
+  void listCatalogTags().catch(() => undefined);
+}
+
 export function openMarketDrawer(target?: DrawerTargetContext): void {
+  if (state.surface === "studio" && target?.tab === "seedbank") {
+    prefetchCatalogItems({ ...defaultCatalogQuery(), kind: target.kind ?? "all" });
+  }
   setState({
     surface: "drawer",
     drawerTab: target?.tab ?? state.drawerTab,
@@ -238,6 +256,8 @@ export function useMarketBridge(): MarketBridgeState {
 }
 
 export async function initUnifiedApp(): Promise<void> {
+  const { apiBaseUrl } = getCatalogConfig();
+  if (apiBaseUrl) preconnect(apiBaseUrl, { crossOrigin: "anonymous" });
   window.addEventListener("popstate", () => {
     if (isMarketPath()) {
       setState({ surface: "full", drawerTarget: null });
@@ -254,10 +274,17 @@ export async function initUnifiedApp(): Promise<void> {
 
   if (isMarketPath()) {
     await initCatalogAuth().catch(() => undefined);
+    if (!readMarketRouteSlug()) prefetchCatalogItems(readCatalogQueryFromLocation());
+    void listCatalogTags().catch(() => undefined);
     setState({ surface: "full" });
     await ensureMarketMounted();
     return;
   }
 
   await ensureStudioBooted();
+  // Warm the first page once, after Studio has loaded. Leave the UI and
+  // taxonomy downloads until the user approaches Seedbank.
+  if (state.surface === "studio" && !window.location.search) {
+    prefetchCatalogItems(defaultCatalogQuery());
+  }
 }

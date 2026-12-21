@@ -10,7 +10,7 @@ use crate::store::CatalogStore;
 use crate::store_query::Viewer;
 use lambda_http::{
     Body, Request, RequestExt, Response,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -125,6 +125,48 @@ fn empty_response(status: StatusCode, origin: &str) -> Response<Body> {
     cors_builder(status, origin)
         .body(Body::Empty)
         .expect("valid empty HTTP response")
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all("accept-encoding")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|line| line.split(','))
+        .any(|entry| {
+            let mut parts = entry.split(';');
+            let encoding = parts.next().unwrap_or_default().trim();
+            encoding.eq_ignore_ascii_case("gzip")
+                && parts.all(|param| {
+                    param.split_once('=').is_some_and(|(key, value)| {
+                        key.trim().eq_ignore_ascii_case("q")
+                            && value.trim().parse::<f32>().is_ok_and(|q| q > 0.0)
+                    })
+                })
+        })
+}
+
+fn list_response(
+    req: &Request,
+    origin: &str,
+    cache_control: &str,
+    list: &impl Serialize,
+    head_only: bool,
+) -> Result<Response<Body>> {
+    let mut response = json_response(StatusCode::OK, origin, cache_control, list, head_only);
+    response
+        .headers_mut()
+        .insert("vary", HeaderValue::from_static("Origin, Accept-Encoding"));
+    if let Body::Text(text) = response.body()
+        && accepts_gzip(req.headers())
+    {
+        let bytes = crate::agent_text::gzip_text(text)?;
+        *response.body_mut() = Body::Binary(bytes);
+        response
+            .headers_mut()
+            .insert("content-encoding", HeaderValue::from_static("gzip"));
+    }
+    Ok(response)
 }
 
 fn error_response(err: &Error, origin: &str) -> Response<Body> {
@@ -299,13 +341,7 @@ async fn route_public_api(
     if path == "/api/public/items" {
         let query = parse_list_query(req, "all");
         let list = state.store.list_items(&query, None).await?;
-        return Ok(json_response(
-            StatusCode::OK,
-            origin,
-            "public, max-age=15",
-            &list,
-            head_only,
-        ));
+        return list_response(req, origin, "public, max-age=15", &list, head_only);
     }
     if let Some(rest) = path.strip_prefix("/api/public/items/") {
         if let Some(slug) = rest.strip_suffix("/bundle") {
@@ -378,13 +414,7 @@ async fn route_authenticated_get(
             .store
             .list_items(&query, Some(Viewer::from_claims(claims)))
             .await?;
-        return Ok(json_response(
-            StatusCode::OK,
-            origin,
-            "private, no-store",
-            &list,
-            head_only,
-        ));
+        return list_response(req, origin, "private, no-store", &list, head_only);
     }
     if let Some(rest) = path.strip_prefix("/api/items/") {
         if let Some(slug) = rest.strip_suffix("/bundle") {
@@ -908,6 +938,45 @@ mod tests {
     use super::*;
     use lambda_http::http::Request as HttpRequest;
     use sqlx::PgPool;
+
+    #[test]
+    fn catalog_lists_negotiate_gzip_and_keep_viewer_cache_policy() {
+        let list = json!({"items": ["One", "Two"], "total": 2});
+        let request = |encoding: &str| {
+            HttpRequest::builder()
+                .header("accept-encoding", encoding)
+                .body(Body::Empty)
+                .unwrap()
+        };
+        let resp = list_response(
+            &request("br, gzip;q=0.8"),
+            "*",
+            "private, no-store",
+            &list,
+            false,
+        )
+        .unwrap();
+        assert_eq!(resp.headers()["content-encoding"], "gzip");
+        assert_eq!(resp.headers()["cache-control"], "private, no-store");
+        assert_eq!(resp.headers()["vary"], "Origin, Accept-Encoding");
+        let Body::Binary(bytes) = resp.body() else {
+            panic!("expected compressed list")
+        };
+        let decoded = flate2::read::GzDecoder::new(bytes.as_slice());
+        assert_eq!(serde_json::from_reader::<_, Value>(decoded).unwrap(), list);
+
+        let plain = list_response(
+            &request("br, gzip;q=0"),
+            "*",
+            "public, max-age=15",
+            &list,
+            false,
+        )
+        .unwrap();
+        assert!(!plain.headers().contains_key("content-encoding"));
+        assert_eq!(plain.headers()["cache-control"], "public, max-age=15");
+        assert!(matches!(plain.body(), Body::Text(_)));
+    }
 
     fn test_state() -> ApiState {
         let pool = PgPool::connect_lazy("postgres://localhost/voltaflora_test").expect("lazy pool");
