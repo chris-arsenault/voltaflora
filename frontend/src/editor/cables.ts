@@ -59,6 +59,22 @@ export function fanOut(edges: any, sockets: any) {
   return order;
 }
 
+// Terminals are shorter than the cards beside them and centered in the row.
+// Their cables must clear the whole row, so measure its tallest cards instead.
+function rowExtent(card: Element) {
+  const own = card.getBoundingClientRect();
+  let { top, bottom } = own;
+  if (!card.matches(".terminal")) return { top, bottom };
+  for (const other of card.parentElement?.children ?? []) {
+    if (!other.matches("article")) continue;
+    const r = other.getBoundingClientRect();
+    if (r.top >= own.bottom || r.bottom <= own.top) continue;
+    top = Math.min(top, r.top);
+    bottom = Math.max(bottom, r.bottom);
+  }
+  return { top, bottom };
+}
+
 export function cablePath(start: any, end: any, box: any, i: number, pointer?: any, fan?: any) {
   const pos = (el: any) => {
     const r = el.querySelector("i").getBoundingClientRect();
@@ -70,12 +86,13 @@ export function cablePath(start: any, end: any, box: any, i: number, pointer?: a
   const b = pos(end),
     [u, v] = b;
   const bounds = (el: any) => {
-    const r = el.getBoundingClientRect();
+    const r = el.getBoundingClientRect(),
+      row = rowExtent(el);
     return {
       l: r.left - box.left,
       r: r.right - box.left,
-      t: r.top - box.top,
-      b: r.bottom - box.top,
+      t: row.top - box.top,
+      b: row.bottom - box.top,
     };
   };
   const notes = start.closest("[data-zone=notes]");
@@ -83,8 +100,9 @@ export function cablePath(start: any, end: any, box: any, i: number, pointer?: a
   const to = end.closest("article,.channel,.padOut");
   const src = bounds(notes || from),
     dst = bounds(to);
-  const thinOut = from?.matches(".narrow"),
-    thinIn = to.matches(".narrow");
+  // Stacked jacks lead out sideways, so a cable never crosses the jack below.
+  const thinOut = from?.matches(".narrow,.terminal"),
+    thinIn = to.matches(".narrow,.terminal");
   const upOut = !!start.closest(".channelHead"),
     upIn = !!end.closest(".channelHead");
   const pad = to.matches(".padOut");
