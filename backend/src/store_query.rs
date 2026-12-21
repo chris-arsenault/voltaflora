@@ -1,11 +1,13 @@
-use crate::agent_text::{bank_badge, kind_code, kind_name, module_badge};
+use crate::agent_text::{TextMetrics, bank_badge, kind_code, kind_name, module_badge};
 use crate::auth::UserClaims;
+use crate::document::{Part, sound_of};
 use crate::error::{Error, Result};
 use crate::models::{
     CatalogFacets, CatalogItemSummary, CatalogListQuery, CatalogListResponse, FacetBucket,
-    ModuleBadge, SampleBankBadge, SubComponentSummary,
+    ModuleBadge, PartSummary, SampleBankBadge,
 };
 use crate::module_flags::control_slugs_vec;
+use crate::store_documents::Document;
 use crate::store_modules;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
@@ -250,7 +252,7 @@ fn push_candidates(
     filters: &ResolvedFilters,
     viewer_sub: Option<&str>,
 ) {
-    qb.push("WITH candidates AS (SELECT i.id, i.kind_code, i.category, c.module_slugs, ");
+    qb.push("WITH candidates AS (SELECT i.id, i.kind_code, i.category, d.module_slugs, ");
     if let Some(kind) = filters.kind_code {
         qb.push("i.kind_code = ").push_bind(kind);
     } else {
@@ -266,14 +268,14 @@ fn push_candidates(
     }
     qb.push(" AS category_ok, ");
     if let Some(category) = &filters.module_category {
-        qb.push("c.module_slugs && ARRAY(SELECT slug FROM catalog_modules WHERE lower(category) = lower(")
+        qb.push("d.module_slugs && ARRAY(SELECT slug FROM catalog_modules WHERE lower(category) = lower(")
             .push_bind(category.clone()).push("))");
     } else {
         qb.push("TRUE");
     }
     qb.push(" AS module_category_ok, ");
     if let Some(tag) = &filters.module_tag {
-        qb.push("c.module_slugs && ARRAY(SELECT module_slug FROM catalog_module_tags WHERE tag = ")
+        qb.push("d.module_slugs && ARRAY(SELECT module_slug FROM catalog_module_tags WHERE tag = ")
             .push_bind(tag.clone())
             .push(")");
     } else {
@@ -281,7 +283,7 @@ fn push_candidates(
     }
     qb.push(
         " AS module_tag_ok FROM catalog_items i
-             JOIN components c ON c.sha256 = i.root_sha256
+             JOIN documents d ON d.item_id = i.id
              LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
     );
     push_visibility_and_scope(qb, filters, viewer_sub);
@@ -307,21 +309,21 @@ fn push_common_filters(qb: &mut QueryBuilder<'_, Postgres>, filters: &ResolvedFi
         .push(")");
     }
     if !filters.module_slugs.is_empty() {
-        qb.push(" AND c.module_slugs @> ")
+        qb.push(" AND d.module_slugs @> ")
             .push_bind(filters.module_slugs.clone());
     }
     if let Some(has_ctrl) = filters.has_control {
         let ctrl_slugs = control_slugs_vec().to_vec();
         if has_ctrl {
-            qb.push(" AND c.module_slugs && ").push_bind(ctrl_slugs);
+            qb.push(" AND d.module_slugs && ").push_bind(ctrl_slugs);
         } else {
-            qb.push(" AND NOT (c.module_slugs && ")
+            qb.push(" AND NOT (d.module_slugs && ")
                 .push_bind(ctrl_slugs)
                 .push(")");
         }
     }
     if let Some(bank) = &filters.bank_slug {
-        qb.push(" AND c.bank_slugs @> ARRAY[")
+        qb.push(" AND d.bank_slugs @> ARRAY[")
             .push_bind(bank.clone())
             .push("]::text[]");
     }
@@ -368,7 +370,6 @@ SELECT
     i.id,
     i.slug,
     i.kind_code,
-    i.root_sha256,
     i.title,
     i.summary,
     i.category,
@@ -382,21 +383,19 @@ SELECT
     i.owner_sub,
     CASE WHEN i.is_official THEN 'Voltaflora' ELSE COALESCE(u.handle, 'Community') END AS author_handle,
     (SELECT COUNT(*) FROM user_stars s WHERE s.item_id = i.id) AS star_count,
-    c.module_slugs,
-    c.bank_slugs,
-    c.packed_size,
-    c.raw_size,
-    c.feature_bits,
-    c.instrument_count,
-    c.voice_count,
-    c.module_count,
-    c.wire_count,
-    c.mod_count,
-    c.pad_count,
-    c.bars,
-    c.bpm_x100,
-    c.meter_packed,
-    c.note_count,
+    d.module_slugs,
+    d.bank_slugs,
+    d.text_size,
+    d.instrument_count,
+    d.voice_count,
+    d.module_count,
+    d.wire_count,
+    d.mod_count,
+    d.pad_count,
+    d.bars,
+    d.bpm_x100,
+    d.meter_packed,
+    d.note_count,
     i.created_at,
     i.updated_at,
 ";
@@ -408,7 +407,6 @@ pub fn map_item_summary_row(
 ) -> CatalogItemSummary {
     let kc: i16 = row.get("kind_code");
     let kind = kind_name(kc).to_owned();
-    let root_bytes: Vec<u8> = row.get("root_sha256");
     let is_official: bool = row.get("is_official");
     let owner_sub: Option<String> = row.get("owner_sub");
     let is_owner = match (viewer, owner_sub.as_deref()) {
@@ -427,7 +425,6 @@ pub fn map_item_summary_row(
         id: row.get("id"),
         slug: row.get("slug"),
         kind,
-        root_sha256: hex::encode(root_bytes),
         title: row.get("title"),
         summary: row.get("summary"),
         category: row.get("category"),
@@ -447,9 +444,7 @@ pub fn map_item_summary_row(
         tags: row.get("tags"),
         modules: decode_module_badges_with_categories(&module_slugs, module_cat_map),
         sample_banks: decode_bank_badges(&bank_slugs),
-        packed_size: row.get("packed_size"),
-        raw_size: row.get("raw_size"),
-        feature_bits: row.get("feature_bits"),
+        text_size: row.get("text_size"),
         instrument_count: row.get("instrument_count"),
         voice_count: row.get("voice_count"),
         module_count: row.get("module_count"),
@@ -497,7 +492,7 @@ pub async fn query_catalog_list(
     }
     qb.push(
         " FROM matched m JOIN catalog_items i ON i.id = m.id
-              JOIN components c ON c.sha256 = i.root_sha256
+              JOIN documents d ON d.item_id = i.id
               LEFT JOIN users u ON u.sub = i.owner_sub
               LEFT JOIN (
                   SELECT item_id, array_agg(tag ORDER BY tag) AS tags
@@ -598,77 +593,71 @@ fn kind_display_label(slug: &str) -> &'static str {
     }
 }
 
-pub async fn query_sub_components(
-    pool: &PgPool,
-    root_sha_bytes: &[u8],
-) -> Result<Vec<SubComponentSummary>> {
+/// For each part, the listed item that is the same thing, as (slug, title).
+async fn find_listed_twins(pool: &PgPool, parts: &[Part]) -> Result<Vec<Option<(String, String)>>> {
+    let wanted: Vec<serde_json::Value> = parts
+        .iter()
+        .enumerate()
+        .map(|(n, part)| {
+            let modules = TextMetrics::measure(part.kind, &part.body).modules;
+            serde_json::json!({ "n": n, "kind": kind_code(part.kind), "modules": modules, "body": part.body })
+        })
+        .collect();
+    // SQL narrows the listed items to those that could match. A listed patch may
+    // also carry up to three send effects.
     let rows = sqlx::query(
-        "WITH RECURSIVE tree(sha256, role, slot, depth) AS (
-            SELECT r.child_sha256, r.role, r.slot, 1
-            FROM component_refs r
-            WHERE r.parent_sha256 = $1
-            UNION ALL
-            SELECT r.child_sha256, r.role, r.slot, t.depth + 1
-            FROM component_refs r
-            JOIN tree t ON t.sha256 = r.parent_sha256
-            WHERE t.depth < 8
-        )
-        SELECT
-            t.sha256,
-            t.role,
-            t.slot,
-            t.depth,
-            c.kind_code,
-            c.module_count,
-            c.voice_count,
-            c.pad_count,
-            c.bars,
-            c.bpm_x100,
-            c.note_count,
-            c.packed_size,
-            c.module_slugs,
-            linked.slug AS linked_slug,
-            linked.title AS linked_title
-        FROM tree t
-        JOIN components c ON c.sha256 = t.sha256
-        LEFT JOIN LATERAL (
-            SELECT ci.slug, ci.title
-            FROM catalog_items ci
-            WHERE ci.root_sha256 = t.sha256 AND ci.visibility = 'public'
-            ORDER BY ci.is_official DESC, ci.sort_rank ASC, ci.created_at ASC
-            LIMIT 1
-        ) linked ON TRUE
-        ORDER BY t.depth ASC, t.role ASC, t.slot ASC",
+        "SELECT p.n, d.body, i.slug, i.title
+         FROM jsonb_to_recordset($1) AS p(n int, kind smallint, modules text[], body text)
+         JOIN documents d ON d.kind_code = p.kind
+            AND d.module_slugs @> p.modules
+            AND cardinality(d.module_slugs) <= cardinality(p.modules) + 3
+            AND (cardinality(p.modules) > 0 OR d.body = p.body)
+         JOIN catalog_items i ON i.id = d.item_id AND i.visibility = 'public'
+         ORDER BY i.is_official DESC, i.sort_rank, i.created_at",
     )
-    .bind(root_sha_bytes)
+    .bind(sqlx::types::Json(wanted))
     .fetch_all(pool)
     .await?;
+    let sounds: Vec<Vec<String>> = parts.iter().map(|p| sound_of(p.kind, &p.body)).collect();
+    let mut links = vec![None; parts.len()];
+    for row in rows {
+        let n = usize::try_from(row.get::<i32, _>("n")).unwrap_or(0);
+        if links[n].is_none() && sound_of(parts[n].kind, row.get("body")) == sounds[n] {
+            links[n] = Some((row.get("slug"), row.get("title")));
+        }
+    }
+    Ok(links)
+}
 
-    let module_cat_map = store_modules::load_module_category_map(pool).await?;
-
-    Ok(rows
+/// Describes the parts of a document that can be opened on their own, with a
+/// link to the listed item that holds exactly the same text, if there is one.
+pub async fn describe_parts(pool: &PgPool, doc: &Document) -> Result<Vec<PartSummary>> {
+    let parts = doc.parts();
+    if parts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let links = find_listed_twins(pool, &parts).await?;
+    let categories = store_modules::load_module_category_map(pool).await?;
+    Ok(parts
         .into_iter()
-        .map(|row| {
-            let sha_bytes: Vec<u8> = row.get("sha256");
-            let kc: i16 = row.get("kind_code");
-            let slugs: Vec<String> = row.get("module_slugs");
-            let bpm_x100: i32 = row.get("bpm_x100");
-            SubComponentSummary {
-                sha256: hex::encode(sha_bytes),
-                kind: kind_name(kc).to_owned(),
-                role: row.get("role"),
-                slot: row.get("slot"),
-                depth: row.get("depth"),
-                module_count: row.get("module_count"),
-                voice_count: row.get("voice_count"),
-                pad_count: row.get("pad_count"),
-                bars: row.get("bars"),
-                bpm: f64::from(bpm_x100) / 100.0,
-                note_count: row.get("note_count"),
-                packed_size: row.get("packed_size"),
-                modules: decode_module_badges_with_categories(&slugs, &module_cat_map),
-                linked_item_slug: row.get("linked_slug"),
-                linked_item_title: row.get("linked_title"),
+        .zip(links)
+        .map(|(part, link)| {
+            let metrics = TextMetrics::measure(part.kind, &part.body);
+            let slugs: Vec<String> = metrics.modules.into_iter().collect();
+            let (linked_item_slug, linked_item_title) = link.unzip();
+            PartSummary {
+                part: part.part,
+                name: part.name,
+                kind: part.kind.to_owned(),
+                depth: part.depth,
+                module_count: metrics.module_count,
+                voice_count: metrics.voice_count,
+                pad_count: metrics.pad_count,
+                bars: metrics.bars,
+                note_count: metrics.note_count,
+                modules: decode_module_badges_with_categories(&slugs, &categories),
+                linked_item_slug,
+                linked_item_title,
             }
         })
         .collect())
@@ -678,7 +667,7 @@ pub async fn query_single_item_summary(
     pool: &PgPool,
     slug_or_id: &str,
     viewer: Option<Viewer<'_>>,
-) -> Result<(CatalogItemSummary, Vec<u8>)> {
+) -> Result<CatalogItemSummary> {
     let viewer_sub = viewer.map(|v| v.sub);
     let parsed_uuid = Uuid::parse_str(slug_or_id).ok();
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(ITEM_SUMMARY_SELECT);
@@ -691,7 +680,7 @@ pub async fn query_single_item_summary(
         qb.push(" FALSE AS starred");
     }
     qb.push(
-        " FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE ",
+        " FROM catalog_items i JOIN documents d ON d.item_id = i.id LEFT JOIN users u ON u.sub = i.owner_sub WHERE ",
     );
     if let Some(id) = parsed_uuid {
         qb.push("i.id = ").push_bind(id);
@@ -711,8 +700,6 @@ pub async fn query_single_item_summary(
             "catalog item not found: {slug_or_id}"
         )));
     }
-    let root_bytes: Vec<u8> = row.get("root_sha256");
     let module_cat_map = store_modules::load_module_category_map(pool).await?;
-    let summary = map_item_summary_row(&row, viewer, &module_cat_map);
-    Ok((summary, root_bytes))
+    Ok(map_item_summary_row(&row, viewer, &module_cat_map))
 }

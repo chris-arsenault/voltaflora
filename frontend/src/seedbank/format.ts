@@ -1,4 +1,4 @@
-import type { CatalogItemSummary, CatalogQuery, SubComponentSummary } from "../catalog/types";
+import type { CatalogItemSummary, CatalogQuery } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { labels, prepare } from "../documents/documents";
 import { describe } from "../documents/recipe";
@@ -196,28 +196,22 @@ export function buildItemStatPills(item: CatalogItemSummary): string[] {
   const pills: string[] = [];
   pushCountPills(pills, item);
   pushTimingPills(pills, item);
-  pills.push(`${formatBytes(item.packedSize)} gzip`);
   return pills;
 }
 
-const SEND_NAMES = ["Send A", "Send B", "Send C"];
-
-const STATIC_ROLE_LABELS: Record<string, string> = {
-  kit: "Drum Kit",
-  kit_bus: "Kit Bus Effect",
+const PART_PLACES: Record<string, string> = {
+  kit: "Drum kit",
+  "kit-bus": "Kit bus",
   sketch: "Sequence",
-  drums_track: "Drum Pattern",
+  drums: "Drum pattern",
 };
 
-export function formatSubComponentRole(sub: SubComponentSummary): string {
-  const direct = STATIC_ROLE_LABELS[sub.role];
-  if (direct) return direct;
-  if (sub.role === "inst_a") return `Instrument ${sub.slot + 1}`;
-  if (sub.role === "inst_b") return `Instrument ${sub.slot + 1} · Bank B`;
-  if (sub.role === "send_fx") return `${SEND_NAMES[sub.slot] ?? "Send"} Effect`;
-  if (sub.role === "kit_pad") return `Pad ${String(sub.slot + 1).padStart(2, "0")} Synth Patch`;
-  if (sub.role === "notes_track") return `Notes · Track ${sub.slot + 1}`;
-  return sub.role;
+/** Where a part sits in its item, such as "Instrument 2 · Bank B". */
+export function formatPartPlace(part: string): string {
+  if (PART_PLACES[part]) return PART_PLACES[part];
+  const [type, number, bank] = part.split("-");
+  const place = `${type[0].toUpperCase()}${type.slice(1)} ${number.toUpperCase()}`;
+  return bank ? `${place} · Bank B` : place;
 }
 
 function safeFileName(title: string): string {

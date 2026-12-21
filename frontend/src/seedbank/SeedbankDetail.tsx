@@ -11,7 +11,7 @@ import {
   DetailModulesSection,
   DetailSpecMatrix,
   DetailTagList,
-  SubComponentRow,
+  PartRow,
 } from "./SeedbankDetailParts";
 import { MarketDocumentPreview } from "./SeedbankDocumentPreview";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
@@ -107,7 +107,7 @@ function DetailVisualStage({
   onPlay: () => void;
   loadRootDoc: () => Promise<Record<string, unknown>>;
 }) {
-  const docKey = `${item.slug}:${item.rootSha256}`;
+  const docKey = `${item.slug}:${item.updatedAt}`;
   const [loadedDoc, setLoadedDoc] = useState<{
     key: string;
     doc: Record<string, unknown>;
@@ -305,10 +305,10 @@ function useRootPreview(
   const loadRootDoc = useCallback(
     () =>
       fetchCatalogItemDocument(item.slug, {
-        expectedSha256: item.rootSha256,
-        titleOverride: item.title,
+        version: item.updatedAt,
+        title: item.title,
       }),
-    [item.rootSha256, item.slug, item.title]
+    [item.updatedAt, item.slug, item.title]
   );
 
   const handlePlayRoot = useCallback(() => {
@@ -349,7 +349,7 @@ export function MarketDetail(props: MarketDetailProps) {
     onDeleted,
   } = props;
   const tagMap = useCatalogTagMap();
-  const { item, subComponents } = detail;
+  const { item, parts } = detail;
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
   const isLoading = audio.loadingKey === previewKey;
@@ -385,15 +385,15 @@ export function MarketDetail(props: MarketDetailProps) {
         onFilterModuleCategory={onFilterModuleCategory}
       />
 
-      {subComponents.length > 0 && (
+      {parts.length > 0 && (
         <section className="mkDetailSection">
           <h2>What’s inside</h2>
           <div className="mkSubList">
-            {subComponents.map((sub) => (
-              <SubComponentRow
-                key={`${sub.role}:${sub.slot}:${sub.sha256}`}
-                parentSlug={item.slug}
-                sub={sub}
+            {parts.map((part) => (
+              <PartRow
+                key={part.part}
+                item={item}
+                part={part}
                 audio={audio}
                 onOpenDetail={onOpenDetail}
               />

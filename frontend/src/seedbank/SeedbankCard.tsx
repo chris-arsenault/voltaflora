@@ -48,8 +48,8 @@ function useCardPlayCallback(
       item.title,
       () =>
         fetchCatalogItemDocument(item.slug, {
-          expectedSha256: item.rootSha256,
-          titleOverride: item.title,
+          version: item.updatedAt,
+          title: item.title,
         }),
       item.auditionNotes,
       {
@@ -64,7 +64,7 @@ function useCardPlayCallback(
     authorLabel,
     item.auditionNotes,
     item.kind,
-    item.rootSha256,
+    item.updatedAt,
     item.slug,
     item.title,
     previewKey,

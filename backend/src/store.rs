@@ -1,24 +1,19 @@
 use crate::agent_parser::validate_audition_notes;
-use crate::agent_text::{
-    InspectedComponent, bank_badge, encode_base64url, inspect_and_validate_bundle, kind_code,
-    kind_name, module_badge, parse_sha256_hex, role_index,
-};
+use crate::agent_text::{TextMetrics, bank_badge, kind_code, kind_name, module_badge};
 use crate::auth::{UserClaims, derive_base_handle};
 use crate::error::{Error, Result};
 use crate::models::{
     CatalogCategory, CatalogItemDetail, CatalogItemSummary, CatalogListQuery, CatalogListResponse,
-    CatalogModuleMeta, CatalogModulesResponse, CatalogTag, ComponentBundle, ComponentRecord,
-    ComponentRef, CreateCategoryRequest, CreateItemRequest, CreateModuleCategoryRequest,
-    CreateModuleTagRequest, CreateTagRequest, ModuleCategory, ModuleTag, StarResponse,
-    UpdateCategoryRequest, UpdateItemRequest, UpdateModuleCategoryRequest, UpdateModuleMetaRequest,
+    CatalogModuleMeta, CatalogModulesResponse, CatalogTag, CreateCategoryRequest,
+    CreateItemRequest, CreateModuleCategoryRequest, CreateModuleTagRequest, CreateTagRequest,
+    DocumentText, ModuleCategory, ModuleTag, StarResponse, UpdateCategoryRequest,
+    UpdateItemRequest, UpdateModuleCategoryRequest, UpdateModuleMetaRequest,
     UpdateModuleTagRequest, UpdateTagRequest, UserProfile,
 };
-use crate::store_query::{
-    Viewer, query_catalog_list, query_single_item_summary, query_sub_components,
-};
+use crate::store_documents::{Document, load_document, save_document};
+use crate::store_query::{Viewer, describe_parts, query_catalog_list, query_single_item_summary};
 use crate::{store_categories, store_modules, store_tags};
 use sqlx::{PgPool, Postgres, Row, Transaction};
-use std::collections::HashMap;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -230,147 +225,37 @@ impl CatalogStore {
         slug_or_id: &str,
         viewer: Option<Viewer<'_>>,
     ) -> Result<CatalogItemDetail> {
-        let (item, root_bytes) = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
-        let sub_components = query_sub_components(&self.pool, &root_bytes).await?;
-        Ok(CatalogItemDetail {
-            item,
-            sub_components,
-        })
+        let item = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
+        let doc = load_document(&self.pool, item.id).await?;
+        let parts = describe_parts(&self.pool, &doc).await?;
+        Ok(CatalogItemDetail { item, parts })
     }
 
-    pub async fn get_item_bundle(
+    pub async fn get_document(
         &self,
         slug_or_id: &str,
         viewer: Option<Viewer<'_>>,
-    ) -> Result<ComponentBundle> {
-        let (item, root_bytes) = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
-        self.assemble_bundle(&root_bytes, &item.title).await
+    ) -> Result<Document> {
+        let item = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
+        load_document(&self.pool, item.id).await
     }
 
-    pub async fn get_component_bundle(
+    /// Text of an item, or of one part of it. A part is only reachable through
+    /// an item the viewer can open.
+    pub async fn get_document_text(
         &self,
-        sha256_hex: &str,
-        viewer_sub: Option<&str>,
-    ) -> Result<ComponentBundle> {
-        let sha_bytes = parse_sha256_hex(sha256_hex)?;
-        let accessible: bool = sqlx::query_scalar(
-            "WITH RECURSIVE ancestors(sha256, depth) AS (
-                SELECT $1::bytea, 0
-                UNION ALL
-                SELECT r.parent_sha256, a.depth + 1
-                FROM component_refs r
-                JOIN ancestors a ON a.sha256 = r.child_sha256
-                WHERE a.depth < 16
-            )
-            SELECT EXISTS (
-                SELECT 1
-                FROM catalog_items ci
-                JOIN ancestors a ON a.sha256 = ci.root_sha256
-                WHERE ci.visibility <> 'private' OR ($2::text IS NOT NULL AND ci.owner_sub = $2)
-            )",
-        )
-        .bind(&sha_bytes[..])
-        .bind(viewer_sub)
-        .fetch_one(&self.pool)
-        .await?;
-
-        if !accessible {
-            return Err(Error::NotFound(format!(
-                "component not found: {sha256_hex}"
-            )));
+        slug_or_id: &str,
+        part: Option<&str>,
+        viewer: Option<Viewer<'_>>,
+    ) -> Result<DocumentText> {
+        let mut doc = self.get_document(slug_or_id, viewer).await?;
+        if let Some(part) = part {
+            doc = doc.part(part)?;
         }
-        let title: Option<String> = sqlx::query_scalar(
-            "SELECT title FROM catalog_items
-             WHERE root_sha256 = $1 AND (visibility <> 'private' OR ($2::text IS NOT NULL AND owner_sub = $2))
-             ORDER BY is_official DESC, created_at ASC LIMIT 1",
-        )
-        .bind(&sha_bytes[..])
-        .bind(viewer_sub)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        let name = title.unwrap_or_else(|| format!("Component {}", &sha256_hex[..8]));
-        self.assemble_bundle(&sha_bytes, &name).await
-    }
-
-    async fn assemble_bundle(&self, root_bytes: &[u8], name: &str) -> Result<ComponentBundle> {
-        let rows = sqlx::query(
-            "WITH RECURSIVE dag(sha256, depth) AS (
-                SELECT $1::bytea, 0
-                UNION ALL
-                SELECT r.child_sha256, d.depth + 1
-                FROM component_refs r
-                JOIN dag d ON d.sha256 = r.parent_sha256
-                WHERE d.depth < 16
-            ),
-            distinct_nodes AS (
-                SELECT sha256, MAX(depth) AS max_depth
-                FROM dag
-                GROUP BY sha256
-            )
-            SELECT c.sha256, c.kind_code, c.own_bytes, c.raw_size
-            FROM distinct_nodes dn
-            JOIN components c ON c.sha256 = dn.sha256
-            ORDER BY dn.max_depth DESC, c.sha256 ASC",
-        )
-        .bind(root_bytes)
-        .fetch_all(&self.pool)
-        .await?;
-
-        if rows.is_empty() {
-            return Err(Error::NotFound("root component not found".into()));
-        }
-
-        let shas: Vec<Vec<u8>> = rows.iter().map(|r| r.get::<Vec<u8>, _>("sha256")).collect();
-        let ref_rows = sqlx::query(
-            "SELECT parent_sha256, role, slot, child_sha256
-             FROM component_refs
-             WHERE parent_sha256 = ANY($1)
-             ORDER BY slot ASC",
-        )
-        .bind(&shas)
-        .fetch_all(&self.pool)
-        .await?;
-
-        let mut refs_by_parent: HashMap<Vec<u8>, Vec<ComponentRef>> = HashMap::new();
-        for rr in ref_rows {
-            let parent: Vec<u8> = rr.get("parent_sha256");
-            let child: Vec<u8> = rr.get("child_sha256");
-            let slot_i16: i16 = rr.get("slot");
-            refs_by_parent
-                .entry(parent)
-                .or_default()
-                .push(ComponentRef {
-                    role: rr.get("role"),
-                    slot: u8::try_from(slot_i16).unwrap_or(0),
-                    child_sha256: hex::encode(child),
-                });
-        }
-
-        let components = rows
-            .into_iter()
-            .map(|row| {
-                let sha: Vec<u8> = row.get("sha256");
-                let kc: i16 = row.get("kind_code");
-                let own_bytes: Vec<u8> = row.get("own_bytes");
-                let raw_size_i32: i32 = row.get("raw_size");
-                let mut refs = refs_by_parent.remove(&sha).unwrap_or_default();
-                refs.sort_by_key(|r| (role_index(&r.role), r.slot));
-                ComponentRecord {
-                    sha256: hex::encode(sha),
-                    kind: kind_name(kc).to_owned(),
-                    own_bytes_b64: encode_base64url(&own_bytes),
-                    raw_size: usize::try_from(raw_size_i32).unwrap_or(0),
-                    refs,
-                }
-            })
-            .collect();
-
-        Ok(ComponentBundle {
-            version: 2,
-            root_sha256: hex::encode(root_bytes),
-            name: name.to_owned(),
-            components,
+        Ok(DocumentText {
+            kind: doc.kind.to_owned(),
+            agent_text: doc.text(),
+            name: doc.name,
         })
     }
 
@@ -378,19 +263,14 @@ impl CatalogStore {
         &self,
         claims: &UserClaims,
         req: CreateItemRequest,
+        doc: Document,
     ) -> Result<CatalogItemDetail> {
         let user = self.upsert_user(claims).await?;
         let mut fields = validate_create_fields(claims, &req)?;
         fields.tags = store_tags::resolve_item_tags(&self.pool, &req.tags).await?;
-        let inspected = inspect_and_validate_bundle(&req.bundle)?;
-        let root_comp = inspected
-            .components
-            .iter()
-            .find(|c| c.sha256 == inspected.root_sha256)
-            .expect("root component validated");
         let category = store_categories::resolve_category_for_kind(
             &self.pool,
-            root_comp.kind_code,
+            kind_code(doc.kind).unwrap_or(1),
             Some(&req.category),
         )
         .await?;
@@ -399,15 +279,14 @@ impl CatalogStore {
         } else {
             &user.handle
         };
-        let search_text = build_search_text(root_comp, &fields.tags, author_handle);
+        let search_text = build_search_text(&doc, &fields.tags, author_handle);
 
         let tutorial_workspace = normalize_tutorial_workspace(req.tutorial_workspace.as_deref());
         let is_tutorial = req.is_tutorial || tutorial_workspace.is_some();
         let mut tx = self.pool.begin().await?;
         let item_id = insert_catalog_item(
             &mut tx,
-            &inspected.components,
-            root_comp,
+            &doc,
             &fields,
             NewItemRow {
                 owner_sub: &user.sub,
@@ -430,40 +309,44 @@ impl CatalogStore {
         claims: &UserClaims,
         id_or_slug: &str,
         req: UpdateItemRequest,
+        doc: Option<Document>,
     ) -> Result<CatalogItemDetail> {
         let user = self.upsert_user(claims).await?;
         let viewer = Viewer::from_claims(claims);
-        let (existing, old_root_bytes) =
-            query_single_item_summary(&self.pool, id_or_slug, Some(viewer)).await?;
+        let existing = query_single_item_summary(&self.pool, id_or_slug, Some(viewer)).await?;
         ensure_can_update(claims, &user, &existing, &req)?;
 
         let (mut fields, new_owner_sub, search_author) =
             prepare_item_update(&self.pool, &user, &existing, &req).await?;
 
         let mut tx = self.pool.begin().await?;
-        let bundle_update = resolve_updated_bundle(
-            &mut tx,
-            &existing,
-            old_root_bytes,
-            req.bundle.as_ref(),
-            &fields.tags,
-            &search_author,
-        )
-        .await?;
+        let kind = match &doc {
+            Some(doc) => doc.kind,
+            None => existing.kind.as_str(),
+        };
+        let kind_code = kind_code(kind).unwrap_or(1);
+        let search_text = match &doc {
+            Some(doc) => build_search_text(doc, &fields.tags, &search_author),
+            None => build_existing_search_text(&existing, &fields.tags, &search_author),
+        };
         fields.category = store_categories::resolve_category_for_kind(
             &self.pool,
-            bundle_update.kind_code,
+            kind_code,
             Some(&fields.category),
         )
         .await?;
         persist_item_update(
             &mut tx,
             existing.id,
-            &bundle_update,
+            kind_code,
+            &search_text,
             &fields,
             new_owner_sub.as_deref(),
         )
         .await?;
+        if let Some(doc) = &doc {
+            replace_document(&mut tx, existing.id, doc).await?;
+        }
         tx.commit().await?;
 
         self.get_item_detail(&existing.id.to_string(), Some(viewer))
@@ -471,7 +354,7 @@ impl CatalogStore {
     }
 
     pub async fn delete_item(&self, claims: &UserClaims, id_or_slug: &str) -> Result<()> {
-        let (existing, _) =
+        let existing =
             query_single_item_summary(&self.pool, id_or_slug, Some(Viewer::from_claims(claims)))
                 .await?;
         if !claims.is_admin()
@@ -487,7 +370,6 @@ impl CatalogStore {
             .bind(existing.id)
             .execute(&mut *tx)
             .await?;
-        gc_orphaned_components(&mut tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -499,7 +381,7 @@ impl CatalogStore {
         starred: bool,
     ) -> Result<StarResponse> {
         let user = self.upsert_user(claims).await?;
-        let (item, _) =
+        let item =
             query_single_item_summary(&self.pool, id_or_slug, Some(Viewer::from_claims(claims)))
                 .await?;
 
@@ -608,32 +490,30 @@ async fn clear_owner_tutorial_workspace(
 
 async fn insert_catalog_item(
     tx: &mut Transaction<'_, Postgres>,
-    components: &[InspectedComponent],
-    root_comp: &InspectedComponent,
+    doc: &Document,
     fields: &ValidatedCreateFields,
     meta: NewItemRow<'_>,
 ) -> Result<Uuid> {
     if let Some(ws) = meta.tutorial_workspace {
         clear_owner_tutorial_workspace(tx, meta.owner_sub, ws, None).await?;
     }
-    persist_components(tx, components).await?;
+    let kind_code = kind_code(doc.kind).unwrap_or(1);
     let slug = if fields.visibility == "link" {
-        unguessable_slug(&fields.title, root_comp.kind_code)
+        unguessable_slug(&fields.title, kind_code)
     } else {
-        allocate_unique_slug(tx, &fields.title, root_comp.kind_code).await?
+        allocate_unique_slug(tx, &fields.title, kind_code).await?
     };
     let item_id: Uuid = sqlx::query_scalar(
         "INSERT INTO catalog_items (
-            slug, owner_sub, kind_code, root_sha256, title, summary, category,
+            slug, owner_sub, kind_code, title, summary, category,
             audition_notes, play_hint, visibility, is_official, is_tutorial,
             tutorial_workspace, search_text
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING id",
     )
     .bind(&slug)
     .bind(meta.owner_sub)
-    .bind(root_comp.kind_code)
-    .bind(&root_comp.sha256)
+    .bind(kind_code)
     .bind(&fields.title)
     .bind(&fields.summary)
     .bind(meta.category)
@@ -647,6 +527,7 @@ async fn insert_catalog_item(
     .fetch_one(&mut **tx)
     .await?;
     replace_item_tags(tx, item_id, &fields.tags).await?;
+    save_document(tx, item_id, doc).await?;
     Ok(item_id)
 }
 
@@ -814,17 +695,18 @@ async fn allocate_unique_slug(
     ))
 }
 
-fn build_search_text(comp: &InspectedComponent, tags: &[String], handle: &str) -> String {
+fn build_search_text(doc: &Document, tags: &[String], handle: &str) -> String {
     let mut parts: Vec<String> = tags.to_vec();
-    parts.push(kind_name(comp.kind_code).to_owned());
+    let TextMetrics { modules, banks, .. } = doc.metrics();
+    parts.push(doc.kind.to_owned());
     parts.push(handle.to_owned());
-    for slug in &comp.module_slugs {
+    for slug in &modules {
         let badge = module_badge(slug);
         parts.push(badge.slug);
         parts.push(badge.name);
         parts.push(badge.family);
     }
-    for slug in &comp.bank_slugs {
+    for slug in &banks {
         let badge = bank_badge(slug);
         parts.push(badge.slug);
         parts.push(badge.name);
@@ -854,69 +736,6 @@ fn build_existing_search_text(
     parts.join(" ")
 }
 
-async fn persist_components(
-    tx: &mut Transaction<'_, Postgres>,
-    components: &[InspectedComponent],
-) -> Result<()> {
-    for comp in components {
-        sqlx::query(
-            "INSERT INTO components (
-                sha256, codec_version, kind_code, own_bytes, raw_size,
-                module_slugs, bank_slugs, feature_bits, instrument_count, voice_count,
-                module_count, wire_count, mod_count, pad_count, bars,
-                bpm_x100, meter_packed, note_count
-             ) VALUES (
-                $1, 2, $2, $3, $4,
-                $5, $6, 0, $7, $8,
-                $9, $10, $11, $12, $13,
-                $14, $15, $16
-             )
-             ON CONFLICT (sha256) DO NOTHING",
-        )
-        .bind(&comp.sha256)
-        .bind(comp.kind_code)
-        .bind(&comp.own_bytes)
-        .bind(comp.raw_size)
-        .bind(&comp.module_slugs)
-        .bind(&comp.bank_slugs)
-        .bind(comp.instrument_count)
-        .bind(comp.voice_count)
-        .bind(comp.module_count)
-        .bind(comp.wire_count)
-        .bind(comp.mod_count)
-        .bind(comp.pad_count)
-        .bind(comp.bars)
-        .bind(comp.bpm_x100)
-        .bind(comp.meter_packed)
-        .bind(comp.note_count)
-        .execute(&mut **tx)
-        .await?;
-
-        persist_component_edges(tx, comp).await?;
-    }
-    Ok(())
-}
-
-async fn persist_component_edges(
-    tx: &mut Transaction<'_, Postgres>,
-    comp: &InspectedComponent,
-) -> Result<()> {
-    for (role, slot, child_bytes) in &comp.refs {
-        sqlx::query(
-            "INSERT INTO component_refs (parent_sha256, role, slot, child_sha256)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(&comp.sha256)
-        .bind(role)
-        .bind(*slot)
-        .bind(child_bytes)
-        .execute(&mut **tx)
-        .await?;
-    }
-    Ok(())
-}
-
 async fn replace_item_tags(
     tx: &mut Transaction<'_, Postgres>,
     item_id: Uuid,
@@ -935,31 +754,6 @@ async fn replace_item_tags(
         .execute(&mut **tx)
         .await?;
     }
-    Ok(())
-}
-
-async fn gc_orphaned_components(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
-    sqlx::query(
-        "WITH RECURSIVE live AS (
-            SELECT root_sha256 AS sha FROM catalog_items
-            UNION
-            SELECT r.child_sha256 FROM component_refs r JOIN live l ON l.sha = r.parent_sha256
-         )
-         DELETE FROM component_refs WHERE parent_sha256 NOT IN (SELECT sha FROM live)",
-    )
-    .execute(&mut **tx)
-    .await?;
-
-    sqlx::query(
-        "WITH RECURSIVE live AS (
-            SELECT root_sha256 AS sha FROM catalog_items
-            UNION
-            SELECT r.child_sha256 FROM component_refs r JOIN live l ON l.sha = r.parent_sha256
-         )
-         DELETE FROM components WHERE sha256 NOT IN (SELECT sha FROM live)",
-    )
-    .execute(&mut **tx)
-    .await?;
     Ok(())
 }
 
@@ -1055,16 +849,11 @@ fn resolve_updated_item_fields(
     })
 }
 
-struct BundleUpdate {
-    kind_code: i16,
-    root_bytes: Vec<u8>,
-    search_text: String,
-}
-
 async fn persist_item_update(
     tx: &mut Transaction<'_, Postgres>,
     item_id: Uuid,
-    bundle: &BundleUpdate,
+    kind_code: i16,
+    search_text: &str,
     fields: &UpdatedItemFields,
     owner_sub: Option<&str>,
 ) -> Result<()> {
@@ -1073,21 +862,20 @@ async fn persist_item_update(
     }
     if fields.replace_slug {
         sqlx::query("UPDATE catalog_items SET slug = $1 WHERE id = $2")
-            .bind(unguessable_slug(&fields.title, bundle.kind_code))
+            .bind(unguessable_slug(&fields.title, kind_code))
             .bind(item_id)
             .execute(&mut **tx)
             .await?;
     }
     sqlx::query(
         "UPDATE catalog_items
-         SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
-             audition_notes = $6, play_hint = $7, visibility = $8, is_official = $9,
-             is_tutorial = $10, tutorial_workspace = $11, sort_rank = $12, owner_sub = $13,
-             search_text = $14, updated_at = now()
-         WHERE id = $15",
+         SET kind_code = $1, title = $2, summary = $3, category = $4,
+             audition_notes = $5, play_hint = $6, visibility = $7, is_official = $8,
+             is_tutorial = $9, tutorial_workspace = $10, sort_rank = $11, owner_sub = $12,
+             search_text = $13, updated_at = now()
+         WHERE id = $14",
     )
-    .bind(bundle.kind_code)
-    .bind(&bundle.root_bytes)
+    .bind(kind_code)
     .bind(&fields.title)
     .bind(&fields.summary)
     .bind(&fields.category)
@@ -1099,44 +887,25 @@ async fn persist_item_update(
     .bind(fields.tutorial_workspace.as_deref())
     .bind(fields.sort_rank)
     .bind(owner_sub)
-    .bind(&bundle.search_text)
+    .bind(search_text)
     .bind(item_id)
     .execute(&mut **tx)
     .await?;
 
     replace_item_tags(tx, item_id, &fields.tags).await?;
-    gc_orphaned_components(tx).await?;
     Ok(())
 }
 
-async fn resolve_updated_bundle(
+async fn replace_document(
     tx: &mut Transaction<'_, Postgres>,
-    existing: &CatalogItemSummary,
-    old_root_bytes: Vec<u8>,
-    bundle: Option<&ComponentBundle>,
-    tags: &[String],
-    handle: &str,
-) -> Result<BundleUpdate> {
-    let Some(bundle) = bundle else {
-        let kind_code = kind_code(&existing.kind).unwrap_or(1);
-        let search_text = build_existing_search_text(existing, tags, handle);
-        return Ok(BundleUpdate {
-            kind_code,
-            root_bytes: old_root_bytes,
-            search_text,
-        });
-    };
-    let inspected = inspect_and_validate_bundle(bundle)?;
-    persist_components(tx, &inspected.components).await?;
-    let root_comp = inspected
-        .components
-        .iter()
-        .find(|c| c.sha256 == inspected.root_sha256)
-        .expect("root present");
-    let search_text = build_search_text(root_comp, tags, handle);
-    Ok(BundleUpdate {
-        kind_code: root_comp.kind_code,
-        root_bytes: inspected.root_sha256,
-        search_text,
-    })
+    item_id: Uuid,
+    doc: &Document,
+) -> Result<()> {
+    save_document(tx, item_id, doc).await?;
+    // The old component no longer matches this item.
+    sqlx::query("UPDATE catalog_items SET root_sha256 = NULL WHERE id = $1")
+        .bind(item_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }

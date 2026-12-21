@@ -56,13 +56,13 @@ export function hasCognitoAuth(): boolean {
 
 export function buildUseInVoltafloraUrl(
   slug: string,
-  options?: { componentSha256?: string; targetKind?: string }
+  options?: { part?: string; targetKind?: string }
 ): string {
   const cfg = getCatalogConfig();
   const base = cfg.synthBaseUrl || "https://voltaflora.ahara.io";
   const url = new URL(base + "/");
   url.searchParams.set("open", slug);
-  if (options?.componentSha256) url.searchParams.set("component", options.componentSha256);
+  if (options?.part) url.searchParams.set("part", options.part);
   if (options?.targetKind) url.searchParams.set("target", options.targetKind);
   return url.toString();
 }

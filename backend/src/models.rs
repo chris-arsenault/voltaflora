@@ -3,33 +3,6 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComponentRef {
-    pub role: String,
-    pub slot: u8,
-    pub child_sha256: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComponentRecord {
-    pub sha256: String,
-    pub kind: String,
-    pub own_bytes_b64: String,
-    pub raw_size: usize,
-    pub refs: Vec<ComponentRef>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComponentBundle {
-    pub version: u32,
-    pub root_sha256: String,
-    pub name: String,
-    pub components: Vec<ComponentRecord>,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct CatalogListQuery {
     pub q: Option<String>,
@@ -76,7 +49,6 @@ pub struct CatalogItemSummary {
     pub id: Uuid,
     pub slug: String,
     pub kind: String,
-    pub root_sha256: String,
     pub title: String,
     pub summary: String,
     pub category: String,
@@ -97,9 +69,7 @@ pub struct CatalogItemSummary {
     pub tags: Vec<String>,
     pub modules: Vec<ModuleBadge>,
     pub sample_banks: Vec<SampleBankBadge>,
-    pub packed_size: i32,
-    pub raw_size: i32,
-    pub feature_bits: i16,
+    pub text_size: i32,
     pub instrument_count: i16,
     pub voice_count: i16,
     pub module_count: i16,
@@ -116,29 +86,36 @@ pub struct CatalogItemSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SubComponentSummary {
-    pub sha256: String,
+pub struct PartSummary {
+    /// Address of the part inside its item, such as `send-a`.
+    pub part: String,
+    pub name: String,
     pub kind: String,
-    pub role: String,
-    pub slot: i16,
     pub depth: i32,
     pub module_count: i16,
     pub voice_count: i16,
     pub pad_count: i16,
     pub bars: i16,
-    pub bpm: f64,
     pub note_count: i32,
-    pub packed_size: i32,
     pub modules: Vec<ModuleBadge>,
     pub linked_item_slug: Option<String>,
     pub linked_item_title: Option<String>,
+}
+
+/// Whole agent text of an item or of one of its parts.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentText {
+    pub kind: String,
+    pub name: String,
+    pub agent_text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogItemDetail {
     pub item: CatalogItemSummary,
-    pub sub_components: Vec<SubComponentSummary>,
+    pub parts: Vec<PartSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -198,7 +175,7 @@ pub struct CreateItemRequest {
     pub tutorial_workspace: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
-    pub bundle: ComponentBundle,
+    pub agent_text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -219,7 +196,7 @@ pub struct UpdateItemRequest {
     #[serde(default)]
     pub sort_rank: Option<i16>,
     pub tags: Option<Vec<String>>,
-    pub bundle: Option<ComponentBundle>,
+    pub agent_text: Option<String>,
 }
 
 fn default_visibility() -> String {

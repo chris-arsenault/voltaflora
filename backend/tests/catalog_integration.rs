@@ -4,16 +4,18 @@ use lambda_http::{
     http::{Method, Request, StatusCode},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use std::{collections::HashSet, io::Read};
 use testcontainers_modules::{
     postgres::Postgres,
     testcontainers::{ImageExt, runners::AsyncRunner},
 };
 use voltaflora::{
-    agent_text::inspect_and_validate_bundle,
-    api::{ApiState, handle_request},
-    db,
-    models::{CatalogItemDetail, CatalogListResponse, ComponentBundle},
+    agent_text::TextMetrics,
+    api::{ApiState, gzip_text, handle_request},
+    db, legacy,
+    models::{CatalogItemDetail, CatalogListResponse},
     store::CatalogStore,
 };
 
@@ -26,6 +28,7 @@ const MIG_006: &str = include_str!("../../db/migrations/006_tags_audition_module
 const MIG_007: &str = include_str!("../../db/migrations/007_item_is_tutorial.sql");
 const MIG_008: &str = include_str!("../../db/migrations/008_tutorial_workspace.sql");
 const MIG_009: &str = include_str!("../../db/migrations/009_link_sharing.sql");
+const MIG_010: &str = include_str!("../../db/migrations/010_documents.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
@@ -35,6 +38,7 @@ const ROLL_006: &str = include_str!("../../db/migrations/rollback/006_tags_audit
 const ROLL_007: &str = include_str!("../../db/migrations/rollback/007_item_is_tutorial.sql");
 const ROLL_008: &str = include_str!("../../db/migrations/rollback/008_tutorial_workspace.sql");
 const ROLL_009: &str = include_str!("../../db/migrations/rollback/009_link_sharing.sql");
+const ROLL_010: &str = include_str!("../../db/migrations/rollback/010_documents.sql");
 
 fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -103,6 +107,11 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_007).execute(pool).await.expect("007 up");
     sqlx::raw_sql(MIG_008).execute(pool).await.expect("008 up");
     sqlx::raw_sql(MIG_009).execute(pool).await.expect("009 up");
+    sqlx::raw_sql(MIG_010).execute(pool).await.expect("010 up");
+    sqlx::raw_sql(ROLL_010)
+        .execute(pool)
+        .await
+        .expect("010 down");
     sqlx::raw_sql(ROLL_009)
         .execute(pool)
         .await
@@ -144,122 +153,192 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
         .expect("ensure_local_schema up");
 }
 
-async fn verify_rust_ts_parity_across_all_official_items(pool: &PgPool, state: &ApiState) {
-    let (status, body) = send(
+fn sorted_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines.sort_unstable();
+    lines
+}
+
+/// A private item another user saved before module names were readable.
+async fn insert_old_private_item(pool: &PgPool) {
+    let text = "Voltaflora project 1 \"Component\"\nMaster volume 0.5\nActive bank A\n\n\
+                Patch \"Old Glass\"\nVoices 4\nSend A sendin_0a1b2c3d sendout_4e5f6a7b\n\
+                Add osc as osc_11112222\nAdd filter as filter_33334444\nAdd chorus as chorus_55556666 in A\n\n\
+                Connect note.Pitch to osc_11112222.Pitch\nConnect osc_11112222.Out to filter_33334444.In\n\
+                Connect filter_33334444.Out to instrument\n\
+                Connect sendin_0a1b2c3d.Stereo to chorus_55556666.In\nConnect chorus_55556666.Out to sendout_4e5f6a7b.In\n\n\
+                Sketch \"Old Verse\"\nTempo 120\nBars 1\nPlay C4 at 1\n";
+    let sha = Sha256::digest(text.as_bytes()).to_vec();
+    sqlx::query("INSERT INTO users (sub, handle) VALUES ('sub-old-owner', 'oldowner')")
+        .execute(pool)
+        .await
+        .expect("old user");
+    sqlx::query(
+        "INSERT INTO components (sha256, kind_code, own_bytes, raw_size) VALUES ($1, 0, $2, $3)",
+    )
+    .bind(&sha)
+    .bind(gzip_text(text).expect("gzip"))
+    .bind(i32::try_from(text.len()).expect("size"))
+    .execute(pool)
+    .await
+    .expect("old component");
+    sqlx::query(
+        "INSERT INTO catalog_items (slug, owner_sub, kind_code, root_sha256, title, category)
+         SELECT 'old-glass', 'sub-old-owner', 0, $1, 'Old Glass', min(name)
+         FROM catalog_categories WHERE kind_code = 0",
+    )
+    .bind(&sha)
+    .execute(pool)
+    .await
+    .expect("old item");
+}
+
+async fn verify_old_items_become_documents(pool: &PgPool, state: &ApiState) {
+    insert_old_private_item(pool).await;
+    let items: i64 = sqlx::query_scalar("SELECT count(*) FROM catalog_items")
+        .fetch_one(pool)
+        .await
+        .expect("count");
+    let copied = legacy::copy_components_to_documents(pool)
+        .await
+        .expect("copy");
+    assert_eq!(i64::try_from(copied).expect("count"), items);
+    // Starting again finds nothing left to do.
+    let again = legacy::copy_components_to_documents(pool).await;
+    assert_eq!(again.expect("second start"), 0);
+
+    let owner = make_jwt("sub-old-owner", "oldowner", "old@voltaflora.test");
+    let (status, old) = send(
         state,
         Method::GET,
-        "/api/public/items?limit=100",
-        None,
+        "/api/items/old-glass/document",
+        Some(&owner),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let list: CatalogListResponse = serde_json::from_value(body).expect("list parse");
-    assert!(
-        list.total >= 35,
-        "expected >= 35 official items, got {}",
-        list.total
-    );
-    assert_eq!(list.facets.kinds.len(), 7);
-
-    for item in &list.items {
-        let (b_status, b_val) = send(
-            state,
-            Method::GET,
-            &format!("/api/public/items/{}/bundle", item.slug),
-            None,
-            None,
-        )
-        .await;
-        assert_eq!(b_status, StatusCode::OK, "bundle fetch for {}", item.slug);
-        let bundle: ComponentBundle = serde_json::from_value(b_val).expect("bundle parse");
-        let inspected = inspect_and_validate_bundle(&bundle)
-            .unwrap_or_else(|e| panic!("Rust inspector failed on {}: {e}", item.slug));
-        let root = inspected
-            .components
-            .iter()
-            .find(|c| c.sha256 == inspected.root_sha256)
-            .expect("root present");
-
-        let db_row = sqlx::query(
-            "SELECT module_slugs, bank_slugs,
-                    instrument_count, voice_count, module_count, wire_count, mod_count,
-                    pad_count, bars, bpm_x100, meter_packed, note_count
-             FROM components WHERE sha256 = $1",
-        )
-        .bind(&inspected.root_sha256)
-        .fetch_one(pool)
-        .await
-        .expect("db component row");
-
-        assert_eq!(
-            root.module_slugs,
-            db_row.get::<Vec<String>, _>("module_slugs"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.bank_slugs,
-            db_row.get::<Vec<String>, _>("bank_slugs"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.instrument_count,
-            db_row.get::<i16, _>("instrument_count"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.voice_count,
-            db_row.get::<i16, _>("voice_count"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.module_count,
-            db_row.get::<i16, _>("module_count"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.wire_count,
-            db_row.get::<i16, _>("wire_count"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.mod_count,
-            db_row.get::<i16, _>("mod_count"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.pad_count,
-            db_row.get::<i16, _>("pad_count"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(root.bars, db_row.get::<i16, _>("bars"), "{}", item.slug);
-        assert_eq!(
-            root.bpm_x100,
-            db_row.get::<i32, _>("bpm_x100"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.meter_packed,
-            db_row.get::<i16, _>("meter_packed"),
-            "{}",
-            item.slug
-        );
-        assert_eq!(
-            root.note_count,
-            db_row.get::<i32, _>("note_count"),
-            "{}",
-            item.slug
-        );
+    let text = old["agentText"].as_str().expect("text");
+    assert!(text.starts_with("Voltaflora project 1 \"Old Glass\"\n"));
+    for line in [
+        "Send A",
+        "Add osc",
+        "Add filter",
+        "Add chorus in A",
+        "Connect Ain.Stereo to chorus.In",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line} missing in\n{text}");
     }
+    let path = "/api/public/items/old-glass/document";
+    let (status, _) = send(state, Method::GET, path, None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let rows = sqlx::query(
+        "SELECT i.slug, encode(i.root_sha256, 'hex') AS sha, c.own_bytes, d.*
+         FROM catalog_items i
+         JOIN components c ON c.sha256 = i.root_sha256
+         JOIN documents d ON d.item_id = i.id
+         WHERE i.is_official",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("official rows");
+    assert!(rows.len() >= 35, "got {}", rows.len());
+    let mut projects = 0;
+    for row in rows {
+        let slug: String = row.get("slug");
+        let mut original = String::new();
+        flate2::read::GzDecoder::new(row.get::<Vec<u8>, _>("own_bytes").as_slice())
+            .read_to_string(&mut original)
+            .expect("gunzip");
+        let base = format!("/api/public/items/{slug}/document");
+        let (_, whole) = send(state, Method::GET, &base, None, None).await;
+        let text = whole["agentText"].as_str().expect("text").to_owned();
+        assert_eq!(sorted_lines(&text), sorted_lines(&original), "{slug}");
+        voltaflora::agent_parser::parse_and_validate_agent_text(&text)
+            .unwrap_or_else(|e| panic!("{slug} rebuilt to invalid text: {e}"));
+
+        let kind = whole["kind"].as_str().expect("kind");
+        let m = TextMetrics::measure(kind, &original);
+        assert_eq!(row.get::<i16, _>("module_count"), m.module_count, "{slug}");
+        assert_eq!(row.get::<i16, _>("wire_count"), m.wire_count, "{slug}");
+        assert_eq!(row.get::<i32, _>("note_count"), m.note_count, "{slug}");
+        if kind == "project" {
+            projects += 1;
+            let stored: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM documents WHERE project_id = $1")
+                    .bind(row.get::<uuid::Uuid, _>("id"))
+                    .fetch_one(pool)
+                    .await
+                    .expect("parts");
+            assert!(stored >= 2, "{slug} was stored whole");
+        }
+
+        // Every part loads, and only by its address inside this item.
+        let detail_path = format!("/api/public/items/{slug}");
+        let (_, detail) = send(state, Method::GET, &detail_path, None, None).await;
+        for part in detail["parts"].as_array().expect("parts") {
+            let part = part["part"].as_str().expect("address");
+            let (status, text) = send(
+                state,
+                Method::GET,
+                &format!("{base}?part={part}"),
+                None,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{slug} {part}");
+            voltaflora::agent_parser::parse_and_validate_agent_text(
+                text["agentText"].as_str().expect("part text"),
+            )
+            .unwrap_or_else(|e| panic!("{slug} {part}: {e}"));
+        }
+        let missing = format!("{base}?part=pad-99");
+        let (status, _) = send(state, Method::GET, &missing, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // Older embeds keep working with the hash they pinned.
+        let sha: String = row.get("sha");
+        let pinned = format!("/api/public/components/{sha}/bundle");
+        let (status, bundle) = send(state, Method::GET, &pinned, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{slug}");
+        assert_eq!(bundle["rootSha256"], sha);
+        assert_eq!(bundle["components"][0]["sha256"], sha);
+    }
+    assert!(projects >= 5, "got {projects} projects");
+    verify_part_links_survive(pool, state).await;
+}
+
+/// Every part that used to link to a listed item still links to one.
+async fn verify_part_links_survive(pool: &PgPool, state: &ApiState) {
+    let before: Vec<(String, String)> = sqlx::query_as(
+        "SELECT DISTINCT i.slug, linked.slug
+         FROM catalog_items i
+         JOIN component_refs r ON r.parent_sha256 = i.root_sha256
+         JOIN catalog_items linked ON linked.root_sha256 = r.child_sha256
+         WHERE i.is_official AND linked.visibility = 'public'",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("old links");
+    assert!(!before.is_empty());
+    let mut after = HashSet::new();
+    let slugs: HashSet<&String> = before.iter().map(|(slug, _)| slug).collect();
+    for slug in slugs {
+        let path = format!("/api/public/items/{slug}");
+        let (_, detail) = send(state, Method::GET, &path, None, None).await;
+        for part in detail["parts"].as_array().expect("parts") {
+            if let Some(linked) = part["linkedItemSlug"].as_str() {
+                after.insert((slug.clone(), linked.to_owned()));
+            }
+        }
+    }
+    let lost: Vec<_> = before.iter().filter(|l| !after.contains(l)).collect();
+    assert!(lost.is_empty(), "links lost: {lost:?}");
 }
 
 async fn verify_search_facets_lineage_and_og(pool: &PgPool, state: &ApiState) {
@@ -301,23 +380,10 @@ async fn verify_search_facets_lineage_and_og(pool: &PgPool, state: &ApiState) {
     assert_eq!(d_status, StatusCode::OK);
     let detail: CatalogItemDetail = serde_json::from_value(d_body).expect("detail parse");
     assert!(
-        detail.sub_components.iter().any(|s| s.role == "kit_bus"
+        detail.parts.iter().any(|s| s.part == "kit-bus"
             && s.linked_item_slug.as_deref() == Some("wide-ensemble-chorus"))
     );
-    let pad_sub = detail
-        .sub_components
-        .iter()
-        .find(|s| s.role == "kit_pad")
-        .expect("multi-module synth pad ref");
-    let (c_status, _) = send(
-        state,
-        Method::GET,
-        &format!("/api/public/components/{}/bundle", pad_sub.sha256),
-        None,
-        None,
-    )
-    .await;
-    assert_eq!(c_status, StatusCode::OK);
+    assert!(detail.parts.iter().any(|s| s.part.starts_with("pad-")));
 
     let og_row = sqlx::query(
         "SELECT title, kind_label, og_description FROM public_catalog_og WHERE slug = $1",
@@ -346,57 +412,15 @@ async fn verify_boundary_rejections_and_user_crud(state: &ApiState) {
     assert_eq!(me_status, StatusCode::OK);
     assert_eq!(me_val["user"]["handle"], "alicesynth");
 
-    let (_, sample_b_val) = send(
-        state,
-        Method::GET,
-        "/api/public/items/cathedral-hall/bundle",
-        None,
-        None,
-    )
-    .await;
-    let valid_bundle: ComponentBundle = serde_json::from_value(sample_b_val).expect("bundle");
+    let hall_path = "/api/public/items/cathedral-hall/document";
+    let (_, hall) = send(state, Method::GET, hall_path, None, None).await;
+    let hall_text = hall["agentText"].as_str().expect("text").to_owned();
 
-    // Tampered SHA-256 must be rejected with 400.
-    let mut bad_sha = valid_bundle.clone();
-    bad_sha.root_sha256 = "0".repeat(64);
-    bad_sha.components[0].sha256 = "0".repeat(64);
-    let (bad_status, _) = send(
-        state,
-        Method::POST,
-        "/api/items",
-        Some(&alice),
-        Some(json!({
-            "title": "Tampered FX",
-            "visibility": "public",
-            "bundle": bad_sha
-        })),
-    )
-    .await;
-    assert_eq!(bad_status, StatusCode::BAD_REQUEST);
-
-    // Leaf with unexpected ref must be rejected with 400.
-    let mut cyclic = valid_bundle.clone();
-    let self_sha = cyclic.components[0].sha256.clone();
-    cyclic.components[0]
-        .refs
-        .push(voltaflora::models::ComponentRef {
-            role: "kit_bus".into(),
-            slot: 0,
-            child_sha256: self_sha,
-        });
-    let (cyc_status, _) = send(
-        state,
-        Method::POST,
-        "/api/items",
-        Some(&alice),
-        Some(json!({
-            "title": "Cyclic FX",
-            "visibility": "private",
-            "bundle": cyclic
-        })),
-    )
-    .await;
-    assert_eq!(cyc_status, StatusCode::BAD_REQUEST);
+    for bad in ["", "Voltaflora song 1 \"X\"\n", "Add osc\n"] {
+        let body = json!({ "title": "Broken", "agentText": bad });
+        let (status, _) = send(state, Method::POST, "/api/items", Some(&alice), Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?}");
+    }
 
     // Alice saves a private Effect Rack.
     let (create_status, created_val) = send(
@@ -410,7 +434,7 @@ async fn verify_boundary_rejections_and_user_crud(state: &ApiState) {
             "category": "Reverb & Space",
             "visibility": "private",
             "tags": ["warm", "space"],
-            "bundle": valid_bundle
+            "agentText": hall_text
         })),
     )
     .await;
@@ -495,7 +519,7 @@ async fn verify_boundary_rejections_and_user_crud(state: &ApiState) {
     .await;
     assert_eq!(bob_starred["total"], 1);
 
-    // Alice deletes her item; shared official Cathedral Hall component stays intact!
+    // Alice deletes her copy; the official Cathedral Hall stays.
     let (del_st, _) = send(
         state,
         Method::DELETE,
@@ -506,14 +530,7 @@ async fn verify_boundary_rejections_and_user_crud(state: &ApiState) {
     .await;
     assert_eq!(del_st, StatusCode::NO_CONTENT);
 
-    let (official_still_ok, _) = send(
-        state,
-        Method::GET,
-        "/api/public/items/cathedral-hall/bundle",
-        None,
-        None,
-    )
-    .await;
+    let (official_still_ok, _) = send(state, Method::GET, hall_path, None, None).await;
     assert_eq!(official_still_ok, StatusCode::OK);
 }
 
@@ -541,7 +558,7 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
         true,
     );
 
-    verify_rust_ts_parity_across_all_official_items(&pool, &state).await;
+    verify_old_items_become_documents(&pool, &state).await;
     verify_search_facets_lineage_and_og(&pool, &state).await;
     verify_boundary_rejections_and_user_crud(&state).await;
     verify_mcp_protocol_and_crud(&state).await;
@@ -894,14 +911,17 @@ Hits 1 at 0 8
         format!("https://voltaflora.ahara.io/?open={slug}")
     );
 
-    let sub_roles: Vec<&str> = created_res["subComponents"]
+    let sub_roles: Vec<&str> = created_res["parts"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|s| s["role"].as_str().unwrap())
+        .map(|s| s["part"].as_str().unwrap())
         .collect();
-    assert!(sub_roles.contains(&"inst_a"), "sub_roles={sub_roles:?}");
-    assert!(sub_roles.contains(&"send_fx"), "sub_roles={sub_roles:?}");
+    assert!(
+        sub_roles.contains(&"instrument-1"),
+        "sub_roles={sub_roles:?}"
+    );
+    assert!(sub_roles.contains(&"send-a"), "sub_roles={sub_roles:?}");
     assert!(sub_roles.contains(&"sketch"), "sub_roles={sub_roles:?}");
 
     // Bob cannot see Alice's private item.
@@ -918,20 +938,20 @@ Hits 1 at 0 8
             .unwrap()
             .contains("Voltaflora project 1 \"MCP Sunset\"")
     );
-    let send_fx_sha = created_res["subComponents"]
+    let send_part = created_res["parts"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|s| s["role"] == "send_fx")
-        .unwrap()["sha256"]
+        .find(|s| s["kind"] == "fx")
+        .unwrap()["part"]
         .as_str()
         .unwrap()
         .to_owned();
     let fx_comp = mcp_tool(
         state,
         &alice,
-        "get_component",
-        json!({ "sha256": send_fx_sha }),
+        "get_item_part",
+        json!({ "id_or_slug": slug, "part": send_part }),
     )
     .await;
     assert_eq!(fx_comp["isError"], false);
@@ -961,18 +981,15 @@ Hits 1 at 0 8
         "public"
     );
 
-    // HTTP <-> MCP parity: public REST bundle endpoint serves the MCP-created project.
-    let (http_st, http_bundle) = send(
-        state,
-        Method::GET,
-        &format!("/api/public/items/{slug}/bundle"),
-        None,
-        None,
-    )
-    .await;
+    // The bundle that older embeds read holds the same text.
+    let path = format!("/api/public/items/{slug}/bundle");
+    let (http_st, http_bundle) = send(state, Method::GET, &path, None, None).await;
     assert_eq!(http_st, StatusCode::OK);
-    let parsed_bundle: ComponentBundle = serde_json::from_value(http_bundle).expect("bundle JSON");
-    assert!(inspect_and_validate_bundle(&parsed_bundle).is_ok());
+    assert_eq!(
+        http_bundle["rootSha256"],
+        http_bundle["components"][0]["sha256"]
+    );
+    assert_eq!(http_bundle["components"][0]["kind"], "project");
 
     // Bob can list, read, and star it, but cannot update or delete it.
     let bob_list = mcp_tool(
@@ -1912,11 +1929,11 @@ async fn verify_link_sharing_is_openable_but_unlisted(pool: &PgPool, state: &Api
     let item_path = format!("/api/public/items/{slug}");
     let (status, detail) = send(state, Method::GET, &item_path, None, None).await;
     assert_eq!(status, StatusCode::OK);
-    let parts = detail["subComponents"].as_array().expect("parts");
+    let parts = detail["parts"].as_array().expect("parts");
     assert!(!parts.is_empty());
     for part in parts {
-        let sha = part["sha256"].as_str().expect("part id");
-        let path = format!("/api/public/components/{sha}/bundle");
+        let address = part["part"].as_str().expect("address");
+        let path = format!("{item_path}/document?part={address}");
         let (status, _) = send(state, Method::GET, &path, None, None).await;
         assert_eq!(status, StatusCode::OK);
     }
@@ -1942,7 +1959,7 @@ async fn verify_link_sharing_is_openable_but_unlisted(pool: &PgPool, state: &Api
         assert!(list_slugs(state, &path, token).await.is_empty());
     }
     let mine = list_slugs(state, "/api/items?scope=mine", Some(&owner)).await;
-    assert_eq!(mine, [slug.clone()]);
+    assert_eq!(mine, [slug.as_str()]);
 
     // Listing it keeps the link people already have, and so does unlisting it.
     for (visibility, listed) in [("public", true), ("link", false)] {

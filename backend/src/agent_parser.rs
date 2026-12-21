@@ -2098,7 +2098,7 @@ fn strip_markdown_fence(src: &str) -> &str {
         .unwrap_or(src)
 }
 
-fn strip_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+pub(crate) fn strip_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
         Some(&s[prefix.len()..])
     } else {
@@ -2139,7 +2139,7 @@ fn split_port(s: &str) -> Result<(&str, &str)> {
     Ok((node, rest))
 }
 
-fn parse_literal(raw: &str) -> Result<String> {
+pub(crate) fn parse_literal(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
     if trimmed.starts_with('"') {
         serde_json::from_str::<String>(trimmed)

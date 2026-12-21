@@ -2,7 +2,7 @@ use lambda_http::{Error, Request, run, service_fn};
 use std::{env, sync::Arc};
 use voltaflora::{
     api::{ApiState, handle_request},
-    db,
+    db, legacy,
     store::CatalogStore,
 };
 
@@ -16,6 +16,7 @@ async fn main() -> Result<(), Error> {
         .init();
 
     let pool = db::connect_from_env().await?;
+    legacy::copy_components_to_documents(&pool).await?;
     let origins = env::var("ALLOWED_ORIGINS").unwrap_or_else(|_| {
         "https://voltaflora.ahara.io,https://market.voltaflora.ahara.io".into()
     });

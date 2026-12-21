@@ -48,7 +48,7 @@ function handleStudioActionMessage(
       void openOrCreateTutorialWorkspace({
         workspace,
         seedSlug: slug,
-        componentSha256: asOptionalString(data.component),
+        part: asOptionalString(data.part),
         targetKind: asOptionalString(data.target),
       });
     });

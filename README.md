@@ -32,10 +32,10 @@ Use the main transport or press **Space** to play or pause. Choose **Next scene*
 
 ## Cloud catalog, Marketplace, and local saves
 
-All seven Voltaflora document kinds—**Project**, **Patch**, **Effect** (`fx`), **Kit**, **Sequence** (`sketch`), **Notes**, and **Drums**—are stored in PostgreSQL as a normalized, content-addressed DAG of gzipped agent-text components:
+All seven Voltaflora document kinds—**Project**, **Patch**, **Effect** (`fx`), **Kit**, **Sequence** (`sketch`), **Notes**, and **Drums**—are stored in PostgreSQL as plain agent text. A project also stores each instrument, send effect, kit and sequence as a named part, so you can open one part without the rest:
 
-- **Browse & live-audition**: Search by text, document kind, category, tag, or constituent module (`Resonator`, `Turing`, `Duplex`, etc.) and audition any item or sub-component live through Web Audio in both the right-hand Studio drawer and full-screen Marketplace (`https://voltaflora.ahara.io/market`).
-- **Use in Voltaflora**: Every Marketplace item and normalized sub-component loads directly into your live Studio session through Voltaflora's non-destructive import review dialog so your active session is never overwritten without confirmation.
+- **Browse & live-audition**: Search by text, document kind, category, tag, or constituent module (`Resonator`, `Turing`, `Duplex`, etc.) and audition any item or part live through Web Audio in both the right-hand Studio drawer and full-screen Marketplace (`https://voltaflora.ahara.io/market`).
+- **Use in Voltaflora**: Every Marketplace item, and every part listed under **What’s inside**, loads directly into your live Studio session through Voltaflora's non-destructive import review dialog so your active session is never overwritten without confirmation.
 - **Sign in, save & share**: Open **My Studio** and choose **Share** on a project or saved cut. Sign in with your Ahara account to share the whole item or one part of a project. Anyone with the link can open it, and it stays out of the Seedbank list unless you choose **Listed in Seedbank**. You can also keep it to yourself. Sharing again updates the same Seedbank item. The same view exports MP3, WAV and agent text (`.txt`, `.vf.gz`, `vfgz:...`), and text export works without signing in.
 - **Local browser saves & backups**: Use **Files → Save** to store items in browser storage or download `.json` / `.txt` / `.vf.gz` / `.wav` files offline. Use **Back up library** and **Import file → Merge library** to migrate local browser storage across origins.
 

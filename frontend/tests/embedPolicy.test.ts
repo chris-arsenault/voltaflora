@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { RackConnection } from "../src/audio/protocol";
-import { decomposeDocument } from "../src/documents/componentGraph";
+import { documentToAgentText } from "../src/documents/agentGzip";
 import { blankRack } from "../src/documents/documents";
 import {
   buildExerciseBlueprint,
@@ -86,7 +86,7 @@ test("enforces allowlisted controls, normalized range clamps, module filtering, 
     name: "Bundled Exercise",
     patch: baseBlueprint.session,
   };
-  const bundle = await decomposeDocument(patchDoc);
+  const agentText = documentToAgentText(patchDoc);
 
   const policy: RackExercisePolicy = {
     modules: ["osc", "filter"],
@@ -104,7 +104,7 @@ test("enforces allowlisted controls, normalized range clamps, module filtering, 
     style: "Bass",
   };
 
-  const bp = await buildExerciseBlueprint({ bundle, policy });
+  const bp = await buildExerciseBlueprint({ agentText, policy });
   expect(bp.title).toBe("Bundled Exercise");
   expect(bp.visibleIds).toEqual(["osc", "filter"]);
 

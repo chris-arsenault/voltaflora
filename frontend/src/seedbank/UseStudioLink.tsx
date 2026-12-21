@@ -4,28 +4,22 @@ import { openItemInStudio } from "./seedbankBridge";
 
 export interface UseStudioLinkProps {
   slug: string;
-  componentSha256?: string;
+  part?: string;
   targetKind?: string;
   className: string;
   children: ReactNode;
 }
 
-export function UseStudioLink({
-  slug,
-  componentSha256,
-  targetKind,
-  className,
-  children,
-}: UseStudioLinkProps) {
-  const href = buildUseInVoltafloraUrl(slug, { componentSha256, targetKind });
+export function UseStudioLink({ slug, part, targetKind, className, children }: UseStudioLinkProps) {
+  const href = buildUseInVoltafloraUrl(slug, { part, targetKind });
 
   const handleClick = useCallback(
     (e: MouseEvent<HTMLAnchorElement>) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
-      void openItemInStudio({ slug, componentSha256, targetKind });
+      void openItemInStudio({ slug, part, targetKind });
     },
-    [componentSha256, slug, targetKind]
+    [part, slug, targetKind]
   );
 
   return (

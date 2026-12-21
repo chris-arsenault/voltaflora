@@ -34,7 +34,7 @@ export interface DrawerTargetContext {
 
 export interface StudioOpenRequest {
   slug: string;
-  componentSha256?: string;
+  part?: string;
   targetKind?: string;
   fxTarget?: EffectTarget | null;
   padIndex?: number | null;

@@ -1,8 +1,4 @@
-import {
-  composeDocument,
-  decomposeDocument,
-  type ComponentBundle,
-} from "../documents/componentGraph";
+import { agentTextToDocument, documentToAgentText } from "../documents/agentGzip";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { apiGet, apiSend, CatalogApiError } from "./api";
 import { readAccessToken } from "./auth";
@@ -13,6 +9,7 @@ import type {
   CatalogListResponse,
   CatalogQuery,
   CreateCategoryInput,
+  DocumentText,
   SaveCatalogInput,
   StarResponse,
   UpdateCatalogInput,
@@ -20,12 +17,12 @@ import type {
   UserProfile,
 } from "./types";
 
-const bundleCache = new Map<string, ComponentBundle>();
+const documentCache = new Map<string, DocumentText>();
 let categoriesCache: CatalogCategory[] | null = null;
 let categoriesInflight: Promise<CatalogCategory[]> | null = null;
 
-export function clearCatalogBundleCache(): void {
-  bundleCache.clear();
+export function clearCatalogDocumentCache(): void {
+  documentCache.clear();
   categoriesCache = null;
   categoriesInflight = null;
   invalidateCatalogTaxonomyCaches();
@@ -36,12 +33,12 @@ export function invalidateCatalogCategoriesCache(): void {
   categoriesInflight = null;
 }
 
-function setCachedBundle(key: string, bundle: ComponentBundle): void {
-  if (bundleCache.size > 64) {
-    const oldest = bundleCache.keys().next().value;
-    if (oldest) bundleCache.delete(oldest);
+function cacheDocument(key: string, text: DocumentText): void {
+  if (documentCache.size > 64) {
+    const oldest = documentCache.keys().next().value;
+    if (oldest) documentCache.delete(oldest);
   }
-  bundleCache.set(key, bundle);
+  documentCache.set(key, text);
 }
 
 function setIfPresent(params: URLSearchParams, key: string, value?: string | number): void {
@@ -116,85 +113,43 @@ export async function listCatalogItems(query: CatalogQuery = {}): Promise<Catalo
   return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none");
 }
 
-export async function getCatalogItemDetail(slugOrId: string): Promise<CatalogItemDetail> {
-  const enc = encodeURIComponent(slugOrId);
-  const token = await readAccessToken();
-  if (token) {
+/** Reads an item as its viewer, falling back to what everyone may see. */
+async function readItem<T>(path: string): Promise<T> {
+  if (await readAccessToken()) {
     try {
-      return await apiGet<CatalogItemDetail>(`/api/items/${enc}`, "required");
+      return await apiGet<T>(`/api/items/${path}`, "required");
     } catch (err) {
-      if (err instanceof CatalogApiError && err.status === 401) {
-        return apiGet<CatalogItemDetail>(`/api/public/items/${enc}`, "none");
-      }
-      throw err;
+      if (!(err instanceof CatalogApiError && err.status === 401)) throw err;
     }
   }
-  return apiGet<CatalogItemDetail>(`/api/public/items/${enc}`, "none");
+  return apiGet<T>(`/api/public/items/${path}`, "none");
 }
 
-export async function fetchCatalogItemBundle(
-  slugOrId: string,
-  expectedSha256?: string
-): Promise<ComponentBundle> {
-  const cacheKey = expectedSha256 ? `item:${slugOrId}:${expectedSha256}` : "";
-  if (cacheKey && bundleCache.has(cacheKey)) {
-    return bundleCache.get(cacheKey)!;
-  }
-  const enc = encodeURIComponent(slugOrId);
-  const token = await readAccessToken();
-  let bundle: ComponentBundle;
-  if (token) {
-    try {
-      bundle = await apiGet<ComponentBundle>(`/api/items/${enc}/bundle`, "required");
-    } catch (err) {
-      if (err instanceof CatalogApiError && err.status === 401) {
-        bundle = await apiGet<ComponentBundle>(`/api/public/items/${enc}/bundle`, "none");
-      } else {
-        throw err;
-      }
-    }
-  } else {
-    bundle = await apiGet<ComponentBundle>(`/api/public/items/${enc}/bundle`, "none");
-  }
-  const resolvedKey = `item:${slugOrId}:${bundle.rootSha256}`;
-  setCachedBundle(resolvedKey, bundle);
-  setCachedBundle(`sha:${bundle.rootSha256}`, bundle);
-  return bundle;
+export async function getCatalogItemDetail(slugOrId: string): Promise<CatalogItemDetail> {
+  return readItem<CatalogItemDetail>(encodeURIComponent(slugOrId));
+}
+
+export interface DocumentRequest {
+  /** Address of one part, such as `send-a`. The whole item when omitted. */
+  part?: string;
+  /** `updatedAt` of the item. Text already read for this version is reused. */
+  version?: string;
+  title?: string;
 }
 
 export async function fetchCatalogItemDocument(
   slugOrId: string,
-  options?: { expectedSha256?: string; titleOverride?: string }
+  { part, version, title }: DocumentRequest = {}
 ): Promise<Record<string, unknown>> {
-  const bundle = await fetchCatalogItemBundle(slugOrId, options?.expectedSha256);
-  return composeDocument(bundle, bundle.rootSha256, options?.titleOverride ?? bundle.name);
-}
-
-export async function fetchSubComponentDocument(
-  sha256: string,
-  displayName?: string
-): Promise<Record<string, unknown>> {
-  const cacheKey = `sha:${sha256}`;
-  let bundle = bundleCache.get(cacheKey);
-  if (!bundle) {
-    const enc = encodeURIComponent(sha256);
-    const token = await readAccessToken();
-    if (token) {
-      try {
-        bundle = await apiGet<ComponentBundle>(`/api/components/${enc}/bundle`, "required");
-      } catch (err) {
-        if (err instanceof CatalogApiError && err.status === 401) {
-          bundle = await apiGet<ComponentBundle>(`/api/public/components/${enc}/bundle`, "none");
-        } else {
-          throw err;
-        }
-      }
-    } else {
-      bundle = await apiGet<ComponentBundle>(`/api/public/components/${enc}/bundle`, "none");
-    }
-    setCachedBundle(cacheKey, bundle);
+  const query = part ? `?part=${encodeURIComponent(part)}` : "";
+  const path = `${encodeURIComponent(slugOrId)}/document${query}`;
+  const key = version ? `${path} ${version}` : "";
+  let text = documentCache.get(key);
+  if (!text) {
+    text = await readItem<DocumentText>(path);
+    if (key) cacheDocument(key, text);
   }
-  return composeDocument(bundle, sha256, displayName ?? bundle.name);
+  return agentTextToDocument(text.agentText, title);
 }
 
 export async function listCatalogCategories(
@@ -254,8 +209,7 @@ export async function deleteCatalogCategory(
 
 export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogItemDetail> {
   const namedDoc = { ...input.doc, name: input.title.trim() || (input.doc.name as string) };
-  const bundle = await decomposeDocument(namedDoc);
-  const created = await apiSend<CatalogItemDetail>("POST", "/api/items", {
+  return apiSend<CatalogItemDetail>("POST", "/api/items", {
     title: input.title.trim(),
     summary: input.summary.trim(),
     category: input.category.trim(),
@@ -266,11 +220,8 @@ export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogI
     isTutorial: Boolean(input.isTutorial),
     tutorialWorkspace: input.tutorialWorkspace?.trim() || undefined,
     tags: input.tags,
-    bundle,
+    agentText: documentToAgentText(namedDoc),
   });
-  setCachedBundle(`item:${created.item.slug}:${bundle.rootSha256}`, bundle);
-  setCachedBundle(`sha:${bundle.rootSha256}`, bundle);
-  return created;
 }
 
 function buildUpdatePayload(input: UpdateCatalogInput): Record<string, unknown> {
@@ -296,13 +247,13 @@ export async function updateCatalogItem(
 ): Promise<CatalogItemDetail> {
   const payload = buildUpdatePayload(input);
   if (input.doc !== undefined) {
-    payload.bundle = await decomposeDocument(input.doc);
+    payload.agentText = documentToAgentText(input.doc);
   }
   return apiSend<CatalogItemDetail>("PUT", `/api/items/${encodeURIComponent(id)}`, payload);
 }
 
 export async function deleteCatalogItem(id: string): Promise<void> {
-  clearCatalogBundleCache();
+  clearCatalogDocumentCache();
   await apiSend<void>("DELETE", `/api/items/${encodeURIComponent(id)}`);
 }
 

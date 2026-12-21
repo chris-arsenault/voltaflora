@@ -1,7 +1,6 @@
 import { getCatalogAuthSnapshot } from "../catalog/auth";
 import {
   fetchCatalogItemDocument,
-  fetchSubComponentDocument,
   listCatalogItems,
   saveCatalogItem,
   updateCatalogItem,
@@ -312,7 +311,7 @@ function showCatchupChoiceModal(opts: {
 export interface OpenTutorialWorkspaceOptions {
   workspace: string;
   seedSlug?: string;
-  componentSha256?: string;
+  part?: string;
   targetKind?: string;
   closeDrawerOnCommit?: boolean;
 }
@@ -373,9 +372,7 @@ async function openSeedInTutorialWorkspace(
 ): Promise<void> {
   const slug = opts.seedSlug!;
   toast("Loading " + slug + "…");
-  const doc = opts.componentSha256
-    ? await fetchSubComponentDocument(opts.componentSha256)
-    : await fetchCatalogItemDocument(slug);
+  const doc = await fetchCatalogItemDocument(slug, { part: opts.part });
   const kind = (opts.targetKind ?? doc.kind ?? "project") as ShareDocumentKind;
   const title = typeof doc.name === "string" && doc.name.trim() ? doc.name.trim() : slug;
 

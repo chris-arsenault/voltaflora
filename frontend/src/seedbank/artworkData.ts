@@ -132,19 +132,18 @@ export function getArtworkPalette(kind: ShareDocumentKind): ArtworkPalette {
   return PALETTES[kind] ?? PALETTES.patch;
 }
 
-export function hashSeedBytes(sha256: string, count = 16): number[] {
-  const clean = sha256 && sha256.length >= 16 ? sha256 : "89dfbf5cffeec60c47fe083baae2a69d";
-  const out: number[] = [];
-  for (let i = 0; i < count; i++) {
-    const pos = (i * 2) % (clean.length - 1);
-    const val = Number.parseInt(clean.slice(pos, pos + 2), 16);
-    out.push(Number.isNaN(val) ? (i * 37) % 256 : val);
-  }
-  return out;
+/** Repeatable numbers from 0 to 255, so an item always gets the same picture. */
+export function seedBytes(seed: string, count = 16): number[] {
+  let state = 2166136261;
+  for (const char of seed) state = Math.imul(state ^ char.charCodeAt(0), 16777619);
+  return Array.from({ length: count }, () => {
+    state = Math.imul(state ^ (state >>> 15), 2246822519) + 1;
+    return state >>> 24;
+  });
 }
 
-export function buildWavePath(sha256: string, width = 320, midY = 64, amp = 22): string {
-  const bytes = hashSeedBytes(sha256, 8);
+export function buildWavePath(seed: string, width = 320, midY = 64, amp = 22): string {
+  const bytes = seedBytes(seed, 8);
   const f1 = 1 + (bytes[0] % 3);
   const f2 = 2 + (bytes[1] % 5);
   const phase = (bytes[2] / 255) * Math.PI * 2;
@@ -193,7 +192,7 @@ export interface PatchNodeVisual {
 }
 
 export function buildPatchNodes(item: CatalogItemSummary, primary: string): PatchNodeVisual[] {
-  const bytes = hashSeedBytes(item.rootSha256, 8);
+  const bytes = seedBytes(item.slug, 8);
   const count = Math.max(2, Math.min(4, item.modules.length || item.moduleCount || 3));
   const gap = 10;
   const startX = 64;

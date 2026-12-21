@@ -1,5 +1,4 @@
 import { agentTextToDocument } from "../documents/agentGzip";
-import { composeDocument } from "../documents/componentGraph";
 import { isExpression } from "../engine/expression";
 import type { Mapping, ModuleNode, Session, Wire } from "../engine/model";
 import { signature } from "../engine/voices";
@@ -223,11 +222,7 @@ async function resolveInputDocument(props: EmbeddedRackProps): Promise<Record<st
   if (props.agentText) {
     return agentTextToDocument(props.agentText);
   }
-  if (props.bundle) {
-    const sha = props.componentSha256 || props.bundle.rootSha256;
-    return composeDocument(props.bundle, sha, props.title ?? props.bundle.name);
-  }
-  throw new Error("EmbeddedRack requires a Seedbank bundle, document, or agentText.");
+  throw new Error("EmbeddedRack requires a document or agentText.");
 }
 
 function resolveTerminalTarget(

@@ -4,7 +4,7 @@ import {
   buildPatchNodes,
   buildWavePath,
   getArtworkPalette,
-  hashSeedBytes,
+  seedBytes,
   type ArtworkPalette,
 } from "./artworkData";
 
@@ -22,7 +22,7 @@ function PatchTopologyGraphic({
   palette: ArtworkPalette;
 }) {
   const nodes = buildPatchNodes(item, palette.primary);
-  const wave = buildWavePath(item.rootSha256, 284, 96, 12);
+  const wave = buildWavePath(item.slug, 284, 96, 12);
   return (
     <g>
       {nodes.map((n, idx) => (
@@ -96,7 +96,7 @@ function ProjectConsoleGraphic({
   item: CatalogItemSummary;
   palette: ArtworkPalette;
 }) {
-  const bytes = hashSeedBytes(item.rootSha256, 12);
+  const bytes = seedBytes(item.slug, 12);
   const lanes = Math.max(3, Math.min(4, item.instrumentCount + 1));
   return (
     <g>
@@ -186,10 +186,10 @@ function FxNetworkGraphic({
   item: CatalogItemSummary;
   palette: ArtworkPalette;
 }) {
-  const bytes = hashSeedBytes(item.rootSha256, 10);
+  const bytes = seedBytes(item.slug, 10);
   const topArc = 18 + (bytes[4] % 22);
   const botArc = 108 - (bytes[5] % 22);
-  const wave = buildWavePath(item.rootSha256, 204, 62, 16);
+  const wave = buildWavePath(item.slug, 204, 62, 16);
   return (
     <g>
       <circle
@@ -242,7 +242,7 @@ function KitPadMatrixGraphic({
   item: CatalogItemSummary;
   palette: ArtworkPalette;
 }) {
-  const bytes = hashSeedBytes(item.rootSha256, 16);
+  const bytes = seedBytes(item.slug, 16);
   const activeCount = Math.max(6, Math.min(16, item.padCount || 12));
   return (
     <g>
@@ -269,7 +269,7 @@ function KitPadMatrixGraphic({
         );
       })}
       <path
-        d={buildWavePath(item.rootSha256, 62, 64, 24)}
+        d={buildWavePath(item.slug, 62, 64, 24)}
         transform="translate(226, 0)"
         fill="none"
         stroke={palette.secondary}
@@ -287,7 +287,7 @@ function PatternScoreGraphic({
   item: CatalogItemSummary;
   palette: ArtworkPalette;
 }) {
-  const bytes = hashSeedBytes(item.rootSha256, 16);
+  const bytes = seedBytes(item.slug, 16);
   const isStep = item.kind === "drums";
   return (
     <g>

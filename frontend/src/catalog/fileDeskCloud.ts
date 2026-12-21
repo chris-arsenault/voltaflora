@@ -99,13 +99,13 @@ export async function fetchCloudEntriesForKind(
     ].join(" "),
     preview: () =>
       fetchCatalogItemDocument(item.slug, {
-        expectedSha256: item.rootSha256,
-        titleOverride: item.title,
+        version: item.updatedAt,
+        title: item.title,
       }).then((doc) => ({ doc, auditionNotes: item.auditionNotes })),
     pick: () => {
       void fetchCatalogItemDocument(item.slug, {
-        expectedSha256: item.rootSha256,
-        titleOverride: item.title,
+        version: item.updatedAt,
+        title: item.title,
       })
         .then((doc) => onReview(doc, item.title))
         .catch((err: unknown) =>

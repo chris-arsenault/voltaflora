@@ -95,15 +95,7 @@ function useFrameAnimationLoop(
 }
 
 function useLoadedBlueprint(props: EmbeddedRackProps) {
-  const {
-    bundle,
-    componentSha256,
-    document: docProp,
-    agentText,
-    policy,
-    title,
-    sampleBaseUrl,
-  } = props;
+  const { document: docProp, agentText, policy, title, sampleBaseUrl } = props;
   const runtimeRef = useRef<WorkletRackSession | null>(null);
   const [loaded, setLoaded] = useState<LoadedExerciseState>({
     blueprint: null,
@@ -119,7 +111,7 @@ function useLoadedBlueprint(props: EmbeddedRackProps) {
     runtimeRef.current?.dispose();
     runtimeRef.current = null;
 
-    buildExerciseBlueprint({ bundle, componentSha256, document: docProp, agentText, policy, title })
+    buildExerciseBlueprint({ document: docProp, agentText, policy, title })
       .then((bp) => {
         if (!active) return;
         const baseline = structuredClone(bp.session);
@@ -155,7 +147,7 @@ function useLoadedBlueprint(props: EmbeddedRackProps) {
       runtimeRef.current?.dispose();
       runtimeRef.current = null;
     };
-  }, [agentText, bundle, componentSha256, docProp, policy, sampleBaseUrl, title]);
+  }, [agentText, docProp, policy, sampleBaseUrl, title]);
 
   return { runtimeRef, loaded, setLoaded, chosen, setChosen, running, audioError };
 }

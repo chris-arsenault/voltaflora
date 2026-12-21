@@ -149,8 +149,8 @@ pub async fn list_modules_catalog(pool: &PgPool) -> Result<CatalogModulesRespons
     let count_rows = sqlx::query(
         "SELECT m.slug, COUNT(DISTINCT i.id) AS cnt
          FROM catalog_items i
-         JOIN components c ON c.sha256 = i.root_sha256
-         CROSS JOIN LATERAL unnest(c.module_slugs) AS m(slug)
+         JOIN documents d ON d.item_id = i.id
+         CROSS JOIN LATERAL unnest(d.module_slugs) AS m(slug)
          WHERE i.visibility = 'public'
          GROUP BY m.slug",
     )
@@ -597,8 +597,8 @@ async fn load_single_module_meta(
     .await?;
     let item_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM catalog_items i
-         JOIN components c ON c.sha256 = i.root_sha256
-         WHERE i.visibility = 'public' AND c.module_slugs @> ARRAY[$1]::text[]",
+         JOIN documents d ON d.item_id = i.id
+         WHERE i.visibility = 'public' AND d.module_slugs @> ARRAY[$1]::text[]",
     )
     .bind(slug)
     .fetch_one(pool)

@@ -1,4 +1,4 @@
-import { fetchCatalogItemDocument, fetchSubComponentDocument } from "../catalog/client";
+import { fetchCatalogItemDocument } from "../catalog/client";
 import { isOidcCallbackUrl } from "../catalog/auth";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { EffectTarget } from "../library/effectRack";
@@ -14,6 +14,8 @@ function clearOpenQueryParams(): void {
   const url = new URL(window.location.href);
   if (!url.searchParams.has("open")) return;
   url.searchParams.delete("open");
+  url.searchParams.delete("part");
+  // Links made before parts had names carried a hash here. They open the whole item.
   url.searchParams.delete("component");
   url.searchParams.delete("target");
   const next = url.pathname + (url.search ? url.search : "") + url.hash;
@@ -22,7 +24,7 @@ function clearOpenQueryParams(): void {
 
 interface CatalogOpenReq {
   slug: string;
-  componentSha256?: string;
+  part?: string;
   targetKind?: string;
   fxTarget?: EffectTarget | null;
   padIndex?: number | null;
@@ -38,9 +40,7 @@ function resolveDocTitle(doc: Record<string, unknown>, fallback: string): string
 export async function openCatalogRequestInStudio(req: CatalogOpenReq): Promise<void> {
   try {
     toast("Loading " + req.slug + "…");
-    const doc = req.componentSha256
-      ? await fetchSubComponentDocument(req.componentSha256)
-      : await fetchCatalogItemDocument(req.slug);
+    const doc = await fetchCatalogItemDocument(req.slug, { part: req.part });
     const kind = (req.targetKind ?? doc.kind ?? "project") as ShareDocumentKind;
     if (isSlottedKind(kind)) {
       openLoadSlotModal({
@@ -77,7 +77,7 @@ export async function openCatalogParamFromLocation(): Promise<void> {
   if (isOidcCallbackUrl()) return;
   const params = new URLSearchParams(window.location.search);
   const openSlug = paramStr(params, "open");
-  const componentSha256 = paramStr(params, "component");
+  const part = paramStr(params, "part");
   const targetKind = paramStr(params, "target");
   const workspace = resolveTutorialWorkspaceKey({
     workspace: params.get("workspace"),
@@ -89,7 +89,7 @@ export async function openCatalogParamFromLocation(): Promise<void> {
       await openOrCreateTutorialWorkspace({
         workspace,
         seedSlug: openSlug,
-        componentSha256,
+        part,
         targetKind,
       });
     } finally {
@@ -100,7 +100,7 @@ export async function openCatalogParamFromLocation(): Promise<void> {
   if (!openSlug) return;
   await openCatalogRequestInStudio({
     slug: openSlug,
-    componentSha256,
+    part,
     targetKind,
     clearQueryOpen: true,
   });

@@ -11,6 +11,8 @@ import {
   type Page,
 } from "playwright";
 import { createServer, preview, type PreviewServer, type ViteDevServer } from "vite";
+import { agentTextToDocument, documentToAgentText } from "../../src/documents/agentGzip";
+import { buildOfficialCatalogSeeds } from "../fixtures/officialCatalog";
 import { startCatalogTestServer, type CatalogTestServer } from "./catalogTestServer";
 
 let catalog: CatalogTestServer;
@@ -180,7 +182,7 @@ test("catalog requests start only when Seedbank is opened", async () => {
   }
 });
 
-test("unified Studio Browser journey: My Studio pin/import, drawer detail stacking, full-screen alignment, facets, Kit DAG, and lossless load", async () => {
+test("unified Studio Browser journey: My Studio pin/import, drawer detail stacking, full-screen alignment, facets, kit parts, and lossless load", async () => {
   const { context, page } = await createConfiguredContext({ width: 1920, height: 1080 });
   try {
     await page.goto(appUrl);
@@ -246,7 +248,7 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await page.getByRole("heading", { name: "Hybrid Modular Kit" }).waitFor();
     await page.locator(".mkDocPreview").waitFor();
     await page.getByRole("heading", { name: "What’s inside" }).waitFor();
-    expect(await page.getByText("Kit Bus Effect").isVisible()).toBe(true);
+    await page.locator(".mkSubRow", { hasText: "Kit bus" }).waitFor();
 
     await page.getByRole("link", { name: "Use Effect in Voltaflora" }).click();
     const fxSlotDlg = page.getByRole("dialog", { name: "Choose destination slot" });
@@ -396,3 +398,14 @@ test.runIf(process.env.VF_STAGE === "release")(
     expect(rootFiles).toContain("index.html");
   }
 );
+
+test("every built-in item comes back from the API as the same document", async () => {
+  for (const seed of buildOfficialCatalogSeeds()) {
+    const response = await fetch(`${catalog.apiBaseUrl}/api/public/items/${seed.slug}/document`);
+    const { agentText } = (await response.json()) as { agentText: string };
+    // The database lists some cables in another order, which changes nothing.
+    const lines = (text: string) => text.split("\n").sort();
+    const loaded = documentToAgentText(agentTextToDocument(agentText));
+    expect(lines(loaded), seed.slug).toEqual(lines(documentToAgentText(seed.doc, seed.title)));
+  }
+});

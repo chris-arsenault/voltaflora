@@ -1,5 +1,6 @@
 use crate::auth::{self, UserClaims};
 use crate::error::{Error, Result};
+use crate::legacy;
 use crate::mcp::{self, MCP_PROTOCOL_VERSION, McpHttpReply};
 use crate::models::{
     CatalogListQuery, CreateCategoryRequest, CreateItemRequest, CreateModuleCategoryRequest,
@@ -7,7 +8,9 @@ use crate::models::{
     UpdateModuleCategoryRequest, UpdateModuleMetaRequest, UpdateModuleTagRequest, UpdateTagRequest,
 };
 use crate::store::CatalogStore;
+use crate::store_documents::Document;
 use crate::store_query::Viewer;
+use flate2::{Compression, write::GzEncoder};
 use lambda_http::{
     Body, Request, RequestExt, Response,
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -15,6 +18,7 @@ use lambda_http::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use std::io::Write;
 
 pub const MAX_REQUEST_BODY_BYTES: usize = 768 * 1024;
 
@@ -146,7 +150,15 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
         })
 }
 
-fn list_response(
+pub fn gzip_text(text: &str) -> Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(text.as_bytes())
+        .and_then(|()| encoder.finish())
+        .map_err(|e| Error::Internal(format!("gzip failed: {e}")))
+}
+
+fn data_response(
     req: &Request,
     origin: &str,
     cache_control: &str,
@@ -160,7 +172,7 @@ fn list_response(
     if let Body::Text(text) = response.body()
         && accepts_gzip(req.headers())
     {
-        let bytes = crate::agent_text::gzip_text(text)?;
+        let bytes = gzip_text(text)?;
         *response.body_mut() = Body::Binary(bytes);
         response
             .headers_mut()
@@ -341,14 +353,26 @@ async fn route_public_api(
     if path == "/api/public/items" {
         let query = parse_list_query(req, "all");
         let list = state.store.list_items(&query, None).await?;
-        return list_response(req, origin, "public, max-age=15", &list, head_only);
+        return data_response(req, origin, "public, max-age=15", &list, head_only);
     }
     if let Some(rest) = path.strip_prefix("/api/public/items/") {
-        if let Some(slug) = rest.strip_suffix("/bundle") {
-            let bundle = state
+        if let Some(slug) = rest.strip_suffix("/document") {
+            let text = state
                 .store
-                .get_item_bundle(&decode_percent(slug), None)
+                .get_document_text(
+                    &decode_percent(slug),
+                    query_param(req, "part").as_deref(),
+                    None,
+                )
                 .await?;
+            return data_response(req, origin, "public, max-age=15", &text, head_only);
+        }
+        if let Some(slug) = rest.strip_suffix("/bundle") {
+            let doc = state
+                .store
+                .get_document(&decode_percent(slug), None)
+                .await?;
+            let bundle = legacy::bundle_of(&doc)?;
             return Ok(json_response(
                 StatusCode::OK,
                 origin,
@@ -375,7 +399,7 @@ async fn route_public_api(
         && let Some(sha) = rest.strip_suffix("/bundle")
         && !sha.contains('/')
     {
-        let bundle = state.store.get_component_bundle(sha, None).await?;
+        let bundle = legacy::pinned_bundle(&state.store.pool, sha).await?;
         return Ok(json_response(
             StatusCode::OK,
             origin,
@@ -414,21 +438,19 @@ async fn route_authenticated_get(
             .store
             .list_items(&query, Some(Viewer::from_claims(claims)))
             .await?;
-        return list_response(req, origin, "private, no-store", &list, head_only);
+        return data_response(req, origin, "private, no-store", &list, head_only);
     }
     if let Some(rest) = path.strip_prefix("/api/items/") {
-        if let Some(slug) = rest.strip_suffix("/bundle") {
-            let bundle = state
+        if let Some(slug) = rest.strip_suffix("/document") {
+            let text = state
                 .store
-                .get_item_bundle(&decode_percent(slug), Some(Viewer::from_claims(claims)))
+                .get_document_text(
+                    &decode_percent(slug),
+                    query_param(req, "part").as_deref(),
+                    Some(Viewer::from_claims(claims)),
+                )
                 .await?;
-            return Ok(json_response(
-                StatusCode::OK,
-                origin,
-                "private, no-store",
-                &bundle,
-                head_only,
-            ));
+            return data_response(req, origin, "private, no-store", &text, head_only);
         }
         if !rest.contains('/') {
             let detail = state
@@ -444,22 +466,6 @@ async fn route_authenticated_get(
             ));
         }
     }
-    if let Some(rest) = path.strip_prefix("/api/components/")
-        && let Some(sha) = rest.strip_suffix("/bundle")
-        && !sha.contains('/')
-    {
-        let bundle = state
-            .store
-            .get_component_bundle(sha, Some(&claims.sub))
-            .await?;
-        return Ok(json_response(
-            StatusCode::OK,
-            origin,
-            "private, no-store",
-            &bundle,
-            head_only,
-        ));
-    }
     Err(Error::NotFound(format!("unknown route GET {path}")))
 }
 
@@ -474,7 +480,8 @@ async fn route_authenticated_mutation(
 
     if method == "POST" && path == "/api/items" {
         let body: CreateItemRequest = parse_body(req.body())?;
-        let created = state.store.create_item(claims, body).await?;
+        let doc = Document::from_studio(&body.agent_text)?;
+        let created = state.store.create_item(claims, body, doc).await?;
         return Ok(json_response(
             StatusCode::CREATED,
             origin,
@@ -496,7 +503,12 @@ async fn route_authenticated_mutation(
             let id = decode_percent(rest);
             if method == "PUT" {
                 let body: UpdateItemRequest = parse_body(req.body())?;
-                let updated = state.store.update_item(claims, &id, body).await?;
+                let doc = body
+                    .agent_text
+                    .as_deref()
+                    .map(Document::from_studio)
+                    .transpose()?;
+                let updated = state.store.update_item(claims, &id, body, doc).await?;
                 return Ok(json_response(
                     StatusCode::OK,
                     origin,
@@ -948,7 +960,7 @@ mod tests {
                 .body(Body::Empty)
                 .unwrap()
         };
-        let resp = list_response(
+        let resp = data_response(
             &request("br, gzip;q=0.8"),
             "*",
             "private, no-store",
@@ -965,7 +977,7 @@ mod tests {
         let decoded = flate2::read::GzDecoder::new(bytes.as_slice());
         assert_eq!(serde_json::from_reader::<_, Value>(decoded).unwrap(), list);
 
-        let plain = list_response(
+        let plain = data_response(
             &request("br, gzip;q=0"),
             "*",
             "public, max-age=15",
@@ -993,7 +1005,7 @@ mod tests {
 
         let preflight_pathiel = HttpRequest::builder()
             .method("OPTIONS")
-            .uri("/api/public/items/subtractive-intro/bundle")
+            .uri("/api/public/items/subtractive-intro/document")
             .header("origin", "https://pathiel.ahara.io")
             .body(Body::Empty)
             .expect("preflight request");

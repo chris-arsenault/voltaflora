@@ -13,7 +13,7 @@ use std::{
 };
 use voltaflora::{
     api::{ApiState, MAX_REQUEST_BODY_BYTES, handle_request},
-    db,
+    db, legacy,
     store::CatalogStore,
 };
 
@@ -66,6 +66,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if env::var("VOLTAFLORA_SKIP_AUTO_MIGRATE").is_err() {
         db::ensure_local_schema(&pool).await?;
     }
+
+    legacy::copy_components_to_documents(&pool).await?;
 
     let port: u16 = env::var("VOLTAFLORA_PORT")
         .unwrap_or_else(|_| "8788".into())

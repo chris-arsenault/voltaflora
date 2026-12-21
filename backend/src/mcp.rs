@@ -1,5 +1,4 @@
-use crate::agent_decompose::build_bundle_from_agent_text;
-use crate::agent_text::{bank_badge, decode_base64url, gunzip_bounded, kind_name, module_badge};
+use crate::agent_text::{bank_badge, module_badge};
 use crate::api::ApiState;
 use crate::auth::UserClaims;
 use crate::error::{Error, Result};
@@ -10,6 +9,7 @@ use crate::models::{
     UpdateCategoryRequest, UpdateItemRequest, UpdateModuleCategoryRequest, UpdateModuleMetaRequest,
     UpdateModuleTagRequest, UpdateTagRequest,
 };
+use crate::store_documents::Document;
 use crate::store_query::Viewer;
 use serde_json::{Map, Value, json};
 
@@ -45,7 +45,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "list_modules",
     "list_items",
     "get_item",
-    "get_component",
+    "get_item_part",
 ];
 
 const DELETE_TOOLS: &[&str] = &[
@@ -139,7 +139,7 @@ fn doc_and_validation_tools() -> Vec<Value> {
         ),
         tool(
             "validate_document",
-            "Validate Voltaflora 1 plain agent text without saving. Returns parsed kind, metrics, modules, and decomposed sub-components, or line-numbered diagnostics.",
+            "Validate Voltaflora 1 plain agent text without saving. Returns parsed kind, metrics, modules, and the parts that can be loaded on their own, or line-numbered diagnostics.",
             schema(
                 json!({
                     "agent_text": {
@@ -257,26 +257,27 @@ fn read_tools() -> Vec<Value> {
         ),
         tool(
             "get_item",
-            "Fetch a Seedbank item by slug or UUID, including metadata, sub-components, clickable URLs, and plain UTF-8 agent text.",
+            "Fetch a Seedbank item by slug or UUID, including metadata, its loadable parts, clickable URLs, and plain agent text.",
             schema(
                 json!({
                     "id_or_slug": { "type": "string", "description": "Item slug or UUID." },
                     "include_text": {
                         "type": "boolean",
-                        "description": "Include decompressed plain agent_text in the response (default: true)."
+                        "description": "Include the plain agent text in the response (default: true)."
                     }
                 }),
                 &["id_or_slug"],
             ),
         ),
         tool(
-            "get_component",
-            "Fetch a normalized sub-component (e.g. a patch, fx, kit, sketch, notes, or drums part of a composite item) by SHA-256 hex digest as plain agent text.",
+            "get_item_part",
+            "Fetch one part of a composite Seedbank item (an instrument, send effect, kit, pad, sequence, or note or drum track) as plain agent text that loads on its own. Call get_item first: each entry of 'parts' has its address in 'part'.",
             schema(
                 json!({
-                    "sha256": { "type": "string", "description": "64-character lowercase SHA-256 hex digest of the component." }
+                    "id_or_slug": { "type": "string", "description": "Slug or UUID of the item that includes the part." },
+                    "part": { "type": "string", "description": "Part address from get_item, such as 'instrument-1', 'send-a', 'kit', 'pad-3', 'sketch', 'notes-1', or 'drums'." }
                 }),
-                &["sha256"],
+                &["id_or_slug", "part"],
             ),
         ),
     ]
@@ -286,7 +287,7 @@ fn write_tools() -> Vec<Value> {
     vec![
         tool(
             "create_item",
-            "Create a new Seedbank catalog item from Voltaflora 1 plain agent text. Validates syntax/wiring, decomposes composite kinds into normalized sub-components, and saves under the signed-in user (or as Official Voltaflora content when is_official is true for admin accounts).",
+            "Create a new Seedbank catalog item from Voltaflora 1 plain agent text. Validates syntax and wiring, then saves under the signed-in user (or as Official Voltaflora content when is_official is true for admin accounts).",
             schema(
                 json!({
                     "title": { "type": "string", "minLength": 1, "maxLength": 96, "description": "Display title (1-96 characters)." },
@@ -323,7 +324,7 @@ fn write_tools() -> Vec<Value> {
         ),
         tool(
             "update_item",
-            "Partially update a Seedbank item (own personal items for users; any official or community item for admins). Omitted fields are preserved; providing agent_text validates, re-decomposes, and replaces the item's document.",
+            "Partially update a Seedbank item (own personal items for users; any official or community item for admins). Omitted fields are preserved; providing agent_text validates it and replaces the item's document.",
             schema(
                 json!({
                     "id_or_slug": { "type": "string", "description": "Item slug or UUID." },
@@ -355,7 +356,7 @@ fn write_tools() -> Vec<Value> {
         ),
         tool(
             "delete_item",
-            "Permanently delete a Seedbank item (own personal items for users; official or community items for admins) and garbage-collect any orphaned components.",
+            "Permanently delete a Seedbank item (own personal items for users; official or community items for admins).",
             schema(
                 json!({
                     "id_or_slug": { "type": "string", "description": "Item slug or UUID." }
@@ -649,7 +650,7 @@ async fn dispatch_tool(
         "list_modules" => call_list_modules(state).await,
         "list_items" => call_list_items(args, state, claims).await,
         "get_item" => call_get_item(args, state, claims).await,
-        "get_component" => call_get_component(args, state, claims).await,
+        "get_item_part" => call_get_item_part(args, state, claims).await,
         _ => dispatch_write_tool(name, args, state, claims).await,
     }
 }
@@ -688,50 +689,34 @@ fn call_get_module_reference(args: &Map<String, Value>, app_base_url: &str) -> R
 
 fn call_validate_document(args: &Map<String, Value>) -> Result<Value> {
     let text = req_str(args, "agent_text")?;
-    let built = build_bundle_from_agent_text(text)?;
-    let root = built
-        .inspected
-        .components
+    let doc = Document::checked(text)?;
+    let metrics = doc.metrics();
+    let modules: Vec<_> = metrics.modules.iter().map(|s| module_badge(s)).collect();
+    let sample_banks: Vec<_> = metrics.banks.iter().map(|s| bank_badge(s)).collect();
+    let parts: Vec<Value> = doc
+        .parts()
         .iter()
-        .find(|c| c.sha256 == built.inspected.root_sha256)
-        .expect("root component validated");
-    let sub_components: Vec<Value> = built
-        .bundle
-        .components
-        .iter()
-        .filter(|c| c.sha256 != built.bundle.root_sha256)
-        .map(|c| {
-            json!({
-                "sha256": c.sha256,
-                "kind": c.kind,
-                "rawSize": c.raw_size,
-            })
-        })
+        .map(|p| json!({ "part": p.part, "kind": p.kind, "name": p.name }))
         .collect();
-    let modules: Vec<_> = root.module_slugs.iter().map(|s| module_badge(s)).collect();
-    let sample_banks: Vec<_> = root.bank_slugs.iter().map(|s| bank_badge(s)).collect();
 
     Ok(json!({
         "valid": true,
-        "kind": kind_name(root.kind_code),
-        "name": built.parsed.name,
-        "rootSha256": root.sha256_hex,
-        "rawSize": root.raw_size,
-        "packedSize": root.own_bytes.len(),
+        "kind": doc.kind,
+        "name": doc.name,
         "modules": modules,
         "sampleBanks": sample_banks,
         "metrics": {
-            "instrumentCount": root.instrument_count,
-            "voiceCount": root.voice_count,
-            "moduleCount": root.module_count,
-            "wireCount": root.wire_count,
-            "modCount": root.mod_count,
-            "padCount": root.pad_count,
-            "bars": root.bars,
-            "bpm": f64::from(root.bpm_x100) / 100.0,
-            "noteCount": root.note_count,
+            "instrumentCount": metrics.instrument_count,
+            "voiceCount": metrics.voice_count,
+            "moduleCount": metrics.module_count,
+            "wireCount": metrics.wire_count,
+            "modCount": metrics.mod_count,
+            "padCount": metrics.pad_count,
+            "bars": metrics.bars,
+            "bpm": f64::from(metrics.bpm_x100) / 100.0,
+            "noteCount": metrics.note_count,
         },
-        "subComponents": sub_components,
+        "parts": parts,
     }))
 }
 
@@ -828,11 +813,8 @@ async fn call_get_item(
         .await?;
     let mut payload = item_detail_with_urls(&detail, &state.app_base_url);
     if include_text {
-        let bundle = state
-            .store
-            .get_item_bundle(id_or_slug, Some(viewer))
-            .await?;
-        let text = extract_component_text(&bundle, &bundle.root_sha256)?;
+        let doc = state.store.get_document(id_or_slug, Some(viewer)).await?;
+        let text = doc.text();
         payload
             .as_object_mut()
             .expect("detail object")
@@ -841,28 +823,23 @@ async fn call_get_item(
     Ok(payload)
 }
 
-async fn call_get_component(
+async fn call_get_item_part(
     args: &Map<String, Value>,
     state: &ApiState,
     claims: &UserClaims,
 ) -> Result<Value> {
-    let sha = req_str(args, "sha256")?;
-    let bundle = state
+    let id_or_slug = req_str(args, "id_or_slug")?;
+    let part = req_str(args, "part")?;
+    let viewer = Viewer::from_claims(claims);
+    let text = state
         .store
-        .get_component_bundle(sha, Some(&claims.sub))
+        .get_document_text(id_or_slug, Some(part), Some(viewer))
         .await?;
-    let rec = bundle
-        .components
-        .iter()
-        .find(|c| c.sha256 == bundle.root_sha256)
-        .ok_or_else(|| Error::NotFound(format!("component not found: {sha}")))?;
-    let text = extract_component_text(&bundle, &bundle.root_sha256)?;
     Ok(json!({
-        "sha256": rec.sha256,
-        "kind": rec.kind,
-        "name": bundle.name,
-        "rawSize": rec.raw_size,
-        "agentText": text,
+        "part": part,
+        "kind": text.kind,
+        "name": text.name,
+        "agentText": text.agent_text,
     }))
 }
 
@@ -872,8 +849,8 @@ async fn call_create_item(
     claims: &UserClaims,
 ) -> Result<Value> {
     let title = req_str(args, "title")?.to_owned();
-    let agent_text = req_str(args, "agent_text")?;
-    let built = build_bundle_from_agent_text(agent_text)?;
+    let agent_text = req_str(args, "agent_text")?.to_owned();
+    let doc = Document::checked(&agent_text)?;
     let is_official = opt_bool(args, "is_official")?.unwrap_or(false);
     let default_vis = if is_official { "public" } else { "private" };
     let req = CreateItemRequest {
@@ -889,9 +866,9 @@ async fn call_create_item(
         is_tutorial: opt_bool(args, "is_tutorial")?.unwrap_or(false),
         tutorial_workspace: opt_str(args, "tutorial_workspace")?.map(str::to_owned),
         tags: opt_string_vec(args, "tags")?.unwrap_or_default(),
-        bundle: built.bundle,
+        agent_text,
     };
-    let created = state.store.create_item(claims, req).await?;
+    let created = state.store.create_item(claims, req, doc).await?;
     Ok(item_detail_with_urls(&created, &state.app_base_url))
 }
 
@@ -901,10 +878,8 @@ async fn call_update_item(
     claims: &UserClaims,
 ) -> Result<Value> {
     let id_or_slug = req_str(args, "id_or_slug")?;
-    let bundle = match opt_str(args, "agent_text")? {
-        Some(text) => Some(build_bundle_from_agent_text(text)?.bundle),
-        None => None,
-    };
+    let agent_text = opt_str(args, "agent_text")?.map(str::to_owned);
+    let doc = agent_text.as_deref().map(Document::checked).transpose()?;
     let req = UpdateItemRequest {
         title: opt_str(args, "title")?.map(str::to_owned),
         summary: opt_str(args, "summary")?.map(str::to_owned),
@@ -917,9 +892,12 @@ async fn call_update_item(
         tutorial_workspace: opt_str(args, "tutorial_workspace")?.map(str::to_owned),
         sort_rank: opt_i16(args, "sort_rank")?,
         tags: opt_string_vec(args, "tags")?,
-        bundle,
+        agent_text,
     };
-    let updated = state.store.update_item(claims, id_or_slug, req).await?;
+    let updated = state
+        .store
+        .update_item(claims, id_or_slug, req, doc)
+        .await?;
     Ok(item_detail_with_urls(&updated, &state.app_base_url))
 }
 
@@ -1162,18 +1140,8 @@ fn item_detail_with_urls(detail: &CatalogItemDetail, app_base_url: &str) -> Valu
         "item": detail.item,
         "seedbankUrl": seedbank_url,
         "studioUrl": studio_url,
-        "subComponents": detail.sub_components,
+        "parts": detail.parts,
     })
-}
-
-fn extract_component_text(bundle: &crate::models::ComponentBundle, sha: &str) -> Result<String> {
-    let rec = bundle
-        .components
-        .iter()
-        .find(|c| c.sha256 == sha)
-        .ok_or_else(|| Error::NotFound(format!("component {sha} missing from bundle")))?;
-    let gz = decode_base64url(&rec.own_bytes_b64)?;
-    gunzip_bounded(&gz)
 }
 
 fn req_str<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str> {

@@ -26,11 +26,9 @@ const EMBED_HARNESS_HTML = `<!doctype html>
     <script type="module">
       import React from "react";
       import { createRoot } from "react-dom/client";
-      import { decomposeDocument } from "/src/documents/componentGraph.ts";
-      import { agentTextToDocument } from "/src/documents/agentGzip.ts";
       import { EmbeddedRack } from "/src/embed/index.ts";
 
-      const patchText = [
+      const agentText = [
         'Voltaflora patch 1 "Low-Pass Exercise"',
         "Voices 2",
         "Add osc as osc",
@@ -49,8 +47,6 @@ const EMBED_HARNESS_HTML = `<!doctype html>
         "Connect vca.Out to instrument",
       ].join("\\n");
 
-      const doc = agentTextToDocument(patchText);
-      const bundle = await decomposeDocument(doc);
       const root = createRoot(document.getElementById("embed-host"));
       window.__unmountEmbeds = () => root.unmount();
 
@@ -60,7 +56,7 @@ const EMBED_HARNESS_HTML = `<!doctype html>
           null,
           React.createElement(EmbeddedRack, {
             className: "rack-one",
-            bundle,
+            agentText,
             height: 520,
             openInVoltafloraUrl: "https://voltaflora.ahara.io/?open=lowpass-ex",
             policy: {
@@ -74,7 +70,7 @@ const EMBED_HARNESS_HTML = `<!doctype html>
           }),
           React.createElement(EmbeddedRack, {
             className: "rack-two",
-            bundle,
+            agentText,
             title: "First Voice",
             height: 380,
             openInVoltafloraUrl: "https://voltaflora.ahara.io/?seed=first-voice",

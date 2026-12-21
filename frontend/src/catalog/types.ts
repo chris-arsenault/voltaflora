@@ -28,7 +28,6 @@ export interface CatalogItemSummary {
   id: string;
   slug: string;
   kind: ShareDocumentKind;
-  rootSha256: string;
   title: string;
   summary: string;
   category: string;
@@ -48,9 +47,7 @@ export interface CatalogItemSummary {
   tags: string[];
   modules: ModuleBadge[];
   sampleBanks: SampleBankBadge[];
-  packedSize: number;
-  rawSize: number;
-  featureBits: number;
+  textSize: number;
   instrumentCount: number;
   voiceCount: number;
   moduleCount: number;
@@ -65,27 +62,32 @@ export interface CatalogItemSummary {
   updatedAt: string;
 }
 
-export interface SubComponentSummary {
-  sha256: string;
+export interface PartSummary {
+  /** Address of the part inside its item, such as `send-a`. */
+  part: string;
+  name: string;
   kind: ShareDocumentKind;
-  role: string;
-  slot: number;
   depth: number;
   moduleCount: number;
   voiceCount: number;
   padCount: number;
   bars: number;
-  bpm: number;
   noteCount: number;
-  packedSize: number;
   modules: ModuleBadge[];
   linkedItemSlug: string | null;
   linkedItemTitle: string | null;
 }
 
+/** Whole agent text of an item or of one of its parts. */
+export interface DocumentText {
+  kind: ShareDocumentKind;
+  name: string;
+  agentText: string;
+}
+
 export interface CatalogItemDetail {
   item: CatalogItemSummary;
-  subComponents: SubComponentSummary[];
+  parts: PartSummary[];
 }
 
 export interface FacetBucket {

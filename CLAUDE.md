@@ -9,7 +9,7 @@
 
 ## Project overview
 
-Voltaflora is a modular synthesizer, sequencer, and soundware marketplace (`https://voltaflora.ahara.io`). A dedicated AudioWorklet renders stereo sound while the editor manages graphs, patterns, and files. Musical presets and user saves across all seven document kinds (`project`, `patch`, `fx`, `kit`, `sketch`, `notes`, `drums`) live in shared Ahara PostgreSQL as a normalized, content-addressed Merkle DAG of gzipped agent-text components validated by a Rust ALB Lambda (`voltaflora-api`).
+Voltaflora is a modular synthesizer, sequencer, and soundware marketplace (`https://voltaflora.ahara.io`). A dedicated AudioWorklet renders stereo sound while the editor manages graphs, patterns, and files. Musical presets and user saves across all seven document kinds (`project`, `patch`, `fx`, `kit`, `sketch`, `notes`, `drums`) live in shared Ahara PostgreSQL as plain agent text, with one row per item and per project part, validated by a Rust ALB Lambda (`voltaflora-api`).
 
 ## Code layout
 
@@ -20,10 +20,10 @@ Voltaflora is a modular synthesizer, sequencer, and soundware marketplace (`http
 | `frontend/src/catalog/` | Runtime config, Cognito PKCE auth, sole `fetch` API owner, and catalog bundle client |
 | `frontend/src/editor`, `views`, `components` | Editing actions, React controls, score, canvas views, and dialogs |
 | `frontend/src/engine`, `modules`, `audio` | Graph compilation, DSP (`fxin`/`fxout` effect terminals, instruments, drums), and worklet protocol |
-| `frontend/src/sequencing`, `library`, `documents` | Events, effect racks, agent-text recipe codec, gzipped DAG decomposition/composition, and transfers |
+| `frontend/src/sequencing`, `library`, `documents` | Events, effect racks, agent-text recipe codec, and transfers |
 | `frontend/src/samples`, `frontend/public/audio` | Zone metadata, decoder, and versioned MP3s |
 | `frontend/tests` | Vitest unit suites, extracted preset fixtures, and Playwright browser/release journeys |
-| `backend/src`, `backend/tests` | Rust catalog API (`voltaflora-api` Lambda, `voltaflora-dev` local server) and gzipped agent-text validator |
+| `backend/src`, `backend/tests` | Rust catalog API (`voltaflora-api` Lambda, `voltaflora-dev` local server) agent-text validator, and document storage |
 | `db/migrations` | Immutable numbered PostgreSQL migrations and rollbacks |
 | `infrastructure/terraform` | Ahara Cognito PKCE client, ALB API, unified CloudFront website (with SQL OpenGraph on `/market/items/:slug`), and state |
 

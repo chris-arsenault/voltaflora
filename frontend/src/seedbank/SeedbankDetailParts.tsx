@@ -1,60 +1,60 @@
 import { useCallback, type MouseEvent } from "react";
-import { fetchSubComponentDocument } from "../catalog/client";
+import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemSummary, CatalogTag, SubComponentSummary } from "../catalog/types";
-import { formatBytes, formatSubComponentRole, kindSingularLabel } from "./format";
+import type { CatalogItemSummary, CatalogTag, PartSummary } from "../catalog/types";
+import { formatBytes, formatPartPlace, kindSingularLabel } from "./format";
 import { ModuleCapabilityBadges } from "./SeedbankCapabilityFacets";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
-export interface SubComponentRowProps {
-  parentSlug: string;
-  sub: SubComponentSummary;
+export interface PartRowProps {
+  item: CatalogItemSummary;
+  part: PartSummary;
   audio: MarketAudioController;
   onOpenDetail: (slug: string) => void;
 }
 
-export function SubComponentRow({ parentSlug, sub, audio, onOpenDetail }: SubComponentRowProps) {
-  const roleTitle = formatSubComponentRole(sub);
-  const key = `sub:${sub.sha256}:${sub.role}:${sub.slot}`;
+export function PartRow({ item, part, audio, onOpenDetail }: PartRowProps) {
+  const { slug, updatedAt: version } = item;
+  const place = formatPartPlace(part.part);
+  const key = `part:${slug}:${part.part}`;
   const isPlaying = audio.playingKey === key;
   const isLoading = audio.loadingKey === key;
-  const useUrl = buildUseInVoltafloraUrl(parentSlug, {
-    componentSha256: sub.sha256,
-    targetKind: sub.kind,
-  });
+  const useUrl = buildUseInVoltafloraUrl(slug, { part: part.part, targetKind: part.kind });
 
   const handlePlay = useCallback(() => {
-    audio.toggle(key, roleTitle, () => fetchSubComponentDocument(sub.sha256, roleTitle), "", {
-      kindLabel: kindSingularLabel(sub.kind),
+    const load = () => fetchCatalogItemDocument(slug, { part: part.part, version });
+    audio.toggle(key, part.name, load, "", {
+      kindLabel: kindSingularLabel(part.kind),
       useHref: useUrl,
     });
-  }, [audio, key, roleTitle, sub.kind, sub.sha256, useUrl]);
+  }, [audio, key, part.kind, part.name, part.part, slug, useUrl, version]);
 
   const handleOpenLinked = useCallback(() => {
-    if (sub.linkedItemSlug) onOpenDetail(sub.linkedItemSlug);
-  }, [onOpenDetail, sub.linkedItemSlug]);
+    if (part.linkedItemSlug) onOpenDetail(part.linkedItemSlug);
+  }, [onOpenDetail, part.linkedItemSlug]);
 
   return (
-    <div className={`mkSubRow depth-${sub.depth}`} data-component-sha={sub.sha256}>
+    <div className={`mkSubRow depth-${part.depth}`} data-part={part.part}>
       <div className="mkSubInfo">
         <button
           type="button"
           className={`mkPlayBtn ${isPlaying ? "playing" : ""} ${isLoading ? "loading" : ""}`}
-          aria-label={isPlaying ? `Stop ${roleTitle}` : `Preview ${roleTitle}`}
+          aria-label={isPlaying ? `Stop ${part.name}` : `Preview ${part.name}`}
           onClick={handlePlay}
         >
           {isPlaying ? <StopIcon /> : <PlayIcon />}
         </button>
         <div className="mkSubTitleBlock">
           <div className="mkSubTitleRow">
-            <strong>{roleTitle}</strong>
-            <span className={`mkKindBadge kind-${sub.kind}`}>{kindSingularLabel(sub.kind)}</span>
+            <strong>{part.name}</strong>
+            {place !== part.name && <small>{place}</small>}
+            <span className={`mkKindBadge kind-${part.kind}`}>{kindSingularLabel(part.kind)}</span>
           </div>
-          {sub.modules.length > 0 && (
+          {part.modules.length > 0 && (
             <div className="mkSubModules">
-              {sub.modules.slice(0, 5).map((m) => (
+              {part.modules.slice(0, 5).map((m) => (
                 <span key={m.slug} className="mkStatPill">
                   {m.name}
                 </span>
@@ -62,20 +62,20 @@ export function SubComponentRow({ parentSlug, sub, audio, onOpenDetail }: SubCom
             </div>
           )}
         </div>
-        {sub.linkedItemSlug && (
+        {part.linkedItemSlug && (
           <button type="button" className="mkChip mkLinkedChip" onClick={handleOpenLinked}>
-            In Seedbank: {sub.linkedItemTitle}
+            In Seedbank: {part.linkedItemTitle}
           </button>
         )}
       </div>
       <div className="mkDetailActions">
         <UseStudioLink
-          slug={parentSlug}
-          componentSha256={sub.sha256}
-          targetKind={sub.kind}
+          slug={slug}
+          part={part.part}
+          targetKind={part.kind}
           className="mkBtn mkBtnSm mkBtnPrimary"
         >
-          Use {kindSingularLabel(sub.kind)} in Voltaflora
+          Use {kindSingularLabel(part.kind)} in Voltaflora
         </UseStudioLink>
       </div>
     </div>
@@ -117,10 +117,8 @@ export function DetailSpecMatrix({ item }: { item: CatalogItemSummary }) {
         <strong>{timing.value}</strong>
       </div>
       <div className="mkSpecTile">
-        <span className="mkSpecLabel">Compressed Size</span>
-        <strong>
-          {formatBytes(item.packedSize)} <small>/ {formatBytes(item.rawSize)} raw</small>
-        </strong>
+        <span className="mkSpecLabel">Size</span>
+        <strong>{formatBytes(item.textSize)}</strong>
       </div>
     </div>
   );

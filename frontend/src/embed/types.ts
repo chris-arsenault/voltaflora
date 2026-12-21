@@ -1,4 +1,3 @@
-import type { ComponentBundle } from "../documents/componentGraph";
 import type { Mapping, ModuleNode, Session } from "../engine/model";
 
 export type ParamRangeClamp = readonly [min: number, max: number];
@@ -49,13 +48,9 @@ export interface ExerciseBlueprint {
 }
 
 export type EmbeddedRackProps = Partial<{
-  /** Seedbank `ComponentBundle` fetched from `/api/public/items/<slug>/bundle` or `/api/public/components/<sha>/bundle`. */
-  bundle: ComponentBundle;
-  /** Optional target component SHA-256 within `bundle` (defaults to `bundle.rootSha256`). */
-  componentSha256: string;
   /** Pre-composed Voltaflora document object (`{ voltaflora: 1, kind, ... }`). */
   document: Record<string, unknown>;
-  /** Plain `Voltaflora <kind> 1` agent text document. */
+  /** Plain agent text, as `agentText` in `/api/public/items/<slug>/document`. */
   agentText: string;
   /** Default-locked tutorial restriction and inspection policy. */
   policy: RackExercisePolicy;

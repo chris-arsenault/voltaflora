@@ -7,10 +7,9 @@ import {
   resetCatalogAuthForTests,
 } from "../src/catalog/auth";
 import {
-  clearCatalogBundleCache,
+  clearCatalogDocumentCache,
   deleteCatalogItem,
   fetchCatalogItemDocument,
-  fetchSubComponentDocument,
   listCatalogCategories,
   listCatalogItems,
   saveCatalogItem,
@@ -22,7 +21,7 @@ import {
   hasCatalogApi,
   hasCognitoAuth,
 } from "../src/catalog/config";
-import type { ComponentBundle } from "../src/documents/componentGraph";
+import { documentToAgentText } from "../src/documents/agentGzip";
 import { renderAuditionOffline } from "../src/library/listen";
 import { buildDocumentAuditionPlan, parseAuditionNotes } from "../src/library/listenDocument";
 import { installBank } from "../src/samples/sampleBanks";
@@ -46,7 +45,7 @@ function installSyntheticSampleBanks(): void {
 afterEach(() => {
   delete (globalThis as { window?: unknown }).window;
   resetCatalogAuthForTests();
-  clearCatalogBundleCache();
+  clearCatalogDocumentCache();
 });
 
 test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () => {
@@ -68,10 +67,10 @@ test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () 
   );
   expect(
     buildUseInVoltafloraUrl("copper-bells-project", {
-      componentSha256: "abcd",
+      part: "send-a",
       targetKind: "fx",
     })
-  ).toBe("https://voltaflora.ahara.io/?open=copper-bells-project&component=abcd&target=fx");
+  ).toBe("https://voltaflora.ahara.io/?open=copper-bells-project&part=send-a&target=fx");
   expect(buildMarketplaceItemUrl("copper-tape-echo")).toBe(
     "https://market.voltaflora.ahara.io/items/copper-tape-echo"
   );
@@ -97,7 +96,10 @@ test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () 
   expect(hasVoltafloraAdminRole(undefined)).toBe(false);
 });
 
-function createMockCatalogFetch(getBundle: () => ComponentBundle | null): typeof fetch {
+function createMockCatalogFetch(
+  documents: Record<string, string>,
+  requested: string[]
+): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("/api/public/categories")) {
@@ -128,24 +130,33 @@ function createMockCatalogFetch(getBundle: () => ComponentBundle | null): typeof
         { status: 200 }
       );
     }
-    if (url.includes("/bundle")) {
-      return new Response(JSON.stringify(getBundle()), { status: 200 });
+    const path = url.split("/api/public/items/")[1];
+    if (path && documents[path]) {
+      requested.push(path);
+      return new Response(JSON.stringify({ agentText: documents[path] }), { status: 200 });
     }
     return new Response(JSON.stringify({ error: "unexpected" }), { status: 404 });
   }) as typeof fetch;
 }
 
-test("catalog client decomposes, lists, reassembles root and sub-components, and guards mutations", async () => {
+test("catalog client lists items, opens whole items and single parts, and guards mutations", async () => {
   const seeds = buildOfficialCatalogSeeds();
   const hybridSeed = seeds.find((s) => s.slug === "hybrid-modular-kit")!;
-  let storedBundle: ComponentBundle | null = null;
+  const chorusSeed = seeds.find((s) => s.slug === "wide-ensemble-chorus")!;
+  const requested: string[] = [];
   const origFetch = globalThis.fetch;
 
   (globalThis as { window?: unknown }).window = {
     location: { origin: "https://voltaflora.ahara.io", search: "", pathname: "/", hash: "" },
     __APP_CONFIG__: { apiBaseUrl: "https://api.voltaflora.ahara.io" },
   };
-  globalThis.fetch = createMockCatalogFetch(() => storedBundle);
+  globalThis.fetch = createMockCatalogFetch(
+    {
+      "saved-hybrid-kit/document": documentToAgentText(hybridSeed.doc),
+      "saved-hybrid-kit/document?part=kit-bus": documentToAgentText(chorusSeed.doc),
+    },
+    requested
+  );
 
   try {
     await expect(
@@ -159,9 +170,6 @@ test("catalog client decomposes, lists, reassembles root and sub-components, and
       })
     ).rejects.toThrow(/Sign in/);
 
-    const { decomposeDocument } = await import("../src/documents/componentGraph");
-    storedBundle = await decomposeDocument(hybridSeed.doc);
-
     const list = await listCatalogItems({ kind: "kit" });
     expect(list.total).toBe(1);
 
@@ -173,10 +181,16 @@ test("catalog client decomposes, lists, reassembles root and sub-components, and
     const doc = await fetchCatalogItemDocument("saved-hybrid-kit");
     expect(doc.kind).toBe("kit");
 
-    const busFxComp = storedBundle.components.find((c) => c.kind === "fx")!;
-    const fxDoc = await fetchSubComponentDocument(busFxComp.sha256, "Extracted Chorus");
+    const part = "kit-bus";
+    const fxDoc = await fetchCatalogItemDocument("saved-hybrid-kit", { part, title: "Chorus" });
     expect(fxDoc.kind).toBe("fx");
-    expect(fxDoc.name).toBe("Extracted Chorus");
+    expect(fxDoc.name).toBe("Chorus");
+
+    // The same version is read once. A newer version is read again.
+    requested.length = 0;
+    for (const version of ["1", "1", "2"])
+      await fetchCatalogItemDocument("saved-hybrid-kit", { version });
+    expect(requested).toHaveLength(2);
 
     await expect(setCatalogItemStar("id-1", true)).rejects.toThrow(/Sign in/);
     await expect(deleteCatalogItem("id-1")).rejects.toThrow(/Sign in/);

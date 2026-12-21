@@ -21,4 +21,3 @@ export type {
   RackExerciseEditable,
   RackExercisePolicy,
 } from "./types";
-export type { ComponentBundle, ComponentRecord, ComponentRef } from "../documents/componentGraph";
