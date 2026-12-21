@@ -5,6 +5,7 @@ import type { CatalogItemSummary, FacetBucket, ModuleBadge } from "../catalog/ty
 import { buildItemStatPills, kindSingularLabel } from "./format";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
+import { UnlistedPill } from "./UnlistedPill";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
 type CardTags = ReadonlyMap<string, Pick<FacetBucket, "label" | "description" | "group">>;
@@ -204,7 +205,7 @@ function CardStatusBadges({
         </span>
       )}
       {item.isTutorial && <span className="mkTutorialPill">Tutorial</span>}
-      {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
+      <UnlistedPill visibility={item.visibility} />
     </>
   );
 }

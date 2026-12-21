@@ -266,7 +266,7 @@ impl CatalogStore {
                 SELECT 1
                 FROM catalog_items ci
                 JOIN ancestors a ON a.sha256 = ci.root_sha256
-                WHERE ci.visibility = 'public' OR ($2::text IS NOT NULL AND ci.owner_sub = $2)
+                WHERE ci.visibility <> 'private' OR ($2::text IS NOT NULL AND ci.owner_sub = $2)
             )",
         )
         .bind(&sha_bytes[..])
@@ -281,7 +281,7 @@ impl CatalogStore {
         }
         let title: Option<String> = sqlx::query_scalar(
             "SELECT title FROM catalog_items
-             WHERE root_sha256 = $1 AND (visibility = 'public' OR ($2::text IS NOT NULL AND owner_sub = $2))
+             WHERE root_sha256 = $1 AND (visibility <> 'private' OR ($2::text IS NOT NULL AND owner_sub = $2))
              ORDER BY is_official DESC, created_at ASC LIMIT 1",
         )
         .bind(&sha_bytes[..])
@@ -617,7 +617,11 @@ async fn insert_catalog_item(
         clear_owner_tutorial_workspace(tx, meta.owner_sub, ws, None).await?;
     }
     persist_components(tx, components).await?;
-    let slug = allocate_unique_slug(tx, &fields.title, root_comp.kind_code).await?;
+    let slug = if fields.visibility == "link" {
+        unguessable_slug(&fields.title, root_comp.kind_code)
+    } else {
+        allocate_unique_slug(tx, &fields.title, root_comp.kind_code).await?
+    };
     let item_id: Uuid = sqlx::query_scalar(
         "INSERT INTO catalog_items (
             slug, owner_sub, kind_code, root_sha256, title, summary, category,
@@ -742,10 +746,9 @@ fn validate_sort_rank(val: i16) -> Result<i16> {
 
 fn validate_visibility(raw: &str) -> Result<String> {
     match raw.trim() {
-        "private" => Ok("private".to_owned()),
-        "public" => Ok("public".to_owned()),
+        clean @ ("private" | "link" | "public") => Ok(clean.to_owned()),
         _ => Err(Error::BadRequest(
-            "visibility must be 'private' or 'public'".into(),
+            "visibility must be 'private', 'link' or 'public'".into(),
         )),
     }
 }
@@ -773,6 +776,13 @@ fn slugify_title(title: &str, kind_code: i16) -> String {
         .collect::<String>()
         .trim_end_matches('-')
         .to_owned()
+}
+
+/// Knowing the link is the only thing that opens a link-shared item, so its
+/// address must not be derivable from the title.
+fn unguessable_slug(title: &str, kind_code: i16) -> String {
+    let base = slugify_title(title, kind_code);
+    format!("{base}-{}", Uuid::new_v4().simple())
 }
 
 async fn allocate_unique_slug(
@@ -954,6 +964,9 @@ async fn gc_orphaned_components(tx: &mut Transaction<'_, Postgres>) -> Result<()
 }
 
 struct UpdatedItemFields {
+    /// A private item's address came from its title, so sharing it by link
+    /// needs a new one. A listed item keeps the address people already have.
+    replace_slug: bool,
     title: String,
     summary: String,
     category: String,
@@ -1027,6 +1040,7 @@ fn resolve_updated_item_fields(
     let play_hint = truncate_trimmed(req.play_hint.as_deref().unwrap_or(&existing.play_hint), 120);
 
     Ok(UpdatedItemFields {
+        replace_slug: visibility == "link" && existing.visibility == "private",
         title,
         summary,
         category,
@@ -1056,6 +1070,13 @@ async fn persist_item_update(
 ) -> Result<()> {
     if let (Some(sub), Some(ws)) = (owner_sub, fields.tutorial_workspace.as_deref()) {
         clear_owner_tutorial_workspace(tx, sub, ws, Some(item_id)).await?;
+    }
+    if fields.replace_slug {
+        sqlx::query("UPDATE catalog_items SET slug = $1 WHERE id = $2")
+            .bind(unguessable_slug(&fields.title, bundle.kind_code))
+            .bind(item_id)
+            .execute(&mut **tx)
+            .await?;
     }
     sqlx::query(
         "UPDATE catalog_items

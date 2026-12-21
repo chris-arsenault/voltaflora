@@ -7,6 +7,7 @@ import type {
   CatalogItemSummary,
   CatalogTag,
   UpdateCatalogInput,
+  ItemVisibility,
 } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { readLiveStudioDocument, useMarketBridge } from "./seedbankBridge";
@@ -14,6 +15,7 @@ import { CategorySelectField, PublishAsField } from "./SeedbankPublishFields";
 import { SeedbankAuditionNotesField, SeedbankTagPicker } from "./SeedbankTagPicker";
 import { useCatalogCategories } from "./useCatalogCategories";
 import { useCatalogTags } from "./useCatalogTaxonomy";
+import { VISIBILITY_OPTIONS } from "./visibility";
 
 export interface MarketOwnerPanelProps {
   detail: CatalogItemDetail;
@@ -33,7 +35,7 @@ interface OwnerFieldsProps {
   selectedTags: string[];
   availableTags: CatalogTag[];
   tagsLoading: boolean;
-  visibility: "private" | "public";
+  visibility: ItemVisibility;
   isAdmin: boolean;
   isOfficial: boolean;
   isTutorial: boolean;
@@ -110,8 +112,11 @@ function OwnerFields(p: OwnerFieldsProps) {
           onChange={p.onVis}
           aria-label="Item visibility"
         >
-          <option value="public">Shared (Seedbank &amp; library)</option>
-          <option value="private">Private (only me)</option>
+          {VISIBILITY_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
         </select>
       </label>
       {p.isAdmin && (
@@ -174,13 +179,13 @@ function useOwnerDraftFields(
   const [playHint, setPlayHint] = useState(item.playHint);
   const [sortRankText, setSortRankText] = useState(String(item.sortRank ?? 100));
   const [selectedTags, setSelectedTags] = useState<string[]>(item.tags);
-  const [visibility, setVisibility] = useState<"private" | "public">(item.visibility);
+  const [visibility, setVisibility] = useState<ItemVisibility>(item.visibility);
   const [isOfficial, setIsOfficial] = useState(item.isOfficial);
   const [isTutorial, setIsTutorial] = useState(item.isTutorial);
   const [replaceSound, setReplaceSound] = useState(false);
 
   const onVis = useCallback((e: ChangeEvent<HTMLSelectElement>) => {
-    setVisibility(e.target.value === "private" ? "private" : "public");
+    setVisibility(e.target.value as ItemVisibility);
   }, []);
   const onOfficial = useCallback((next: boolean) => {
     setIsOfficial(next);

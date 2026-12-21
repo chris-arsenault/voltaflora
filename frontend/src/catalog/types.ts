@@ -21,6 +21,9 @@ export interface SampleBankBadge {
   group: string;
 }
 
+/** Only the owner, anyone with the link, or listed in Seedbank. */
+export type ItemVisibility = "private" | "link" | "public";
+
 export interface CatalogItemSummary {
   id: string;
   slug: string;
@@ -31,7 +34,7 @@ export interface CatalogItemSummary {
   category: string;
   auditionNotes: string;
   playHint: string;
-  visibility: "private" | "public";
+  visibility: ItemVisibility;
   isOfficial: boolean;
   isTutorial: boolean;
   tutorialWorkspace?: string | null;
@@ -138,7 +141,7 @@ export interface SaveCatalogInput {
   category: string;
   auditionNotes?: string;
   playHint?: string;
-  visibility: "private" | "public";
+  visibility: ItemVisibility;
   isOfficial?: boolean;
   isTutorial?: boolean;
   tutorialWorkspace?: string;
@@ -152,7 +155,7 @@ export interface UpdateCatalogInput {
   category?: string;
   auditionNotes?: string;
   playHint?: string;
-  visibility?: "private" | "public";
+  visibility?: ItemVisibility;
   isOfficial?: boolean;
   isTutorial?: boolean;
   tutorialWorkspace?: string | null;

@@ -24,6 +24,8 @@ const MIG_004: &str = include_str!("../../db/migrations/004_official_og_author.s
 const MIG_005: &str = include_str!("../../db/migrations/005_catalog_categories.sql");
 const MIG_006: &str = include_str!("../../db/migrations/006_tags_audition_modules.sql");
 const MIG_007: &str = include_str!("../../db/migrations/007_item_is_tutorial.sql");
+const MIG_008: &str = include_str!("../../db/migrations/008_tutorial_workspace.sql");
+const MIG_009: &str = include_str!("../../db/migrations/009_link_sharing.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
@@ -31,6 +33,8 @@ const ROLL_004: &str = include_str!("../../db/migrations/rollback/004_official_o
 const ROLL_005: &str = include_str!("../../db/migrations/rollback/005_catalog_categories.sql");
 const ROLL_006: &str = include_str!("../../db/migrations/rollback/006_tags_audition_modules.sql");
 const ROLL_007: &str = include_str!("../../db/migrations/rollback/007_item_is_tutorial.sql");
+const ROLL_008: &str = include_str!("../../db/migrations/rollback/008_tutorial_workspace.sql");
+const ROLL_009: &str = include_str!("../../db/migrations/rollback/009_link_sharing.sql");
 
 fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -97,6 +101,16 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_005).execute(pool).await.expect("005 up");
     sqlx::raw_sql(MIG_006).execute(pool).await.expect("006 up");
     sqlx::raw_sql(MIG_007).execute(pool).await.expect("007 up");
+    sqlx::raw_sql(MIG_008).execute(pool).await.expect("008 up");
+    sqlx::raw_sql(MIG_009).execute(pool).await.expect("009 up");
+    sqlx::raw_sql(ROLL_009)
+        .execute(pool)
+        .await
+        .expect("009 down");
+    sqlx::raw_sql(ROLL_008)
+        .execute(pool)
+        .await
+        .expect("008 down");
     sqlx::raw_sql(ROLL_007)
         .execute(pool)
         .await
@@ -535,6 +549,7 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_managed_categories_and_facets(&state).await;
     verify_tags_audition_modules_and_search(&state).await;
     verify_tutorial_flag_and_default_exclusion(&state).await;
+    verify_link_sharing_is_openable_but_unlisted(&pool, &state).await;
 }
 
 async fn send_raw(
@@ -1857,4 +1872,94 @@ async fn verify_tutorial_flag_and_default_exclusion(state: &ApiState) {
     // Clean up test item.
     let del = mcp_tool(state, &user, "delete_item", json!({ "id_or_slug": slug })).await;
     assert_eq!(del["isError"], false);
+}
+
+async fn list_slugs(state: &ApiState, path: &str, token: Option<&str>) -> Vec<String> {
+    let (status, body) = send(state, Method::GET, path, token, None).await;
+    assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    let items = body["items"].as_array().expect("items").clone();
+    items
+        .iter()
+        .map(|i| i["slug"].as_str().expect("slug").to_owned())
+        .collect()
+}
+
+async fn verify_link_sharing_is_openable_but_unlisted(pool: &PgPool, state: &ApiState) {
+    let owner = make_jwt("link-owner", "link_owner", "link-owner@voltaflora.test");
+    let stranger = make_jwt("link-stranger", "link_stranger", "link-str@voltaflora.test");
+    let markdown = include_str!("../../frontend/public/example.project.md");
+    let text = markdown.split("```").nth(1).expect("fenced document");
+    let text = text.split_once('\n').expect("fence line").1;
+    let public_total = |body: &Value| body["total"].as_i64().expect("total");
+    let (_, before) = send(state, Method::GET, "/api/public/items", None, None).await;
+
+    let made = mcp_tool(
+        state,
+        &owner,
+        "create_item",
+        json!({ "title": "Zanzibar Handoff", "agent_text": text, "visibility": "link" }),
+    )
+    .await;
+    assert_eq!(made["isError"], false, "{made}");
+    let slug = made["structuredContent"]["result"]["item"]["slug"]
+        .as_str()
+        .expect("slug")
+        .to_owned();
+    // The title alone must not lead anyone to it.
+    assert!(slug.starts_with("zanzibar-handoff-") && slug.len() >= "zanzibar-handoff-".len() + 32);
+
+    // Anyone holding the link gets the project and each of its parts.
+    let item_path = format!("/api/public/items/{slug}");
+    let (status, detail) = send(state, Method::GET, &item_path, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let parts = detail["subComponents"].as_array().expect("parts");
+    assert!(!parts.is_empty());
+    for part in parts {
+        let sha = part["sha256"].as_str().expect("part id");
+        let path = format!("/api/public/components/{sha}/bundle");
+        let (status, _) = send(state, Method::GET, &path, None, None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let og: Option<String> =
+        sqlx::query_scalar("SELECT title FROM public_catalog_og WHERE slug = $1")
+            .bind(&slug)
+            .fetch_optional(pool)
+            .await
+            .expect("og");
+    assert_eq!(og.as_deref(), Some("Zanzibar Handoff"));
+
+    // Nobody finds it by looking, and it changes no public count.
+    let (_, after) = send(state, Method::GET, "/api/public/items", None, None).await;
+    assert_eq!(public_total(&after), public_total(&before));
+    assert_eq!(after["facets"], before["facets"]);
+    for token in [None, Some(stranger.as_str())] {
+        let base = if token.is_some() {
+            "/api/items"
+        } else {
+            "/api/public/items"
+        };
+        let path = format!("{base}?q=zanzibar&scope=all&includeTutorials=true");
+        assert!(list_slugs(state, &path, token).await.is_empty());
+    }
+    let mine = list_slugs(state, "/api/items?scope=mine", Some(&owner)).await;
+    assert_eq!(mine, [slug.clone()]);
+
+    // Listing it keeps the link people already have, and so does unlisting it.
+    for (visibility, listed) in [("public", true), ("link", false)] {
+        let args = json!({ "id_or_slug": slug, "visibility": visibility });
+        let updated = mcp_tool(state, &owner, "update_item", args).await;
+        assert_eq!(updated["isError"], false, "{updated}");
+        let found = list_slugs(state, "/api/public/items?q=zanzibar", None).await;
+        assert_eq!(found == [slug.clone()], listed);
+    }
+
+    // A private item was addressed by its title, so sharing it needs a new address.
+    let private = json!({ "title": "Quiet Draft", "agent_text": text });
+    let made = mcp_tool(state, &owner, "create_item", private).await;
+    let old = made["structuredContent"]["result"]["item"]["slug"].clone();
+    assert_eq!(old, "quiet-draft");
+    let args = json!({ "id_or_slug": old, "visibility": "link" });
+    let shared = mcp_tool(state, &owner, "update_item", args).await;
+    let new = shared["structuredContent"]["result"]["item"]["slug"].as_str();
+    assert!(new.expect("slug").len() >= "quiet-draft-".len() + 32);
 }

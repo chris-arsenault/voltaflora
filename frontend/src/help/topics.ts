@@ -246,7 +246,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
         heading: "Scoped imports and share links",
         paragraphs: [
           "Every load in Files stages a confirmation preview showing the exact destination and what will be replaced. Even from a full Project file, you can choose to import just a Patch into one instrument or pad, a Kit, a Sequence, or a single Notes/Drums row.",
-          "In My Studio, choose Share on a project or saved cut. Pick the whole project or one part of it, then share it to Seedbank with a link or save it to your account. Sharing the same item again updates the shared copy.",
+          "In My Studio, choose Share on a project or saved cut. Pick the whole project or one part of it, then choose who can open it: anyone with the link, everyone browsing Seedbank, or only you. Sharing the same item again updates the shared copy.",
         ],
       },
       {

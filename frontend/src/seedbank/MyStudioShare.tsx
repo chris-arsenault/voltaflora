@@ -15,6 +15,7 @@ import { ShareFields } from "./MyStudioShareFields";
 import { closeShareView } from "./seedbankBridge";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import type { MarketAudioController } from "./useSeedbankAudio";
+import { UnlistedPill } from "./UnlistedPill";
 import { useStudioShare, type ShareSubject } from "./useStudioShare";
 
 interface ShareCallbacks {
@@ -54,10 +55,10 @@ function LinkedItemBar({
     <div className="mkShareLinked">
       <span>
         Shared as <strong>{linked.title}</strong>
-        {linked.visibility === "private" && " (only you)"}
+        <UnlistedPill visibility={linked.visibility} />
       </span>
       <div className="mkLocalActions">
-        {linked.visibility === "public" && (
+        {linked.visibility !== "private" && (
           <button type="button" className="mkBtn mkBtnSm" onClick={() => void share.copy()}>
             Copy link
           </button>

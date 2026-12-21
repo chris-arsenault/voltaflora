@@ -27,7 +27,7 @@ function emptyDraft(title: string): ShareDraft {
   return {
     title,
     category: "",
-    visibility: "public",
+    visibility: "link",
     summary: "",
     playHint: "",
     auditionNotes: "",
@@ -144,8 +144,8 @@ async function publishSubject(
 }
 
 function doneMessage(saved: CatalogItemSummary, wasLinked: boolean, copied: boolean): string {
-  const verb = wasLinked ? "Updated" : "Shared";
   if (saved.visibility === "private") return "Saved. Only you can open it.";
+  const verb = wasLinked ? "Updated" : "Shared";
   return copied ? `${verb}. Link copied.` : `${verb}. Use Copy link to send it.`;
 }
 
@@ -176,7 +176,7 @@ export function useStudioShare(subject: ShareSubject, onShared: () => void) {
     setMessage("");
     try {
       const saved = await publishSubject(subject, draft, category, linked, isAdmin);
-      const copied = saved.visibility === "public" && (await copyLink(saved.slug));
+      const copied = saved.visibility !== "private" && (await copyLink(saved.slug));
       setLinked(saved);
       setMessage(doneMessage(saved, Boolean(linked), copied));
       onShared();

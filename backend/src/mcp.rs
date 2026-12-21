@@ -31,7 +31,7 @@ Documentation is also exposed as MCP resources (resources/list, resources/read) 
 and published at {guide_url} (authoring guide) and {reference_url} (module reference). \
 Use validate_document to check agent text before saving, get_item to read existing plain agent text before updating, \
 and create_item / update_item / delete_item / set_star to manage Seedbank entries (admins can also use manage_category, manage_tag, and manage_module). \
-New items default to visibility='private' unless visibility='public' (or is_official=true) is specified."
+New items default to visibility='private'. Use visibility='link' to share an item with someone without listing it, and visibility='public' to list it in Seedbank."
     )
 }
 
@@ -295,8 +295,8 @@ fn write_tools() -> Vec<Value> {
                     "category": { "type": "string", "maxLength": 48, "description": "Valid category name for this document kind (call list_categories; defaults to the kind's first category if omitted)." },
                     "visibility": {
                         "type": "string",
-                        "enum": ["private", "public"],
-                        "description": "Visibility (default: 'private', or 'public' when is_official is true)."
+                        "enum": ["private", "link", "public"],
+                        "description": "Who can open it: 'private' (only the owner), 'link' (anyone with the link, not listed in Seedbank), or 'public' (listed in Seedbank). Use 'link' to share something with a person; use 'public' only when the user asks to list it. Default: 'private', or 'public' when is_official is true."
                     },
                     "is_official": {
                         "type": "boolean",
@@ -331,7 +331,7 @@ fn write_tools() -> Vec<Value> {
                     "agent_text": { "type": "string", "description": "Replacement Voltaflora 1 plain-text document." },
                     "summary": { "type": "string", "maxLength": 500 },
                     "category": { "type": "string", "maxLength": 48 },
-                    "visibility": { "type": "string", "enum": ["private", "public"] },
+                    "visibility": { "type": "string", "enum": ["private", "link", "public"], "description": "'private' (only the owner), 'link' (anyone with the link, not listed), or 'public' (listed in Seedbank)." },
                     "is_official": {
                         "type": "boolean",
                         "description": "Toggle Official Voltaflora status (admin only; requires visibility='public')."

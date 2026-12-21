@@ -207,7 +207,7 @@ fn push_visibility_and_scope(
                 .push(" AND i.is_official = FALSE");
         }
         ("starred", Some(sub)) => {
-            qb.push(" AND (i.visibility = 'public' OR i.owner_sub = ")
+            qb.push(" AND (i.visibility <> 'private' OR i.owner_sub = ")
                 .push_bind(sub.to_owned())
                 .push(") AND EXISTS (SELECT 1 FROM user_stars us WHERE us.item_id = i.id AND us.user_sub = ")
                 .push_bind(sub.to_owned())
@@ -706,7 +706,7 @@ pub async fn query_single_item_summary(
 
     let visibility: String = row.get("visibility");
     let owner_sub: Option<String> = row.get("owner_sub");
-    if visibility != "public" && viewer_sub != owner_sub.as_deref() {
+    if visibility == "private" && viewer_sub != owner_sub.as_deref() {
         return Err(Error::NotFound(format!(
             "catalog item not found: {slug_or_id}"
         )));

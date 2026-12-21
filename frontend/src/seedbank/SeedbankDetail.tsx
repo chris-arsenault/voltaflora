@@ -18,6 +18,7 @@ import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { MarketOwnerPanel } from "./SeedbankOwnerPanel";
 import { useCatalogTagMap } from "./useCatalogTaxonomy";
 import { UseStudioLink } from "./UseStudioLink";
+import { UnlistedPill } from "./UnlistedPill";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
 export interface MarketDetailProps {
@@ -194,7 +195,7 @@ function DetailHeadBar({
           <span>{authorText}</span>
         </span>
         {item.isTutorial && <span className="mkTutorialPill">Tutorial</span>}
-        {item.visibility === "private" && <span className="mkPrivatePill">Private</span>}
+        <UnlistedPill visibility={item.visibility} />
       </div>
       <button
         type="button"

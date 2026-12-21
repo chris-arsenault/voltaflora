@@ -1,3 +1,4 @@
+import type { ItemVisibility } from "../catalog/types";
 import { partOf } from "../documents/documents";
 import {
   decodeStudioDoc,
@@ -13,7 +14,7 @@ export interface StudioShareRecord {
   partName: string;
   catalogId: string;
   slug: string;
-  visibility: "private" | "public";
+  visibility: ItemVisibility;
 }
 
 /** Part key for sharing a saved item as a whole. */

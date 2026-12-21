@@ -318,6 +318,28 @@ test("OIDC PKCE auth journey: sign in, share privately then publicly from My Stu
   }
 });
 
+async function verifyLinkOpensSignedOutButIsNotListed(page: Page, slug: string, title: string) {
+  const form = page.getByRole("form", { name: "Share to Seedbank" });
+  await form.getByText("Link only").waitFor();
+  const { context, page: guest } = await createConfiguredContext({ width: 1440, height: 920 });
+  try {
+    await guest.goto(`${appUrl}/seedbank/items/${slug}`);
+    await guest.getByRole("heading", { name: title }).waitFor();
+    // One instrument can be taken from the project by itself.
+    const part = guest.locator(".mkSubRow", { hasText: "Instrument 2" });
+    await part.getByRole("link", { name: "Use Patch in Voltaflora" }).waitFor();
+    await guest.goto(`${appUrl}/seedbank`);
+    await guest.getByRole("searchbox", { name: "Search catalog" }).fill(title);
+    await guest
+      .getByText(/No .*(match|found)/i)
+      .first()
+      .waitFor();
+    expect(await guest.locator(".mkCard").count()).toBe(0);
+  } finally {
+    await context.close();
+  }
+}
+
 test("a multi-instrument project shares from the Saved menu and updates the same item", async () => {
   const { context, page } = await createConfiguredContext({ width: 1440, height: 920 });
   try {
@@ -336,14 +358,18 @@ test("a multi-instrument project shares from the Saved menu and updates the same
 
     await openShare();
     const form = page.getByRole("form", { name: "Share to Seedbank" });
+    const saved = page.waitForResponse((r) => r.request().method() === "POST");
     await form.getByRole("button", { name: "Share and copy link" }).click();
+    const { item } = (await (await saved).json()) as { item: { slug: string } };
     await form.getByText(/^Shared\. /).waitFor();
+    await verifyLinkOpensSignedOutButIsNotListed(page, item.slug, "Two Part Song");
 
     // Reopening finds the shared copy, so a second share cannot create a duplicate.
     await page.keyboard.press("Escape");
     await page.locator(".mkSharedPill").waitFor();
     await page.locator(".mkLocalCard.is-active").getByRole("button", { name: "Share" }).click();
     await form.getByLabel("Title").fill("Two Part Song, Revised");
+    await form.getByLabel("Listed in Seedbank").check();
     await form.getByRole("button", { name: "Update shared copy" }).click();
     await form.getByText(/^Updated\. /).waitFor();
     await form.getByRole("button", { name: "View in Seedbank" }).click();

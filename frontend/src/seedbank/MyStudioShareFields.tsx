@@ -1,14 +1,15 @@
 import { useCallback, useState, type ChangeEvent, type SyntheticEvent } from "react";
-import type { CatalogCategory } from "../catalog/types";
+import type { CatalogCategory, ItemVisibility } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { CategorySelectField, PublishAsField } from "./SeedbankPublishFields";
 import { SeedbankAuditionNotesField, SeedbankTagPicker } from "./SeedbankTagPicker";
 import { useCatalogTags } from "./useCatalogTaxonomy";
+import { VISIBILITY_OPTIONS } from "./visibility";
 
 export interface ShareDraft {
   title: string;
   category: string;
-  visibility: "public" | "private";
+  visibility: ItemVisibility;
   summary: string;
   playHint: string;
   auditionNotes: string;
@@ -28,11 +29,6 @@ export interface ShareFieldsProps {
   tutorialWorkspace?: string;
   onChange: (patch: Partial<ShareDraft>) => void;
 }
-
-const VISIBILITY_OPTIONS = [
-  { value: "public", label: "Everyone", hint: "Listed in Seedbank, with a link you can send." },
-  { value: "private", label: "Only me", hint: "Saved to your account. Nobody else can open it." },
-] as const;
 
 function VisibilityChoice({ draft, onChange }: Pick<ShareFieldsProps, "draft" | "onChange">) {
   const current = draft.isOfficial ? "public" : draft.visibility;
