@@ -7,6 +7,8 @@ import { canonicalSource } from "./migration";
 import { make, types, ports, actual, norm, generatorTypes } from "../modules/modules";
 import { signature } from "../engine/voices";
 import { divisions } from "../modules/stereoFx";
+import { SCRATCH_PATTERNS } from "../modules/creativeFx";
+import { CHORD_QUALITIES } from "../modules/creativeGenerators";
 import { defaults } from "../engine/ensemble";
 import { mixer, strips, addSend, addChannel, boundary } from "../library/sketch";
 import { syncConsoleChannels } from "../library/instrumentRack";
@@ -27,6 +29,8 @@ export const choices: Record<string, any> = {
   root: roots,
   scale: ["Major", "Minor", "Pent.", "Chrom."],
   division: divisions.map((v) => v.label),
+  scratchMode: [...SCRATCH_PATTERNS],
+  chordQuality: [...CHORD_QUALITIES],
 };
 export const literal = (s: string) => (s.startsWith('"') ? parseJSON(s) : s);
 export function number(s: any) {

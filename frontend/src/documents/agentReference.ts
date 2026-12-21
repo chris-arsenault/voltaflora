@@ -160,6 +160,8 @@ function ascii(text: string) {
     .replaceAll("×", "x")
     .replaceAll("♯", "#")
     .replaceAll("√N", "sqrt(N)")
+    .replaceAll("é", "e")
+    .replaceAll("à", "a")
     .replace(/[“”]/g, '"');
   if (!isAscii(plain)) throw Error("Add an ASCII spelling to agentReference.ts for: " + plain);
   return plain;

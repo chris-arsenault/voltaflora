@@ -31,6 +31,11 @@ const dry: Record<string, string[]> = {
   bitcrush: ["Out", "Mono"],
   trancegate: ["Out", "Mono"],
   stutter: ["Out", "Mono"],
+  scratch: ["Out", "Mono"],
+  clouds: ["Out", "Mono"],
+  shimmer: ["Out", "Mono"],
+  freqshift: ["Out"],
+  vocoder: ["Out", "Mono"],
   map: ["Out"],
   slew: ["Out"],
 };

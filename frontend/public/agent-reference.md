@@ -29,14 +29,14 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
 
 | Purpose | Modules |
 | --- | --- |
-| Sound sources | osc, osc3, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant |
+| Sound sources | osc, osc3, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant, chordvoice, subharm |
 | Resonators | string, cavity, membrane, exciter, resonator |
 | Samples & drums | sampler, kick, snare, metal, crash |
 | Tone & dynamics | filter, envfilter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca, envvca |
-| Effects | reverb, convolver, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, ringmod, tape, bitcrush, trancegate, stutter, syncdelay, echo, delay |
+| Effects | reverb, shimmer, convolver, clouds, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, freqshift, ringmod, vocoder, tape, bitcrush, trancegate, stutter, scratch, syncdelay, echo, delay |
 | Modulation | env, slope, lfo, fadelfo, mseg, macro, chaos, stochastic, hold, slew, map |
 | Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
-| Timing & gates | busclock, divider, eu, turing, bernoulli, burst, edge, triggermerge, cmp, gateselect |
+| Timing & gates | busclock, divider, eu, turing, dejavu, bernoulli, burst, edge, triggermerge, cmp, gateselect |
 | Notes & pitch | clip, quant, pitchselect, p2cv, freq, hzpitch, event, eventmap, unpack, chordread |
 | Voices | spread, voicecount, collect, stereosum, voicesum, voiceselect, voicereduce, gatereduce |
 | Mix & routing | bus, compin, compout, mix, stereo, split, out, cvselect, unitdelay, notes |
@@ -259,6 +259,40 @@ Morph A / E / I / O / U. Three independent offsets tune the moving vowel peaks. 
 | F1 | -250..600 Hz | 0 |  |
 | F2 | -600..1000 Hz | 0 |  |
 | F3 | -1000..2500 Hz | 0 |  |
+
+### chordvoice (Chord Voice)
+
+Four-voice polyphonic chord oscillator with selectable chord quality, live inversions, detune and stereo spread.
+
+- Inputs: Pitch (pitch), FM (audio|cv|pitch|gate|trigger|velocity), Quality (cv|integer)
+- Outputs: Out (audio), Pair (stereo)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Quality | 0..7 | 0 (Minor) | 0 Minor, 1 Major, 2 Min7, 3 Maj7, 4 Dom7, 5 Sus2, 6 Sus4, 7 Fifth |
+| Invert | 0..3 | 0 | whole numbers |
+| Wave | 0..3 | 1 (Saw) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
+| Detune | 0..40 ct | 8 |  |
+| Spread | 0..1 or 0%..100% | 0.65 |  |
+
+### subharm (Subharmonic)
+
+Subharmonicon-style oscillator with two just-intonation subharmonic frequency dividers underneath the fundamental.
+
+- Inputs: Pitch (pitch), FM (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio), Sub1 (audio), Sub2 (audio)
+- Unpatched: Pitch 60 (C4)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Wave | 0..3 | 1 (Saw) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
+| Tune | -24..24 st | 0 | whole numbers |
+| Div1 | 1..16 | 3 | whole numbers |
+| Div2 | 1..16 | 4 | whole numbers |
+| Main | 0..1 or 0%..100% | 0.7 |  |
+| Sub1 | 0..1 or 0%..100% | 0.55 |  |
+| Sub2 | 0..1 or 0%..100% | 0.45 |  |
 
 ## Resonators
 
@@ -707,6 +741,26 @@ Stereo diffusion and eight feedback lines. Pre sets pre-delay, Decay sets the ta
 | --- | --- | --- |
 | bypass | true or false | `false` |
 
+### shimmer (Shimmer Reverb)
+
+Stereo FDN reverb with a pitch-shifted feedback tank for octave and fifth ambient shimmer tails.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Size | 0..1 or 0%..100% | 0.55 |  |
+| Decay | 0.4..14 s | 4.5 |  |
+| Shimmer | 0..1 or 0%..100% | 0.55 |  |
+| Shift | -12..24 st | 12 | whole numbers |
+| Damp | 0..1 or 0%..100% | 0.35 |  |
+| Mix | 0..1 or 0%..100% | 0.48 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
 ### convolver (Convolution)
 
 Partitioned FFT stereo convolution reverb with physical procedural impulse responses: Spring, Plate, Room, Hall, Cathedral, and Gated.
@@ -721,6 +775,27 @@ Partitioned FFT stereo convolution reverb with physical procedural impulse respo
 | Pre | 0..150 ms | 14 |  |
 | Damp | 0..1 or 0%..100% | 0.38 |  |
 | Mix | 0..1 or 0%..100% | 0.34 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### clouds (Granular Cloud)
+
+Stereo granular texture synthesizer. Captures live audio into a 2-second buffer and scatters overlapping pitch-shifted, panned grains. Enable Freeze to hold and scrub.
+
+- Inputs: In (audio|stereo), Freeze (trigger|gate)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Position | 0..1 or 0%..100% | 0.25 |  |
+| Size | 20..400 ms | 120 |  |
+| Density | 0..1 or 0%..100% | 0.72 |  |
+| Pitch | -24..24 st | 0 |  |
+| Spread | 0..1 or 0%..100% | 0.55 |  |
+| Freeze | 0..1 | 0 | 0 off, 1 on |
+| Mix | 0..1 or 0%..100% | 0.65 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
@@ -879,6 +954,25 @@ Dual-grain stereo pitch shifter and octaver. Add Sub for octave-down bass or rai
 | --- | --- | --- |
 | bypass | true or false | `false` |
 
+### freqshift (Freq Shifter)
+
+Single-sideband Hilbert frequency shifter with linear Hz shift, stereo Up/Down spread, and barberpole feedback.
+
+- Inputs: In (audio|stereo)
+- Outputs: Out (stereo), Up (audio), Down (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Shift | -500..500 Hz | 35 |  |
+| Fine | -20..20 Hz | 0 |  |
+| Spread | 0..1 or 0%..100% | 0.5 |  |
+| Feedback | 0..0.85 or 0%..85% | 0.2 |  |
+| Mix | 0..1 or 0%..100% | 0.75 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
 ### ringmod (Ring / Freq Shift)
 
 Carrier ring modulator and Hilbert single-sideband frequency shifter (Up, Down, or Dual stereo opposite shifts).
@@ -891,6 +985,24 @@ Carrier ring modulator and Hilbert single-sideband frequency shifter (Up, Down, 
 | Mode | 0..3 | 0 (Ring) | 0 Ring, 1 Up, 2 Down, 3 Dual |
 | Freq | 0.5..4000 Hz | 120 |  |
 | Mix | 0..1 or 0%..100% | 0.65 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### vocoder (Vocoder)
+
+12-band analog channel vocoder. Patch a synth or noise into In (carrier) and drums or voice into Mod (modulator) to imprint rhythm and formants.
+
+- Inputs: In (audio|stereo), Mod (audio|stereo)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Shift | -12..12 st | 0 |  |
+| Release | 8..250 ms | 35 |  |
+| Sizzle | 0..1 or 0%..100% | 0.25 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
@@ -979,6 +1091,26 @@ Tempo-synced buffer stutter and freeze looper. Enable Hold or gate Freeze to loo
 | Gate | 0.1..1 or 10%..100% | 0.78 |  |
 | Pitch | -12..12 st | 0 | whole numbers |
 | Damp | 0..1 or 0%..100% | 0.2 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### scratch (DJ Scratch)
+
+Tempo-synced time-buffer scratcher and tape-stop shaper. Run continuously in sync or patch Trigger for one-shot scratches, chirps, half-time drops and backspins.
+
+- Inputs: In (audio|stereo), Trigger (trigger|gate)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Pattern | 0..5 | 0 (Baby) | 0 Baby, 1 Chirp, 2 Tape Stop, 3 Half-Time, 4 Reverse, 5 Backspin |
+| Division | 0..17 | 13 (1/2) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
+| Depth | 0..1 or 0%..100% | 0.8 |  |
+| Cut | 0..1 or 0%..100% | 0.25 |  |
+| Tone | 0..1 or 0%..100% | 0.85 |  |
 | Mix | 0..1 or 0%..100% | 1 |  |
 
 | Option | Accepts | Default |
@@ -1456,6 +1588,23 @@ Loop a seeded bit pattern. Change sets the chance of flipping each returned bit.
 | Rate | 0.05..40 Hz | 4 |  |
 | Range | 0..1 or 0%..100% | 0.65 |  |
 | Seed | 1..65535 | 137 | whole numbers |
+
+### dejavu (Deja Vu)
+
+Marbles-style random loop generator. DejaVu morphs from fresh randomness (0%) to a locked repeating loop (50%) to shuffled loop permutations (100%).
+
+- Inputs: Clock (trigger|gate), Reset (trigger|gate)
+- Outputs: Pitch (pitch), Gate (gate), Velocity (velocity), CV (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| DejaVu | 0..1 or 0%..100% | 0.5 |  |
+| Steps | 2..16 | 8 | whole numbers |
+| Rate | 0.2..20 Hz | 4 |  |
+| Spread | 0..1 or 0%..100% | 0.5 |  |
+| Bias | -1..1 or -100%..100% | 0 |  |
+| Gate | 0.1..1 or 10%..100% | 0.75 |  |
+| Seed | 1..999 | 17 | whole numbers |
 
 ### bernoulli (Bernoulli gate)
 

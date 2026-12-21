@@ -1,6 +1,8 @@
 import type { Parameter } from "../engine/model";
 import { faderLabel } from "../engine/values";
 import { actual, roots } from "./modules";
+import { CHORD_QUALITIES } from "./creativeGenerators";
+import { SCRATCH_PATTERNS } from "./creativeFx";
 import { divisions as delayTimes } from "./stereoFx";
 import { labels as toneLabels } from "./tone";
 
@@ -9,6 +11,8 @@ const NAMED_CHOICES: Readonly<Record<string, readonly string[]>> = {
   scale: ["Major", "Minor", "Pent.", "Chrom."],
   wave: ["Sine", "Saw", "Square", "Tri"],
   playback: ["One shot", "Gated", "Loop"],
+  scratchMode: SCRATCH_PATTERNS,
+  chordQuality: CHORD_QUALITIES,
 };
 
 function formatNumericUnit(a: number, unit: string, integerOnly?: number): string {

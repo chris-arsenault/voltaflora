@@ -63,6 +63,9 @@ import { modFxModules } from "./modFx";
 import { studioFxModules } from "./studioFx";
 import { digitalFxModules } from "./digitalFx";
 import { comboModules } from "./comboModules";
+import { creativeFxModules } from "./creativeFx";
+import { spectralFxModules } from "./spectralFx";
+import { creativeGenerators } from "./creativeGenerators";
 export const MIX_SLOTS = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;
 
 const definitions: Record<string, any> = {
@@ -77,6 +80,9 @@ const definitions: Record<string, any> = {
   ...modFxModules,
   ...studioFxModules,
   ...digitalFxModules,
+  ...creativeFxModules,
+  ...spectralFxModules,
+  ...creativeGenerators,
   pitchselect: selector("Pitch", "pitch", note, 48),
   gateselect: selector("Gate", "gate", gate, 0),
   cvselect: selector("CV", "cv", ["cv", "velocity"], 1),

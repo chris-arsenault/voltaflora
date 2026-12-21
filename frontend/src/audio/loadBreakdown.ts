@@ -65,6 +65,9 @@ const HEAVY_NODES = new Set([
   "mycelium",
   "additive",
   "spectrum",
+  "clouds",
+  "shimmer",
+  "vocoder",
 ]);
 
 const MEDIUM_NODES = new Set([
@@ -87,6 +90,10 @@ const MEDIUM_NODES = new Set([
   "cvseq",
   "delay",
   "echo",
+  "scratch",
+  "freqshift",
+  "chordvoice",
+  "subharm",
 ]);
 
 function nodeCostWeight(type: string): number {

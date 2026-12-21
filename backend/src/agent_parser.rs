@@ -2590,5 +2590,31 @@ Play C4 at 0 for 8 velocity 0.85 accent with {\"vibrato\":[1.2,6,0.1]}
 Play E4 at 8 for 8 velocity 0.85 staccato with {\"trill\":[2,8,0]}
 ";
         assert!(parse_and_validate_agent_text(notes).is_ok());
+
+        let creative = "\
+Voltaflora patch 1 \"Creative Rack\"
+Voices 2
+Unison 1
+Add dejavu
+Add chordvoice
+Add subharm
+Add scratch
+Add clouds
+Add shimmer
+Add freqshift
+Add vocoder
+Set scratch.Pattern to \"Tape Stop\"
+Set chordvoice.Quality to Maj7
+Connect dejavu.Pitch to chordvoice.Pitch
+Connect dejavu.Pitch to subharm.Pitch
+Connect chordvoice.Pair to scratch.In
+Connect scratch.Out to clouds.In
+Connect clouds.Out to shimmer.In
+Connect shimmer.Out to freqshift.In
+Connect freqshift.Out to vocoder.In
+Connect subharm.Out to vocoder.Mod
+Connect vocoder.Out to instrument
+";
+        assert!(parse_and_validate_agent_text(creative).is_ok());
     }
 }

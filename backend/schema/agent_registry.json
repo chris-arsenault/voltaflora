@@ -829,6 +829,71 @@
       "canBypass": false,
       "hasSeq": false
     },
+    "chordvoice": {
+      "name": "Chord Voice",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "FM": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Quality": [
+          "cv",
+          "integer"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Pair": "stereo"
+      },
+      "params": {
+        "Quality": {
+          "min": 0,
+          "max": 7,
+          "default": 0,
+          "unit": "chordQuality",
+          "integer": true
+        },
+        "Invert": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "",
+          "integer": true
+        },
+        "Wave": {
+          "min": 0,
+          "max": 3,
+          "default": 1,
+          "unit": "wave",
+          "integer": true
+        },
+        "Detune": {
+          "min": 0,
+          "max": 40,
+          "default": 8,
+          "unit": "ct",
+          "integer": false
+        },
+        "Spread": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
     "chorus": {
       "name": "Chorus",
       "family": "Effects",
@@ -905,6 +970,78 @@
         }
       },
       "canBypass": false,
+      "hasSeq": false
+    },
+    "clouds": {
+      "name": "Granular Cloud",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Freeze": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Position": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Size": {
+          "min": 20,
+          "max": 400,
+          "default": 120,
+          "unit": "ms",
+          "integer": false
+        },
+        "Density": {
+          "min": 0,
+          "max": 1,
+          "default": 0.72,
+          "unit": "%",
+          "integer": false
+        },
+        "Pitch": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Spread": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Freeze": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "switch",
+          "integer": true
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
       "hasSeq": false
     },
     "cmp": {
@@ -1369,6 +1506,80 @@
       },
       "canBypass": false,
       "hasSeq": true
+    },
+    "dejavu": {
+      "name": "Deja Vu",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Pitch": "pitch",
+        "Gate": "gate",
+        "Velocity": "velocity",
+        "CV": "cv"
+      },
+      "params": {
+        "DejaVu": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Steps": {
+          "min": 2,
+          "max": 16,
+          "default": 8,
+          "unit": "",
+          "integer": true
+        },
+        "Rate": {
+          "min": 0.2,
+          "max": 20,
+          "default": 4,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Spread": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Bias": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Gate": {
+          "min": 0.1,
+          "max": 1,
+          "default": 0.75,
+          "unit": "%",
+          "integer": false
+        },
+        "Seed": {
+          "min": 1,
+          "max": 999,
+          "default": 17,
+          "unit": "",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
     },
     "delay": {
       "name": "Delay",
@@ -2476,6 +2687,61 @@
       },
       "params": {},
       "canBypass": false,
+      "hasSeq": false
+    },
+    "freqshift": {
+      "name": "Freq Shifter",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Up": "audio",
+        "Down": "audio"
+      },
+      "params": {
+        "Shift": {
+          "min": -500,
+          "max": 500,
+          "default": 35,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Fine": {
+          "min": -20,
+          "max": 20,
+          "default": 0,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Spread": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Feedback": {
+          "min": 0,
+          "max": 0.85,
+          "default": 0.2,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.75,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
       "hasSeq": false
     },
     "fxin": {
@@ -4132,6 +4398,71 @@
       "canBypass": false,
       "hasSeq": false
     },
+    "scratch": {
+      "name": "DJ Scratch",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Trigger": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Pattern": {
+          "min": 0,
+          "max": 5,
+          "default": 0,
+          "unit": "scratchMode",
+          "integer": true
+        },
+        "Division": {
+          "min": 0,
+          "max": 17,
+          "default": 13,
+          "unit": "division",
+          "integer": true
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.8,
+          "unit": "%",
+          "integer": false
+        },
+        "Cut": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Tone": {
+          "min": 0,
+          "max": 1,
+          "default": 0.85,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
     "sendin": {
       "name": "Send input",
       "family": "Built-in",
@@ -4220,6 +4551,67 @@
       },
       "canBypass": false,
       "hasSeq": true
+    },
+    "shimmer": {
+      "name": "Shimmer Reverb",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Size": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Decay": {
+          "min": 0.4,
+          "max": 14,
+          "default": 4.5,
+          "unit": "s",
+          "integer": false
+        },
+        "Shimmer": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Shift": {
+          "min": -12,
+          "max": 24,
+          "default": 12,
+          "unit": "st",
+          "integer": true
+        },
+        "Damp": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.48,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
     },
     "sidechain": {
       "name": "Sidechain",
@@ -4935,6 +5327,82 @@
       "canBypass": true,
       "hasSeq": false
     },
+    "subharm": {
+      "name": "Subharmonic",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "FM": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Sub1": "audio",
+        "Sub2": "audio"
+      },
+      "params": {
+        "Wave": {
+          "min": 0,
+          "max": 3,
+          "default": 1,
+          "unit": "wave",
+          "integer": true
+        },
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Div1": {
+          "min": 1,
+          "max": 16,
+          "default": 3,
+          "unit": "",
+          "integer": true
+        },
+        "Div2": {
+          "min": 1,
+          "max": 16,
+          "default": 4,
+          "unit": "",
+          "integer": true
+        },
+        "Main": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
+          "integer": false
+        },
+        "Sub1": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Sub2": {
+          "min": 0,
+          "max": 1,
+          "default": 0.45,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
     "summer": {
       "name": "Mixer",
       "family": "Built-in",
@@ -5462,6 +5930,57 @@
       "canBypass": false,
       "hasSeq": false
     },
+    "vocoder": {
+      "name": "Vocoder",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Mod": [
+          "audio",
+          "stereo"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Shift": {
+          "min": -12,
+          "max": 12,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Release": {
+          "min": 8,
+          "max": 250,
+          "default": 35,
+          "unit": "ms",
+          "integer": false
+        },
+        "Sizzle": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
     "voicecount": {
       "name": "Voice Count",
       "family": "Voices",
@@ -5595,6 +6114,16 @@
       "Bass",
       "DI"
     ],
+    "chordQuality": [
+      "Minor",
+      "Major",
+      "Min7",
+      "Maj7",
+      "Dom7",
+      "Sus2",
+      "Sus4",
+      "Fifth"
+    ],
     "division": [
       "1/32T",
       "1/32",
@@ -5698,6 +6227,14 @@
       "Minor",
       "Pent.",
       "Chrom."
+    ],
+    "scratchMode": [
+      "Baby",
+      "Chirp",
+      "Tape Stop",
+      "Half-Time",
+      "Reverse",
+      "Backspin"
     ],
     "shape2": [
       "Round",
