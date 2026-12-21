@@ -389,10 +389,10 @@
   },
   "src/editor/files.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 9
+      "count": 8
     },
     "sonarjs/no-nested-conditional": {
-      "count": 2
+      "count": 1
     }
   },
   "src/editor/history.ts": {

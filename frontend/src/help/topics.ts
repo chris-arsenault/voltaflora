@@ -38,8 +38,9 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: ["?"], label: "Open Help", detail: "Open this guide, shortcuts list and tour." },
       {
         keys: ["Ctrl/⌘ S"],
-        label: "Save dialog",
-        detail: "Open Files → Save to store in browser storage or download JSON or WAV.",
+        label: "Pin version",
+        detail:
+          "Pin a version of your project. For audio exports, open the Saved menu beside the project name.",
       },
       {
         keys: ["Ctrl/⌘ Z", "Ctrl/⌘ Shift Z"],
@@ -233,13 +234,19 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   {
     id: "files-sharing",
     title: "Files, share links & agents",
-    summary: "Stage safe partial imports, copy self-contained URLs, export WAV, or author with AI.",
+    summary: "Import files, share projects, export MP3 or WAV audio, or author with AI.",
     blocks: [
       {
-        heading: "Scoped imports, backups and share links",
+        heading: "Export MP3 or WAV audio",
+        paragraphs: [
+          "Open Saved beside the project name and choose Export to MP3 or Render Audio (.wav). Both download up to five minutes of stereo audio from your loop or full sequence. With scratchpad playback active, you get one bar of the focused instrument.",
+        ],
+      },
+      {
+        heading: "Scoped imports and share links",
         paragraphs: [
           "Every load in Files stages a confirmation preview showing the exact destination and what will be replaced. Even from a full Project file, you can choose to import just a Patch into one instrument or pad, a Kit, a Sequence, or a single Notes/Drums row.",
-          "Click Share in the header (or Copy link in Files → Save) to copy a compact #v1 URL containing your project or patch with no server storage. Use Files → Save → WAV to render stereo audio, or Back up library to move browser saves and favorites to another origin.",
+          "Click Share in the header to publish a project or patch and copy its Seedbank link.",
         ],
       },
       {

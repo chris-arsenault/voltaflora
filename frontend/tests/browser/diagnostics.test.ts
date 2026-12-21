@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { chromium, firefox, webkit, type Browser, type Page } from "playwright";
 import { createServer, preview, type PreviewServer, type ViteDevServer } from "vite";
@@ -83,19 +84,58 @@ Kit bus "Pasted Bus"
 Connect kit.Pair to instrument
 `;
 
+async function importProject(page: Page) {
+  await page.locator(".projMenuBtn").click();
+  await page.getByRole("menuitem", { name: /Import Agent Text/ }).click();
+  const imp = page.getByRole("dialog", { name: "Import soundware or project" });
+  await imp.locator("textarea").fill(PASTED_PROJECT);
+  await imp.locator(".mkDocPreview").waitFor();
+  await imp.getByRole("button", { name: "Open as New Project" }).click();
+  await expect.poll(() => page.locator("#projectName").inputValue()).toBe("Pasted Full Song");
+  expect(await page.locator("#bpm").inputValue()).toBe("128");
+}
+
+test.each([
+  { action: "Export to MP3", extension: "mp3" },
+  { action: "Render Audio (.wav)", extension: "wav" },
+])("the project menu exports stereo .$extension before playback", async ({ action, extension }) => {
+  const page = await openDiagnosticPage();
+  try {
+    await importProject(page);
+    await page.locator(".projMenuBtn").click();
+    const pending = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: action }).click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toBe(`Pasted Full Song.${extension}`);
+    const bytes = await readFile(await download.path());
+    if (extension === "mp3") {
+      // MPEG-1 Layer III frame header, excluding the CRC protection bit.
+      expect(bytes.readUInt16BE(0) & 0xfffe).toBe(0xfffa);
+    } else {
+      expect(bytes.toString("ascii", 0, 4)).toBe("RIFF");
+    }
+    const audio = await page.evaluate(async (base64) => {
+      const data = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const decoded = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(data.buffer);
+      return {
+        channels: decoded.numberOfChannels,
+        duration: decoded.duration,
+        audible: decoded.getChannelData(0).some((s) => Math.abs(s) > 0.01),
+      };
+    }, bytes.toString("base64"));
+    expect(audio.channels).toBe(2);
+    expect(audio.audible).toBe(true);
+    // Four bars at 128 BPM, allowing for MP3 encoder delay and padding.
+    expect(Math.abs(audio.duration - 7.5)).toBeLessThan(0.1);
+  } finally {
+    await page.close();
+  }
+});
+
 test("importing a pasted project previews live content, opens as a new project, and surfaces audioprocessor error diagnostics", async () => {
   const page = await openDiagnosticPage();
   try {
-    await page.locator(".projMenuBtn").click();
-    await page.getByRole("menuitem", { name: /Import Agent Text/ }).click();
-    const imp = page.getByRole("dialog", { name: "Import soundware or project" });
-    await imp.locator("textarea").fill(PASTED_PROJECT);
-    await imp.locator(".mkDocPreview").waitFor();
-    await imp.getByRole("button", { name: "Open as New Project" }).click();
-
-    await expect.poll(() => page.locator("#projectName").inputValue()).toBe("Pasted Full Song");
-    expect(await page.locator("#bpm").inputValue()).toBe("128");
-
+    await importProject(page);
     await page.click("[data-do=play]");
     await page.waitForFunction(() =>
       Boolean((window as unknown as { __vfNode?: AudioWorkletNode }).__vfNode)

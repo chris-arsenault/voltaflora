@@ -187,7 +187,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: "files",
     selector: '[data-help-id="header-files"]',
     title: "Share, Files and agent text",
-    text: "Share copies a self-contained URL encoding your project. Files opens factory patches and kits, saves projects or WAV audio, backs up browser saves, and links the Markdown authoring guide for AI agents.",
+    text: "Use Share to copy a project link and My Studio to browse your projects. To download stereo audio, open Saved beside the project name and choose Export to MP3 or Render Audio (.wav).",
     side: "bottom",
     view: "rack-main",
     tryIt: false,

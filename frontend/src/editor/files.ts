@@ -7,6 +7,7 @@ import { formatVoiceLabel } from "../library/polyphony";
 import type { EffectTarget } from "../library/effectRack";
 import { studioState } from "./state";
 import { loadBanks } from "../samples/sampleBanks";
+import { preloadWasmKernel } from "../audio/wasmLoader";
 import { Ensemble } from "../engine/ensemble";
 import { seconds } from "../sequencing/rhythm";
 import { duration } from "../sequencing/music";
@@ -42,28 +43,43 @@ export function download(data: any, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-export async function renderWav() {
+let exportingAudio = false;
+
+export async function renderAudio(format: "wav" | "mp3") {
+  if (exportingAudio) return toast("Audio export already in progress");
+  exportingAudio = true;
   try {
-    await loadBanks(studioState.g, studioState.work);
-  } catch (e: any) {
-    toast(e.message);
-    return;
+    const g = structuredClone(studioState.g);
+    const { mode, activeInstrument } = studioState;
+    const sr = 44100;
+    const bars = g.loop ? g.loop[1] - g.loop[0] : duration(g);
+    const frames = Math.round(seconds(g) * sr * (mode ? 1 : bars));
+    if (frames > sr * 300) return toast("Render up to five minutes at once");
+
+    toast(`Exporting ${format.toUpperCase()}…`);
+    await Promise.all([preloadWasmKernel(), loadBanks(g, studioState.work)]);
+    const engine = new Ensemble(sr);
+    engine.mode = mode;
+    engine.scratchInstrument = activeInstrument;
+    engine.set(g);
+    engine.running = true;
+    const name = nameOf(g, "project");
+    if (format === "mp3") {
+      const { renderMp3 } = await import("./renderMp3");
+      download(await renderMp3(engine, frames), name + ".mp3", "audio/mpeg");
+    } else {
+      download(renderWav(engine, frames), name + ".wav", "audio/wav");
+    }
+    toast(`${format.toUpperCase()} export complete`);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Audio export failed");
+  } finally {
+    exportingAudio = false;
   }
-  const sr = 44100,
-    e = new Ensemble(sr);
-  e.mode = studioState.mode;
-  e.set(studioState.g);
-  e.running = true;
-  const n = Math.round(
-    seconds(studioState.g) *
-      sr *
-      (studioState.mode
-        ? 1
-        : studioState.g.loop
-          ? studioState.g.loop[1] - studioState.g.loop[0]
-          : duration(studioState.g))
-  );
-  if (n > sr * 300) return toast("Render up to five minutes at once");
+}
+
+function renderWav(e: Ensemble, n: number) {
+  const { sr } = e;
   const l = new Float32Array(n),
     r = new Float32Array(n);
   e.render(l, r);
@@ -94,7 +110,7 @@ export async function renderWav() {
     v.setInt16(44 + i * 4, l[i] * 32767, true);
     v.setInt16(46 + i * 4, r[i] * 32767, true);
   }
-  download(b, nameOf(studioState.g, "project") + ".wav", "audio/wav");
+  return b;
 }
 
 export const uid = (t: any) => t + "_" + crypto.randomUUID().slice(0, 8);

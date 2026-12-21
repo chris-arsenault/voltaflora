@@ -49,9 +49,16 @@ function ProjectMenuIoSection({ act }: { act: (fn: () => Promise<unknown> | void
       <button
         type="button"
         role="menuitem"
-        onClick={act(async () => (await import("../editor/files")).renderWav())}
+        onClick={act(async () => (await import("../editor/files")).renderAudio("wav"))}
       >
         <span>Render Audio (.wav)</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={act(async () => (await import("../editor/files")).renderAudio("mp3"))}
+      >
+        <span>Export to MP3</span>
       </button>
     </div>
   );
