@@ -1,6 +1,7 @@
 import { drumNumber, rowSpan } from "../sequencing/drumPatterns";
-import { drumEvents } from "../sequencing/music";
+import { drumEvents, everyMatches, unit as stepUnit } from "../sequencing/music";
 import { drumSample } from "../sequencing/rhythm";
+import { clamp } from "./values";
 import type { ManagedPart } from "./dsp/partStep";
 import { attachLane, publishHit, type signalBank } from "./laneSignals";
 import type { DrumRow, Patch, Session, Signal } from "./model";
@@ -17,6 +18,9 @@ export interface ScheduledDrumHit {
   start: number;
   tick: number;
   chance: number;
+  every?: string;
+  cycleOffset?: number;
+  flam?: number;
   vel: number;
   sound: number;
   pitch: number;
@@ -157,6 +161,42 @@ export function buildKitRows(
   });
 }
 
+function hitHash(cycle: number, tick: number, seedBase: number, salt = 0): number {
+  let seed =
+    Math.imul(cycle + 1, 2654435761) ^
+    Math.imul(tick + 1, 2246822519) ^
+    Math.imul(salt + 1, 374761393) ^
+    seedBase;
+  seed = Math.imul(seed ^ (seed >>> 16), 3266489917);
+  return (seed >>> 0) / 4294967296;
+}
+
+const HUMANIZE_MAX_TICKS = 16;
+
+function hitTimingOffset(row: DrumRow, j: number, hit: ScheduledDrumHit, cycle: number): number {
+  const amt = (row.human ?? 0) / 100;
+  if (amt <= 0) return 0;
+  const r = hitHash(cycle + (hit.cycleOffset ?? 0), hit.tick, row.seed ?? j, 11);
+  return (r * amt * HUMANIZE_MAX_TICKS) / stepUnit;
+}
+
+function hitHumanizedVelocity(
+  row: DrumRow,
+  j: number,
+  hit: ScheduledDrumHit,
+  cycle: number
+): number {
+  const amt = (row.human ?? 0) / 100;
+  if (amt <= 0) return hit.vel;
+  const r = hitHash(
+    cycle + (hit.cycleOffset ?? 0),
+    hit.tick,
+    row.seed ?? j,
+    29 + (hit.index ?? 0) * 7 + (hit.flam ?? 0)
+  );
+  return clamp(hit.vel * (1 + amt * 0.22 * (r * 2 - 1)), 1 / 127, 1);
+}
+
 function hitPassesChance(
   row: DrumRow,
   j: number,
@@ -164,17 +204,26 @@ function hitPassesChance(
   absBarTime: number,
   length: number
 ): boolean {
+  const cycle =
+    Math.floor(absBarTime / (row.span || length * (row.bars || 1))) + (hit.cycleOffset ?? 0);
+  if (!everyMatches(hit.every, cycle)) return false;
   if (hit.chance >= 100) return true;
-  const cycle = Math.floor(absBarTime / (row.span || length * (row.bars || 1)));
-  let seed =
-    Math.imul(cycle + 1, 2654435761) ^ Math.imul(hit.tick + 1, 2246822519) ^ (row.seed ?? j);
-  seed = Math.imul(seed ^ (seed >>> 16), 3266489917);
-  return (seed >>> 0) / 4294967296 < hit.chance / 100;
+  return hitHash(cycle, hit.tick, row.seed ?? j) < hit.chance / 100;
 }
 
-function seekWrappedEventIndex(events: readonly ScheduledDrumHit[], time: number): number {
+function seekWrappedEventIndex(
+  events: readonly ScheduledDrumHit[],
+  time: number,
+  row?: DrumRow,
+  j = 0,
+  cycle = 0
+): number {
   let idx = 0;
-  while (idx < events.length && events[idx].start < time - 0.001) idx++;
+  while (
+    idx < events.length &&
+    events[idx].start + (row ? hitTimingOffset(row, j, events[idx], cycle) : 0) < time - 0.001
+  )
+    idx++;
   return idx;
 }
 
@@ -191,9 +240,13 @@ function rowWouldFireAt(
 ): boolean {
   const events = resolveRowEvents(d, pattern);
   const time = absBarTime % d.span;
+  const cycle = Math.floor(absBarTime / d.span);
   const wrapped = pattern !== d.number || time < d.prev;
-  let idx = wrapped ? seekWrappedEventIndex(events, time) : d.next;
-  while (idx < events.length && events[idx].start <= time + 0.000001) {
+  let idx = wrapped ? seekWrappedEventIndex(events, time, d.row, j, cycle) : d.next;
+  while (
+    idx < events.length &&
+    events[idx].start + hitTimingOffset(d.row, j, events[idx], cycle) <= time + 0.000001
+  ) {
     if (hitPassesChance(d.row, j, events[idx], absBarTime, length)) return true;
     idx++;
   }
@@ -240,7 +293,7 @@ function applyChokeGroup(kit: KitRowSlot[], source: KitRowSlot): void {
   }
 }
 
-function applyRowHit(d: KitRowSlot, hit: ScheduledDrumHit, mainFrame: number): void {
+function applyRowHit(d: KitRowSlot, hit: ScheduledDrumHit, mainFrame: number, vel: number): void {
   if (!d.silent) {
     d.strikes = (d.strikes || 0) + 1;
     d.lastStrike = mainFrame;
@@ -248,11 +301,11 @@ function applyRowHit(d: KitRowSlot, hit: ScheduledDrumHit, mainFrame: number): v
   d.event.sample = hit.sample;
   d.hit = hit;
   d.age = 0;
-  d.vol = hit.vel;
+  d.vol = vel;
   d.sound = hit.sound;
   d.fired = true;
   d.event.pitch = hit.pitch;
-  d.event.velocity = hit.vel;
+  d.event.velocity = vel;
   d.event.id++;
 }
 
@@ -265,6 +318,7 @@ function triggerDueHitsOnRow(
   mainFrame: number
 ): void {
   const time = absBarTime % d.span;
+  const cycle = Math.floor(absBarTime / d.span);
   if (pattern !== d.number) {
     d.number = pattern;
     d.events = d.bank[pattern] || d.bank[0];
@@ -272,11 +326,16 @@ function triggerDueHitsOnRow(
   }
   const evs = d.events!;
   d.fired = false;
-  if (time < d.prev) d.next = seekWrappedEventIndex(evs, time);
+  if (time < d.prev) d.next = seekWrappedEventIndex(evs, time, d.row, j, cycle);
   d.prev = time;
-  while (d.next < evs.length && evs[d.next].start <= time + 0.000001) {
+  while (
+    d.next < evs.length &&
+    evs[d.next].start + hitTimingOffset(d.row, j, evs[d.next], cycle) <= time + 0.000001
+  ) {
     const hit = evs[d.next++];
-    if (hitPassesChance(d.row, j, hit, absBarTime, length)) applyRowHit(d, hit, mainFrame);
+    if (hitPassesChance(d.row, j, hit, absBarTime, length)) {
+      applyRowHit(d, hit, mainFrame, hitHumanizedVelocity(d.row, j, hit, cycle));
+    }
   }
 }
 

@@ -149,6 +149,69 @@ function traceBernoulli(ctx: ModuleTraceContext): void {
   ctx.setOutput("B", outB);
 }
 
+function traceBurst(ctx: ModuleTraceContext): void {
+  const { dsp, p, r, sr } = ctx;
+  const pulseSamples = Math.max(1, Math.round(sr * 0.002));
+  const minInterval = pulseSamples * 2;
+  const maxInterval = sr * 2;
+
+  const highSt = ctx.state("brHigh", 0);
+  const remSt = ctx.state("brRem", 0);
+  const totSt = ctx.state("brTot", 1);
+  const idxSt = ctx.state("brIdx", 0);
+  const timerSt = ctx.state("brTmr", 0);
+  const intervalSt = ctx.state("brInt", minInterval);
+  const pulseSt = ctx.state("brPls", 0);
+  const endSt = ctx.state("brEnd", 0);
+  const rampSt = ctx.state("brRmp", 0);
+
+  const high = dsp`${portScalar(r.Trigger)} > 0 ? 1 : 0`;
+  const edge = dsp`${high} > 0.5 ? (${highSt.read()} < 0.5 ? 1 : 0) : 0`;
+  highSt.write(high);
+
+  const rateCv = ctx.connected.Rate
+    ? dsp`clamp(${portScalar(r.Rate)}, -2, 2)`
+    : ctx.builder.constExpr(0);
+  const baseInterval = dsp`clamp((${p.Time} * exp2(-${rateCv}) * ${sr}) / 1000, ${minInterval}, ${maxInterval})`;
+  const count = dsp`max(1, round(${p.Count}))`;
+
+  const rem0 = remSt.read();
+  const timerDec = dsp`${timerSt.read()} - 1`;
+  const due = dsp`${edge} < 0.5 ? (${rem0} > 0.5 ? (${timerDec} <= 0 ? 1 : 0) : 0) : 0`;
+  const nextPulse = dsp`${due} > 0.5 ? (${rem0} > 1.5 ? 1 : 0) : 0`;
+  const fireEnd = dsp`${due} > 0.5 ? (${rem0} <= 1.5 ? 1 : 0) : 0`;
+
+  const accelFactor = dsp`exp2(-0.55 * ${p.Accel})`;
+  const scaledInterval = dsp`clamp(${intervalSt.read()} * ${accelFactor}, ${minInterval}, ${maxInterval})`;
+
+  const tot = dsp`${edge} > 0.5 ? ${count} : ${totSt.read()}`;
+  const idx = dsp`${edge} > 0.5 ? 0 : (${nextPulse} > 0.5 ? ${idxSt.read()} + 1 : ${idxSt.read()})`;
+  const rem = dsp`${edge} > 0.5 ? ${count} : (${nextPulse} > 0.5 ? ${rem0} - 1 : (${fireEnd} > 0.5 ? 0 : ${rem0}))`;
+  const interval = dsp`${edge} > 0.5 ? ${baseInterval} : (${nextPulse} > 0.5 ? ${scaledInterval} : ${intervalSt.read()})`;
+  const timer = dsp`${edge} > 0.5 ? ${baseInterval} : (${nextPulse} > 0.5 ? ${scaledInterval} : (${fireEnd} > 0.5 ? 0 : (${rem0} > 0.5 ? ${timerDec} : 0)))`;
+
+  totSt.write(tot);
+  idxSt.write(idx);
+  remSt.write(rem);
+  intervalSt.write(interval);
+  timerSt.write(timer);
+
+  const fired = dsp`${edge} > 0.5 ? 1 : ${nextPulse}`;
+  const u = dsp`${tot} > 1.5 ? clamp(${idx} / (${tot} - 1), 0, 1) : 1`;
+  const rampTarget = dsp`${p.Slope} >= 0 ? lerp(1, ${u}, ${p.Slope}) : lerp(1, 1 - ${u}, -${p.Slope})`;
+  const rampVal = dsp`${fired} > 0.5 ? ${rampTarget} : ${rampSt.read()}`;
+  rampSt.write(rampVal);
+
+  const pulseCur = dsp`${fired} > 0.5 ? ${pulseSamples} : max(0, ${pulseSt.read()} - 1)`;
+  const endCur = dsp`${fireEnd} > 0.5 ? ${pulseSamples} : max(0, ${endSt.read()} - 1)`;
+  pulseSt.write(pulseCur);
+  endSt.write(endCur);
+
+  ctx.setOutput("Pulse", dsp`${pulseCur} > 0.5 ? 1 : 0`);
+  ctx.setOutput("Ramp", rampVal);
+  ctx.setOutput("End", dsp`${endCur} > 0.5 ? 1 : 0`);
+}
+
 function traceResonator(ctx: ModuleTraceContext): void {
   const { dsp, p, r, sr } = ctx;
   const modalSt = ctx.stateBuffer("resModes", 24);
@@ -324,6 +387,21 @@ export const rackInstruments = {
       "Route each incoming gate to A or B. Chance plus CV sets the probability of A. Toggle mode uses that probability to switch sides.",
     trace: traceBernoulli,
     render: toss,
+  },
+  burst: {
+    name: "Burst",
+    color: "#ffbc86",
+    inputs: { Trigger: gate, Rate: ["cv", "velocity"] },
+    outputs: { Pulse: "trigger", Ramp: "cv", End: "trigger" },
+    params: {
+      Count: [1, 16, 4, "", 1],
+      Time: [15, 600, 80, "ms", 0, "log"],
+      Accel: [-1, 1, 0, "%"],
+      Slope: [-1, 1, 0.5, "%"],
+    },
+    description:
+      "Fire a roll of pulses from a single Trigger. Accel speeds up or slows down spacing, Ramp sweeps CV across the roll, and End triggers on the beat after the burst.",
+    trace: traceBurst,
   },
   resonator: {
     name: "Modal Resonator",

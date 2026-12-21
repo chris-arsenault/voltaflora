@@ -31,12 +31,12 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
 | --- | --- |
 | Sound sources | osc, osc3, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant |
 | Resonators | string, cavity, membrane, exciter, resonator |
-| Samples & drums | sampler, kick, snare, metal |
+| Samples & drums | sampler, kick, snare, metal, crash |
 | Tone & dynamics | filter, envfilter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca, envvca |
 | Effects | reverb, convolver, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, ringmod, tape, bitcrush, trancegate, stutter, syncdelay, echo, delay |
 | Modulation | env, slope, lfo, fadelfo, mseg, macro, chaos, stochastic, hold, slew, map |
 | Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
-| Timing & gates | busclock, divider, eu, turing, bernoulli, edge, triggermerge, cmp, gateselect |
+| Timing & gates | busclock, divider, eu, turing, bernoulli, burst, edge, triggermerge, cmp, gateselect |
 | Notes & pitch | clip, quant, pitchselect, p2cv, freq, hzpitch, event, eventmap, unpack, chordread |
 | Voices | spread, voicecount, collect, stereosum, voicesum, voiceselect, voicereduce, gatereduce |
 | Mix & routing | bus, compin, compout, mix, stereo, split, out, cvselect, unitdelay, notes |
@@ -451,6 +451,22 @@ Triggered percussion voice with pitch sweep and decay.
 | Decay | 10..1500 ms | 150 |  |
 | Sweep | 0..36 st | 0 |  |
 | Drive | 1..8 | 1 |  |
+
+### crash (Crash / Swell)
+
+Metallic cymbal crash and reverse-swell riser. Raise Swell to sweep noise and shimmer into a peak.
+
+- Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 36 (C2), Velocity 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Decay | 80..5000 ms | 1400 |  |
+| Swell | 0..2000 ms | 0 |  |
+| Shimmer | 0..1 or 0%..100% | 0.55 |  |
+| Tone | 0..1 or 0%..100% | 0.65 |  |
 
 ## Tone & dynamics
 
@@ -1453,6 +1469,20 @@ Route each incoming gate to A or B. Chance plus CV sets the probability of A. To
 | Chance | 0..1 or 0%..100% | 0.5 |  |
 | Toggle | 0..1 | 0 | 0 off, 1 on |
 | Seed | 1..65535 | 137 | whole numbers |
+
+### burst (Burst)
+
+Fire a roll of pulses from a single Trigger. Accel speeds up or slows down spacing, Ramp sweeps CV across the roll, and End triggers on the beat after the burst.
+
+- Inputs: Trigger (gate|trigger), Rate (cv|velocity)
+- Outputs: Pulse (trigger), Ramp (cv), End (trigger)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Count | 1..16 | 4 | whole numbers |
+| Time | 15..600 ms | 80 |  |
+| Accel | -1..1 or -100%..100% | 0 |  |
+| Slope | -1..1 or -100%..100% | 0.5 |  |
 
 ### edge (Gate Edge)
 

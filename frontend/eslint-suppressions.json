@@ -915,7 +915,7 @@
       "count": 3
     },
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/no-nested-assignment": {
       "count": 1
@@ -1024,7 +1024,7 @@
   },
   "src/views/drumEditor.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 94
+      "count": 92
     },
     "complexity": {
       "count": 8
@@ -1045,7 +1045,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 7
+      "count": 5
     }
   },
   "src/views/mappingUi.ts": {

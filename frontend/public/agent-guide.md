@@ -650,10 +650,11 @@ Hit <pad> at <time> <options>
 - Pads 1 to 3 exist already as kick, snare and hat on 1/16. Add pads 4 to 32 in order.
 - `<sound>` is a drum sound name and `<grid>` is a drum grid name.
 - Pad JSON keys: `level` 0..1, `pitch` whole MIDI note 0..127 (default 36), `bars` 1..16,
-  `muted` and `solo` `true` or `false`. Keep any other keys an export carries.
+  `human` 0..100 (seeded timing and velocity humanize %), `muted` and `solo` `true` or `false`.
+  Keep any other keys an export carries.
 - `Hits` lists plain hits. `Hit` sets one hit, with options in any order: `velocity <0..1>`,
-  `chance <0..100>`, `ratchets <1..8>`, `nudge <-240..240>` ticks, `pitch <note>`,
-  `sound <sound>`.
+  `chance <0..100>`, `ratchets <1..8>`, `roll <even|build|fade|rush|bounce|rise>`, `flam <0..3>`,
+  `every <A:B>`, `nudge <-240..240>` ticks, `pitch <note>`, `sound <sound>`.
 - A drum time is a multiple of 1/6 of a sixteenth, which covers 32nd notes and triplets.
 - A kit (section 9) replaces pad sounds with racks. The sound named here seeds a new kit slot.
 

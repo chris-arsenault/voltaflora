@@ -73,6 +73,7 @@ const MEDIUM_NODES = new Set([
   "kick",
   "snare",
   "metal",
+  "crash",
   "sampler",
   "complex",
   "chorus",

@@ -46,12 +46,18 @@ const NOTE_EXPRESSION: &[&str] = &[
     "voice",
 ];
 
-const HIT_KEYS: &[&str] = &["velocity", "chance", "ratchets", "nudge", "pitch", "sound"];
+const HIT_KEYS: &[&str] = &[
+    "velocity", "chance", "ratchets", "roll", "flam", "every", "nudge", "pitch", "sound",
+];
 
-const HIT_JSON_KEYS: &[&str] = &["vel", "chance", "repeat", "shift", "pitch", "sound"];
+const HIT_JSON_KEYS: &[&str] = &[
+    "vel", "chance", "repeat", "roll", "flam", "every", "shift", "pitch", "sound",
+];
+
+const ROLL_SHAPES: &[&str] = &["even", "build", "fade", "rush", "bounce", "rise"];
 
 const PAD_MUSIC_KEYS: &[&str] = &[
-    "target", "bars", "span", "pitch", "level", "insert", "muted", "solo", "send", "seed",
+    "target", "bars", "span", "pitch", "level", "insert", "muted", "solo", "send", "seed", "human",
 ];
 
 #[derive(Debug, Clone)]
@@ -2404,12 +2410,34 @@ fn validate_hit_modifiers(raw: &str) -> Result<()> {
             "pitch" => {
                 let _ = parse_pitch(val_s)?;
             }
+            "roll" => {
+                if !ROLL_SHAPES.contains(&val_s) {
+                    return Err(Error::BadRequest(format!("Unknown roll shape {val_s}")));
+                }
+            }
+            "every" => {
+                if !valid_every_spec(val_s) {
+                    return Err(Error::BadRequest(format!(
+                        "Invalid every condition {val_s}"
+                    )));
+                }
+            }
             _ => {
                 let _ = parse_number(val_s)?;
             }
         }
     }
     Ok(())
+}
+
+fn valid_every_spec(raw: &str) -> bool {
+    let Some((a_s, b_s)) = raw.split_once(':') else {
+        return false;
+    };
+    let (Ok(a), Ok(b)) = (a_s.parse::<u8>(), b_s.parse::<u8>()) else {
+        return false;
+    };
+    (1..=16).contains(&a) && (2..=16).contains(&b) && a <= b
 }
 
 /// Validates an optional 1-bar audition phrase in Voltaflora's agent sequencer syntax:
@@ -2501,7 +2529,7 @@ fn validate_audition_play_line(rest: &str) -> Result<()> {
 
 #[cfg(test)]
 mod audition_tests {
-    use super::validate_audition_notes;
+    use super::{parse_and_validate_agent_text, validate_audition_notes, validate_hit_modifiers};
 
     #[test]
     fn accepts_empty_or_valid_one_bar_notes() {
@@ -2516,5 +2544,40 @@ mod audition_tests {
         assert!(validate_audition_notes("Play C4 at 16 for 1").is_err());
         assert!(validate_audition_notes("Tempo 120").is_err());
         assert!(validate_audition_notes("Not a valid line").is_err());
+    }
+
+    #[test]
+    fn validates_drum_step_flam_roll_every_and_humanize() {
+        assert!(
+            validate_hit_modifiers("velocity 0.9 flam 2 ratchets 4 roll rush every 4:4").is_ok()
+        );
+        assert!(validate_hit_modifiers("roll bogus").is_err());
+        assert!(validate_hit_modifiers("every 5:4").is_err());
+        assert!(validate_hit_modifiers("every 1:1").is_err());
+
+        let drums = "\
+Voltaflora drums 1 \"Escalation\"
+Bars 1
+Meter 4/4
+
+Pad 1 plays kick on 1/16
+Pad 2 plays snare on 1/16 with {\"human\":35}
+Pad 3 plays hat on 1/16
+Hit 2 at 4 velocity 0.9 flam 2
+Hit 2 at 12 velocity 0.85 ratchets 4 roll rush every 4:4
+";
+        assert!(parse_and_validate_agent_text(drums).is_ok());
+
+        let patch = "\
+Voltaflora patch 1 \"Burst Crash\"
+Voices 2
+Unison 1
+Add burst
+Add crash
+Connect note.Trigger to burst.Trigger
+Connect burst.End to crash.Trigger
+Connect crash.Out to instrument
+";
+        assert!(parse_and_validate_agent_text(patch).is_ok());
     }
 }

@@ -106,8 +106,9 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .dmStep i:after{content:'';position:absolute;top:50%;left:50%;width:7px;height:2px;border-radius:3px;transform:translate(-50%,-50%);background:#ffffff1b}
 .dmStep[aria-pressed=true] i{background:color-mix(in srgb,var(--pad) calc(28% + var(--v) * 72%),#242b2c);box-shadow:inset 0 1px #fff3,inset 0 -3px #0002}
 .dmStep[aria-pressed=true] i:after{display:none}
-.dmStep i b{font:600 12px monospace;color:#131617bc;display:grid;place-content:center;height:100%}
+.dmStep i b{font:600 11px monospace;color:#131617bc;display:grid;place-content:center;height:100%;letter-spacing:-.5px}
 .dmStep i em{position:absolute;right:4px;top:4px;background:#13161790;width:5px;height:5px;border-radius:50%}
+.dmStep.flam i{box-shadow:inset 3px 0 0 #13161780,inset 0 1px #fff3,inset 0 -3px #0002}
 .dmStep:hover i{filter:brightness(1.2);outline:1px solid #ffffff55}
 .dmStep.chosen i{outline:1px solid var(--pad);outline-offset:1px}
 .dmStep.chosen[aria-pressed=false] i{outline-color:color-mix(in srgb,var(--pad) 55%,transparent)}
@@ -143,7 +144,10 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .dmTabs{flex-wrap:wrap}
 .dmTabs [data-dm=audition]{color:var(--pad)}
 .dmTabs [data-dm=audition] svg{fill:currentColor;width:13px}
-.dmReadout{justify-content:center}
+.dmReadout{flex-direction:column;justify-content:center;gap:4px}
+.dmQuick{display:flex;align-items:center;gap:6px;font-size:11px;color:#97a5a5}
+.dmQuick select{min-height:22px;padding:0 5px;font-size:11px}
+.dmQuick select:disabled{opacity:.45}
 .dmTools [data-dm=clear]{padding:0 6px}
 .prStatus [data-pr=details] svg,.generateDesk .prTabs svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6}
 .generateDesk{--prLine:#383e40;--prText:#b9c6c6}

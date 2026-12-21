@@ -1,5 +1,5 @@
 import type { Note, Session } from "../engine/model";
-import { identity, qp } from "../sequencing/music";
+import { identity, parseEvery, qp, rollShapes, type RollShape } from "../sequencing/music";
 import { divisions } from "../sequencing/rhythm";
 import { literal, number, options } from "./rackText";
 import { parseJSON } from "./documents";
@@ -55,6 +55,9 @@ const hitKeys: Record<string, string> = {
   velocity: "vel",
   chance: "chance",
   ratchets: "repeat",
+  roll: "roll",
+  flam: "flam",
+  every: "every",
   nudge: "shift",
   pitch: "pitch",
   sound: "sound",
@@ -78,12 +81,21 @@ function modifiers(text: string, hit = false) {
     if (!key || !words.length)
       throw Error("Unknown or incomplete " + (hit ? "hit" : "note") + " option " + k);
     const value = words.shift()!;
-    data[key] =
-      k === "sound" && sounds.includes(value)
-        ? sounds.indexOf(value)
-        : k === "pitch"
-          ? pitch(value)
-          : number(value);
+    if (k === "roll") {
+      if (!rollShapes.includes(value as RollShape))
+        throw Error("Use roll shape: " + rollShapes.join(", "));
+      data[key] = value;
+    } else if (k === "every") {
+      if (!parseEvery(value)) throw Error("Use every as A:B (e.g. 4:4, 2:2)");
+      data[key] = value;
+    } else {
+      data[key] =
+        k === "sound" && sounds.includes(value)
+          ? sounds.indexOf(value)
+          : k === "pitch"
+            ? pitch(value)
+            : number(value);
+    }
   }
   return data;
 }
@@ -178,6 +190,7 @@ export function musicReader(g: Session, kind: string) {
           "solo",
           "send",
           "seed",
+          "human",
         ]),
       };
     } else if (rhythm && (m = /^Drum order (.+)$/i.exec(line))) {
@@ -271,8 +284,17 @@ function hitLines(rows: any) {
         continue;
       }
       const attrs = Object.entries<any>(hitKeys)
-        .filter(([, key]) => s[key] != null)
+        .filter(
+          ([, key]) =>
+            s[key] != null &&
+            !(key === "roll" && s[key] === "even") &&
+            !(key === "flam" && s[key] === 0)
+        )
         .map(([k, key]) => k + " " + (k === "sound" ? sounds[s[key]] : s[key]));
+      if (!attrs.length) {
+        plain.push(t / 6);
+        continue;
+      }
       out.push("Hit " + (i + 1) + " at " + t / 6 + " " + attrs.join(" "));
     }
     if (plain.length) out.push("Hits " + (i + 1) + " at " + plain.join(" "));

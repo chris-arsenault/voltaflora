@@ -367,6 +367,58 @@
       "canBypass": false,
       "hasSeq": false
     },
+    "burst": {
+      "name": "Burst",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "Trigger": [
+          "gate",
+          "trigger"
+        ],
+        "Rate": [
+          "cv",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Pulse": "trigger",
+        "Ramp": "cv",
+        "End": "trigger"
+      },
+      "params": {
+        "Count": {
+          "min": 1,
+          "max": 16,
+          "default": 4,
+          "unit": "",
+          "integer": true
+        },
+        "Time": {
+          "min": 15,
+          "max": 600,
+          "default": 80,
+          "unit": "ms",
+          "integer": false
+        },
+        "Accel": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Slope": {
+          "min": -1,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
     "bus": {
       "name": "Patch Bus",
       "family": "Mix & routing",
@@ -1190,6 +1242,66 @@
         }
       },
       "canBypass": true,
+      "hasSeq": false
+    },
+    "crash": {
+      "name": "Crash / Swell",
+      "family": "Samples & drums",
+      "builtin": false,
+      "inputs": {
+        "Trigger": [
+          "trigger",
+          "gate"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "Velocity": [
+          "velocity",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Decay": {
+          "min": 80,
+          "max": 5000,
+          "default": 1400,
+          "unit": "ms",
+          "integer": false
+        },
+        "Swell": {
+          "min": 0,
+          "max": 2000,
+          "default": 0,
+          "unit": "ms",
+          "integer": false
+        },
+        "Shimmer": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Tone": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
       "hasSeq": false
     },
     "cvselect": {

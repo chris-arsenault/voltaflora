@@ -49,6 +49,44 @@ const axes: Record<string, any> = {
     label: (v: number) => (v > 0 ? "+" : "") + v + " ticks",
   },
 };
+const flamChoices: Array<[string, string]> = [
+  ["0", "Off"],
+  ["1", "Tight"],
+  ["2", "Medium"],
+  ["3", "Loose"],
+];
+const rollChoices: Array<[string, string]> = [
+  ["even", "Even"],
+  ["build", "Build"],
+  ["fade", "Fade"],
+  ["rush", "Rush"],
+  ["bounce", "Bounce"],
+  ["rise", "Rise"],
+];
+const everyChoices: Array<[string, string]> = [
+  ["", "Always"],
+  ["1:2", "1 of 2"],
+  ["2:2", "2 of 2"],
+  ["1:3", "1 of 3"],
+  ["2:3", "2 of 3"],
+  ["3:3", "3 of 3"],
+  ["1:4", "1 of 4"],
+  ["2:4", "2 of 4"],
+  ["3:4", "3 of 4"],
+  ["4:4", "4 of 4"],
+  ["1:8", "1 of 8"],
+  ["4:8", "4 of 8"],
+  ["8:8", "8 of 8"],
+];
+function everyOptionsFor(current?: string): Array<[string, string]> {
+  if (!current || everyChoices.some(([k]) => k === current)) return everyChoices;
+  return [...everyChoices, [current, current]];
+}
+function rollArrow(shape?: string): string {
+  if (shape === "build" || shape === "rush" || shape === "rise") return "↗";
+  if (shape === "fade" || shape === "bounce") return "↘";
+  return "";
+}
 // Relative drags always use the original lock. A sweep past either limit
 // can reverse, and returning to the start preserves an unsnapped value.
 function hitDragValue(axis: any, initial: any, dy: any) {
@@ -136,21 +174,21 @@ function cells(g: Session, i: any, data: any, total: number, plot = false) {
         "%;--v:" +
         (lock?.vel ?? 1);
       const name = label(g, i) + " · step " + (j + 1);
-      return `<button class="${plot ? "dmLevel" : "dmStep"}${Math.floor(t / unit) % 2 ? " alt" : ""}${t % unit === 0 ? " down" : ""}${i === ui.lane && ui.tick === t ? " chosen" : ""}" data-tick="${t}" data-index="${j + 1}" aria-label="${name + (plot ? " · " + ui.axis : "")}" aria-pressed="${on}" style="${style}">${plot ? stem(on, lock) : tile(on, lock)}</button>`;
+      return `<button class="${plot ? "dmLevel" : "dmStep"}${Math.floor(t / unit) % 2 ? " alt" : ""}${t % unit === 0 ? " down" : ""}${!plot && on && (lock?.flam || 0) > 0 ? " flam" : ""}${i === ui.lane && ui.tick === t ? " chosen" : ""}" data-tick="${t}" data-index="${j + 1}" aria-label="${name + (plot ? " · " + ui.axis : "")}" aria-pressed="${on}" style="${style}">${plot ? stem(on, lock) : tile(on, lock)}</button>`;
     })
     .join("");
 }
-function tile(on: any, s: Record<string, any> = {}) {
-  return (
-    "<i>" +
-    (on
-      ? "<b>" +
-        ((s.repeat || 1) > 1 ? "×" + s.repeat : "") +
-        "</b>" +
-        ((s.chance ?? 100) < 100 ? "<em></em>" : "")
-      : "") +
-    "</i>"
-  );
+function tileText(s: Record<string, unknown>): string {
+  const rep = Number(s.repeat ?? 1);
+  if (rep > 1) return "×" + rep + rollArrow(s.roll as string | undefined);
+  if (s.every) return String(s.every);
+  return Number(s.flam ?? 0) > 0 ? "ƒ" : "";
+}
+function tile(on: boolean, s: Record<string, unknown> = {}) {
+  if (!on) return "<i></i>";
+  const chance = typeof s.chance === "number" ? s.chance : 100;
+  const dot = chance < 100 || (Boolean(s.every) && Number(s.repeat ?? 1) > 1);
+  return "<i><b>" + tileText(s) + "</b>" + (dot ? "<em></em>" : "") + "</i>";
 }
 function stem(on: any, s: Record<string, any> = {}) {
   if (!on) return "<i></i>";
@@ -184,6 +222,7 @@ function drawer(g: Session, bar: number) {
     field("MIDI pitch", number("pitch", row.pitch ?? 36, 0, 127)) +
     field("Cycle in bars", number("bars", row.bars || 1, 1, 16)) +
     field("Length in 16ths", number("span", row.span || 0, 0, (row.bars || 1) * count(g), 0.25)) +
+    field("Humanize %", number("human", row.human ?? 0, 0, 100)) +
     "<p>Length 0 uses the full cycle. Edit the instrument and gate length in the rack.</p>" +
     (i >= 3
       ? action("remove", "Remove pad", "Remove this pad across all patterns")
@@ -195,7 +234,10 @@ function drawer(g: Session, bar: number) {
     field("Pitch lock", number("pitch", hit.pitch ?? "", 0, 127)) +
     field("Velocity", number("vel", Math.round((hit.vel ?? 1) * 127), 1, 127)) +
     field("Chance %", number("chance", hit.chance ?? 100, 0, 100)) +
+    list("every", "Every", everyOptionsFor(hit.every), hit.every ?? "") +
+    list("flam", "Flam", flamChoices, String(hit.flam ?? 0)) +
     field("Ratchets", number("repeat", hit.repeat ?? 1, 1, 8)) +
+    list("roll", "Roll shape", rollChoices, hit.roll ?? "even") +
     field("Nudge in ticks", number("shift", hit.shift ?? 0, -240, 240)) +
     "<p>Pitch affects routed notes. Blank locks follow the pad.</p>" +
     action("reset", "Reset hit");
@@ -245,6 +287,104 @@ function selectedStep(g: Session, data: any) {
     "  ·  " +
     (data.hits.includes(ui.tick) ? format(data.steps?.[ui.tick]?.[key] ?? def) : "—")
   );
+}
+interface DrumLaneData {
+  hits: number[];
+  steps?: Record<number, Record<string, unknown>>;
+}
+function quickControl(data: DrumLaneData): string {
+  const active = data.hits.includes(ui.tick);
+  const lock = data.steps?.[ui.tick] || {};
+  const attr = active ? "" : " disabled";
+  if (ui.axis === "Ratchets") {
+    return (
+      '<label class="dmQuick"><span>Roll</span>' +
+      select(
+        "Roll shape",
+        'data-quick="roll"' + attr,
+        rollChoices,
+        (lock.roll as string) ?? "even"
+      ) +
+      "</label>"
+    );
+  }
+  if (ui.axis === "Chance") {
+    const cur = lock.every as string | undefined;
+    return (
+      '<label class="dmQuick"><span>Every</span>' +
+      select("Every nth bar", 'data-quick="every"' + attr, everyOptionsFor(cur), cur ?? "") +
+      "</label>"
+    );
+  }
+  return "";
+}
+function applyRollProp(hit: Record<string, unknown>, v: string): void {
+  if (v === "even") delete hit.roll;
+  else {
+    hit.roll = v;
+    if (Number(hit.repeat ?? 1) < 2) hit.repeat = 4;
+  }
+}
+function applyOptionalIntProp(
+  target: Record<string, unknown>,
+  k: string,
+  num: number,
+  max: number
+): void {
+  const val = clamp(Math.round(num), 0, max);
+  if (val) target[k] = val;
+  else delete target[k];
+}
+function applyHitPropEdit(hit: Record<string, unknown>, k: string, v: string, num: number): void {
+  if (k === "roll") return applyRollProp(hit, v);
+  if (k === "flam") return applyOptionalIntProp(hit, "flam", num, 3);
+  if (k === "every") {
+    if (v) hit.every = v;
+    else delete hit.every;
+    return;
+  }
+  if (v === "") delete hit[k];
+  else hit[k] = k === "vel" ? num / 127 : Math.round(num);
+}
+function applyPadPropEdit(row: Record<string, unknown>, k: string, v: string, num: number): void {
+  if (k === "insert") {
+    row.insert = v ? [make(v)] : [];
+    return;
+  }
+  if (k === "target" || k === "division") {
+    row[k] = v;
+    return;
+  }
+  if (k === "span") {
+    if (num) row.span = Math.max(0.25, Math.round(num * 4) / 4);
+    else delete row.span;
+    return;
+  }
+  if (k === "human") return applyOptionalIntProp(row, "human", num, 100);
+  row[k] = k === "level" ? num : Math.round(num);
+  if (k === "bars") delete row.span;
+}
+function isStepFlamActive(data: DrumLaneData, tick: number): boolean {
+  return data.hits.includes(tick) && Number(data.steps?.[tick]?.flam ?? 0) > 0;
+}
+function updateQuickSelect(
+  quick: HTMLSelectElement | null,
+  active: boolean,
+  lock: Record<string, unknown>
+): void {
+  if (!quick) return;
+  quick.disabled = !active;
+  if (quick.dataset.quick === "roll") {
+    quick.value = (lock.roll as string) ?? "even";
+    return;
+  }
+  if (quick.dataset.quick === "every") {
+    const val = (lock.every as string) ?? "";
+    if (val && !Array.from(quick.options).some((o) => o.value === val)) {
+      quick.add(new Option(val, val));
+    }
+    quick.value = val;
+  }
 }
 export function drumMarkup(g: Session, bar: number) {
   ui.lane = clamp(ui.lane, 0, g.drums.length - 1);
@@ -315,9 +455,12 @@ export function drumMarkup(g: Session, bar: number) {
   <div class="dmExpression">
     <div class="dmTabs"><span class="dmSelected">${label(g, i)}</span>${Object.keys(axes)
       .map((k) => action(k, k, k, 'aria-pressed="' + (ui.axis === k) + '"'))
-      .join(
-        ""
-      )}<div class="grow"></div>${action("audition", icon("M6 3v18l14-9z"), "Audition selected hit")}${action("hit", knobs, "Hit details")}<span class="dmHelp" tabindex="0" ${help(
+      .join("")}<div class="grow"></div>${action(
+      "flam",
+      "Flam",
+      "Toggle grace-note flam on selected hit",
+      'aria-pressed="' + isStepFlamActive(data, ui.tick) + '"'
+    )}${action("audition", icon("M6 3v18l14-9z"), "Audition selected hit")}${action("hit", knobs, "Hit details")}<span class="dmHelp" tabindex="0" ${help(
       {
         title: "Drum steps",
         tag: ui.axis,
@@ -329,7 +472,7 @@ export function drumMarkup(g: Session, bar: number) {
         ],
       }
     )} aria-label="Drum editing shortcuts">?</span></div>
-    <div class="dmChart"><div class="dmReadout"><output>${selectedStep(g, data)}</output></div>
+    <div class="dmChart"><div class="dmReadout"><output>${selectedStep(g, data)}</output>${quickControl(data)}</div>
     <div class="dmWindow"><div class="dmPlot${ui.axis === "Nudge" ? " bipolar" : ""}">${cells(g, i, data, total, true)}</div></div></div>
   </div>
   ${drawer(g, bar)}
@@ -459,6 +602,12 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       return refresh();
     }
     switch (k) {
+      case "flam":
+        return editLane((d: any) => {
+          const hit = setHit(d, ui.tick, true);
+          if ((hit.flam || 0) > 0) delete hit.flam;
+          else hit.flam = 2;
+        });
       case "patch":
         return api.openPad(ui.lane);
       case "audition":
@@ -546,28 +695,20 @@ export function mountDrums(api: any, bar: number, refresh: any) {
         d.hits = hits;
         d.steps = Object.fromEntries(hits.filter((t) => d.steps?.[t]).map((t) => [t, d.steps[t]]));
       });
+    if ("quick" in a) {
+      const k = a.quick;
+      return editLane((d: DrumLaneData) => {
+        if (!d.hits.includes(ui.tick)) return;
+        applyHitPropEdit(setHit(d, ui.tick, true), k, v, 0);
+      });
+    }
     const k = a.prop;
     if (!k) return;
     if (!v && el.type === "number" && k !== "pitch") return refresh();
     const num = el.type === "number" ? clamp(+v, +el.min, +el.max) : +v;
     if (ui.open === "hit")
-      return editLane((d: any) => {
-        const hit = setHit(d, ui.tick, true);
-        if (v === "") delete hit[k];
-        else hit[k] = k === "vel" ? num / 127 : Math.round(num);
-      });
-    writeNotes(() => {
-      const row = g.drums[ui.lane];
-      if (k === "insert") row.insert = v ? [make(v)] : [];
-      else if (k === "target" || k === "division") row[k] = v;
-      else if (k === "span") {
-        if (num) row.span = Math.max(0.25, Math.round(num * 4) / 4);
-        else delete row.span;
-      } else {
-        row[k] = k === "level" ? num : Math.round(num);
-        if (k === "bars") delete row.span;
-      }
-    });
+      return editLane((d: DrumLaneData) => applyHitPropEdit(setHit(d, ui.tick, true), k, v, num));
+    writeNotes(() => applyPadPropEdit(g.drums[ui.lane], k, v, num));
   };
   function dismiss() {
     ui.open = null;
@@ -619,6 +760,14 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     else highlight(index);
     if (keyboard) finish();
   }
+  function syncStepControls(d: DrumLaneData) {
+    const active = d.hits.includes(ui.tick);
+    const lock = d.steps?.[ui.tick] || {};
+    $(".dmReadout output").textContent = selectedStep(g, d);
+    const flamBtn = $('[data-dm="flam"]');
+    if (flamBtn) flamBtn.setAttribute("aria-pressed", String(active && Number(lock.flam ?? 0) > 0));
+    updateQuickSelect($("[data-quick]") as HTMLSelectElement | null, active, lock);
+  }
   function highlight(j: any) {
     const {
       buttons,
@@ -630,7 +779,7 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     for (const a of [buttons[j], levels[j]]) a.classList.add("chosen");
     drag.last = j;
     ui.tick = +buttons[j].dataset.tick;
-    $(".dmReadout output").textContent = selectedStep(g, d);
+    syncStepControls(d);
   }
   function draw(j: any, e: any) {
     const { stroke, buttons, levels, rect, y } = drag;
@@ -642,6 +791,7 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     const lock = d.steps[t],
       on = d.hits.includes(t);
     button.innerHTML = tile(on, lock);
+    button.classList.toggle("flam", Boolean(on && (lock?.flam || 0) > 0));
     level.innerHTML = stem(on, lock);
     for (const a of [button, level]) {
       a.setAttribute("aria-pressed", on);

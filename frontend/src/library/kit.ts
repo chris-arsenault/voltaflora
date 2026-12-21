@@ -10,6 +10,7 @@ export function padPatch(type = "sampler", sound = 0) {
           kick: "Kick synth",
           snare: "Snare synth",
           metal: "Metal",
+          crash: "Crash",
           empty: "Empty",
           sum: "Kit bus",
           osc: "Pluck",

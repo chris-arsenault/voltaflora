@@ -8,7 +8,13 @@ import { validSlide } from "../sequencing/slides";
 import { checkPatterns } from "../sequencing/patterns";
 import { effects } from "../engine/returns";
 import { migrateRoutes } from "./migration";
-import { defaults as genDefaults, grids, scales as scaleOptions } from "../sequencing/music";
+import {
+  defaults as genDefaults,
+  grids,
+  parseEvery,
+  rollShapes,
+  scales as scaleOptions,
+} from "../sequencing/music";
 import { initial } from "../modules/synthesis";
 import { validNodeId } from "../modules/moduleNames";
 import { make, types, validate } from "../modules/modules";
@@ -314,9 +320,11 @@ export function checkProject(v: any) {
     check(d.level ?? 1, 0, 1);
     check(d.send ?? 0, 0, 1);
     check(d.pitch ?? 36, 0, 127);
+    check(d.human ?? 0, 0, 100);
     if (
       !Number.isInteger(d.bars ?? 1) ||
       !Number.isInteger(d.pitch ?? 36) ||
+      !Number.isInteger(d.human ?? 0) ||
       new Set(d.hits).size !== d.hits.length
     )
       throw Error("Invalid drum cycle");
@@ -329,8 +337,11 @@ export function checkProject(v: any) {
       check(h.shift ?? 0, -240, 240);
       check(h.pitch ?? 36, 0, 127);
       check(h.sound ?? 0, 0, 7);
-      if (![h.repeat ?? 1, h.pitch ?? 36, h.sound ?? 0].every(Number.isInteger))
+      check(h.flam ?? 0, 0, 3);
+      if (![h.repeat ?? 1, h.pitch ?? 36, h.sound ?? 0, h.flam ?? 0].every(Number.isInteger))
         throw Error("Invalid pad step");
+      if (h.roll != null && !rollShapes.includes(h.roll)) throw Error("Invalid pad step");
+      if (h.every != null && !parseEvery(h.every)) throw Error("Invalid pad step");
     }
   }
   v.drums.forEach(checkRow);

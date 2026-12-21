@@ -44,6 +44,7 @@ pub const GENERATOR_SLUGS: &[&str] = &[
     "resonator",
     "string",
     // Samples & drum synths
+    "crash",
     "kick",
     "metal",
     "sampler",
@@ -60,6 +61,7 @@ pub const CONTROL_SLUGS: &[&str] = &[
     "stepseq",
     // Timing, clocks & generative gate/pattern drivers
     "bernoulli",
+    "burst",
     "busclock",
     "divider",
     "eu",
@@ -73,6 +75,7 @@ pub const CONTROL_SLUGS: &[&str] = &[
 ];
 
 pub const MODULATOR_SLUGS: &[&str] = &[
+    "burst",
     "chaos",
     "cvseq",
     "env",
