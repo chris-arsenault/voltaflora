@@ -330,15 +330,9 @@ impl CatalogStore {
             prepare_item_update(&self.pool, &user, &existing, &req).await?;
 
         let mut tx = self.pool.begin().await?;
-        let kind = match &doc {
-            Some(doc) => doc.kind,
-            None => existing.kind.as_str(),
-        };
+        let kind = doc.as_ref().map_or(existing.kind.as_str(), |doc| doc.kind);
         let kind_code = kind_code(kind).unwrap_or(1);
-        let search_text = match &doc {
-            Some(doc) => build_search_text(doc, &fields.tags, &search_author),
-            None => build_existing_search_text(&existing, &fields.tags, &search_author),
-        };
+        let search_text = updated_search_text(doc.as_ref(), &existing, &fields, &search_author);
         fields.category = store_categories::resolve_category_for_kind(
             &self.pool,
             kind_code,
@@ -354,9 +348,7 @@ impl CatalogStore {
             new_owner_sub.as_deref(),
         )
         .await?;
-        if let Some(doc) = &doc {
-            replace_document(&mut tx, existing.id, doc, &user.sub).await?;
-        }
+        replace_document(&mut tx, existing.id, doc.as_ref(), &user.sub).await?;
         tx.commit().await?;
 
         self.get_item_detail(&existing.id.to_string(), Some(viewer))
@@ -789,6 +781,18 @@ fn truncate_trimmed(raw: &str, max_chars: usize) -> String {
     raw.trim().chars().take(max_chars).collect()
 }
 
+fn updated_search_text(
+    doc: Option<&Document>,
+    existing: &CatalogItemSummary,
+    fields: &UpdatedItemFields,
+    author: &str,
+) -> String {
+    match doc {
+        Some(doc) => build_search_text(doc, &fields.tags, author),
+        None => build_existing_search_text(existing, &fields.tags, author),
+    }
+}
+
 async fn prepare_item_update(
     pool: &PgPool,
     user: &UserProfile,
@@ -910,9 +914,12 @@ async fn persist_item_update(
 async fn replace_document(
     tx: &mut Transaction<'_, Postgres>,
     item_id: Uuid,
-    doc: &Document,
+    doc: Option<&Document>,
     saver: &str,
 ) -> Result<()> {
+    let Some(doc) = doc else {
+        return Ok(());
+    };
     save_document(tx, item_id, doc, Some(saver)).await?;
     // The old component no longer matches this item.
     sqlx::query("UPDATE catalog_items SET root_sha256 = NULL WHERE id = $1")

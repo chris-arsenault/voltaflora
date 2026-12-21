@@ -205,7 +205,7 @@ async function startApiServer(
 ): Promise<{ proc: ChildProcess; apiBaseUrl: string }> {
   const port = await findFreePort();
   const bin = resolveDevServerBinary();
-  let stderrLog = "";
+  let log = "";
   const proc = spawn(bin, [], {
     env: {
       ...process.env,
@@ -213,16 +213,18 @@ async function startApiServer(
       VOLTAFLORA_PORT: String(port),
       RUST_LOG: "warn",
     },
-    stdio: ["ignore", "ignore", "pipe"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  proc.stderr?.on("data", (chunk: Buffer) => {
-    stderrLog += chunk.toString("utf8");
-  });
+  for (const stream of [proc.stdout, proc.stderr]) {
+    stream?.on("data", (chunk: Buffer) => {
+      log += chunk.toString("utf8");
+    });
+  }
 
   const apiBaseUrl = `http://127.0.0.1:${port}`;
   for (let attempt = 0; attempt < 80; attempt++) {
     if (proc.exitCode !== null) {
-      throw Error(`voltaflora-dev exited early (${proc.exitCode}): ${stderrLog}`);
+      throw Error(`voltaflora-dev exited early (${proc.exitCode}): ${log}`);
     }
     try {
       const res = await fetch(`${apiBaseUrl}/health`);
@@ -233,7 +235,7 @@ async function startApiServer(
     await sleep(200);
   }
   proc.kill("SIGTERM");
-  throw Error(`Timed out waiting for voltaflora-dev health check: ${stderrLog}`);
+  throw Error(`Timed out waiting for voltaflora-dev health check: ${log}`);
 }
 
 export async function startCatalogTestServer(): Promise<CatalogTestServer> {

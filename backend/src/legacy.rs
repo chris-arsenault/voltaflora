@@ -14,7 +14,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use flate2::read::GzDecoder;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use uuid::Uuid;
@@ -95,39 +95,61 @@ pub async fn pinned_bundle(pool: &PgPool, sha256_hex: &str) -> Result<Value> {
     Ok(single_component_bundle(&name, doc.kind, &text, &gz))
 }
 
+/// Copies one item. An item that cannot be read is logged and left for later.
+async fn copy_item(tx: &mut Transaction<'_, Postgres>, row: &PgRow) -> Result<bool> {
+    let id: Uuid = row.get("id");
+    let gz: Vec<u8> = row.get("own_bytes");
+    match gunzip(&gz).and_then(|text| Document::unchecked(&readable_names(&text))) {
+        Ok(doc) => {
+            save_document(tx, id, &doc, None).await?;
+            Ok(true)
+        }
+        Err(err) => {
+            tracing::error!(item = %id, %err, "item could not be copied");
+            Ok(false)
+        }
+    }
+}
+
+const WAITING: &str = "FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256
+     WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.item_id = i.id)";
+
+/// Reads the items to copy while keeping any other server from copying them.
+async fn lock_waiting_items(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<PgRow>> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(COPY_LOCK)
+        .execute(&mut **tx)
+        .await?;
+    let rows = sqlx::query(&format!("SELECT i.id, c.own_bytes {WAITING}"))
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows)
+}
+
+async fn has_waiting_items(pool: &PgPool) -> Result<bool> {
+    let waiting = sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 {WAITING})"))
+        .fetch_one(pool)
+        .await?;
+    Ok(waiting)
+}
+
+async fn copy_waiting_items(pool: &PgPool) -> Result<usize> {
+    let mut tx = pool.begin().await?;
+    let mut copied = 0;
+    for row in lock_waiting_items(&mut tx).await? {
+        copied += usize::from(copy_item(&mut tx, &row).await?);
+    }
+    tx.commit().await?;
+    Ok(copied)
+}
+
 /// Copies every item that has no document yet. Each item is stored in parts
 /// only if the parts rebuild to the same lines, and whole otherwise.
 pub async fn copy_components_to_documents(pool: &PgPool) -> Result<usize> {
-    const WAITING: &str = "FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256
-         WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.item_id = i.id)";
-    let waiting: bool = sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 {WAITING})"))
-        .fetch_one(pool)
-        .await?;
-    if !waiting {
+    if !has_waiting_items(pool).await? {
         return Ok(0);
     }
-    let mut tx = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(COPY_LOCK)
-        .execute(&mut *tx)
-        .await?;
-    let rows = sqlx::query(&format!("SELECT i.id, c.own_bytes {WAITING}"))
-        .fetch_all(&mut *tx)
-        .await?;
-    let mut copied = 0;
-    for row in rows {
-        let id: Uuid = row.get("id");
-        let gz: Vec<u8> = row.get("own_bytes");
-        let read = gunzip(&gz).and_then(|text| Document::unchecked(&readable_names(&text)));
-        match read {
-            Ok(doc) => {
-                save_document(&mut tx, id, &doc, None).await?;
-                copied += 1;
-            }
-            Err(err) => tracing::error!(item = %id, %err, "item could not be copied"),
-        }
-    }
-    tx.commit().await?;
+    let copied = copy_waiting_items(pool).await?;
     tracing::info!(copied, "copied items into documents");
     Ok(copied)
 }

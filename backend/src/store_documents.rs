@@ -5,7 +5,7 @@ use crate::agent_parser::{parse_and_validate_agent_text, parse_literal, strip_ci
 use crate::agent_text::{TextMetrics, kind_code, kind_name};
 use crate::document::{self, Part, compose_text, join_project, split_project};
 use crate::error::{Error, Result};
-use crate::store_variations::{Original, find_original, lock_families, read_current};
+use crate::store_variations::{Current, Original, find_original, lock_families, read_current};
 use crate::variation::{apply, delta, same_modules, take_original, with_original};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::HashMap;
@@ -194,6 +194,34 @@ async fn insert_document(
     Ok(id.is_some())
 }
 
+/// The patch that a document says it came from.
+async fn named_original(
+    tx: &mut Transaction<'_, Postgres>,
+    doc: &Document,
+    saver: Option<&str>,
+) -> Result<Option<Original>> {
+    match &doc.from {
+        Some(slug) => find_original(tx, slug, saver).await,
+        None => Ok(None),
+    }
+}
+
+/// The patch an item is based on: the one its text names, or else the one it
+/// already has. An item is never its own original.
+async fn choose_original(
+    tx: &mut Transaction<'_, Postgres>,
+    doc: &Document,
+    saver: Option<&str>,
+    current: Option<&mut Current>,
+) -> Result<Option<Original>> {
+    let named = named_original(tx, doc, saver).await?;
+    let Some(current) = current else {
+        return Ok(named);
+    };
+    let original = named.or_else(|| current.original.take());
+    Ok(original.filter(|o| o.id != current.id))
+}
+
 /// Saves the document of an item, replacing the one it has. `saver` is the
 /// person whose items may be used as originals even when private.
 pub async fn save_document(
@@ -210,15 +238,7 @@ pub async fn save_document(
         .execute(&mut **tx)
         .await?;
 
-    let mut original = match &doc.from {
-        Some(slug) => find_original(tx, slug, saver).await?,
-        None => None,
-    };
-    if original.is_none() {
-        // Text that names no original keeps the one this item already has.
-        original = current.as_mut().and_then(|c| c.original.take());
-    }
-    let original = original.filter(|o| Some(o.id) != current_id);
+    let original = choose_original(tx, doc, saver, current.as_mut()).await?;
 
     let mut varied = false;
     if doc.kind == "project" {
@@ -249,10 +269,7 @@ async fn insert_project(
     let project = insert_row(tx, Owner::Item(item_id), doc, &split.body, None).await?;
     for part in split.parts {
         let doc = Document::new(part.kind, part.name, part.body);
-        let original = match &doc.from {
-            Some(slug) => find_original(tx, slug, saver).await?,
-            None => None,
-        };
+        let original = named_original(tx, &doc, saver).await?;
         insert_document(tx, Owner::Project(project, &part.part), &doc, original).await?;
     }
     Ok(())

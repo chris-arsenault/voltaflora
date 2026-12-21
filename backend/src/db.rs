@@ -105,26 +105,34 @@ async fn ensure_taxonomy_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
-    // The newest column marks a database that is already up to date.
-    if column_exists(pool, "documents", "original_id").await? {
-        return Ok(());
-    }
-    if table_exists(pool, "documents").await? {
-        sqlx::raw_sql(MIGRATION_011).execute(pool).await?;
-        return Ok(());
-    }
-    ensure_base_tables(pool).await?;
-    sqlx::raw_sql(MIGRATION_004).execute(pool).await?;
-    ensure_taxonomy_tables(pool).await?;
+async fn ensure_item_columns(pool: &PgPool) -> Result<(), sqlx::Error> {
     if !column_exists(pool, "catalog_items", "is_tutorial").await? {
         sqlx::raw_sql(MIGRATION_007).execute(pool).await?;
     }
     if !column_exists(pool, "catalog_items", "tutorial_workspace").await? {
         sqlx::raw_sql(MIGRATION_008).execute(pool).await?;
     }
+    Ok(())
+}
+
+async fn ensure_documents(pool: &PgPool) -> Result<(), sqlx::Error> {
+    if table_exists(pool, "documents").await? {
+        return Ok(());
+    }
+    ensure_base_tables(pool).await?;
+    sqlx::raw_sql(MIGRATION_004).execute(pool).await?;
+    ensure_taxonomy_tables(pool).await?;
+    ensure_item_columns(pool).await?;
     sqlx::raw_sql(MIGRATION_009).execute(pool).await?;
     sqlx::raw_sql(MIGRATION_010).execute(pool).await?;
-    sqlx::raw_sql(MIGRATION_011).execute(pool).await?;
+    Ok(())
+}
+
+pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
+    // The newest column marks a database that is already up to date.
+    if !column_exists(pool, "documents", "original_id").await? {
+        ensure_documents(pool).await?;
+        sqlx::raw_sql(MIGRATION_011).execute(pool).await?;
+    }
     Ok(())
 }

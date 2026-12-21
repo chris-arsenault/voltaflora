@@ -129,6 +129,19 @@ fn is_setup_directive(line: &str) -> bool {
             .is_some_and(|(_, tail)| strip_ci_prefix(tail.trim(), "bank ").is_some())
 }
 
+/// The part and name of the section a line starts, given the section it is in.
+fn section_start(line: &str, open: Option<&str>) -> Option<(String, String)> {
+    match open {
+        Some("kit") => None,
+        _ if is_plain(line) => None,
+        Some("sketch") => {
+            let name = parse_literal(strip_ci_prefix(line, "Kit ")?).ok()?;
+            Some(("kit".to_owned(), name))
+        }
+        _ => project_section(line),
+    }
+}
+
 fn read_sections(body: &str) -> Sections {
     let mut out = Sections::default();
     for raw in body.lines() {
@@ -136,15 +149,7 @@ fn read_sections(body: &str) -> Sections {
         let open = out.sections.last().map(|s| s.part.as_str());
         let in_music = matches!(open, Some("sketch"));
         let in_kit = matches!(open, Some("kit"));
-        let header = if in_kit || is_plain(line) {
-            None
-        } else if in_music {
-            strip_ci_prefix(line, "Kit ")
-                .and_then(|name| Some(("kit".to_owned(), parse_literal(name).ok()?)))
-        } else {
-            project_section(line)
-        };
-        if let Some((part, name)) = header {
+        if let Some((part, name)) = section_start(line, open) {
             out.sections.push(Section {
                 part,
                 name,
