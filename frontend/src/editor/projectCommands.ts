@@ -3,7 +3,8 @@ import { rack } from "./rack";
 import { paint } from "./animation";
 import { toast, modal, btn, $, dlg } from "./dom";
 import { update, snapshot, restore } from "./history";
-import { uid, subset, insert } from "./files";
+import { nameAllocator } from "../modules/moduleNames";
+import { subset, insert } from "./files";
 import { openImportSheet, openMarketDrawer, openPinVersionModal } from "../seedbank/seedbankBridge";
 import { active, consoleRack, graphForId, node } from "./selection";
 import { draw } from "./draw";
@@ -32,8 +33,8 @@ function handleSaveGroup() {
   if (!name) return;
   dlg.close();
   update(() => {
-    const bundle = uid("group");
     const target = studioState.sel.length ? graphForId(studioState.sel[0]) : active();
+    const bundle = nameAllocator(target.nodes.map((n) => n.bundle))("group");
     target.groups ??= [];
     target.groups.push({ name, ...structuredClone(subset(studioState.sel, target)) });
     for (const id of studioState.sel) {

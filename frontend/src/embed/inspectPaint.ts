@@ -5,6 +5,7 @@ import {
 } from "../audio/workletSession";
 import { plotCanvas, renderModuleCanvas, type CanvasPlot } from "../components/panelCanvas";
 import type { ModuleNode, Session } from "../engine/model";
+import { moduleTitle } from "../modules/moduleNames";
 import { clamp, types } from "../modules/modules";
 
 const SCOPE_SAMPLES = 1024;
@@ -130,7 +131,7 @@ export function resolveInspectLabel(session: Session, target: string): string {
   const found = findInspectNode(session, target);
   if (found) {
     const def = types[found.t];
-    return found.alias || (def ? `${def.name} (${found.id})` : found.id);
+    return def ? moduleTitle(found, def.name) : found.id;
   }
   if (target === "spectrum" || target === "master-spectrum") return "Spectrum Analyzer";
   if (target === "scope" || target === "master-scope") return "Oscilloscope";

@@ -6,8 +6,8 @@ import { $, toast } from "./dom";
 import { drawHint } from "../components/hints";
 import { cableInfo, watchCable, highlightCable } from "./connections";
 import { branches, targets as modulationTargets, withBranch } from "./cableMap";
-import { uid } from "./files";
-import type { Mapping } from "../engine/model";
+import { newNames } from "./files";
+import type { Mapping, ModuleNode } from "../engine/model";
 import { mods } from "./routes";
 import { update } from "./history";
 import { lockDefaults } from "../documents/validation";
@@ -36,7 +36,9 @@ export function inspectCable(rawIndex: number, e: any) {
   const release = watchCable(menu, rawIndex);
   const mapping = document.createElement("div");
   mapping.className = "cableMap";
-  const options = branches(graphView, s, t, uid);
+  const section = graph.nodes.find((n: ModuleNode) => n.id === t.split(".")[0])?.section;
+  const allocate = newNames(graph, section);
+  const options = branches(graphView, s, t, allocate);
   menu.append(mapping);
   const close = () => menu.hidePopover();
   const button = (parent: any, label: string, fn: any, cls = "") => {
@@ -163,7 +165,7 @@ export function inspectCable(rawIndex: number, e: any) {
     );
   }
   controls();
-  const available = insertMenu(graphView, index, uid);
+  const available = insertMenu(graphView, index, allocate);
   for (const choice of Object.values<Record<string, unknown>>(available)) choice.graph = graph;
   const insertButton = button(
     menu,

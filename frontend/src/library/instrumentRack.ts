@@ -3,6 +3,7 @@ import { isExpression } from "../engine/expression";
 import { defaults as voiceDefaults } from "../engine/ensemble";
 import { faderPosition } from "../engine/values";
 import { owner } from "../engine/voices";
+import { nameAllocator, renameModules, sessionNames } from "../modules/moduleNames";
 import { make, validate } from "../modules/modules";
 import { activeSources, isExtraChannel } from "../modules/summer";
 
@@ -185,82 +186,23 @@ function replaceMainInstrument(g: Session, clean: Patch): void {
   g.locks = [...(clean.locks ?? []), ...consoleLocks];
 }
 
-function remapRenamedPort(port: string, names: Record<string, string>): string {
-  if (!port || isExpression(port)) return port;
-  const dot = port.indexOf(".");
-  if (dot < 0) return names[port] ?? port;
-  const next = names[port.slice(0, dot)];
-  return next ? next + port.slice(dot) : port;
-}
-
-function remapVariationRecords(patch: Patch, names: Record<string, string>): void {
-  if (!Array.isArray(patch.variations)) return;
-  for (const item of patch.variations) {
-    if (!item?.p || typeof item.p !== "object") continue;
-    const next: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(item.p)) next[remapRenamedPort(k, names)] = v;
-    item.p = next;
-  }
-}
-
-function collectIdRenames(
-  clean: Patch,
-  takenIds: ReadonlySet<string>
-): Record<string, string> | null {
-  const taken = new Set(takenIds);
-  const names: Record<string, string> = {};
-  let count = 0;
-  for (const n of clean.nodes) {
-    if (!FIXED_TYPES.has(n.t) && taken.has(n.id)) {
-      const next = n.t + "_" + crypto.randomUUID().slice(0, 8);
-      names[n.id] = next;
-      n.id = next;
-      taken.add(next);
-      count++;
-    }
-  }
-  return count ? names : null;
-}
-
-function remapGenerators(clean: Patch, names: Record<string, string>): void {
-  for (const gen of [clean.generator, ...(clean.generators ?? [])]) {
-    if (!gen) continue;
-    for (const [k, v] of Object.entries(gen)) {
-      if (typeof v === "string") gen[k] = remapRenamedPort(v, names);
-    }
-  }
-}
-
-export function avoidNodeIdCollisions(clean: Patch, existingNodes: ModuleNode[]): void {
-  const names = collectIdRenames(clean, new Set(existingNodes.map((n) => n.id)));
-  if (!names) return;
-  clean.wires = clean.wires.map(([a, b]) => [
-    remapRenamedPort(a, names),
-    remapRenamedPort(b, names),
-  ]);
-  clean.mods = clean.mods.map((m) => ({
-    ...m,
-    src: remapRenamedPort(m.src, names),
-    dest: remapRenamedPort(m.dest, names),
-    via: m.via ? remapRenamedPort(m.via, names) : m.via,
-  }));
-  for (const list of clean.lanes) {
-    for (const lane of list) lane.dest = remapRenamedPort(lane.dest, names);
-  }
-  if (Array.isArray(clean.locks)) {
-    clean.locks = clean.locks.map((k: string) => remapRenamedPort(k, names));
-  }
-  remapVariationRecords(clean, names);
-  remapGenerators(clean, names);
-}
-
-export function avoidConsoleIdCollisions(clean: Patch, g: Session): void {
-  avoidNodeIdCollisions(clean, g.nodes.filter(isConsoleNode));
+/**
+ * The mixer shares one namespace with the first instrument, and the editor
+ * looks modules up by name. A patch keeps the names it was saved with, so
+ * mixer effects with the same names take new ones.
+ */
+export function yieldMixerNames(g: Session, incoming: Patch): void {
+  const wanted = new Set(incoming.nodes.filter((n) => !FIXED_TYPES.has(n.t)).map((n) => n.id));
+  const clashing = g.nodes.filter(
+    (n) => isConsoleNode(n) && !FIXED_TYPES.has(n.t) && wanted.has(n.id)
+  );
+  const allocate = nameAllocator([...sessionNames(g), ...wanted]);
+  renameModules(g, new Map(clashing.map((n) => [n.id, allocate(n.t)])));
 }
 
 export function replaceInstrument(g: Session, index: number, incoming: Patch): void {
   const clean = normalizePureInstrument(incoming);
-  avoidConsoleIdCollisions(clean, g);
+  yieldMixerNames(g, clean);
   if (index <= 0) {
     replaceMainInstrument(g, clean);
     return;

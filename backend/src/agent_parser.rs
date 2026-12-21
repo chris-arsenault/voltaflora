@@ -21,6 +21,8 @@ const BUILTIN_RACK_NAMES: &[&str] = &[
     "strips",
     "summer",
     "kit",
+    "sendin",
+    "sendout",
 ];
 
 const MOD_OPTIONS: &[&str] = &[
@@ -1228,7 +1230,16 @@ fn is_reserved_name(name: &str) -> bool {
     if BUILTIN_RACK_NAMES.contains(&name) {
         return true;
     }
-    matches!(name, "Ain" | "Aout" | "Bin" | "Bout" | "Cin" | "Cout")
+    if matches!(
+        name,
+        "Ain" | "Aout" | "Bin" | "Bout" | "Cin" | "Cout" | "mainHeld" | "constructor"
+    ) {
+        return true;
+    }
+    // Signal sources such as pad3.Trigger and inst2Held.Pitch.
+    name.strip_prefix("pad")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        || matches!(name, "inst2Held" | "inst3Held" | "inst4Held")
 }
 
 fn parse_voices(rest: &str) -> Result<()> {

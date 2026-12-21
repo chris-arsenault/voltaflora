@@ -10,6 +10,7 @@ import { effects } from "../engine/returns";
 import { migrateRoutes } from "./migration";
 import { defaults as genDefaults, grids, scales as scaleOptions } from "../sequencing/music";
 import { initial } from "../modules/synthesis";
+import { validNodeId } from "../modules/moduleNames";
 import { make, types, validate } from "../modules/modules";
 import { signature } from "../engine/voices";
 import { project } from "../engine/ensemble";
@@ -28,17 +29,13 @@ function checkPatch(doc: any) {
     assert(v.nodes.length <= 128);
     for (const n of v.nodes) {
       assert(
-        typeof n.id === "string" &&
-          /^[a-z][a-z0-9]*(?:_[a-f0-9]{8})?$/.test(n.id) &&
-          !ids.has(n.id) &&
-          Object.hasOwn(types, n.t) &&
-          n.id.split("_")[0] === n.t
+        typeof n.t === "string" && Object.hasOwn(types, n.t) && validNodeId(n) && !ids.has(n.id)
       );
       checkModule(n);
       if (n.bundle)
         assert(
           typeof n.bundle === "string" &&
-            /^group_[a-f0-9]{8}$/.test(n.bundle) &&
+            /^group\d*$/.test(n.bundle) &&
             typeof n.bundleName === "string"
         );
       ids.add(n.id);
@@ -128,25 +125,28 @@ function checkPatch(doc: any) {
   }
 }
 
+const PITCH_KEYS = new Set([
+  "Tune",
+  "Fine",
+  "Tune1",
+  "Fine1",
+  "Tune2",
+  "Fine2",
+  "Tune3",
+  "Fine3",
+  "Octave",
+  "Root",
+  "Transpose",
+]);
+/** Controls that random variation leaves alone until someone unlocks them. */
+export function defaultLocks(n: ModuleNode): string[] {
+  const mixer = ["out", "summer", "strips"].includes(n.t);
+  return Object.keys(n.p)
+    .filter((key) => mixer || PITCH_KEYS.has(key))
+    .map((key) => n.id + "." + key);
+}
 export function lockDefaults(track: any, n: ModuleNode) {
-  for (const key of Object.keys(n.p))
-    if (
-      ["out", "summer", "strips"].includes(n.t) ||
-      [
-        "Tune",
-        "Fine",
-        "Tune1",
-        "Fine1",
-        "Tune2",
-        "Fine2",
-        "Tune3",
-        "Fine3",
-        "Octave",
-        "Root",
-        "Transpose",
-      ].includes(key)
-    )
-      track.locks.push(n.id + "." + key);
+  track.locks = [...new Set([...track.locks, ...defaultLocks(n)])];
 }
 export function initLocks(track: any) {
   if (track.lockInit) return;
@@ -183,8 +183,7 @@ function checkModule(n: ModuleNode) {
   if (n.rackSlot !== undefined)
     assert(Number.isInteger(n.rackSlot) && n.rackSlot >= 0 && n.rackSlot <= 128);
   if (n.desc !== undefined) assert(typeof n.desc === "string" && n.desc.length <= 40);
-  if (n.comp !== undefined)
-    assert(typeof n.comp === "string" && n.comp.length > 0 && n.comp.length <= 48);
+  if (n.comp !== undefined) assert(typeof n.comp === "string" && n.comp.length > 0);
   if (n.bypass !== undefined) assert(canBypass(n.t) && typeof n.bypass === "boolean");
   if (n.analog !== undefined) assert(validAnalogConfig(n.analog, n.t));
   for (const [k, v] of Object.entries<any>(initial(n.t))) n[k] ??= v;
@@ -201,7 +200,6 @@ function checkModule(n: ModuleNode) {
         n.spectrum.every((x: number) => Number.isFinite(x) && x >= 0 && x <= 1)
     );
   if (n.t === "sampler") pcm(n.sample);
-  if (n.alias != null) assert(typeof n.alias === "string" && /^[a-z][\w-]*$/i.test(n.alias));
   if (n.t === "complex") {
     const wave = (w: any) => ["Sine", "Triangle", "Saw", "Square"].includes(w ?? "Sine");
     assert(
@@ -340,7 +338,7 @@ export function checkProject(v: any) {
   verify(v);
   for (const tr of [v, ...v.layers]) {
     if (
-      !/^(main|trk_[0-9a-f]{8})$/.test(tr.track) ||
+      !/^(main|track[2-4])$/.test(tr.track) ||
       ids.has(tr.track) ||
       typeof tr.label !== "string" ||
       !Array.isArray(tr.locks)

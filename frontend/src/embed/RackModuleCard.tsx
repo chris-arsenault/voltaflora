@@ -3,6 +3,7 @@ import { canBypass } from "../engine/bypass";
 import type { Mapping, ModuleDefinition, ModuleNode, Session } from "../engine/model";
 import { isBoundary, polyPort, signature } from "../engine/voices";
 import { supportsAnalog } from "../modules/analog";
+import { moduleTitle } from "../modules/moduleNames";
 import { types } from "../modules/modules";
 import { mapping as sampleMap } from "../samples/sampleBanks";
 import { RackKnob } from "./RackKnob";
@@ -209,7 +210,7 @@ function HeaderActionPills({
 }
 
 function resolveDisplayName(node: ModuleNode, def: ModuleDefinition): string {
-  return typeof node.alias === "string" && node.alias ? node.alias : def.name;
+  return moduleTitle(node, def.name);
 }
 
 function CardHeader({ node, def, badge, policy, onToggleAnalog, onToggleBypass }: CardHeaderProps) {

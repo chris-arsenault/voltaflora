@@ -1,4 +1,4 @@
-import type { Session } from "../engine/model";
+import type { Note, Session } from "../engine/model";
 import { identity, qp } from "../sequencing/music";
 import { divisions } from "../sequencing/rhythm";
 import { literal, number, options } from "./rackText";
@@ -234,12 +234,18 @@ export function musicReader(g: Session, kind: string) {
   }
   return { read, finish };
 }
-export function noteLines(ns: any, linked = false) {
-  const links = new Set(ns.map((n: any) => n[4]?.to).filter(Boolean));
+// Only a slide or slur into a particular note needs a name for that note.
+function linkNames(notes: Note[]): Map<string, string> {
+  const targets = new Set(notes.map((n) => n[4]?.to as string).filter(Boolean));
+  return new Map(Array.from(targets, (id, i) => [id, "n" + (i + 1)]));
+}
+export function noteLines(ns: any, links = linkNames(ns)) {
   return ns.map(([x, p, d, v, s]: any) => {
     const meta = { ...s };
     let line = "Play " + formatTextPitch(p) + " at " + x + " for " + d + " velocity " + v;
-    if (!linked && !links.has(meta.id) && !meta.to) delete meta.id;
+    if (links.has(meta.id)) meta.id = links.get(meta.id);
+    else delete meta.id;
+    if (meta.to) meta.to = links.get(meta.to);
     for (const k of marks)
       if (meta[k]) {
         line += " " + k;
@@ -273,7 +279,12 @@ function hitLines(rows: any) {
   });
   return out;
 }
-function writeTrackNotes(out: string[], tr: Session, heading?: string): void {
+function writeTrackNotes(
+  out: string[],
+  tr: Session,
+  links: Map<string, string>,
+  heading?: string
+): void {
   out.push("");
   if (heading) out.push(heading);
   if (tr.notesName) out.push("Notes " + json(tr.notesName));
@@ -281,14 +292,11 @@ function writeTrackNotes(out: string[], tr: Session, heading?: string): void {
   if (tr.gen) out.push("Phrase " + json(tr.gen));
   if (tr.offset != null) out.push("Offset " + tr.offset);
   if (tr.repeats != null) out.push("Repeats " + tr.repeats);
-  if (!tr.patterns) out.push(...noteLines(tr.notes[0]));
+  if (!tr.patterns) out.push(...noteLines(tr.notes[0], links));
   else {
     out.push("Instrument order " + tr.patterns.order.join(" "));
-    const linked = Object.values<any>(tr.patterns.bank)
-      .flat()
-      .some((n) => n[4]?.to);
     for (const [k, ns] of Object.entries<any>(tr.patterns.bank))
-      out.push("Pattern " + k, ...noteLines(ns, linked));
+      out.push("Pattern " + k, ...noteLines(ns, links));
   }
 }
 
@@ -300,11 +308,19 @@ export function writeMusic(g: Session, kind: string) {
     if (g.swing) out.push("Swing " + json(g.swing.feel) + " at " + g.swing.amount);
     if (g.loop) out.push("Loop bars " + (g.loop[0] + 1) + " to " + g.loop[1]);
   }
+  const tracks = full ? [g, ...(g.layers ?? [])] : [g];
+  const links = linkNames([
+    ...tracks.flatMap((tr) =>
+      tr.patterns ? Object.values<Note[]>(tr.patterns.bank).flat() : tr.notes[0]
+    ),
+    ...g.notes[1],
+    ...(g.loops ?? []).flatMap((l: { notes: Note[] }) => l.notes),
+  ]);
   if (kind !== "drums") {
-    writeTrackNotes(out, g);
+    writeTrackNotes(out, g, links);
     if (full && Array.isArray(g.layers)) {
       g.layers.forEach((layer, idx) =>
-        writeTrackNotes(out, layer, "Instrument " + (idx + 2) + " notes")
+        writeTrackNotes(out, layer, links, "Instrument " + (idx + 2) + " notes")
       );
     }
   }
@@ -330,11 +346,11 @@ export function writeMusic(g: Session, kind: string) {
     }
   }
   if (full) {
-    out.push("", "Scratchpad", ...noteLines(g.notes[1]));
+    out.push("", "Scratchpad", ...noteLines(g.notes[1], links));
     for (const l of g.loops || [])
       out.push(
         "Stored loop" + (l.lanes.length ? " with " + json(l.lanes) : ""),
-        ...noteLines(l.notes)
+        ...noteLines(l.notes, links)
       );
   }
   return out;

@@ -13,6 +13,7 @@ import {
   syncBusParams,
 } from "../modules/patchUtilities";
 import { signature } from "../engine/voices";
+import { moduleTitle } from "../modules/moduleNames";
 import { types } from "../modules/modules";
 import { btn, esc, icon } from "./dom";
 import { compEjectButton } from "./compCard";
@@ -89,7 +90,7 @@ export function renderNotesCard(
   return (
     `<article data-id="${n.id}" class="module notesCard ${wide ? "fullRow " : ""}${selected}" style="--c:${d.color}">` +
     `<div class="title" data-move-module>` +
-    `${icon("notes")}<span class="modName" data-hint="${esc(d.name)}">${esc(n.alias || d.name)}</span>` +
+    `${icon("notes")}<span class="modName" data-hint="${esc(d.name)}">${esc(moduleTitle(n, d.name))}</span>` +
     `<div class="grow"></div>${compEjectButton(n)}${notesControls(n, isEditing, wide)}${mini}</div>` +
     `${subtitleHtml}${body}</article>`
   );
@@ -177,7 +178,7 @@ export function renderBusCard(
       .join("");
     return (
       `<article data-id="${n.id}" class="module busBar busMini ${selected}" style="--c:${d.color}">` +
-      `<div class="title" data-move-module>${icon("bus")}<span class="modName">${esc(n.alias || d.name)}</span>` +
+      `<div class="title" data-move-module>${icon("bus")}<span class="modName">${esc(moduleTitle(n, d.name))}</span>` +
       `<span class="busRule"></span>${mini}</div>` +
       `<div class="jacks">${allIn}<div class="grow"></div>${allOut}</div></article>`
     );
@@ -196,7 +197,7 @@ export function renderBusCard(
   return (
     `<article data-id="${n.id}" class="module busBar fullRow ${selected}" style="--c:${d.color}">` +
     `<div class="title busTitle" data-move-module>` +
-    `${icon("bus")}<span class="modName" data-hint="${esc(d.name)}">${esc(n.alias || d.name)}</span>` +
+    `${icon("bus")}<span class="modName" data-hint="${esc(d.name)}">${esc(moduleTitle(n, d.name))}</span>` +
     `<span class="busRule" aria-hidden="true"></span>` +
     `${addLane}${compEjectButton(n)}${helpers.optionsBtn(n)}${remove}${mini}</div>` +
     `${subtitleHtml}<div class="busLanes">${laneHtml}</div></article>`

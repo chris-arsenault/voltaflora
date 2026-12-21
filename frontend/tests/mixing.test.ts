@@ -198,12 +198,12 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
       assert(Number.isFinite(power) && power > 0.00001 && side > 0.00001, t);
       m.destroy();
       const g = bloom(),
-        n = make(t);
+        n = make(t, "insert");
       g.nodes.push(n);
       g.wires = g.wires.filter(([, d]) => d !== "strips.Main");
-      g.wires.push(["vca.Out", t + ".In"], [t + ".Out", "strips.Main"]);
+      g.wires.push(["vca.Out", "insert.In"], ["insert.Out", "strips.Main"]);
       verify(g);
-      assert(resolve(g).has(t));
+      assert(resolve(g).has("insert"));
       const e = new Ensemble(sr);
       e.set(g);
       e.running = true;

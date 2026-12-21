@@ -23,20 +23,7 @@ function instrument(t: any) {
   } = t;
   a.nodes = t.nodes
     .map(
-      ({
-        bundle,
-        bundleName,
-        closed,
-        names,
-        alias,
-        section,
-        mini,
-        text,
-        wide,
-        desc,
-        comp,
-        ...n
-      }: any) => n
+      ({ bundle, bundleName, closed, names, section, mini, text, wide, desc, comp, ...n }: any) => n
     )
     .sort((a: any, b: any) => a.id.localeCompare(b.id));
   return a;

@@ -1,4 +1,5 @@
 import type { ModuleNode } from "../engine/model";
+import { nameAllocator } from "../modules/moduleNames";
 import { make, types } from "../modules/modules";
 
 // Only reserved output paths changed names. Keep module labels and free text intact.
@@ -25,9 +26,7 @@ export function migrateSources(track: any) {
 export function migrateRoutes(track: any) {
   for (const graph of [track, ...(track.groups ?? [])]) {
     const add = (type: string) => {
-      let id = type;
-      for (let i = 1; graph.nodes.some((n: ModuleNode) => n.id === id); i++)
-        id = type + "_" + i.toString(16).padStart(8, "0");
+      const id = nameAllocator(graph.nodes.map((n: ModuleNode) => n.id))(type);
       graph.nodes.push(make(type, id));
       return id;
     };

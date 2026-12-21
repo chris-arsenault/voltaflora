@@ -1,3 +1,4 @@
+import type { NameAllocator } from "../modules/moduleNames";
 import type { Patch, ModuleNode } from "../engine/model";
 // Edits are planned on a candidate graph. Nothing is removed during a drag.
 import { types, ports, make, validate } from "../modules/modules";
@@ -80,10 +81,10 @@ export function insertion(g: Patch, index: number, n: ModuleNode) {
     type: ports(candidate, "outputs")[n.id + "." + output],
   };
 }
-export function insertMenu(g: any, index: number, uid: any) {
+export function insertMenu(g: any, index: number, newName: NameAllocator) {
   const options: Record<string, any> = {};
   for (const t of Object.values(categories).join(" ").split(" ")) {
-    const n = make(t, uid(t)),
+    const n = make(t, newName(t)),
       choice = insertion(g, index, n);
     if (choice) options[t] = choice;
   }

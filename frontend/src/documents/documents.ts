@@ -1,5 +1,7 @@
 import type { Session, Patch, ModuleNode } from "../engine/model";
+import { upgradeModuleNames } from "../modules/moduleNames";
 import { migrateSources } from "./migration";
+import { upgradeDocumentNames } from "./nameUpgrade";
 import { ensureKit } from "../library/kit";
 // Persist only owned fields. The audio engine still receives one compiled
 // session, but no patch file can replace a note, pad or transport field.
@@ -270,6 +272,7 @@ export function fromLegacy(raw: any) {
   const g = structuredClone(raw);
   if (!g.nodes || !g.notes || !g.drums) throw Error("Expected a Voltaflora document.");
   migrateSources(g);
+  upgradeModuleNames(g);
   sketch(g);
   if (!g.generator) {
     g.generator = {};
@@ -279,6 +282,7 @@ export function fromLegacy(raw: any) {
   preflight(g);
   if (g.comparison) {
     migrateSources(g.comparison);
+    upgradeModuleNames(g.comparison);
     sketch(g.comparison);
     preflight(g.comparison);
   }
@@ -349,6 +353,7 @@ export function prepare(
     throw Error("Invalid document header");
   if (k === "project" && d.bank !== undefined && !["A", "B"].includes(d.bank))
     throw Error("Invalid active bank");
+  upgradeDocumentNames(d);
   const g = k === "project" ? { notes: [[], []], volume: d.volume } : structuredClone(current);
   if (k === "fx") return applyFxDocument(g, d, bank, alternate, fxTarget, preflight);
   // A pad load must validate against that pad in its kit, never against Main.

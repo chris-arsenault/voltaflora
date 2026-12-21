@@ -68,6 +68,16 @@ test("defaults every parameter, socket, mod, analog, and bypass switch to locked
   expect(countEditableCapabilities(undefined, bp.session.nodes)).toBe(0);
 });
 
+test("a lesson addresses modules by the names written in the patch", async () => {
+  const agentText = SUBTRACTIVE_AGENT_TEXT.replaceAll("env", "fenv").replace(
+    "Add fenv as fenv",
+    "Add env as fenv\nAdd osc as osc2"
+  );
+  const policy = { modules: ["osc2", "fenv"] };
+  const bp = await buildExerciseBlueprint({ agentText, policy });
+  expect(bp.visibleIds).toEqual(["osc2", "fenv"]);
+});
+
 test("enforces allowlisted controls, normalized range clamps, module filtering, and Seedbank bundles", async () => {
   const baseBlueprint = await buildExerciseBlueprint({ agentText: SUBTRACTIVE_AGENT_TEXT });
   const patchDoc = {

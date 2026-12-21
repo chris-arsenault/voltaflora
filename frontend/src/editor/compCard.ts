@@ -1,5 +1,6 @@
 import type { ModuleDefinition, ModuleNode, Patch } from "../engine/model";
 import { signature } from "../engine/voices";
+import { moduleTitle } from "../modules/moduleNames";
 import { types } from "../modules/modules";
 import {
   BUS_LANE_KINDS,
@@ -138,7 +139,7 @@ export function renderCompCard(
   return (
     `<article data-id="${n.id}" class="module compCard ${selected}" style="--c:${d.color}">` +
     `<div class="title" data-move-module>` +
-    `${icon("compin")}<span class="modName" data-hint="${esc(d.name)}">${esc(n.alias || d.name)}</span>` +
+    `${icon("compin")}<span class="modName" data-hint="${esc(d.name)}">${esc(moduleTitle(n, d.name))}</span>` +
     `<div class="grow"></div>` +
     `${btn("compOpen:" + n.id, "Open", "expand", "soft", "Open 2D component view")}` +
     `${helpers.optionsBtn(n)}${remove}${helpers.miniBtn(n, d)}</div>` +
@@ -292,7 +293,7 @@ export function renderCompSubRack(
     `${btn("compClose", "Back to rack", "left", "soft", "Return to parent rack (Esc)")}` +
     `${icon("compin")}` +
     `<input class="compTitleInput" maxlength="40" data-comp-title="${compIn.id}" ` +
-    `aria-label="Component label" placeholder="${esc(compIn.alias || "Component label…")}" ` +
+    `aria-label="Component label" placeholder="Component label…" ` +
     `value="${esc(compIn.desc || "")}">` +
     `<div class="grow"></div>` +
     `${pullSelect}` +

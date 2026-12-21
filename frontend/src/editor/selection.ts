@@ -1,6 +1,7 @@
 import { isExpression } from "../engine/expression";
 import { heldInstrumentIndex, isHeldPrefix } from "../engine/laneSignals";
 import { expressionColor } from "../views/views";
+import { moduleTitle } from "../modules/moduleNames";
 import { types, ports } from "../modules/modules";
 import { studioState } from "./state";
 import { isAutomation } from "../views/desk";
@@ -179,7 +180,7 @@ export const node = (id: string) => graphForId(id).nodes.find((n: ModuleNode) =>
     if (["sendin", "sendout"].includes(n.t)) {
       return "Send " + n.section + (n.t === "sendin" ? " input" : " output");
     }
-    return types[n.t].name + (id.includes("_") ? " " + (g.nodes.indexOf(n) + 1) : "");
+    return moduleTitle(n, types[n.t].name);
   },
   nice = (k: string) =>
     k.startsWith("strips.")

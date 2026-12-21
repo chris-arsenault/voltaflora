@@ -1,7 +1,9 @@
 import { modal, dlg, btn, esc, toast, pad } from "./dom";
 import { picker } from "../components/catalog";
+import { nameAllocator, sessionNames, type NameAllocator } from "../modules/moduleNames";
 import { types } from "../modules/modules";
-import { active, selectInstrument, selectRack, folded } from "./selection";
+import { lockDefaults } from "../documents/validation";
+import { active, consoleRack, selectInstrument, selectRack, folded } from "./selection";
 import { instrumentAt } from "../library/multiInstrument";
 import { formatVoiceLabel } from "../library/polyphony";
 import type { EffectTarget } from "../library/effectRack";
@@ -113,7 +115,14 @@ function renderWav(e: Ensemble, n: number) {
   return b;
 }
 
-export const uid = (t: any) => t + "_" + crypto.randomUUID().slice(0, 8);
+/**
+ * Names for modules about to join `graph`. Mixer modules share a namespace
+ * with every instrument, so theirs must be free across the whole session.
+ */
+export function newNames(graph: Patch, section?: string): NameAllocator {
+  const taken = [...graph.nodes, ...consoleRack().nodes].map((n) => n.id);
+  return nameAllocator(section ? [...taken, ...sessionNames(studioState.g)] : taken);
+}
 
 export function subset(ids: any, graph = active()) {
   const has = (k: string) => isExpression(k) || ids.includes(k.split(".")[0]);
@@ -126,13 +135,18 @@ export function subset(ids: any, graph = active()) {
   };
 }
 
+function lockInserted(graph: Patch, nodes: ModuleNode[]): void {
+  if (graph.lockInit) for (const n of nodes) lockDefaults(graph, n);
+}
+
 export function insert(v: any, section?: string, graph = active()) {
   const obj = structuredClone(v),
     names: Record<string, any> = {},
-    bundle = uid("group");
+    allocate = newNames(graph, section),
+    bundle = nameAllocator(graph.nodes.map((n) => n.bundle))("group");
   for (const n of obj.nodes) {
     const k = n.id;
-    n.id = names[k] = uid(n.t);
+    n.id = names[k] = allocate(n.t);
     if (section) n.section = section;
     else if (section === "") delete n.section;
     if (v.name) {
@@ -151,6 +165,7 @@ export function insert(v: any, section?: string, graph = active()) {
   const remap = (k: string) =>
     isExpression(k) ? k : names[k.split(".")[0]] + "." + k.split(".")[1];
   graph.nodes.push(...obj.nodes);
+  lockInserted(graph, obj.nodes);
   graph.wires.push(...obj.wires.map((e: any) => e.map(remap)));
   graph.mods.push(
     ...obj.mods.map((m: Mapping) => ({

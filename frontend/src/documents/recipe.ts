@@ -33,16 +33,12 @@ function writeExtraProjectInstruments(lines: string[], g: Session): void {
   g.layers.forEach((layer, idx) => {
     const num = idx + 2;
     if (layer.compareBank === "B") lines.push("", "Instrument " + num + " bank B");
-    lines.push(
-      "",
-      "Instrument " + num + " " + JSON.stringify(layer.name),
-      ...writeRack(layer, Boolean(layer.comparison))
-    );
+    lines.push("", "Instrument " + num + " " + JSON.stringify(layer.name), ...writeRack(layer));
     if (layer.comparison) {
       lines.push(
         "",
         "Alternate instrument " + num + " " + JSON.stringify(layer.comparison.name),
-        ...writeRack(layer.comparison, true)
+        ...writeRack(layer.comparison)
       );
     }
   });
@@ -59,8 +55,7 @@ function describeFxRecipe(
     : extractEffectRack(g, fxTarget ?? defaultEffectTarget(g), resolvedName);
   fxGraph.name = fxGraph.label = resolvedName;
   return (
-    ["Voltaflora fx 1 " + JSON.stringify(resolvedName), ...writeRack(fxGraph, false)].join("\n") +
-    "\n"
+    ["Voltaflora fx 1 " + JSON.stringify(resolvedName), ...writeRack(fxGraph)].join("\n") + "\n"
   );
 }
 
@@ -71,10 +66,10 @@ function writeKitRecipeLines(lines: string[], g: Session, kind: string): void {
     lines.push(
       "",
       "Pad " + (i + 1) + " " + JSON.stringify({ name: patch.name, level, pan, gate, choke }),
-      ...writeRack(patch, true)
+      ...writeRack(patch)
     )
   );
-  lines.push("", "Kit bus " + JSON.stringify(g.kit.bus.name), ...writeRack(g.kit.bus, true));
+  lines.push("", "Kit bus " + JSON.stringify(g.kit.bus.name), ...writeRack(g.kit.bus));
 }
 
 export function describe(
@@ -100,16 +95,12 @@ export function describe(
   if (kind === "project") {
     lines.push("Master volume " + g.volume, "Active bank " + bank);
     if (instrumentCount(g) > 1) lines.push("Instruments " + instrumentCount(g));
-    lines.push("", "Patch " + JSON.stringify(g.name), ...writeRack(g, !!alternate));
+    lines.push("", "Patch " + JSON.stringify(g.name), ...writeRack(g));
     if (alternate)
-      lines.push(
-        "",
-        "Alternate patch " + JSON.stringify(alternate.name),
-        ...writeRack(alternate, true)
-      );
+      lines.push("", "Alternate patch " + JSON.stringify(alternate.name), ...writeRack(alternate));
     writeExtraProjectInstruments(lines, g);
     lines.push("", "Sketch " + JSON.stringify(nameOf(g, "sketch")), ...writeMusic(g, kind));
-  } else if (kind === "patch") lines.push(...writeRack(targetSource, !!alternate));
+  } else if (kind === "patch") lines.push(...writeRack(targetSource));
   else if (kind !== "kit") lines.push(...writeMusic(targetSource, kind));
   writeKitRecipeLines(lines, g, kind);
   return lines.join("\n") + "\n";

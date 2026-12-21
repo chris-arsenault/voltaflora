@@ -1,5 +1,5 @@
 import { make, types } from "../modules/modules";
-import { uid, insert, subset } from "./files";
+import { newNames, insert, subset } from "./files";
 import { studioState } from "./state";
 import { update } from "./history";
 import { insertEffect, bridgeEffect } from "../library/sketch";
@@ -26,7 +26,7 @@ function addInsideOpenComp(n: ModuleNode, openComp: ModuleNode) {
 function addTopLevelNode(n: ModuleNode, key: string) {
   const target = studioState.addTo === "main" ? active() : consoleRack();
   if (studioState.addTo !== "main") n.section = studioState.addTo;
-  const out = key === "compin" ? make("compout", uid("compout")) : null;
+  const out = key === "compin" ? make("compout", newNames(target, n.section)("compout")) : null;
   if (out) {
     out.comp = n.id;
     if (n.section) out.section = n.section;
@@ -43,7 +43,9 @@ function addTopLevelNode(n: ModuleNode, key: string) {
 }
 
 function handleNew({ key }: Command) {
-  const n = make(key, uid(key));
+  const target = studioState.addTo === "main" ? active() : consoleRack();
+  const section = studioState.addTo === "main" ? undefined : studioState.addTo;
+  const n = make(key, newNames(target, section)(key));
   const openComp = studioState.openComp ? node(studioState.openComp) : null;
   if (openComp?.t === "compin" && key !== "compin") addInsideOpenComp(n, openComp);
   else addTopLevelNode(n, key);
@@ -171,7 +173,7 @@ function handleDeleteModule({ key, action }: Command) {
 function handleMuxToShared({ key }: Command) {
   const rack = graphForId(key);
   try {
-    const { inserted, nextGraph } = muxNodeToShared(rack, key, uid);
+    const { inserted, nextGraph } = muxNodeToShared(rack, key, newNames(rack, node(key).section));
     update(() => {
       rack.nodes = nextGraph.nodes;
       rack.wires = nextGraph.wires;

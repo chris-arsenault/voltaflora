@@ -2,9 +2,10 @@ import type { Lane, Mapping, ModuleNode, Patch, Session, Wire } from "../engine/
 import { isExpression } from "../engine/expression";
 import { defaults as voiceDefaults } from "../engine/ensemble";
 import { owner } from "../engine/voices";
+import { nameAllocator, renameModules, sessionNames } from "../modules/moduleNames";
 import { make, validate } from "../modules/modules";
 import { ensureKit, padPatch } from "./kit";
-import { avoidNodeIdCollisions, FIXED_TYPES, findTypeNode } from "./instrumentRack";
+import { FIXED_TYPES, findTypeNode } from "./instrumentRack";
 import { addSend, boundary, sends } from "./sketch";
 
 export const SEND_BUSES = ["A", "B", "C"] as const;
@@ -278,7 +279,10 @@ function mountIntoSend(g: Session, bus: SendBus, clean: Patch): void {
   clearSendEffects(g, bus, sendOut.id);
 
   const copy = structuredClone(clean);
-  avoidNodeIdCollisions(copy, g.nodes);
+  const taken = new Set(sessionNames(g));
+  const clashing = copy.nodes.filter((n) => !FIXED_TYPES.has(n.t) && taken.has(n.id));
+  const allocate = nameAllocator([...taken, ...copy.nodes.map((n) => n.id)]);
+  renameModules(copy, new Map(clashing.map((n) => [n.id, allocate(n.t)])));
   const fxIn = findTypeNode(copy, "fxin");
   const fxOut = findTypeNode(copy, "fxout");
   if (Number.isInteger(fxIn?.rackSlot)) sendIn.rackSlot = fxIn!.rackSlot;

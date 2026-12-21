@@ -5,7 +5,7 @@ import { owner } from "../engine/voices";
 import { drumNumber } from "../sequencing/drumPatterns";
 import { expand, numberAt, resizeSong } from "../sequencing/patterns";
 import {
-  avoidConsoleIdCollisions,
+  yieldMixerNames,
   CONSOLE_TYPES,
   defaultInstrumentPatch,
   expectedSources,
@@ -50,15 +50,16 @@ export interface VariationSlot {
   alternate: Patch | null;
 }
 
-function uid(prefix: string): string {
-  return prefix + "_" + crypto.randomUUID().slice(0, 8);
+/** Instruments are identified by position: "main", "track2", "track3", "track4". */
+export function trackName(index: number): string {
+  return index === 0 ? "main" : "track" + (index + 1);
 }
 
-function createEmptyTrackFromPatch(g: Session, patch: Patch): Session {
+function createEmptyTrackFromPatch(g: Session, patch: Patch, index: number): Session {
   const bars = g.bars || 1;
   return {
     ...structuredClone(patch),
-    track: uid("trk"),
+    track: trackName(index),
     bpm: g.bpm,
     volume: g.volume,
     bars,
@@ -80,8 +81,8 @@ export function addInstrument(g: Session, customPatch?: Patch): number {
   const patch = customPatch
     ? normalizePureInstrument(customPatch)
     : defaultInstrumentPatch("Instrument " + slotNumber);
-  avoidConsoleIdCollisions(patch, g);
-  g.layers.push(createEmptyTrackFromPatch(g, patch));
+  yieldMixerNames(g, patch);
+  g.layers.push(createEmptyTrackFromPatch(g, patch, slotNumber - 1));
   syncConsoleChannels(g);
   return g.layers.length;
 }
@@ -331,10 +332,12 @@ function collectSurvivors(
   return survivors;
 }
 
-function remapDrumTargets(g: Session, removedTrackId: string, newMainTrackId: string): void {
+function remapDrumTargets(g: Session, survivors: SurvivorSnapshot[]): void {
   for (const d of g.drums) {
-    if (d.target === removedTrackId) delete d.target;
-    else if (d.target === newMainTrackId) d.target = "main";
+    if (!d.target) continue;
+    const index = survivors.findIndex((snap) => snap.trackId === d.target);
+    if (index < 0) delete d.target;
+    else d.target = trackName(index);
   }
 }
 
@@ -347,7 +350,6 @@ export function removeInstrument(
   if (total <= 1 || removeIdx < 0 || removeIdx >= total) {
     throw Error("At least one instrument must remain.");
   }
-  const removedTrackId = instrumentAt(g, removeIdx).track;
   const survivors = collectSurvivors(g, removeIdx, rootSlot);
 
   remapConsoleRoutes(g, removeIdx);
@@ -362,16 +364,15 @@ export function removeInstrument(
   rootSlot.bank = survivors[0].variation.bank;
   rootSlot.alternate = survivors[0].variation.alternate;
 
-  g.layers = survivors.slice(1).map((snap) => {
-    const layer = createEmptyTrackFromPatch(g, snap.patch);
-    layer.track = snap.trackId === "main" ? uid("trk") : snap.trackId;
+  g.layers = survivors.slice(1).map((snap, i) => {
+    const layer = createEmptyTrackFromPatch(g, snap.patch, i + 1);
     applyMusicSnapshot(layer, snap, scratch);
     layer.compareBank = snap.variation.bank;
     layer.comparison = snap.variation.alternate;
     return layer;
   });
 
-  remapDrumTargets(g, removedTrackId, survivors[0].trackId);
+  remapDrumTargets(g, survivors);
   syncConsoleChannels(g);
   survivors.forEach((snap, idx) => writeStripSnapshot(g, idx, snap.stripValues));
   trimTrailingEmptyBars(g);

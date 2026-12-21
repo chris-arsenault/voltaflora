@@ -22,7 +22,7 @@ import { compare } from "../views/mixUi";
 import { update, sync, checkpoint } from "./history";
 import { draw } from "./draw";
 import { mods } from "./routes";
-import { uid } from "./files";
+import { newNames } from "./files";
 import {
   extractInstrument,
   getVariationSlot,
@@ -143,8 +143,8 @@ export function studioAction(a: string, k: string) {
       openEditor(k);
       break;
     case "newbank": {
-      const id = uid("macro");
       const graph = n ? graphForId(n.id) : active();
+      const id = newNames(graph)("macro");
       if (update(() => graph.nodes.push(make("macro", id)))) openEditor(id);
       break;
     }

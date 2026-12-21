@@ -190,16 +190,13 @@
     "sonarjs/concise-regex": {
       "count": 1
     },
-    "sonarjs/misplaced-loop-counter": {
-      "count": 1
-    },
     "sonarjs/no-nested-conditional": {
       "count": 1
     }
   },
   "src/documents/musicText.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 15
+      "count": 13
     },
     "complexity": {
       "count": 4
@@ -219,7 +216,7 @@
   },
   "src/documents/rackText.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 18
+      "count": 17
     },
     "complexity": {
       "count": 3
@@ -235,9 +232,6 @@
     },
     "sonarjs/concise-regex": {
       "count": 1
-    },
-    "sonarjs/misplaced-loop-counter": {
-      "count": 2
     },
     "sonarjs/no-nested-assignment": {
       "count": 14
@@ -268,7 +262,7 @@
       "count": 31
     },
     "complexity": {
-      "count": 5
+      "count": 4
     },
     "max-lines": {
       "count": 1
@@ -313,7 +307,7 @@
   },
   "src/editor/cableMap.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 11
     },
     "complexity": {
       "count": 1
@@ -389,7 +383,7 @@
   },
   "src/editor/files.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 7
     },
     "sonarjs/no-nested-conditional": {
       "count": 1
@@ -538,7 +532,7 @@
   },
   "src/editor/patchEdit.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     },
     "complexity": {
       "count": 1
@@ -774,7 +768,7 @@
   },
   "src/library/sketch.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 21
+      "count": 20
     },
     "complexity": {
       "count": 5

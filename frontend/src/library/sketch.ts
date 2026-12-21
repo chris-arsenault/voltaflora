@@ -2,6 +2,7 @@ import type { Session, Patch, ModuleNode, Mapping } from "../engine/model";
 import { stereoFx } from "../modules/stereoFx";
 import { activeSources, isSourceChannel } from "../modules/summer";
 import { faderPosition } from "../engine/values";
+import { nameAllocator, sessionNames } from "../modules/moduleNames";
 import { make, validate, types } from "../modules/modules";
 import { project } from "../engine/ensemble";
 import {
@@ -15,7 +16,6 @@ export const sends = (g: any) => mixer(g).channels.filter((k: any) => ["A", "B",
 export const strips = (g: Patch) => g.nodes.find((n: ModuleNode) => n.t === "strips")!;
 export const boundary = (g: Patch, k: any, t: any) =>
   g.nodes.find((n: ModuleNode) => n.section === k && n.t === t)!;
-const id = (t: any) => t + "_" + crypto.randomUUID().slice(0, 8);
 export function addChannel(g: Patch, k?: any, source?: any, level: any = 1) {
   const m = mixer(g);
   if (!k) {
@@ -139,15 +139,15 @@ export function addSend(
     throw Error("Invalid or duplicate send");
   if (!key) throw Error("Three sends maximum");
   if (effect !== "empty" && !Object.hasOwn(stereoFx, effect)) throw Error("Unknown stereo effect");
-  const input = make("sendin", id("sendin")),
-    output = make("sendout", id("sendout"));
+  const input = make("sendin", key + "in"),
+    output = make("sendout", key + "out");
   const channels = strips(g);
   const currentSources = activeSources(channels);
   if (currentSources.length > 2) input.sources = [...currentSources];
   input.section = output.section = key;
   g.nodes.push(input, output);
   if (effect !== "empty") {
-    const fx = make(effect, id(effect));
+    const fx = make(effect, nameAllocator(sessionNames(g as Session))(effect));
     fx.section = key;
     insertEffect(g, fx);
     g.nodes.push(fx);

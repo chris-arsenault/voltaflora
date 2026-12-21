@@ -1,3 +1,4 @@
+import type { NameAllocator } from "../modules/moduleNames";
 import type { ModuleNode } from "../engine/model";
 import { domains } from "../engine/bindings";
 import { types, make, ports } from "../modules/modules";
@@ -11,7 +12,7 @@ const adapters: Record<string, string[]> = {
   spectrum: ["band", "Bins"],
   event: ["unpack", "In"],
 };
-export function branches(graph: any, src: any, dest: string, uid: any): any[] {
+export function branches(graph: any, src: any, dest: string, newName: NameAllocator): any[] {
   const type = ports(graph, "outputs")[src];
   if (!domains[type].structured) return [{ source: src }];
   // An array of excitation lanes is produced from one explicit voice
@@ -26,7 +27,7 @@ export function branches(graph: any, src: any, dest: string, uid: any): any[] {
     graph.nodes.some((n: ModuleNode) => n.id === owner(dest) && n.t === "spectrum")
   ) {
     const bins = owner(dest) + ".Bins";
-    return branches(graph, bins, dest, uid).map((b) => ({ ...b, feed: bins }));
+    return branches(graph, bins, dest, newName).map((b) => ({ ...b, feed: bins }));
   }
   const adapter = adapters[type];
   if (!adapter) return [];
@@ -35,7 +36,7 @@ export function branches(graph: any, src: any, dest: string, uid: any): any[] {
     ([a, b]: any) =>
       a === src && graph.nodes.some((n: ModuleNode) => n.t === t && b === n.id + "." + input)
   );
-  const id = prior ? owner(prior[1]) : uid(t);
+  const id = prior ? owner(prior[1]) : newName(t);
   const node = prior ? null : make(t, id);
   const section =
     graph.nodes.find((n: ModuleNode) => n.id === owner(src))?.section ||

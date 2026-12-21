@@ -15,6 +15,8 @@ import { blankRack, parseJSON, fields } from "./documents";
 import { isBusLikeType, syncBusParams } from "../modules/patchUtilities";
 import { roots } from "../engine/values";
 import { checkRoute } from "../engine/bindings";
+import { isModuleName } from "../modules/moduleNames";
+import { defaultLocks } from "./validation";
 
 const json = JSON.stringify;
 const builtins = ["kit", "strips", "summer", "sendin", "sendout", "instout", "fxin", "fxout"];
@@ -156,7 +158,7 @@ function installSend(g: Patch, key: string, a: any, b: any) {
     if (!id) continue;
     const n = boundary(g, key, t);
     if (
-      !new RegExp("^" + t + "(?:_[a-f0-9]{8})?$").test(id) ||
+      !(id === key + t.slice(4) || new RegExp("^" + t + "(?:_[a-f0-9]{8})?$").test(id)) ||
       g.nodes.some((m) => n !== m && m.id === id)
     )
       throw Error("Invalid send port ID");
@@ -239,17 +241,9 @@ export function rackReader(g: Patch) {
         name = m[2] || t;
       if (!Object.hasOwn(types, t) || builtins.includes(t))
         throw Error("Unknown or reserved module " + t);
-      if (
-        names.has(name) ||
-        ["note", "instrument", "effect", "return", "fxin", "fxout"].includes(name) ||
-        /^[ABC](in|out)$/.test(name)
-      )
+      if (names.has(name) || !isModuleName(name))
         throw Error("Duplicate or reserved module name " + name);
-      let id = new RegExp("^" + t + "_[0-9a-f]{8}$").test(name) ? name : t;
-      for (let j = 1; g.nodes.some((n: ModuleNode) => n.id === id); j++)
-        id = t + "_" + j.toString(16).padStart(8, "0");
-      const n = make(t, id);
-      if (name !== id) n.alias = name;
+      const n = make(t, name);
       if (m[3]) n.section = m[3];
       if (g.nodes.length >= 128) throw Error("The rack holds up to 128 modules");
       names.set(name, n);
@@ -345,7 +339,7 @@ function buildRackReference(g: Patch, isPure: boolean, isFx = false): Session {
   return ref;
 }
 
-export function writeRack(g: Patch, keepIds = false) {
+export function writeRack(g: Patch) {
   const isPure = g.nodes.some((n: ModuleNode) => n.t === "instout");
   const isFx = g.nodes.some((n: ModuleNode) => n.t === "fxout");
   const out = [],
@@ -358,45 +352,12 @@ export function writeRack(g: Patch, keepIds = false) {
       if (!isFx || v !== 1) out.push("Unison " + v);
     } else if (defaults[k] !== v) out.push("Voice " + k + " " + json(v));
   }
-  const locks = g.nodes.flatMap((n: ModuleNode) =>
-    Object.keys(n.p)
-      .filter(
-        (k) =>
-          ["out", "summer", "strips"].includes(n.t) ||
-          ["Tune", "Fine", "Octave", "Root", "Transpose"].includes(k)
-      )
-      .map((k) => n.id + "." + k)
-  );
-  const customLocks = g.lockInit && !same([...locks].sort(), [...g.locks].sort());
-  // Free-standing patches can use short, readable names. Keep permanent
-  // identities when a second graph or saved state refers to those exact IDs.
-  keepIds =
-    keepIds ||
-    customLocks ||
-    g.generators?.length ||
-    g.variations?.length ||
-    g.limits ||
-    g.loops?.some((l: any) => l.lanes.length);
-  const nick = new Map(),
-    used = new Set([
-      ...builtins,
-      "instrument",
-      "note",
-      "Ain",
-      "Bin",
-      "Cin",
-      "Aout",
-      "Bout",
-      "Cout",
-    ]);
-  if (!keepIds)
-    for (const n of g.nodes) {
-      if (builtins.includes(n.t)) continue;
-      let name = n.alias || n.t;
-      for (let i = 2; used.has(name); i++) name = n.t + i;
-      used.add(name);
-      nick.set(n.id, name);
-    }
+  // Mixer controls never vary at random, so only instrument locks are worth writing.
+  const own = g.nodes.filter((n) => !builtins.includes(n.t));
+  const ownIds = new Set(own.map((n) => n.id));
+  const locks = [...new Set<string>(g.locks)].filter((k) => ownIds.has(k.split(".")[0]));
+  const customLocks = g.lockInit && !same(own.flatMap(defaultLocks).sort(), [...locks].sort());
+  const sendPorts = new Map<string, string>();
   for (const k of isPure || isFx ? [] : mixer(g).channels) {
     if (isSourceChannel(k)) continue;
     if (isExtraChannel(k)) {
@@ -406,16 +367,16 @@ export function writeRack(g: Patch, keepIds = false) {
     }
     const a = boundary(g, k, "sendin").id,
       b = boundary(g, k, "sendout").id;
-    out.push("Send " + k + (keepIds ? " " + a + " " + b : ""));
+    out.push("Send " + k);
     installSend(ref, k, a, b);
-    nick.set(a, k + "in");
-    nick.set(b, k + "out");
+    sendPorts.set(a, k + "in");
+    sendPorts.set(b, k + "out");
   }
   const path = (x: string) => {
     const [id, k] = x.split(".");
     return x === "strips.Main" || x === "instout.In"
       ? "instrument"
-      : (nick.get(id) || id) + "." + k;
+      : (sendPorts.get(id) || id) + "." + k;
   };
   // Implicit mixer and send modules are created before the user modules.
   for (const n of [...g.nodes].sort(
@@ -424,15 +385,14 @@ export function writeRack(g: Patch, keepIds = false) {
       Number(b.t === "compin") - Number(a.t === "compin")
   )) {
     const base = ref.nodes.find((a) => a.id === n.id) || make(n.t);
-    const alias = nick.get(n.id) || n.id;
+    const alias = path(n.id + ".").slice(0, -1);
     if (!builtins.includes(n.t))
       out.push(
         "Add " + n.t + (n.t === alias ? "" : " as " + alias) + (n.section ? " in " + n.section : "")
       );
     for (const key of nodeOptions)
       if (key !== "section" && n[key] !== undefined && !same(n[key], base[key])) {
-        const val = key === "comp" ? nick.get(n[key]) || n[key] : n[key];
-        out.push("Configure " + alias + "." + key + " " + json(val));
+        out.push("Configure " + alias + "." + key + " " + json(n[key]));
       }
     const param = signature(n, types[n.t]).params;
     for (const [key, v] of Object.entries<any>(n.p))
@@ -477,7 +437,7 @@ export function writeRack(g: Patch, keepIds = false) {
     if (g[key] !== undefined && !same(g[key], ref[key]))
       out.push("Rack " + key + " " + json(g[key]));
   }
-  if (customLocks) out.push("Rack locks " + json(g.locks), "Rack lockInit true");
+  if (customLocks) out.push("Rack locks " + json(locks), "Rack lockInit true");
   for (const sub of g.groups) {
     const nodes = sub.nodes.map((n: ModuleNode) => {
       const base = make(n.t),

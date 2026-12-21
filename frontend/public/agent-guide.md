@@ -162,8 +162,9 @@ Add <code> as <name> in <A|B|C>
 - Without `as`, the module's name is its code. Give each further module of the same code its
   own name with `as`.
 - A name starts with a letter and continues with letters, digits, `_` or `-`. Each name is
-  unique in its rack.
-- Reserved names: `note`, `instrument`, `instout`, `kit`, `strips`, `summer`, `mainHeld`,
+  unique in its rack. Studio shows it on the module and writes it back unchanged.
+- Reserved names: `note`, `instrument`, `instout`, `effect`, `return`, `fxin`, `fxout`, `kit`,
+  `strips`, `summer`, `sendin`, `sendout`, `mainHeld`,
   `inst2Held` to `inst4Held`, `pad1` to `pad32`, and `Ain`, `Aout`, `Bin`, `Bout`, `Cin`, `Cout`.
 - `in A` places the module in send return A. Write `Send A` first.
 - A rack holds up to 128 modules. The built-in mixer uses three and each send uses two.
