@@ -885,6 +885,82 @@
       "canBypass": false,
       "hasSeq": false
     },
+    "compin": {
+      "name": "Component",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "L1In1": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "L2In1": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "L3In1": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "L3In2": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "L1Out": "pitch",
+        "L1Pair": "stereo",
+        "L2Out": "gate",
+        "L2Pair": "stereo",
+        "L3Out": "audio",
+        "L3Pair": "stereo"
+      },
+      "params": {
+        "L1Level": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "L2Level": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "L3Level": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
     "complex": {
       "name": "Duplex",
       "family": "Sound sources",
@@ -937,6 +1013,46 @@
           "max": 1,
           "default": 0.72,
           "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "compout": {
+      "name": "Component Out",
+      "family": "Mix & routing",
+      "builtin": false,
+      "inputs": {
+        "L1In1": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "L1In2": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "L1Out": "audio",
+        "L1Pair": "stereo"
+      },
+      "params": {
+        "L1Level": {
+          "min": 0,
+          "max": 2,
+          "default": 1,
+          "unit": "×",
           "integer": false
         }
       },
@@ -1490,6 +1606,180 @@
       "canBypass": false,
       "hasSeq": false
     },
+    "envfilter": {
+      "name": "Filter + Env",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Gate": [
+          "trigger",
+          "gate"
+        ],
+        "Pitch": [
+          "pitch"
+        ],
+        "CV": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Env": "cv"
+      },
+      "params": {
+        "Cutoff": {
+          "min": 35,
+          "max": 16000,
+          "default": 620,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Res": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Mode": {
+          "min": 0,
+          "max": 5,
+          "default": 0,
+          "unit": "filterMode",
+          "integer": true
+        },
+        "EnvAmt": {
+          "min": -1,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Key": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Attack": {
+          "min": 1,
+          "max": 1500,
+          "default": 6,
+          "unit": "ms",
+          "integer": false
+        },
+        "Decay": {
+          "min": 10,
+          "max": 2500,
+          "default": 320,
+          "unit": "ms",
+          "integer": false
+        },
+        "Sustain": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Release": {
+          "min": 5,
+          "max": 3000,
+          "default": 220,
+          "unit": "ms",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
+    "envvca": {
+      "name": "Env VCA",
+      "family": "Tone & dynamics",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Gate": [
+          "trigger",
+          "gate"
+        ],
+        "Vel": [
+          "velocity",
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Env": "cv"
+      },
+      "params": {
+        "Attack": {
+          "min": 1,
+          "max": 1500,
+          "default": 8,
+          "unit": "ms",
+          "integer": false
+        },
+        "Decay": {
+          "min": 10,
+          "max": 2500,
+          "default": 220,
+          "unit": "ms",
+          "integer": false
+        },
+        "Sustain": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Release": {
+          "min": 5,
+          "max": 3000,
+          "default": 180,
+          "unit": "ms",
+          "integer": false
+        },
+        "Level": {
+          "min": 0,
+          "max": 1,
+          "default": 0.8,
+          "unit": "%",
+          "integer": false
+        },
+        "VelAmt": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
     "eq": {
       "name": "Parametric EQ",
       "family": "Tone & dynamics",
@@ -1728,6 +2018,63 @@
           "min": 0,
           "max": 1,
           "default": 0.3,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "fadelfo": {
+      "name": "Delayed LFO",
+      "family": "Modulation",
+      "builtin": false,
+      "inputs": {
+        "Gate": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "cv"
+      },
+      "params": {
+        "Wave": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "wave",
+          "integer": true
+        },
+        "Rate": {
+          "min": 0.1,
+          "max": 20,
+          "default": 5.2,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Delay": {
+          "min": 0,
+          "max": 2000,
+          "default": 220,
+          "unit": "ms",
+          "integer": false
+        },
+        "Fade": {
+          "min": 5,
+          "max": 3000,
+          "default": 480,
+          "unit": "ms",
+          "integer": false
+        },
+        "Depth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
           "unit": "%",
           "integer": false
         }
@@ -2640,6 +2987,46 @@
           "gate",
           "trigger",
           "velocity"
+        ],
+        "D": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "E": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "F": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "G": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "H": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
         ]
       },
       "outputs": {
@@ -2661,6 +3048,41 @@
           "integer": false
         },
         "C": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "D": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "E": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "F": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "G": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "H": {
           "min": 0,
           "max": 1,
           "default": 0.5,
@@ -2840,6 +3262,115 @@
           "max": 100,
           "default": 3,
           "unit": "ct",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "osc3": {
+      "name": "3x Oscillator",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "FM": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Wave1": {
+          "min": 0,
+          "max": 3,
+          "default": 1,
+          "unit": "wave",
+          "integer": true
+        },
+        "Tune1": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Fine1": {
+          "min": -100,
+          "max": 100,
+          "default": 0,
+          "unit": "ct",
+          "integer": false
+        },
+        "Level1": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
+          "integer": false
+        },
+        "Wave2": {
+          "min": 0,
+          "max": 3,
+          "default": 1,
+          "unit": "wave",
+          "integer": true
+        },
+        "Tune2": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": true
+        },
+        "Fine2": {
+          "min": -100,
+          "max": 100,
+          "default": 7,
+          "unit": "ct",
+          "integer": false
+        },
+        "Level2": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Wave3": {
+          "min": 0,
+          "max": 3,
+          "default": 2,
+          "unit": "wave",
+          "integer": true
+        },
+        "Tune3": {
+          "min": -24,
+          "max": 24,
+          "default": -12,
+          "unit": "st",
+          "integer": true
+        },
+        "Fine3": {
+          "min": -100,
+          "max": 100,
+          "default": -5,
+          "unit": "ct",
+          "integer": false
+        },
+        "Level3": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
           "integer": false
         }
       },
@@ -5087,8 +5618,10 @@
     "bypass",
     "carrier",
     "closed",
+    "comp",
     "contour",
     "curve",
+    "desc",
     "distribute",
     "division",
     "domain",

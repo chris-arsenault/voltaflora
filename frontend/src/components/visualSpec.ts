@@ -8,7 +8,7 @@ const groups = [
   ["oscillator", "osc", "Out"],
   ["duplex", "complex", "Out Mod"],
   ["fold", "fold"],
-  ["filter", "filter stereofilter"],
+  ["filter", "filter stereofilter envfilter"],
   ["delay", "delay"],
   ["sweep", "chorus phaser ensemble flanger tremolo rotary"],
   [
@@ -26,7 +26,7 @@ const groups = [
   ["xy", "chaos", "X Y"],
   ["scope", "scope"],
   ["clock", "busclock", "Pulse Ramp"],
-  ["wave", "noise unitdelay mix vca", "Out"],
+  ["wave", "noise unitdelay mix vca osc3 envvca fadelfo", "Out"],
   ["wave", "out stereo busin", "Pair"],
   ["wave", "echo", "Wet"],
   ["wave", "split", "L R"],

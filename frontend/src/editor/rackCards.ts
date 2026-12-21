@@ -8,12 +8,14 @@ import {
   MAX_BUS_LANES,
   MAX_NOTES_LENGTH,
   defaultLaneName,
+  isBusLikeType,
   normalizeBusLanes,
   syncBusParams,
 } from "../modules/patchUtilities";
 import { signature } from "../engine/voices";
 import { types } from "../modules/modules";
 import { btn, esc, icon } from "./dom";
+import { compEjectButton } from "./compCard";
 import { checkpoint, sync, update } from "./history";
 import type { Command } from "./installActions";
 import { cname, graphForId, node } from "./selection";
@@ -62,7 +64,12 @@ function notesControls(n: ModuleNode, isEditing: boolean, wide: boolean): string
   );
 }
 
-export function renderNotesCard(n: ModuleNode, d: ModuleDefinition, helpers: CardHelpers): string {
+export function renderNotesCard(
+  n: ModuleNode,
+  d: ModuleDefinition,
+  helpers: CardHelpers,
+  subtitleHtml = ""
+): string {
   const mini = helpers.miniBtn(n, d);
   if (n.mini) {
     return (
@@ -83,8 +90,8 @@ export function renderNotesCard(n: ModuleNode, d: ModuleDefinition, helpers: Car
     `<article data-id="${n.id}" class="module notesCard ${wide ? "fullRow " : ""}${selected}" style="--c:${d.color}">` +
     `<div class="title" data-move-module>` +
     `${icon("notes")}<span class="modName" data-hint="${esc(d.name)}">${esc(n.alias || d.name)}</span>` +
-    `<div class="grow"></div>${notesControls(n, isEditing, wide)}${mini}</div>` +
-    `${body}</article>`
+    `<div class="grow"></div>${compEjectButton(n)}${notesControls(n, isEditing, wide)}${mini}</div>` +
+    `${subtitleHtml}${body}</article>`
   );
 }
 
@@ -151,7 +158,12 @@ function renderSingleBusLane(
   );
 }
 
-export function renderBusCard(n: ModuleNode, d: ModuleDefinition, helpers: CardHelpers): string {
+export function renderBusCard(
+  n: ModuleNode,
+  d: ModuleDefinition,
+  helpers: CardHelpers,
+  subtitleHtml = ""
+): string {
   const lanes = normalizeBusLanes(n.lanes);
   const sig = signature(n, types[n.t]);
   const mini = helpers.miniBtn(n, d);
@@ -186,8 +198,8 @@ export function renderBusCard(n: ModuleNode, d: ModuleDefinition, helpers: CardH
     `<div class="title busTitle" data-move-module>` +
     `${icon("bus")}<span class="modName" data-hint="${esc(d.name)}">${esc(n.alias || d.name)}</span>` +
     `<span class="busRule" aria-hidden="true"></span>` +
-    `${addLane}${helpers.optionsBtn(n)}${remove}${mini}</div>` +
-    `<div class="busLanes">${laneHtml}</div></article>`
+    `${addLane}${compEjectButton(n)}${helpers.optionsBtn(n)}${remove}${mini}</div>` +
+    `${subtitleHtml}<div class="busLanes">${laneHtml}</div></article>`
   );
 }
 
@@ -284,11 +296,11 @@ function handleNoteWide({ key }: Command): void {
 
 function handleBusLaneAdd({ key }: Command): void {
   const n = node(key);
-  if (!n || n.t !== "bus") return;
-  const lanes = normalizeBusLanes(n.lanes);
+  if (!n || !isBusLikeType(n.t)) return;
+  const lanes = normalizeBusLanes(n.lanes, n.t);
   if (lanes.length >= MAX_BUS_LANES) return;
   update(() => {
-    lanes.push({ name: defaultLaneName(lanes.length), inputs: 2 });
+    lanes.push({ name: defaultLaneName(lanes.length), inputs: n.t === "compin" ? 1 : 2 });
     n.lanes = lanes;
     syncBusParams(n);
   });
@@ -297,8 +309,8 @@ function handleBusLaneAdd({ key }: Command): void {
 function handleBusLaneRm({ key, detail }: Command): void {
   const n = node(key);
   const idx = Number(detail);
-  if (!n || n.t !== "bus" || !Number.isInteger(idx)) return;
-  const lanes = normalizeBusLanes(n.lanes);
+  if (!n || !isBusLikeType(n.t) || !Number.isInteger(idx)) return;
+  const lanes = normalizeBusLanes(n.lanes, n.t);
   if (lanes.length <= 1 || idx < 0 || idx >= lanes.length) return;
   const graph = graphForId(key);
   update(() => {
@@ -314,8 +326,8 @@ function handleBusLaneRm({ key, detail }: Command): void {
 function handleBusInInc({ key, detail }: Command): void {
   const n = node(key);
   const idx = Number(detail);
-  if (!n || n.t !== "bus" || !Number.isInteger(idx)) return;
-  const lanes = normalizeBusLanes(n.lanes);
+  if (!n || !isBusLikeType(n.t) || !Number.isInteger(idx)) return;
+  const lanes = normalizeBusLanes(n.lanes, n.t);
   if (!lanes[idx] || lanes[idx].inputs >= MAX_BUS_INPUTS) return;
   update(() => {
     lanes[idx].inputs += 1;
@@ -327,8 +339,8 @@ function handleBusInInc({ key, detail }: Command): void {
 function handleBusInDec({ key, detail }: Command): void {
   const n = node(key);
   const idx = Number(detail);
-  if (!n || n.t !== "bus" || !Number.isInteger(idx)) return;
-  const lanes = normalizeBusLanes(n.lanes);
+  if (!n || !isBusLikeType(n.t) || !Number.isInteger(idx)) return;
+  const lanes = normalizeBusLanes(n.lanes, n.t);
   if (!lanes[idx] || lanes[idx].inputs <= 1) return;
   const graph = graphForId(key);
   const droppedPort = `${n.id}.L${idx + 1}In${lanes[idx].inputs}`;
@@ -362,8 +374,8 @@ export function bindNoteAndBusInputs(root: HTMLElement): void {
     input.onchange = (ev) => {
       ev.stopPropagation();
       const target = node(id);
-      if (!target || target.t !== "bus") return;
-      const lanes = normalizeBusLanes(target.lanes);
+      if (!target || !isBusLikeType(target.t)) return;
+      const lanes = normalizeBusLanes(target.lanes, target.t);
       if (!lanes[idx]) return;
       const nextName = input.value.trim().slice(0, 24) || defaultLaneName(idx);
       input.value = nextName;

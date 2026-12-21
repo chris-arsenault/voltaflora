@@ -1,6 +1,7 @@
 import { focusInstrumentIndex, type Focus } from "../audio/protocol";
 import { laneKey, updateLanes } from "../audio/updates";
 import type { StereoPair } from "../modules/summer";
+import { isAnalogFilter } from "../modules/analog";
 import { order, ports, types } from "../modules/modules";
 import { drumNumber } from "../sequencing/drumPatterns";
 import { groove } from "../sequencing/groove";
@@ -381,7 +382,7 @@ export class Ensemble {
       }
       if (old.analog !== n.analog) {
         old.analog = n.analog;
-        prev.dsp.runtime.setAnalog(n.id, n.analog, n.t === "filter" || n.t === "stereofilter");
+        prev.dsp.runtime.setAnalog(n.id, n.analog, isAnalogFilter(n.t));
       }
       for (const k in n.p) setPartKnob(prev, n.id, k, n.p[k]);
     }

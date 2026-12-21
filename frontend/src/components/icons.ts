@@ -31,6 +31,7 @@ export const paths: Record<string, string> = {
   close: "M5 5l14 14M19 5L5 19",
   down: "M6 9l6 6 6-6",
   up: "M6 15l6-6 6 6",
+  left: "M15 6l-6 6 6 6",
   more: "M5 12h.2m6.6 0h.2m6.6 0h.2",
   undo: "M9 5L3 11l6 6M3 11h11q7 0 7 8",
   redo: "M15 5l6 6-6 6M21 11H10q-7 0-7 8",
@@ -81,4 +82,10 @@ export const paths: Record<string, string> = {
   bitcrush: "M2 16h4v-8h4v12h4V6h4v10h4",
   trancegate: "M2 16h3V8h3v8h3V8h4v8h3V8h4v8",
   stutter: "M3 16h4V8h4v8h4V8h4v8M18 4l3 3-3 3",
+  osc3: "M2 8l5-4v8l5-4v6M2 15l5-4v8l5-4v6M14 12h8M18 8v8",
+  envvca: "M2 19L6 6l4 7h4l3 6M16 5l6 7-6 7",
+  envfilter: "M2 10h6q3-5 5 2l3 7M12 19l3-9 3 5h4",
+  fadelfo: "M2 17h4l3-7 3 10 3-13 3 11 4-6",
+  compin: "M3 4h18v16H3zM8 9h8M8 15h8M12 4v16",
+  compout: "M3 4h18v16H3zM8 9h8M8 15h8M12 4v16",
 };

@@ -21,24 +21,25 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
   - **Default** is the value a control holds without a `Set` line.
   - **Values** names the choices, which `Set` takes by index or by name, and marks the controls
     that take whole numbers.
-- The option table lists what `Configure` sets on that module. Every module also takes `scope`.
+- The option table lists what `Configure` sets on that module. Every module also takes `scope`,
+  `desc` (free-text subtitle up to 40 characters) and `comp` (parent `compin` id for 2D grouping).
 - A sequencer has a second table for the settings inside its `seq` option.
 
 ## Modules by purpose
 
 | Purpose | Modules |
 | --- | --- |
-| Sound sources | osc, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant |
+| Sound sources | osc, osc3, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant |
 | Resonators | string, cavity, membrane, exciter, resonator |
 | Samples & drums | sampler, kick, snare, metal |
-| Tone & dynamics | filter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca |
+| Tone & dynamics | filter, envfilter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca, envvca |
 | Effects | reverb, convolver, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, ringmod, tape, bitcrush, trancegate, stutter, syncdelay, echo, delay |
-| Modulation | env, slope, lfo, mseg, macro, chaos, stochastic, hold, slew, map |
+| Modulation | env, slope, lfo, fadelfo, mseg, macro, chaos, stochastic, hold, slew, map |
 | Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
 | Timing & gates | busclock, divider, eu, turing, bernoulli, edge, triggermerge, cmp, gateselect |
 | Notes & pitch | clip, quant, pitchselect, p2cv, freq, hzpitch, event, eventmap, unpack, chordread |
 | Voices | spread, voicecount, collect, stereosum, voicesum, voiceselect, voicereduce, gatereduce |
-| Mix & routing | bus, mix, stereo, split, out, cvselect, unitdelay, notes |
+| Mix & routing | bus, compin, compout, mix, stereo, split, out, cvselect, unitdelay, notes |
 | Analysis | scope, buffer, spectrum, band |
 
 ## Sound sources
@@ -56,6 +57,34 @@ Audio oscillator. Unpatched Pitch defaults to C3. FM spans one octave.
 | Wave | 0..3 | 1 (Saw) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
 | Tune | -24..24 st | 0 | whole numbers |
 | Fine | -100..100 ct | 3 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+| analog | `{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation | off |
+
+### osc3 (3x Oscillator)
+
+Three pre-summed oscillators with independent wave, semitone tuning, fine detune and mix level. Supports analog drift and local unison.
+
+- Inputs: Pitch (pitch), FM (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Wave1 | 0..3 | 1 (Saw) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
+| Tune1 | -24..24 st | 0 | whole numbers |
+| Fine1 | -100..100 ct | 0 |  |
+| Level1 | 0..1 or 0%..100% | 0.7 |  |
+| Wave2 | 0..3 | 1 (Saw) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
+| Tune2 | -24..24 st | 0 | whole numbers |
+| Fine2 | -100..100 ct | 7 |  |
+| Level2 | 0..1 or 0%..100% | 0.5 |  |
+| Wave3 | 0..3 | 2 (Square) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
+| Tune3 | -24..24 st | -12 | whole numbers |
+| Fine3 | -100..100 ct | -5 |  |
+| Level3 | 0..1 or 0%..100% | 0.35 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
@@ -447,6 +476,31 @@ Select low, band, high, notch, peak or four-pole ladder on Out. Drive adds satur
 | analog | `{"on":true|false,"circuit":"OTA"|"Ladder"|"MS20"|"SEM","tol":0..1,"drift":0..1,"warmth":0..1,"track":0..1}`, 2x ZDF analog filter emulation | off |
 | bypass | true or false | `false` |
 
+### envfilter (Filter + Env)
+
+Multimode filter with dedicated bipolar cutoff ADSR envelope, pitch keytracking, analog circuit emulation, and Env CV tap.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity), Gate (trigger|gate), Pitch (pitch), CV (audio|cv|pitch|gate|trigger|velocity)
+- Outputs: Out (audio), Env (cv)
+- Unpatched: Pitch 60 (C4)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Cutoff | 35..16000 Hz | 620 |  |
+| Res | 0..1 or 0%..100% | 0.35 |  |
+| Mode | 0..5 | 0 (LP12) | 0 LP12, 1 BP12, 2 HP12, 3 Notch, 4 Peak, 5 Ladder |
+| EnvAmt | -1..1 or -100%..100% | 0.55 |  |
+| Key | 0..1 or 0%..100% | 0.35 |  |
+| Attack | 1..1500 ms | 6 |  |
+| Decay | 10..2500 ms | 320 |  |
+| Sustain | 0..1 or 0%..100% | 0.25 |  |
+| Release | 5..3000 ms | 220 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| analog | `{"on":true|false,"circuit":"OTA"|"Ladder"|"MS20"|"SEM","tol":0..1,"drift":0..1,"warmth":0..1,"track":0..1}`, 2x ZDF analog filter emulation | off |
+| bypass | true or false | `false` |
+
 ### stereofilter (Stereo filter)
 
 Independent filters for left and right. Choose low, band, high, notch, peak or ladder. Drive and Bias shape saturation.
@@ -598,6 +652,23 @@ Multiply a signal by a control signal.
 | Option | Accepts | Default |
 | --- | --- | --- |
 | bypass | true or false | `false` |
+
+### envvca (Env VCA)
+
+Amplitude ADSR envelope and VCA in one module with built-in velocity sensitivity and an Env CV output tap.
+
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity), Gate (trigger|gate), Vel (velocity|cv)
+- Outputs: Out (audio), Env (cv)
+- Unpatched: Vel 1
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Attack | 1..1500 ms | 8 |  |
+| Decay | 10..2500 ms | 220 |  |
+| Sustain | 0..1 or 0%..100% | 0.55 |  |
+| Release | 5..3000 ms | 180 |  |
+| Level | 0..1 or 0%..100% | 0.8 |  |
+| VelAmt | 0..1 or 0%..100% | 0.65 |  |
 
 ## Effects
 
@@ -1010,6 +1081,21 @@ Draw a repeating waveform. A rising edge on Reset or Sync restarts the cycle.
 | phase | 0..1 | `0` |
 | bend | 0..1 | `0.5` |
 | curve | array of 33, 129 or 513 values -1..1, the wave that Draw plays | one sine cycle |
+
+### fadelfo (Delayed LFO)
+
+Modulation LFO with gate-triggered delay and smooth fade-in for expressive vibrato, tremolo and swells.
+
+- Inputs: Gate (trigger|gate), Reset (trigger|gate)
+- Outputs: Out (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Wave | 0..3 | 0 (Sine) | 0 Sine, 1 Saw, 2 Square, 3 Tri |
+| Rate | 0.1..20 Hz | 5.2 |  |
+| Delay | 0..2000 ms | 220 |  |
+| Fade | 5..3000 ms | 480 |  |
+| Depth | 0..1 or 0%..100% | 0.5 |  |
 
 ### mseg (MSEG)
 
@@ -1618,11 +1704,43 @@ Full-width horizontal rack separator with independent named lanes. Each lane sum
 | --- | --- | --- |
 | lanes | array of 1..8 `{"name":"...","inputs":1..8}` independent summing lanes on the horizontal separator | `[{"name":"Lane A","inputs":2},{"name":"Lane B","inputs":2}]` |
 
+### compin (Component)
+
+Collapsible 2D component group with named input and output bus rails. Open the card to arrange and wire member modules in a 2D sub-rack.
+
+- Inputs: L1In1 (audio|stereo|cv|pitch|gate|trigger|velocity), L2In1 (audio|stereo|cv|pitch|gate|trigger|velocity), L3In1 (audio|stereo|cv|pitch|gate|trigger|velocity), L3In2 (audio|stereo|cv|pitch|gate|trigger|velocity)
+- Outputs: L1Out (pitch), L1Pair (stereo), L2Out (gate), L2Pair (stereo), L3Out (audio), L3Pair (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| L1Level | 0..2 | 1 |  |
+| L2Level | 0..2 | 1 |  |
+| L3Level | 0..2 | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| lanes | array of 1..8 `{"name":"...","inputs":1..8,"kind":"audio"|"cv"|"pitch"|"gate"|"trigger"|"velocity"}` external-to-internal input bus lanes for a 2D component |  |
+
+### compout (Component Out)
+
+Output boundary rail paired with a 2D Component group. Sums internal member module outputs back to the parent rack.
+
+- Inputs: L1In1 (audio|stereo|cv|pitch|gate|trigger|velocity), L1In2 (audio|stereo|cv|pitch|gate|trigger|velocity)
+- Outputs: L1Out (audio), L1Pair (stereo)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| L1Level | 0..2 | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| lanes | array of 1..8 `{"name":"...","inputs":1..8,"kind":"audio"|"cv"|"pitch"|"gate"|"trigger"|"velocity"}` internal-to-external output bus lanes paired with a compin via comp | `[{"name":"Out","inputs":2}]` |
+
 ### mix (Signal mix)
 
-Combine three audio or control signals.
+Dynamic mini-mixer for up to 8 audio or control signals with faders and inline peak meters.
 
-- Inputs: A (audio|cv|pitch|gate|trigger|velocity), B (audio|cv|pitch|gate|trigger|velocity), C (audio|cv|pitch|gate|trigger|velocity)
+- Inputs: A (audio|cv|pitch|gate|trigger|velocity), B (audio|cv|pitch|gate|trigger|velocity), C (audio|cv|pitch|gate|trigger|velocity), D (audio|cv|pitch|gate|trigger|velocity), E (audio|cv|pitch|gate|trigger|velocity), F (audio|cv|pitch|gate|trigger|velocity), G (audio|cv|pitch|gate|trigger|velocity), H (audio|cv|pitch|gate|trigger|velocity)
 - Outputs: Out (audio)
 
 | Control | Range | Default | Values |
@@ -1630,6 +1748,11 @@ Combine three audio or control signals.
 | A | 0..1 or 0%..100% | 0.5 |  |
 | B | 0..1 or 0%..100% | 0.5 |  |
 | C | 0..1 or 0%..100% | 0.5 |  |
+| D | 0..1 or 0%..100% | 0.5 |  |
+| E | 0..1 or 0%..100% | 0.5 |  |
+| F | 0..1 or 0%..100% | 0.5 |  |
+| G | 0..1 or 0%..100% | 0.5 |  |
+| H | 0..1 or 0%..100% | 0.5 |  |
 
 ### stereo (Stereo Pair)
 

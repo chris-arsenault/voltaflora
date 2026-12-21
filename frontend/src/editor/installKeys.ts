@@ -19,6 +19,7 @@ import { mods } from "./routes";
 import { faderPosition } from "../engine/values";
 import { paint } from "./animation";
 import { rollPlot } from "./scratchpad";
+import { draw } from "./draw";
 
 export function installKeys() {
   document.ondragover = (e) => {
@@ -63,6 +64,19 @@ export function installKeys() {
     ) {
       studioState.openRibbon = null;
       cables();
+      return;
+    }
+    if (
+      e.key === "Escape" &&
+      studioState.openComp &&
+      !studioState.drag &&
+      !studioState.chosen &&
+      !studioState.cableMenu &&
+      !dlg.open &&
+      !["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement).tagName)
+    ) {
+      studioState.openComp = null;
+      draw();
       return;
     }
     if (

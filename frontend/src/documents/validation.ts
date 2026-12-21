@@ -29,7 +29,7 @@ function checkPatch(doc: any) {
     for (const n of v.nodes) {
       assert(
         typeof n.id === "string" &&
-          /^[a-z]+(?:_[a-f0-9]{8})?$/.test(n.id) &&
+          /^[a-z][a-z0-9]*(?:_[a-f0-9]{8})?$/.test(n.id) &&
           !ids.has(n.id) &&
           Object.hasOwn(types, n.t) &&
           n.id.split("_")[0] === n.t
@@ -132,7 +132,19 @@ export function lockDefaults(track: any, n: ModuleNode) {
   for (const key of Object.keys(n.p))
     if (
       ["out", "summer", "strips"].includes(n.t) ||
-      ["Tune", "Fine", "Octave", "Root", "Transpose"].includes(key)
+      [
+        "Tune",
+        "Fine",
+        "Tune1",
+        "Fine1",
+        "Tune2",
+        "Fine2",
+        "Tune3",
+        "Fine3",
+        "Octave",
+        "Root",
+        "Transpose",
+      ].includes(key)
     )
       track.locks.push(n.id + "." + key);
 }
@@ -142,22 +154,27 @@ export function initLocks(track: any) {
   track.lockInit = true;
 }
 // Extend older patches without silently filling unrelated missing fields.
+const TONE_EXTRA_KEYS: Record<string, string[]> = {
+  sampler: ["Tracking", "Dynamics", "Blend", "Crossfade", "Damper"],
+  filter: ["Mode", "Bias", "Drive"],
+  mix: ["D", "E", "F", "G", "H"],
+  delay: ["Type", "Age"],
+  syncdelay: ["Type", "Age"],
+};
 function toneDefaults(n: ModuleNode) {
-  const extra =
-    n.t === "sampler"
-      ? ["Tracking", "Dynamics", "Blend", "Crossfade", "Damper"]
-      : n.t === "filter"
-        ? ["Mode", "Bias", "Drive"]
-        : ["delay", "syncdelay"].includes(n.t)
-          ? ["Type", "Age"]
-          : null;
+  const extra = TONE_EXTRA_KEYS[n.t];
   if (!extra) return;
   const defaults = make(n.t).p;
   for (const k of extra) if (!Object.hasOwn(n.p, k)) n.p[k] = defaults[k];
 }
 import { validateSequence } from "../sequencing/sequencing";
 import { validAnalogConfig } from "../modules/analog";
-import { syncBusParams, validBusLanes, validNotesNode } from "../modules/patchUtilities";
+import {
+  isBusLikeType,
+  syncBusParams,
+  validBusLanes,
+  validNotesNode,
+} from "../modules/patchUtilities";
 function checkModule(n: ModuleNode) {
   toneDefaults(n);
   const assert = (v: any) => {
@@ -165,11 +182,14 @@ function checkModule(n: ModuleNode) {
   };
   if (n.rackSlot !== undefined)
     assert(Number.isInteger(n.rackSlot) && n.rackSlot >= 0 && n.rackSlot <= 128);
+  if (n.desc !== undefined) assert(typeof n.desc === "string" && n.desc.length <= 40);
+  if (n.comp !== undefined)
+    assert(typeof n.comp === "string" && n.comp.length > 0 && n.comp.length <= 48);
   if (n.bypass !== undefined) assert(canBypass(n.t) && typeof n.bypass === "boolean");
   if (n.analog !== undefined) assert(validAnalogConfig(n.analog, n.t));
   for (const [k, v] of Object.entries<any>(initial(n.t))) n[k] ??= v;
   if (n.t === "notes") assert(validNotesNode(n));
-  if (n.t === "bus") {
+  if (isBusLikeType(n.t)) {
     assert(validBusLanes(n.lanes));
     syncBusParams(n);
   }

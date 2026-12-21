@@ -378,6 +378,19 @@ function applyScopeAnalog(t: HTMLInputElement): boolean {
   return true;
 }
 
+function applyScopeDesc(t: HTMLInputElement): boolean {
+  const n = node(studioState.scopeId);
+  const clean = String(t.value ?? "")
+    .trim()
+    .slice(0, 40);
+  update(() => {
+    if (clean) n.desc = clean;
+    else delete n.desc;
+  });
+  openScope(studioState.scopeId);
+  return true;
+}
+
 export function studioChange(t: any) {
   if (t.dataset.setting === "distribution") {
     const inst = instrumentAt(studioState.g, clampActiveInstrument());
@@ -392,6 +405,7 @@ export function studioChange(t: any) {
     t.value = a[j] = clamp(+t.value, j ? a[0] : 0, j ? 100 : a[1]);
     return true;
   }
+  if (t.dataset.setting === "scope.desc") return applyScopeDesc(t);
   if (t.dataset.setting?.startsWith("scope.analog_")) return applyScopeAnalog(t);
   if (t.dataset.setting?.startsWith("scope.")) {
     const key = t.dataset.setting.split(".")[1];
@@ -422,11 +436,9 @@ export function studioChange(t: any) {
     openScope(studioState.scopeId);
     return true;
   }
-
   if (t.id === "trackName") {
     checkpoint();
-    active().label = t.value.trim() || "Instrument";
-    active().name = active().label;
+    active().label = active().name = t.value.trim() || "Instrument";
     renderControls();
     return true;
   }

@@ -35,6 +35,7 @@ export function renderControls() {
     visualizer,
     mode: studioState.mode,
     expanded: studioState.transportMore,
+    showPanels: studioState.showPanels,
     project: nameOf(studioState.g, "project"),
     clock: clockText(),
     scratch: studioState.scratch,

@@ -61,18 +61,22 @@ export function active(): Patch {
 }
 
 export function consoleRack(): Patch {
-  return studioState.focusPad === null ? studioState.g : active();
+  return studioState.focusPad !== null && studioState.localMix ? active() : studioState.g;
 }
 
 export function graphForId(idOrPort: string): Patch {
-  const id = idOrPort.split(".")[0];
+  const [id, port] = idOrPort.split(".");
   const cur = active();
-  if (cur.nodes.some((n: ModuleNode) => n.id === id)) return cur;
   const con = consoleRack();
-  if (con !== cur && con.nodes.some((n: ModuleNode) => n.id === id && isConsoleNode(n))) {
+  if (
+    con !== cur &&
+    !(studioState.focusPad !== null && id === "strips" && port === "Main") &&
+    con.nodes.some((n: ModuleNode) => n.id === id && isConsoleNode(n))
+  ) {
     return con;
   }
-  return cur;
+  if (cur.nodes.some((n: ModuleNode) => n.id === id)) return cur;
+  return con !== cur && con.nodes.some((n: ModuleNode) => n.id === id) ? con : cur;
 }
 
 export function targetGraph(): Patch {

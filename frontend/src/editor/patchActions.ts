@@ -8,6 +8,8 @@ import {
   graphForId,
   resolveEdge,
   viewFor,
+  param,
+  val,
   nice,
   folded,
   cname,
@@ -201,7 +203,7 @@ export function setKnob(key: string, v: any) {
   const control = $('[data-knob="' + key + '"]');
   if (control?.classList.contains("fader")) {
     const x = n.p[k],
-      label = faderLabel(x);
+      label = control.classList.contains("mixFader") ? val(param(key), x) : faderLabel(x);
     control.querySelector(".cap").style.bottom = x * 100 + "%";
     control.querySelector("b").textContent = label;
     control.setAttribute("aria-valuenow", (100 * x).toFixed(3));

@@ -22,8 +22,8 @@ export interface ResolvedAnalog {
 
 export const ANALOG_CIRCUITS: readonly AnalogFilterCircuit[] = ["OTA", "Ladder", "MS20", "SEM"];
 
-const OSC_ANALOG_SET = new Set(["osc", "complex", "vector", "distortion", "terrain"]);
-const FILTER_ANALOG_SET = new Set(["filter", "stereofilter"]);
+const OSC_ANALOG_SET = new Set(["osc", "osc3", "complex", "vector", "distortion", "terrain"]);
+const FILTER_ANALOG_SET = new Set(["filter", "stereofilter", "envfilter"]);
 
 export function isAnalogOsc(type: string): boolean {
   return OSC_ANALOG_SET.has(type);

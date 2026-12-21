@@ -47,8 +47,9 @@ export function installDrag() {
     if (d.type === "moveCable") return moveCable(e, d);
     if (d.type === "wire") cables(e);
     if (d.type === "fader") {
+      const snap = d.snap ?? unity;
       const v = d.v + (d.y - e.clientY) / (d.height * (e.shiftKey ? 8 : 1));
-      setKnob(d.k, !e.shiftKey && Math.abs(v - unity) < 0.012 ? unity : v);
+      setKnob(d.k, !e.shiftKey && Math.abs(v - snap) < 0.012 ? snap : v);
     }
     if (d.type === "knob") setKnob(d.k, d.v + (d.y - e.clientY) / (e.shiftKey ? 800 : 145));
     if (d.type === "transfer") drawTransfer(e);

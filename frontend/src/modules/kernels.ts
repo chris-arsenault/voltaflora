@@ -1,5 +1,6 @@
+import { REDUCE_MAX } from "../audio/wasmAbi";
 import { emitDelayWrite } from "../engine/dsp/solvers";
-import type { ModuleTraceContext, TracedModuleFn } from "../engine/dsp/types";
+import type { Expr, ModuleTraceContext, TracedModuleFn } from "../engine/dsp/types";
 import { scales } from "../engine/values";
 import {
   portScalar,
@@ -203,8 +204,21 @@ export const kernelTraces: Readonly<Record<string, TracedModuleFn>> = {
   delay: traceMonoDelay,
   mix(ctx) {
     const { dsp, p, r } = ctx;
-    const sum = dsp`${portScalar(r.A)} * ${p.A} + ${portScalar(r.B)} * ${p.B} + ${portScalar(r.C)} * ${p.C}`;
-    ctx.setOutput("Out", dsp`clamp(${sum}, -8, 8)`);
+    const slots = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;
+    const peakFor = (val: Expr) => {
+      const mag = dsp`abs(${val})`;
+      return ctx.poly ? ctx.reduceVoices(mag, REDUCE_MAX) : mag;
+    };
+    let sum: Expr = ctx.builder.constExpr(0);
+    for (const k of slots) {
+      if (!ctx.connected[k]) continue;
+      const ch = dsp`${portScalar(r[k])} * ${p[k]}`;
+      ctx.registerMeter(`${ctx.n.id}:${k}`, peakFor(ch));
+      sum = dsp`${sum} + ${ch}`;
+    }
+    const out = dsp`clamp(${sum}, -8, 8)`;
+    ctx.registerMeter(`${ctx.n.id}:Out`, peakFor(out));
+    ctx.setOutput("Out", out);
   },
   vca(ctx) {
     const { dsp, p, r } = ctx;

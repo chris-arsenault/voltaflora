@@ -9,7 +9,7 @@ import {
   traceBandlimitedNamedWave,
   traceShapeAnalogOsc,
 } from "./dspHelpers";
-import { DEFAULT_BUS_LANES, DEFAULT_NOTES_TEXT } from "./patchUtilities";
+import { defaultLanesForType, DEFAULT_NOTES_TEXT, isBusLikeType } from "./patchUtilities";
 
 const tau = Math.PI * 2;
 const control = ["audio", "cv", "velocity", "gate", "trigger"];
@@ -43,7 +43,7 @@ export function shape(points: number[][], x: number): number {
 
 export function initial(t: string): Record<string, any> {
   if (t === "notes") return { text: DEFAULT_NOTES_TEXT, wide: false };
-  if (t === "bus") return { lanes: DEFAULT_BUS_LANES.map((l) => ({ ...l })) };
+  if (isBusLikeType(t)) return { lanes: defaultLanesForType(t) };
   if (t === "additive") return { spectrum: Array.from({ length: 64 }, (_, i) => 1 / (i + 1)) };
   const seq = sequenceDefaults(t);
   if (seq) return { seq };

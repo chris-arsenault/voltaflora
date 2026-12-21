@@ -184,16 +184,17 @@ export function installPointer() {
       e.preventDefault();
       checkpoint();
       const f = el.closest<HTMLElement>(".fader")!,
-        r = f.querySelector(".throw")!.getBoundingClientRect();
+        r = f.querySelector(".throw")!.getBoundingClientRect(),
+        snap = f.classList.contains("mixFader") ? 0.5 : unity;
       f.focus({ preventScroll: true });
       f.setPointerCapture(e.pointerId);
       let v = node(k.split(".")[0]).p[k.split(".")[1]];
       if (el.closest<HTMLElement>(".throw") && !el.closest<HTMLElement>(".cap") && e.detail < 2) {
         v = clamp((r.bottom - e.clientY) / r.height);
-        if (Math.abs(v - unity) < 0.012) v = unity;
+        if (Math.abs(v - snap) < 0.012) v = snap;
         setKnob(k, v);
       }
-      studioState.drag = { type: "fader", k, y: e.clientY, v, height: r.height };
+      studioState.drag = { type: "fader", k, y: e.clientY, v, height: r.height, snap };
       return;
     }
     if (k) {

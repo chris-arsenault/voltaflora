@@ -27,6 +27,8 @@ class EditorState {
   laneSource = "pad1";
   copiedPad: any;
   localMix = false;
+  showPanels = true;
+  openComp: string | null = null;
   liveHeads: Record<string, any> = {};
   liveFocus: any = null;
   auditions: any[] = [];

@@ -8,18 +8,44 @@ import { lockDefaults } from "../documents/validation";
 import { $, pad, modal, icon, esc, btn, dlg } from "./dom";
 import { openScope } from "./moduleCard";
 import { rackCardCommands } from "./rackCards";
+import { compCommands, compMembers, findCompOut } from "./compCard";
 import type { Mapping, Lane, ModuleNode, Patch } from "../engine/model";
 import type { Command } from "./installActions";
 
-function handleNew({ key }: Command) {
-  const n = make(key, uid(key));
-  const target = studioState.addTo === "main" ? active() : consoleRack();
-  if (studioState.addTo !== "main") n.section = studioState.addTo;
+function addInsideOpenComp(n: ModuleNode, openComp: ModuleNode) {
+  const target = graphForId(openComp.id);
+  if (openComp.section) n.section = openComp.section;
+  n.comp = openComp.id;
   update(() => {
-    insertEffect(target, n);
     target.nodes.push(n);
     lockDefaults(target, n);
   });
+}
+
+function addTopLevelNode(n: ModuleNode, key: string) {
+  const target = studioState.addTo === "main" ? active() : consoleRack();
+  if (studioState.addTo !== "main") n.section = studioState.addTo;
+  const out = key === "compin" ? make("compout", uid("compout")) : null;
+  if (out) {
+    out.comp = n.id;
+    if (n.section) out.section = n.section;
+  }
+  update(() => {
+    if (!out) insertEffect(target, n);
+    target.nodes.push(n);
+    lockDefaults(target, n);
+    if (out) {
+      target.nodes.push(out);
+      lockDefaults(target, out);
+    }
+  });
+}
+
+function handleNew({ key }: Command) {
+  const n = make(key, uid(key));
+  const openComp = studioState.openComp ? node(studioState.openComp) : null;
+  if (openComp?.t === "compin" && key !== "compin") addInsideOpenComp(n, openComp);
+  else addTopLevelNode(n, key);
   $('[data-id="' + n.id + '"]')?.scrollIntoView({ block: "nearest" });
 }
 
@@ -45,7 +71,15 @@ function handleExpand({ key, action }: Command) {
 function handleDup({ key }: Command) {
   const target = graphForId(key);
   const n = node(key);
-  update(() => insert(subset([key], target), n.section, target));
+  const ids =
+    n.t === "compin"
+      ? [
+          key,
+          ...(findCompOut(target, key) ? [findCompOut(target, key)!.id] : []),
+          ...compMembers(target, key).map((m) => m.id),
+        ]
+      : [key];
+  update(() => insert(subset(ids, target), n.section, target));
 }
 
 function rackLocationLabel(rack: Patch, n: ModuleNode): string {
@@ -89,29 +123,48 @@ function handleRemove({ key }: Command) {
   dlg.querySelector(".row [data-do=close]").focus();
 }
 
+function clearGeneratorRefs(rack: Patch, belongs: (port: string) => boolean) {
+  for (const gen of [rack.generator, ...(rack.generators || [])])
+    for (const [channel, src] of Object.entries<string>(gen || {}))
+      if (belongs(src)) delete gen[channel];
+}
+
+function detachDeletedReferences(
+  rack: Patch,
+  left: ModuleNode[],
+  key: string,
+  targetNode: ModuleNode | undefined,
+  dropIds: Set<string>
+) {
+  const belongs = (port: string) => dropIds.has(port.split(".")[0]);
+  clearGeneratorRefs(rack, belongs);
+  if (targetNode?.t === "compin") {
+    for (const m of left) if (m.comp === key) delete m.comp;
+    if (studioState.openComp === key) studioState.openComp = null;
+  }
+  rack.nodes = left;
+  studioState.sel = studioState.sel.filter((id) => !dropIds.has(id));
+  if (rack.locks) rack.locks = rack.locks.filter((x: string) => !belongs(x));
+  rack.lanes = rack.lanes.map((ls: Lane[]) => ls.filter((l: Lane) => !belongs(l.dest)));
+}
+
 function handleDeleteModule({ key, action }: Command) {
   const rack = graphForId(key);
+  const targetNode = node(key);
+  const pairedOut =
+    action === "deleteModule" && targetNode?.t === "compin" ? findCompOut(rack, key) : undefined;
+  const dropIds = new Set<string>(pairedOut ? [key, pairedOut.id] : [key]);
   update(() => {
-    const left = rack.nodes.filter((n: ModuleNode) => n.id !== key),
+    const left = rack.nodes.filter((n: ModuleNode) => !dropIds.has(n.id)),
       v = subset(
         left.map((n: ModuleNode) => n.id),
         rack
       );
-    const bridge = action === "deleteModule" && bridgeEffect(rack, node(key));
+    const bridge = action === "deleteModule" && bridgeEffect(rack, targetNode);
     if (bridge) v.wires.push([bridge[0], bridge[1]]);
     rack.wires = v.wires;
     rack.mods = v.mods;
-    if (action === "deleteModule") {
-      for (const gen of [rack.generator, ...(rack.generators || [])])
-        for (const [channel, src] of Object.entries<string>(gen || {}))
-          if (src.startsWith(key + ".")) delete gen[channel];
-      rack.nodes = left;
-      studioState.sel = studioState.sel.filter((id) => id !== key);
-      if (rack.locks) rack.locks = rack.locks.filter((x: string) => !x.startsWith(key + "."));
-      rack.lanes = rack.lanes.map((ls: Lane[]) =>
-        ls.filter((l: Lane) => !l.dest.startsWith(key + "."))
-      );
-    }
+    if (action === "deleteModule") detachDeletedReferences(rack, left, key, targetNode, dropIds);
   });
 }
 export const moduleCommands = {
@@ -124,4 +177,5 @@ export const moduleCommands = {
   deleteModule: handleDeleteModule,
   unplug: handleDeleteModule,
   ...rackCardCommands,
+  ...compCommands,
 };

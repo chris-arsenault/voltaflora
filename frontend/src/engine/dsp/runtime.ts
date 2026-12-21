@@ -1,6 +1,6 @@
 import { syncSlabsToKernel } from "../../audio/slabRegistry";
 import { canInstantiateWasmSync, DspKernelHandle } from "../../audio/wasmInstance";
-import { resolveAnalog } from "../../modules/analog";
+import { isAnalogFilter, resolveAnalog } from "../../modules/analog";
 import type { Patch } from "../model";
 import { clamp } from "../values";
 import { BlockTasks } from "./blockTasks";
@@ -175,7 +175,7 @@ export class TracedGraphRuntime {
     for (const n of g.nodes) {
       for (const k in n.p) this.setKnob(n.id, k, n.p[k]);
       this.setBypass(n.id, Boolean(n.bypass));
-      this.setAnalog(n.id, n.analog, n.t === "filter" || n.t === "stereofilter");
+      this.setAnalog(n.id, n.analog, isAnalogFilter(n.t));
       if (Array.isArray(n.curve)) this.updateLiveTable(n.id, "curve", n.curve);
     }
     g.mods.forEach((m, i) => this.setModDepth(i, m.depth));

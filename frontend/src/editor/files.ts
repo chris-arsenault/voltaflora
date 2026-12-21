@@ -129,6 +129,9 @@ export function insert(v: any, section?: string, graph = active()) {
       delete n.bundleName;
     }
   }
+  for (const n of obj.nodes) {
+    if (n.comp && names[n.comp]) n.comp = names[n.comp];
+  }
   const remap = (k: string) =>
     isExpression(k) ? k : names[k.split(".")[0]] + "." + k.split(".")[1];
   graph.nodes.push(...obj.nodes);

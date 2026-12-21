@@ -223,7 +223,7 @@ export function animate(now: any) {
   }
   if ($("#speakerPeak"))
     $("#speakerPeak").value =
-      studioState.focusPad === null
+      studioState.focusPad === null || !studioState.localMix
         ? studioState.display.peak || 0
         : running
           ? studioState.display.rackPeak || 0

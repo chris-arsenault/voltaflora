@@ -62,12 +62,16 @@ import { guitarFxModules } from "./guitarFx";
 import { modFxModules } from "./modFx";
 import { studioFxModules } from "./studioFx";
 import { digitalFxModules } from "./digitalFx";
+import { comboModules } from "./comboModules";
+export const MIX_SLOTS = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;
+
 const definitions: Record<string, any> = {
   ...bodies,
   ...harmonics,
   ...rackInstruments,
   ...percussion,
   ...patchUtilities,
+  ...comboModules,
   ...analogGlueModules,
   ...guitarFxModules,
   ...modFxModules,
@@ -184,10 +188,10 @@ const definitions: Record<string, any> = {
   mix: define(
     "Signal mix",
     3,
-    { A: sig, B: sig, C: sig },
+    Object.fromEntries(MIX_SLOTS.map((k) => [k, sig])),
     { Out: "audio" },
-    { A: u(0.5), B: u(0.5), C: u(0.5) },
-    "Combine three audio or control signals."
+    Object.fromEntries(MIX_SLOTS.map((k) => [k, u(0.5)])),
+    "Dynamic mini-mixer for up to 8 audio or control signals with faders and inline peak meters."
   ),
   lfo: define(
     "Draw LFO",

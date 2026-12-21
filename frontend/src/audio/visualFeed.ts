@@ -112,8 +112,9 @@ function moduleState(n: ModuleNode, part: any, hosts: any, monitor: any) {
       info.phase = s.b;
       break;
     case "filter":
+    case "envfilter":
     case "stereofilter":
-      info.cut = n.t === "filter" ? s.cut : s.leftFilter?.cut;
+      info.cut = n.t === "stereofilter" ? s.leftFilter?.cut : s.cut;
       break;
     case "delay":
       info.ms = (s.lag * 1000) / h.sr;

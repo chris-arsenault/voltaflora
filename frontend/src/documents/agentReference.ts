@@ -63,10 +63,12 @@ const syncLength = "0..11, a sync length: " + indexed(syncNames);
 type Option = [name: string, accepts: string, fallback?: string];
 const options: Record<string, Option[]> = {
   osc: [unison, analogOscOpt],
+  osc3: [unison, analogOscOpt],
   terrain: [unison, analogOscOpt],
   vector: [analogOscOpt],
   distortion: [analogOscOpt],
   filter: [analogFilterOpt],
+  envfilter: [analogFilterOpt],
   stereofilter: [analogFilterOpt],
   notes: [
     ["text", "Markdown notes string up to 8192 characters"],
@@ -76,6 +78,18 @@ const options: Record<string, Option[]> = {
     [
       "lanes",
       'array of 1..8 `{"name":"...","inputs":1..8}` independent summing lanes on the horizontal separator',
+    ],
+  ],
+  compin: [
+    [
+      "lanes",
+      'array of 1..8 `{"name":"...","inputs":1..8,"kind":"audio"|"cv"|"pitch"|"gate"|"trigger"|"velocity"}` external-to-internal input bus lanes for a 2D component',
+    ],
+  ],
+  compout: [
+    [
+      "lanes",
+      'array of 1..8 `{"name":"...","inputs":1..8,"kind":"audio"|"cv"|"pitch"|"gate"|"trigger"|"velocity"}` internal-to-external output bus lanes paired with a compin via comp',
     ],
   ],
   complex: [
@@ -296,7 +310,8 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
   - **Default** is the value a control holds without a \`Set\` line.
   - **Values** names the choices, which \`Set\` takes by index or by name, and marks the controls
     that take whole numbers.
-- The option table lists what \`Configure\` sets on that module. Every module also takes \`scope\`.
+- The option table lists what \`Configure\` sets on that module. Every module also takes \`scope\`,
+  \`desc\` (free-text subtitle up to 40 characters) and \`comp\` (parent \`compin\` id for 2D grouping).
 - A sequencer has a second table for the settings inside its \`seq\` option.
 
 ## Modules by purpose

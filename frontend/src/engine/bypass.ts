@@ -3,6 +3,7 @@ import type { KernelContext } from "./model";
 // filters and modulation remain continuous across A/B switches.
 const dry: Record<string, string[]> = {
   filter: ["Out", "High", "Band", "Notch"],
+  envfilter: ["Out"],
   delay: ["Out"],
   fold: ["Out"],
   vca: ["Out"],

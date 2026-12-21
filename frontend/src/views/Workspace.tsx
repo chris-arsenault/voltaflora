@@ -14,6 +14,7 @@ export interface WorkspaceProps {
   visualizer: VisualizerSource;
   mode: number;
   expanded: boolean;
+  showPanels: boolean;
   project: string;
   clock: string;
   scratch: boolean;
@@ -33,27 +34,20 @@ type ActionProps = {
   hint?: string;
   helpId?: string;
 };
-function Action({
-  cmd,
-  label,
-  icon,
-  title = label,
-  className = "ghost",
-  hint,
-  helpId,
-}: ActionProps) {
+function Action(p: ActionProps) {
+  const title = p.title ?? p.label;
   return (
     <button
       type="button"
-      data-do={cmd}
-      data-help-id={helpId}
-      className={className}
-      title={hint ? undefined : title}
-      data-help={hint}
+      data-do={p.cmd}
+      data-help-id={p.helpId}
+      className={p.className ?? "ghost"}
+      title={p.hint ? undefined : title}
+      data-help={p.hint}
       aria-label={title}
     >
-      {icon && <Icon name={icon} />}
-      {label}
+      {p.icon && <Icon name={p.icon} />}
+      {p.label}
     </button>
   );
 }
@@ -183,12 +177,44 @@ function ProjectName({ project }: Pick<WorkspaceProps, "project">) {
     </div>
   );
 }
+function MasterVolume({ volume, showPanels }: { volume: number; showPanels: boolean }) {
+  const panelsTitle = `${showPanels ? "Hide" : "Show"} Note input, Effect sends & Mixer`;
+  return (
+    <div className="row hide">
+      <Action
+        cmd="togglePanels"
+        label="Panels"
+        icon="layers"
+        className={showPanels ? "active" : "ghost"}
+        title={panelsTitle}
+      />
+      <div className="sep" />
+      <Action
+        cmd="mute"
+        label=""
+        icon="volume"
+        className={volume ? "ghost" : "active"}
+        title="Mute"
+      />
+      <input
+        key={volume}
+        type="range"
+        id="volume"
+        aria-label="Master volume"
+        defaultValue={volume * 100}
+      />
+      <small id="vol">{Math.round(100 * volume)}%</small>
+    </div>
+  );
+}
+
 export function Transport({
   project,
   session,
   running,
   clock,
   expanded,
+  showPanels,
   checkpoint,
   changeSwing,
 }: WorkspaceProps) {
@@ -229,23 +255,7 @@ export function Transport({
           title={expanded ? "Hide transport settings" : "Project, meter, swing and volume"}
         />
       </div>
-      <div className="row hide">
-        <Action
-          cmd="mute"
-          label=""
-          icon="volume"
-          className={volume ? "ghost" : "active"}
-          title="Mute"
-        />
-        <input
-          key={volume}
-          type="range"
-          id="volume"
-          aria-label="Master volume"
-          defaultValue={volume * 100}
-        />
-        <small id="vol">{Math.round(100 * volume)}%</small>
-      </div>
+      <MasterVolume volume={volume} showPanels={showPanels} />
     </>
   );
 }

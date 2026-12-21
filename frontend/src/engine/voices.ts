@@ -289,7 +289,7 @@ function validateScopeNode(n: ModuleNode, poly: Set<string> & { single: Set<stri
   if (n.t === "clip" && n.scope === "shared") throw Error("Clip supplies per-voice notes");
   if (
     n.local &&
-    (!["osc", "complex", "terrain"].includes(n.t) ||
+    (!["osc", "osc3", "complex", "terrain"].includes(n.t) ||
       ![1, 2, 3, 4, 5, 6, 7, 8].includes(n.local.count) ||
       !Number.isFinite(n.local.cents) ||
       n.local.cents < 0 ||

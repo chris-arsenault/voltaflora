@@ -92,13 +92,19 @@ pub struct PadSection {
 }
 
 #[derive(Debug, Clone)]
+struct BusLaneSpec {
+    inputs: usize,
+    kind: String,
+}
+
+#[derive(Debug, Clone)]
 struct NodeInstance {
     slug: String,
     domain: Option<String>,
     seq_count: Option<usize>,
     seq_reverse: bool,
     seq_kind: Option<String>,
-    bus_lanes: Option<Vec<usize>>,
+    bus_lanes: Option<Vec<BusLaneSpec>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -543,15 +549,72 @@ fn insert_builtin(nodes: &mut HashMap<String, NodeInstance>, slug: &str) {
     nodes.insert(slug.to_owned(), NodeInstance::builtin(slug));
 }
 
+fn is_bus_like(slug: &str) -> bool {
+    matches!(slug, "bus" | "compin" | "compout")
+}
+
+fn default_bus_lanes(slug: &str) -> Vec<BusLaneSpec> {
+    match slug {
+        "compin" => vec![
+            BusLaneSpec {
+                inputs: 1,
+                kind: "pitch".into(),
+            },
+            BusLaneSpec {
+                inputs: 1,
+                kind: "gate".into(),
+            },
+            BusLaneSpec {
+                inputs: 2,
+                kind: "audio".into(),
+            },
+        ],
+        "compout" => vec![BusLaneSpec {
+            inputs: 2,
+            kind: "audio".into(),
+        }],
+        _ => vec![
+            BusLaneSpec {
+                inputs: 2,
+                kind: "audio".into(),
+            },
+            BusLaneSpec {
+                inputs: 2,
+                kind: "audio".into(),
+            },
+        ],
+    }
+}
+
 fn apply_configure(node: &mut NodeInstance, opt: &str, val: &Value) -> Result<()> {
     match (node.slug.as_str(), opt) {
         (_, "bypass") => validate_bool_opt(val, "bypass"),
         (_, "scope") => validate_scope_opt(val),
-        ("bus", "lanes") => apply_bus_lanes(node, val),
+        (_, "desc") => validate_desc_opt(val),
+        (_, "comp") => validate_comp_opt(val),
+        ("bus" | "compin" | "compout", "lanes") => apply_bus_lanes(node, val),
         ("voiceselect", "domain") => apply_voiceselect_domain(node, val),
         (_, "seq") => apply_seq_configure(node, val),
         ("sampler", "sample") => validate_sampler_opt(val),
         _ => Ok(()),
+    }
+}
+
+fn validate_desc_opt(val: &Value) -> Result<()> {
+    match val.as_str() {
+        Some(s) if s.chars().count() <= 40 => Ok(()),
+        _ => Err(Error::BadRequest(
+            "Configure desc must be a string up to 40 characters".into(),
+        )),
+    }
+}
+
+fn validate_comp_opt(val: &Value) -> Result<()> {
+    match val.as_str() {
+        Some(s) if !s.is_empty() && s.len() <= 48 => Ok(()),
+        _ => Err(Error::BadRequest(
+            "Configure comp must be a non-empty component id".into(),
+        )),
     }
 }
 
@@ -578,16 +641,28 @@ fn apply_bus_lanes(node: &mut NodeInstance, val: &Value) -> Result<()> {
         .as_array()
         .filter(|a| !a.is_empty() && a.len() <= 8)
         .ok_or_else(|| Error::BadRequest("Invalid bus configuration".into()))?;
-    let mut counts = Vec::with_capacity(arr.len());
+    let mut specs = Vec::with_capacity(arr.len());
     for item in arr {
         let inputs = item
             .get("inputs")
             .and_then(Value::as_u64)
             .filter(|&n| (1..=8).contains(&n))
             .ok_or_else(|| Error::BadRequest("Invalid bus configuration".into()))?;
-        counts.push(inputs as usize);
+        let kind = match item.get("kind") {
+            None => "audio".to_owned(),
+            Some(v) => match v.as_str() {
+                Some(k @ ("audio" | "cv" | "pitch" | "gate" | "trigger" | "velocity")) => {
+                    k.to_owned()
+                }
+                _ => return Err(Error::BadRequest("Invalid bus lane signal kind".into())),
+            },
+        };
+        specs.push(BusLaneSpec {
+            inputs: inputs as usize,
+            kind,
+        });
     }
-    node.bus_lanes = Some(counts);
+    node.bus_lanes = Some(specs);
     Ok(())
 }
 
@@ -646,7 +721,7 @@ fn dynamic_output_type(node: &NodeInstance, port: &str, sends: &HashSet<char>) -
     if node.slug == "voiceselect" && port == "Out" {
         return Some(node.domain.clone().unwrap_or_else(|| "pitch".into()));
     }
-    if node.slug == "bus" {
+    if is_bus_like(&node.slug) {
         return bus_output_type(node, port);
     }
     if node.slug == "seqswitch" {
@@ -681,16 +756,23 @@ fn strips_output_type(port: &str, sends: &HashSet<char>) -> Option<String> {
 }
 
 fn bus_output_type(node: &NodeInstance, port: &str) -> Option<String> {
-    let lanes = node.bus_lanes.as_deref().unwrap_or(&[2, 2]);
-    let rest = port.strip_prefix('L')?;
-    let (idx_str, suffix) = if let Some(s) = rest.strip_suffix("Out") {
-        (s, "audio")
-    } else {
-        let s = rest.strip_suffix("Pair")?;
-        (s, "stereo")
+    let defaults;
+    let lanes = match node.bus_lanes.as_deref() {
+        Some(l) => l,
+        None => {
+            defaults = default_bus_lanes(&node.slug);
+            &defaults
+        }
     };
-    let idx: usize = idx_str.parse().ok()?;
-    (1..=lanes.len()).contains(&idx).then(|| suffix.to_owned())
+    let rest = port.strip_prefix('L')?;
+    if let Some(s) = rest.strip_suffix("Out") {
+        let idx: usize = s.parse().ok()?;
+        return lanes.get(idx.checked_sub(1)?).map(|l| l.kind.clone());
+    }
+    let idx: usize = rest.strip_suffix("Pair")?.parse().ok()?;
+    (1..=lanes.len())
+        .contains(&idx)
+        .then(|| "stereo".to_owned())
 }
 
 fn seqswitch_output_type(node: &NodeInstance, port: &str) -> Option<String> {
@@ -713,7 +795,7 @@ fn dynamic_input_types(
     if node.slug == "voiceselect" && port == "In" {
         return Some(vec![node.domain.clone().unwrap_or_else(|| "pitch".into())]);
     }
-    if node.slug == "bus" {
+    if is_bus_like(&node.slug) {
         return bus_input_types(node, port);
     }
     if node.slug == "seqswitch" {
@@ -749,12 +831,19 @@ fn summer_input_types(
 }
 
 fn bus_input_types(node: &NodeInstance, port: &str) -> Option<Vec<String>> {
-    let lanes = node.bus_lanes.as_deref().unwrap_or(&[2, 2]);
+    let defaults;
+    let lanes = match node.bus_lanes.as_deref() {
+        Some(l) => l,
+        None => {
+            defaults = default_bus_lanes(&node.slug);
+            &defaults
+        }
+    };
     let rest = port.strip_prefix('L')?;
     let (lane_str, in_str) = rest.split_once("In")?;
     let lane_idx: usize = lane_str.parse().ok()?;
     let in_idx: usize = in_str.parse().ok()?;
-    let max_in = *lanes.get(lane_idx.checked_sub(1)?)?;
+    let max_in = lanes.get(lane_idx.checked_sub(1)?)?.inputs;
     if !(1..=max_in).contains(&in_idx) {
         return None;
     }
@@ -800,7 +889,7 @@ fn dynamic_param_spec(
     extra_channels: &HashSet<String>,
     instrument_count: u8,
 ) -> Option<ParamSpec> {
-    if node.slug == "bus" {
+    if is_bus_like(&node.slug) {
         return bus_param_spec(node, param);
     }
     if node.slug == "strips"
@@ -821,7 +910,14 @@ fn dynamic_param_spec(
 }
 
 fn bus_param_spec(node: &NodeInstance, param: &str) -> Option<ParamSpec> {
-    let lanes = node.bus_lanes.as_deref().unwrap_or(&[2, 2]);
+    let defaults;
+    let lanes = match node.bus_lanes.as_deref() {
+        Some(l) => l,
+        None => {
+            defaults = default_bus_lanes(&node.slug);
+            &defaults
+        }
+    };
     let idx: usize = param
         .strip_prefix('L')?
         .strip_suffix("Level")?

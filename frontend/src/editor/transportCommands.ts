@@ -42,6 +42,11 @@ function handleMute() {
   transport();
 }
 
+function handleTogglePanels() {
+  studioState.showPanels = !studioState.showPanels;
+  draw();
+}
+
 function handleScratchTool({ key, button }: Command) {
   studioState.scratchTool = key;
   $("#scratch").dataset.tool = key;
@@ -89,6 +94,7 @@ export const transportCommands = {
   play: handlePlay,
   stop: handleStop,
   mute: handleMute,
+  togglePanels: handleTogglePanels,
   scratchTool: handleScratchTool,
   drawer: handleDrawer,
   scratch: handleScratch,

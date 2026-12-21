@@ -22,7 +22,22 @@ function instrument(t: any) {
     ...a
   } = t;
   a.nodes = t.nodes
-    .map(({ bundle, bundleName, closed, names, alias, section, mini, text, wide, ...n }: any) => n)
+    .map(
+      ({
+        bundle,
+        bundleName,
+        closed,
+        names,
+        alias,
+        section,
+        mini,
+        text,
+        wide,
+        desc,
+        comp,
+        ...n
+      }: any) => n
+    )
     .sort((a: any, b: any) => a.id.localeCompare(b.id));
   return a;
 }
@@ -127,8 +142,21 @@ export function signature(t: any) {
   return JSON.stringify([
     t.nodes
       .map(
-        ({ p, curve, bypass, analog, text, wide, names, bundle, bundleName, closed, ...n }: any) =>
-          n
+        ({
+          p,
+          curve,
+          bypass,
+          analog,
+          text,
+          wide,
+          desc,
+          comp,
+          names,
+          bundle,
+          bundleName,
+          closed,
+          ...n
+        }: any) => n
       )
       .sort((a: any, b: any) => a.id.localeCompare(b.id)),
     t.wires,
@@ -142,6 +170,7 @@ export function signature(t: any) {
 }
 import { project, setPartKnob } from "../engine/ensemble";
 import { compileSession, type SessionPrograms } from "../engine/programs";
+import { isAnalogFilter } from "../modules/analog";
 import { invalidateRestCheck } from "../engine/padSleep";
 
 export function apply(
@@ -170,11 +199,7 @@ export function apply(
         if (v === "bypass") {
           part.dsp.runtime.setBypass(targetNode.id, Boolean(x));
         } else if (v === "analog") {
-          part.dsp.runtime.setAnalog(
-            targetNode.id,
-            x,
-            targetNode.t === "filter" || targetNode.t === "stereofilter"
-          );
+          part.dsp.runtime.setAnalog(targetNode.id, x, isAnalogFilter(targetNode.t));
         } else if (v === "curve" && Array.isArray(x)) {
           part.dsp.runtime.updateLiveTable(targetNode.id, "curve", x);
         }

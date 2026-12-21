@@ -22,6 +22,8 @@ import { stereoFx } from "../modules/stereoFx";
 import { sampleTools } from "./samplePanel";
 import { sequencePanel } from "../views/sequencingUi";
 import { analogHeaderButton, renderBusCard, renderNotesCard } from "./rackCards";
+import { renderMixCard } from "./mixCard";
+import { compEjectButton, renderCompCard } from "./compCard";
 
 export function knob(n: ModuleNode, k: any) {
   const graph = graphForId(n.id),
@@ -171,22 +173,11 @@ export function panel(n: any) {
     })
     .join("");
   return (
-    '<article data-bundle="' +
-    n.bundle +
-    '" class="module bundle"  style="--c:' +
-    colors[0] +
-    '"><div class="title">' +
-    icon("Rack") +
-    esc(n.bundleName) +
-    '<div class="grow"></div>' +
-    btn("expand:" + n.bundle, "Open", "down", "ghost") +
-    '</div><div class="bundleBody"><small>' +
-    members.length +
-    ' MODULES</small><div class="params wrap">' +
-    knobs +
-    '</div><div class="jacks wrap">' +
-    io +
-    "</div></div></article>"
+    `<article data-bundle="${n.bundle}" class="module bundle" style="--c:${colors[0]}">` +
+    `<div class="title">${icon("Rack")}${esc(n.bundleName)}<div class="grow"></div>` +
+    `${btn("expand:" + n.bundle, "Open", "down", "ghost")}</div>` +
+    `<div class="bundleBody"><small>${members.length} MODULES</small>` +
+    `<div class="params wrap">${knobs}</div><div class="jacks wrap">${io}</div></div></article>`
   );
 }
 
@@ -279,6 +270,17 @@ export function controlShown(n: ModuleNode, k: any) {
   return true;
 }
 
+function comboClass(t: string): string {
+  if (t === "osc3") return "comboWide ";
+  if (t === "envfilter" || t === "envvca") return "comboMid ";
+  return "";
+}
+function subtitleStrip(n: ModuleNode): string {
+  return n.desc
+    ? `<button type="button" class="modDesc" data-do="edit:${n.id}" title="${esc(n.desc)} · Click to edit description">${esc(n.desc)}</button>`
+    : "";
+}
+
 export function moduleCard(n: ModuleNode) {
   const graph = graphForId(n.id),
     v = viewFor(graph);
@@ -336,39 +338,39 @@ export function moduleCard(n: ModuleNode) {
     "ghost shrink",
     (n.mini ? "Restore " : "Minimize ") + cname(n.id)
   );
-  if (n.t === "notes")
-    return renderNotesCard(n, d, { jack, knob, optionsBtn: () => options, miniBtn: () => mini });
-  if (n.t === "bus")
-    return renderBusCard(n, d, { jack, knob, optionsBtn: () => options, miniBtn: () => mini });
+  const helpers = { jack, knob, optionsBtn: () => options, miniBtn: () => mini };
+  if (n.t === "notes") return renderNotesCard(n, d, helpers, subtitleStrip(n));
+  if (n.t === "bus") return renderBusCard(n, d, helpers, subtitleStrip(n));
+  if (n.t === "mix") return renderMixCard(n, d, helpers, subtitleStrip(n));
+  if (n.t === "compin") return renderCompCard(n, d, helpers, subtitleStrip(n));
   if (n.mini)
     return `<article data-id="${n.id}" class="module narrow ${n.bypass ? "bypassed" : ""}" style="--c:${d.color}">${mini}<div class="jacks">${j("inputs")}${j("outputs")}</div></article>`;
+  const bodyCls = [
+    "string",
+    "cavity",
+    "membrane",
+    "exciter",
+    "additive",
+    "vector",
+    "formant",
+  ].includes(n.t)
+    ? "bodySource "
+    : "";
+  const fxCls =
+    stereoFx[n.t] || (!n.seq && types[n.t].outputs?.Out === "stereo") ? "stereoFx " : "";
+  const modCls = `${n.seq ? "sequencer " + n.t + " " : ""}${bodyCls}${n.t === "sampler" ? "sampler " : ""}${comboClass(n.t)}${fxCls}${expanded ? "feature " : ""}${studioState.sel.includes(n.id) ? "selected" : ""}`;
   return (
-    '<article data-id="' +
-    n.id +
-    '" class="module ' +
-    (n.seq ? "sequencer " + n.t + " " : "") +
-    (["string", "cavity", "membrane", "exciter", "additive", "vector", "formant"].includes(n.t)
-      ? "bodySource "
-      : "") +
-    (n.t === "sampler" ? "sampler " : "") +
-    (stereoFx[n.t] || (!n.seq && types[n.t].outputs?.Out === "stereo") ? "stereoFx " : "") +
-    (expanded ? "feature " : "") +
-    (studioState.sel.includes(n.id) ? "selected" : "") +
-    '" style="--c:' +
-    d.color +
-    '"><div class="title" data-move-module>' +
+    `<article data-id="${n.id}" class="module ${modCls}" style="--c:${d.color}"><div class="title" data-move-module>` +
     icon(n.t) +
-    '<span class="modName" data-hint="' +
-    esc(d.name) +
-    '">' +
-    esc(d.name) +
-    "</span>" +
+    `<span class="modName" data-hint="${esc(d.name)}">${esc(d.name)}</span>` +
     analogHeaderButton(n) +
     power +
+    compEjectButton(n) +
     options +
     btn("remove:" + n.id, "", "trash", "ghost removeModule", "Delete " + cname(n.id)) +
     mini +
     "</div>" +
+    subtitleStrip(n) +
     (n.t === "sampler" ? sampleTools(n) : "") +
     (n.seq
       ? sequencePanel(n, graph)

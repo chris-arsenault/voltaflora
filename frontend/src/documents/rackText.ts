@@ -12,7 +12,7 @@ import { mixer, strips, addSend, addChannel, boundary } from "../library/sketch"
 import { syncConsoleChannels } from "../library/instrumentRack";
 import { isExtraChannel, isSourceChannel } from "../modules/summer";
 import { blankRack, parseJSON, fields } from "./documents";
-import { syncBusParams } from "../modules/patchUtilities";
+import { isBusLikeType, syncBusParams } from "../modules/patchUtilities";
 import { roots } from "../engine/values";
 import { checkRoute } from "../engine/bindings";
 
@@ -101,6 +101,8 @@ export const nodeOptions = [
   "text",
   "wide",
   "lanes",
+  "desc",
+  "comp",
 ];
 const modOptions = [
   "curve",
@@ -272,8 +274,11 @@ export function rackReader(g: Patch) {
         }
         validateSequence(n);
       } else {
-        n[m[2]] = value;
-        if (n.t === "bus" && m[2] === "lanes") syncBusParams(n);
+        n[m[2]] =
+          m[2] === "comp" && typeof value === "string" && names.has(value)
+            ? names.get(value)!.id
+            : value;
+        if (isBusLikeType(n.t) && m[2] === "lanes") syncBusParams(n);
       }
     } else if (/^Clear connections$/i.test(line)) g.wires = [];
     else if ((m = /^Connect (\S+) to (\S+)$/i.exec(line))) {
@@ -414,7 +419,9 @@ export function writeRack(g: Patch, keepIds = false) {
   };
   // Implicit mixer and send modules are created before the user modules.
   for (const n of [...g.nodes].sort(
-    (a, b) => Number(builtins.includes(b.t)) - Number(builtins.includes(a.t))
+    (a, b) =>
+      Number(builtins.includes(b.t)) - Number(builtins.includes(a.t)) ||
+      Number(b.t === "compin") - Number(a.t === "compin")
   )) {
     const base = ref.nodes.find((a) => a.id === n.id) || make(n.t);
     const alias = nick.get(n.id) || n.id;
@@ -423,8 +430,10 @@ export function writeRack(g: Patch, keepIds = false) {
         "Add " + n.t + (n.t === alias ? "" : " as " + alias) + (n.section ? " in " + n.section : "")
       );
     for (const key of nodeOptions)
-      if (key !== "section" && n[key] !== undefined && !same(n[key], base[key]))
-        out.push("Configure " + alias + "." + key + " " + json(n[key]));
+      if (key !== "section" && n[key] !== undefined && !same(n[key], base[key])) {
+        const val = key === "comp" ? nick.get(n[key]) || n[key] : n[key];
+        out.push("Configure " + alias + "." + key + " " + json(val));
+      }
     const param = signature(n, types[n.t]).params;
     for (const [key, v] of Object.entries<any>(n.p))
       if (v !== base.p[key])

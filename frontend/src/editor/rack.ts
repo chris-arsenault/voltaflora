@@ -3,13 +3,15 @@ import { resolve } from "../engine/voices";
 import { view, active, consoleRack, node } from "./selection";
 import { laneCount } from "../engine/programs";
 import { sends, mixer } from "../library/sketch";
-import type { ModuleNode, Session } from "../engine/model";
+import type { ModuleNode, Patch, Session } from "../engine/model";
 import { fixed, mainPanel, sendPanel, fold, mixView } from "./mixerPanel";
 import { btn, main, bevel, pad, $ } from "./dom";
 import { writing } from "../views/automationUi";
 import { signalRow, kitRack } from "./kitPanel";
 import { bindSequences } from "../views/sequencingUi";
 import { bindNoteAndBusInputs } from "./rackCards";
+import { bindCompInputs, isHiddenCompChild, renderCompSubRack } from "./compCard";
+import { jack, knob, moduleCard } from "./moduleCard";
 import { update, checkpoint, sync } from "./history";
 import { xy } from "./patchActions";
 import { paint } from "./animation";
@@ -19,17 +21,78 @@ import { refreshDepths } from "./modulation";
 import { requestDisplay } from "./samplePanel";
 import { formatVoiceLabel } from "../library/polyphony";
 
+function noteSubLabel(cur: Patch): string {
+  if (studioState.focusPad === "sum") return "Shared";
+  if (studioState.focusPad !== null) return "Pad " + pad(Number(studioState.focusPad) + 1);
+  if (studioState.mode) return "Scratchpad";
+  return (cur as Session).clip ? "Loop" : "Generator";
+}
+
+function renderSidePanels(
+  keys: string[],
+  showLocalMix: boolean,
+  con: Patch,
+  add: (k: string) => string,
+  row: (k: string) => string
+): string {
+  if (!studioState.showPanels) return "";
+  const sendsBtn = keys.length < 3 ? btn("send", "Send", "add", "soft", "Add effect send") : "";
+  const sendBody = () =>
+    keys
+      .map((k: string) =>
+        fold(
+          k,
+          "Send " + k,
+          "Parallel",
+          btn(
+            "loadFx:" + k,
+            "Load effect",
+            "folder",
+            "ghost loadFx",
+            "Load effect into send " + k
+          ) +
+            btn("rmsend:" + k, "", "trash", "ghost", "Remove send " + k) +
+            add(k),
+          () => row(k)
+        )
+      )
+      .join("") || '<div class="empty">Add a send to process a parallel copy of your sound.</div>';
+  const sendsLabel = showLocalMix ? "Pad effect sends" : "Effect sends";
+  const mixLabel = showLocalMix ? "Internal mixer" : "Mixer";
+  const mixSub = showLocalMix ? "Shared" : mixer(con).channels.length + " inputs · shared";
+  return (
+    fold("sends", sendsLabel, keys.length + " / 3", sendsBtn, sendBody) +
+    fold(
+      "mix",
+      mixLabel,
+      mixSub,
+      btn("channel", "Input", "add", "soft", "Add mixer input"),
+      mixView
+    )
+  );
+}
+
 export function rack() {
   studioState.openRibbon = null;
   studioState.poly = resolve(view());
   studioState.copies = laneCount(view());
   const cur = active();
   const con = consoleRack();
+  const openCompGraph = studioState.openComp
+    ? [cur, con].find((g) =>
+        g.nodes.some((n: ModuleNode) => n.id === studioState.openComp && n.t === "compin")
+      )
+    : undefined;
+  const openCompNode = openCompGraph?.nodes.find(
+    (n: ModuleNode) => n.id === studioState.openComp && n.t === "compin"
+  );
+  if (studioState.openComp && !openCompNode) studioState.openComp = null;
   const keys = sends(con);
   const row = (key: string) => {
     const sourceGraph = key === "main" ? cur : con;
     const cards = sourceGraph.nodes.filter(
-      (n: ModuleNode) => !fixed.includes(n.t) && (n.section || "main") === key
+      (n: ModuleNode) =>
+        !fixed.includes(n.t) && (n.section || "main") === key && !isHiddenCompChild(sourceGraph, n)
     );
     return key === "main" ? mainPanel(cards) : sendPanel(key, cards);
   };
@@ -93,67 +156,21 @@ export function rack() {
             ? "Show core and connected sockets"
             : "Show shared lanes, articulation and expression"
         );
-  const sendsBtn = keys.length < 3 ? btn("send", "Send", "add", "soft", "Add effect send") : "";
-  main.innerHTML =
-    '<div id="board"><div id="rack">' +
-    bevel +
-    fold(
-      "notes",
-      "Note input",
-      studioState.focusPad === null
-        ? studioState.mode
-          ? "Scratchpad"
-          : (cur as Session).clip
-            ? "Loop"
-            : "Generator"
-        : studioState.focusPad === "sum"
-          ? "Shared"
-          : "Pad " + pad(Number(studioState.focusPad) + 1),
-      noteActions,
-      signalRow
-    ) +
-    fold("main", "Instrument", "", tools, () =>
-      studioState.focusPad === null ? row("main") : kitRack(row("main"))
-    ) +
-    (studioState.focusPad !== null && !studioState.localMix
-      ? ""
-      : fold(
-          "sends",
-          "Effect sends",
-          keys.length + " / 3",
-          sendsBtn,
-          () =>
-            keys
-              .map((k: any) =>
-                fold(
-                  k,
-                  "Send " + k,
-                  "Parallel",
-                  btn(
-                    "loadFx:" + k,
-                    "Load effect",
-                    "folder",
-                    "ghost loadFx",
-                    "Load effect into send " + k
-                  ) +
-                    btn("rmsend:" + k, "", "trash", "ghost", "Remove send " + k) +
-                    add(k),
-                  () => row(k)
-                )
-              )
-              .join("") ||
-            '<div class="empty">Add a send to process a parallel copy of your sound.</div>'
+  const showLocalMix = studioState.focusPad !== null && studioState.localMix;
+  const panelsHtml = renderSidePanels(keys, showLocalMix, con, add, row);
+  const notesHtml = studioState.showPanels
+    ? fold("notes", "Note input", noteSubLabel(cur), noteActions, signalRow)
+    : "";
+  const innerRack =
+    openCompNode && openCompGraph
+      ? renderCompSubRack(openCompNode, openCompGraph, moduleCard, { jack, knob })
+      : notesHtml +
+        fold("main", "Instrument", "", tools, () =>
+          studioState.focusPad === null ? row("main") : kitRack(row("main"))
         ) +
-        fold(
-          "mix",
-          studioState.focusPad === null ? "Mixer" : "Internal mixer",
-          studioState.focusPad === null
-            ? mixer(con).channels.length + " inputs · shared"
-            : "Shared",
-          btn("channel", "Input", "add", "soft", "Add mixer input"),
-          mixView
-        )) +
-    '<svg id="wires"></svg></div></div>';
+        panelsHtml;
+  main.innerHTML =
+    '<div id="board"><div id="rack">' + bevel + innerRack + '<svg id="wires"></svg></div></div>';
   const jump = document.createElement("select");
   jump.id = "jumpTo";
   jump.className = "mobileOnly";
@@ -185,6 +202,7 @@ export function rack() {
   $("#rack").classList.toggle("scrollOnly", studioState.rackScroll);
   bindSequences(main, node, update, checkpoint, sync);
   bindNoteAndBusInputs(main);
+  bindCompInputs(main);
   for (const el of main.querySelectorAll(".bodySource canvas[data-display]")) {
     const n = node(el.dataset.display!);
     if (!["additive", "vector", "string", "membrane", "cavity"].includes(n.t)) continue;

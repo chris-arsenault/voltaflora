@@ -394,7 +394,7 @@ export function mixView() {
   const con = consoleRack(),
     m = mixer(con),
     kit = con.nodes.find((x: ModuleNode) => x.t === "kit");
-  const local = studioState.focusPad !== null;
+  const local = studioState.focusPad !== null && studioState.localMix;
   const multi = !local && instrumentCount(studioState.g) > 1;
   const channels = (m.channels as string[]).filter(
     (k) =>

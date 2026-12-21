@@ -104,7 +104,7 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
       n.t === "clip"
         ? "Clip reads the written notes for each voice."
         : "Auto follows cables, modulation and depth sources. Shared runs once per instrument. Use a reducer before feeding voices into a shared module.";
-    if (["osc", "complex", "terrain"].includes(n.t)) {
+    if (["osc", "osc3", "complex", "terrain"].includes(n.t)) {
       inputs += select(
         "Oscillator unison",
         "scope.count",
@@ -121,7 +121,8 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
     ? `<div class="scopeSummary" ${hint({ title: "Voicing", body: help })}>${safe(summary(n, g, poly, count))}</div>
  <div class="formGrid scopeSettings">${inputs}</div>`
     : "";
-  return `<p class="scopeDescription">${safe(d.description)}</p>${analogBoxMarkup(n)}${voice}<div id="scopeError" role="alert"></div>
+  const descInput = `<label class="modDescField">Description / label <small>(max 40 chars)</small><input type="text" maxlength="40" data-setting="scope.desc" placeholder="e.g. pre filter sum" value="${safe(n.desc ?? "")}"></label>`;
+  return `<p class="scopeDescription">${safe(d.description)}</p>${descInput}${analogBoxMarkup(n)}${voice}<div id="scopeError" role="alert"></div>
  <div class="voiceStrip">
  <div class="grow"></div>${n.bundle ? btn("collapse:" + n.bundle, "Fold group", "collapse") : ""}${btn("dup:" + n.id, "Duplicate", "duplicate")}${btn("unplug:" + n.id, "Disconnect", "cable")}</div>`;
 }

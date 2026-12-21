@@ -283,7 +283,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 4
+      "count": 2
     }
   },
   "src/editor/animation.ts": {
@@ -551,7 +551,7 @@
   },
   "src/editor/rack.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
       "count": 1
@@ -566,7 +566,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 12
+      "count": 7
     }
   },
   "src/editor/rackLayout.ts": {
