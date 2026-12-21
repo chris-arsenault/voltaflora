@@ -31,8 +31,10 @@
     "react-dom": "^19.0.0"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.9",
     "esbuild": "0.25.12",
-    "wasm-media-encoders": "0.7.0"
+    "wasm-media-encoders": "0.7.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@ahara/standards": "https://codeload.github.com/chris-arsenault/ahara-standards/tar.gz/30e038a09b01c8f72e509e3fb1e7aa76003cda3a",

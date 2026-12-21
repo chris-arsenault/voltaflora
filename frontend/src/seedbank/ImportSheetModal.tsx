@@ -3,7 +3,7 @@ import { gunzipText, isGzipBytes, parseAnyDocumentInput } from "../documents/age
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { labels } from "../documents/documents";
 import { kindSingularLabel } from "./format";
-import { isSlottedKind, openLoadSlotModal } from "./seedbankBridge";
+import { isSlottedKind, openLoadSlotModal } from "./marketStore";
 import { MarketDocumentPreview } from "./SeedbankDocumentPreview";
 import {
   extractProjectSubParts,

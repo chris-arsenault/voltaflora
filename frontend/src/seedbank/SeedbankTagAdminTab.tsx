@@ -1,13 +1,13 @@
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
-import { createCatalogTag, deleteCatalogTag, updateCatalogTag } from "../catalog/taxonomyClient";
+import { catalogTags, editTag } from "../catalog/taxonomyClient";
 import type { CatalogTag } from "../catalog/types";
-import { useCatalogTags } from "./useCatalogTaxonomy";
 
 const DEFAULT_GROUPS = ["Character", "Playability", "Mood & Style", "Other"];
 
 function useAddTagFormState(
   defaultGroup: string,
-  onAdd: (label: string, group: string, description: string, sortOrder: number) => Promise<void>
+  onAdd: (label: string, group: string, description: string, sortOrder: number) => void
 ) {
   const [label, setLabel] = useState("");
   const [group, setGroup] = useState(defaultGroup);
@@ -30,16 +30,11 @@ function useAddTagFormState(
     []
   );
   const handleSubmit = useCallback(
-    async (e: FormEvent) => {
+    (e: FormEvent) => {
       e.preventDefault();
       if (!label.trim() || !group.trim()) return;
       const parsed = Number.parseInt(sortText, 10);
-      await onAdd(
-        label.trim(),
-        group.trim(),
-        description.trim(),
-        Number.isNaN(parsed) ? 100 : parsed
-      );
+      onAdd(label.trim(), group.trim(), description.trim(), Number.isNaN(parsed) ? 100 : parsed);
       setLabel("");
       setDescription("");
     },
@@ -65,7 +60,7 @@ function AddTagForm({
 }: {
   groups: string[];
   busy: boolean;
-  onAdd: (label: string, group: string, description: string, sortOrder: number) => Promise<void>;
+  onAdd: (label: string, group: string, description: string, sortOrder: number) => void;
 }) {
   const f = useAddTagFormState(groups[0] ?? "Character", onAdd);
 
@@ -128,8 +123,8 @@ interface TagRowProps {
     group: string,
     description: string,
     sortOrder: number
-  ) => Promise<void>;
-  onDelete: (id: string, reassignTo?: string) => Promise<void>;
+  ) => void;
+  onDelete: (id: string, reassignTo?: string) => void;
 }
 
 function useTagRowState({ tag, peers, onSave, onDelete }: Omit<TagRowProps, "busy">) {
@@ -312,79 +307,38 @@ function TagRow({ tag, peers, busy, onSave, onDelete }: TagRowProps) {
   );
 }
 
-function useTagAdminActions(reload: () => void, onChanged: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("");
-  const [errMsg, setErrMsg] = useState("");
-
-  const runMutation = useCallback(
-    async (op: () => Promise<string>) => {
-      setBusy(true);
-      setErrMsg("");
-      setStatusMsg("");
-      try {
-        setStatusMsg(await op());
-        reload();
-        onChanged();
-      } catch (err) {
-        setErrMsg(err instanceof Error ? err.message : "Tag update failed.");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onChanged, reload]
-  );
-
-  const handleAdd = useCallback(
-    (label: string, group: string, description: string, sortOrder: number) =>
-      runMutation(async () => {
-        const created = await createCatalogTag({ label, group, description, sortOrder });
-        return `Added #${created.slug} in ${created.group}.`;
-      }),
-    [runMutation]
-  );
-
-  const handleSave = useCallback(
-    (id: string, label: string, group: string, description: string, sortOrder: number) =>
-      runMutation(async () => {
-        const updated = await updateCatalogTag(id, { label, group, description, sortOrder });
-        return `Updated #${updated.slug}.`;
-      }),
-    [runMutation]
-  );
-
-  const handleDelete = useCallback(
-    (id: string, reassignTo?: string) =>
-      runMutation(async () => {
-        const res = await deleteCatalogTag(id, reassignTo);
-        return reassignTo
-          ? `Merged into target tag (${res.reassignedCount} item(s) updated) and deleted.`
-          : "Deleted tag.";
-      }),
-    [runMutation]
-  );
-
-  return { busy, statusMsg, errMsg, handleAdd, handleSave, handleDelete };
-}
-
-export function SeedbankTagAdminTab({ onChanged }: { onChanged: () => void }) {
-  const { tags, loading, error, reload } = useCatalogTags();
-  const actions = useTagAdminActions(reload, onChanged);
-
+export function SeedbankTagAdminTab() {
+  const { data, isPending: loading, error } = useQuery(catalogTags);
+  const tags = useMemo(() => data?.tags ?? [], [data]);
+  const mutation = useMutation(editTag);
+  function handleAdd(label: string, group: string, description: string, sortOrder: number) {
+    mutation.mutate({ create: { label, group, description, sortOrder } });
+  }
+  function handleSave(
+    id: string,
+    label: string,
+    group: string,
+    description: string,
+    sortOrder: number
+  ) {
+    mutation.mutate({ id, update: { label, group, description, sortOrder } });
+  }
+  function handleDelete(id: string, reassignTo?: string) {
+    mutation.mutate({ id, reassignTo });
+  }
   const groups = useMemo(() => {
     const set = new Set(DEFAULT_GROUPS);
     for (const t of tags) set.add(t.group);
     return [...set];
   }, [tags]);
 
+  const bannerError = mutation.error ?? error;
   return (
     <>
-      <AddTagForm groups={groups} busy={actions.busy} onAdd={actions.handleAdd} />
-      {(actions.errMsg || error) && (
-        <div className="mkAudioBanner error">{actions.errMsg || error}</div>
-      )}
-      {actions.statusMsg && <div className="mkAudioBanner">{actions.statusMsg}</div>}
-      {loading && tags.length === 0 ? (
+      <AddTagForm groups={groups} busy={mutation.isPending} onAdd={handleAdd} />
+      {bannerError && <div className="mkAudioBanner error">{bannerError.message}</div>}
+      {mutation.data && <div className="mkAudioBanner">{mutation.data}</div>}
+      {loading ? (
         <p className="mkAuthorText">Loading managed tags…</p>
       ) : (
         <ul className="mkCatAdminList">
@@ -393,9 +347,9 @@ export function SeedbankTagAdminTab({ onChanged }: { onChanged: () => void }) {
               key={`${tag.id}:${tag.label}:${tag.group}:${tag.description}:${tag.sortOrder}:${tag.itemCount}`}
               tag={tag}
               peers={tags.filter((o) => o.id !== tag.id)}
-              busy={actions.busy}
-              onSave={actions.handleSave}
-              onDelete={actions.handleDelete}
+              busy={mutation.isPending}
+              onSave={handleSave}
+              onDelete={handleDelete}
             />
           ))}
         </ul>

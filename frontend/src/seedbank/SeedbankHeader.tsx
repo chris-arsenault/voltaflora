@@ -6,7 +6,7 @@ import {
   setDrawerTab,
   type DrawerTab,
   type DrawerTargetContext,
-} from "./seedbankBridge";
+} from "./marketStore";
 
 export interface MarketHeaderProps {
   mode: "drawer" | "full";
@@ -152,7 +152,7 @@ function DrawerHeader({
   onSearchChange,
   onOpenCategories,
 }: Omit<MarketHeaderProps, "mode" | "studioBooted" | "onNavigateHome" | "onShareFromStudio">) {
-  const auth = useCatalogAuth();
+  const isAdmin = useCatalogAuth((s) => s.isAdmin);
   const handleExpand = useCallback(() => openMarketFull(activeSlug ?? undefined), [activeSlug]);
 
   return (
@@ -180,7 +180,7 @@ function DrawerHeader({
         </div>
         {drawerTarget?.label && <span className="mkTargetPill">Target: {drawerTarget.label}</span>}
         <div className="mkHeaderRight">
-          {drawerTab === "seedbank" && auth.isAdmin && onOpenCategories && (
+          {drawerTab === "seedbank" && isAdmin && onOpenCategories && (
             <button type="button" className="mkBtn mkBtnSm mkBtnGhost" onClick={onOpenCategories}>
               Taxonomy
             </button>

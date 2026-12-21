@@ -1,13 +1,9 @@
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
-import {
-  createCatalogCategory,
-  deleteCatalogCategory,
-  updateCatalogCategory,
-} from "../catalog/client";
+import { catalogCategories, editCategory } from "../catalog/client";
 import type { CatalogCategory } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { DEPARTMENTS } from "./artworkData";
-import { useCatalogCategories } from "./useCatalogCategories";
 
 const KIND_TABS = DEPARTMENTS.filter((d) => d.value !== "all") as Array<{
   value: ShareDocumentKind;
@@ -62,8 +58,8 @@ interface CategoryRowProps {
   cat: CatalogCategory;
   peers: CatalogCategory[];
   busy: boolean;
-  onSave: (id: string, name: string, description: string, sortOrder: number) => Promise<void>;
-  onDelete: (id: string, reassignTo?: string) => Promise<void>;
+  onSave: (id: string, name: string, description: string, sortOrder: number) => void;
+  onDelete: (id: string, reassignTo?: string) => void;
 }
 
 function useCategoryRowState({ cat, peers, onSave, onDelete }: Omit<CategoryRowProps, "busy">) {
@@ -205,7 +201,7 @@ function AddCategoryForm({
 }: {
   kindLabel: string;
   busy: boolean;
-  onAdd: (name: string, description: string, sortOrder: number) => Promise<void>;
+  onAdd: (name: string, description: string, sortOrder: number) => void;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -220,11 +216,11 @@ function AddCategoryForm({
     []
   );
   const handleSubmit = useCallback(
-    async (e: FormEvent) => {
+    (e: FormEvent) => {
       e.preventDefault();
       if (!name.trim()) return;
       const order = Number.parseInt(orderText, 10);
-      await onAdd(name.trim(), description.trim(), Number.isNaN(order) ? 100 : order);
+      onAdd(name.trim(), description.trim(), Number.isNaN(order) ? 100 : order);
       setName("");
       setDescription("");
     },
@@ -263,78 +259,28 @@ function AddCategoryForm({
   );
 }
 
-function useCategoryAdminActions(
-  kind: ShareDocumentKind,
-  reload: () => void,
-  onChanged: () => void
-) {
-  const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("");
-  const [errMsg, setErrMsg] = useState("");
-
-  const runMutation = useCallback(
-    async (work: () => Promise<string>) => {
-      setBusy(true);
-      setErrMsg("");
-      setStatusMsg("");
-      try {
-        setStatusMsg(await work());
-        reload();
-        onChanged();
-      } catch (err) {
-        setErrMsg(err instanceof Error ? err.message : "Category update failed.");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onChanged, reload]
-  );
-
-  const handleAdd = useCallback(
-    (name: string, description: string, sortOrder: number) =>
-      runMutation(async () => {
-        await createCatalogCategory({ kind, name, description, sortOrder });
-        return `Added "${name}".`;
-      }),
-    [kind, runMutation]
-  );
-
-  const handleSave = useCallback(
-    (id: string, name: string, description: string, sortOrder: number) =>
-      runMutation(async () => {
-        await updateCatalogCategory(id, { name, description, sortOrder });
-        return `Updated "${name}".`;
-      }),
-    [runMutation]
-  );
-
-  const handleDelete = useCallback(
-    (id: string, reassignTo?: string) =>
-      runMutation(async () => {
-        const res = await deleteCatalogCategory(id, reassignTo);
-        return res.reassignedCount > 0
-          ? `Deleted category and moved ${res.reassignedCount} item(s).`
-          : "Deleted category.";
-      }),
-    [runMutation]
-  );
-
-  return { busy, statusMsg, errMsg, handleAdd, handleSave, handleDelete };
-}
-
 export function SeedbankCategoryAdminTab({
   kind,
   onSelectKind,
-  onChanged,
 }: {
   kind: ShareDocumentKind;
   onSelectKind: (k: ShareDocumentKind) => void;
-  onChanged: () => void;
 }) {
-  const { categories, loading, error, reload } = useCatalogCategories(kind);
-  const actions = useCategoryAdminActions(kind, reload, onChanged);
+  const { data, isPending: loading, error } = useQuery(catalogCategories);
+  const categories = data?.categories.filter((c) => c.kind === kind) ?? [];
+  const mutation = useMutation(editCategory);
+  function handleAdd(name: string, description: string, sortOrder: number) {
+    mutation.mutate({ create: { kind, name, description, sortOrder } });
+  }
+  function handleSave(id: string, name: string, description: string, sortOrder: number) {
+    mutation.mutate({ id, update: { name, description, sortOrder } });
+  }
+  function handleDelete(id: string, reassignTo?: string) {
+    mutation.mutate({ id, reassignTo });
+  }
   const activeTab = KIND_TABS.find((t) => t.value === kind) ?? KIND_TABS[0];
 
+  const bannerError = mutation.error ?? error;
   return (
     <>
       <div className="mkPublishTabs" role="tablist" aria-label="Document kinds">
@@ -350,12 +296,10 @@ export function SeedbankCategoryAdminTab({
           </button>
         ))}
       </div>
-      <AddCategoryForm kindLabel={activeTab.label} busy={actions.busy} onAdd={actions.handleAdd} />
-      {(actions.errMsg || error) && (
-        <div className="mkAudioBanner error">{actions.errMsg || error}</div>
-      )}
-      {actions.statusMsg && <div className="mkAudioBanner">{actions.statusMsg}</div>}
-      {loading && categories.length === 0 ? (
+      <AddCategoryForm kindLabel={activeTab.label} busy={mutation.isPending} onAdd={handleAdd} />
+      {bannerError && <div className="mkAudioBanner error">{bannerError.message}</div>}
+      {mutation.data && <div className="mkAudioBanner">{mutation.data}</div>}
+      {loading ? (
         <p className="mkAuthorText">Loading categories…</p>
       ) : (
         <ul className="mkCatAdminList">
@@ -364,9 +308,9 @@ export function SeedbankCategoryAdminTab({
               key={`${cat.id}:${cat.name}:${cat.description}:${cat.sortOrder}:${cat.itemCount}`}
               cat={cat}
               peers={categories.filter((other) => other.id !== cat.id)}
-              busy={actions.busy}
-              onSave={actions.handleSave}
-              onDelete={actions.handleDelete}
+              busy={mutation.isPending}
+              onSave={handleSave}
+              onDelete={handleDelete}
             />
           ))}
         </ul>

@@ -1,12 +1,5 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
-import {
-  getHelpTopic,
-  isOrientationActive,
-  launchTour,
-  markOrientationSeen,
-  orientationSeen,
-  subscribeHelp,
-} from "../help/helpStore";
+import { useCallback, useState } from "react";
+import { useHelpStore, launchTour, markOrientationSeen, orientationSeen } from "../help/helpStore";
 
 function CompassIcon() {
   return (
@@ -30,7 +23,8 @@ function CompassIcon() {
  * Taking or dismissing it records the choice in localStorage; Help can run the tour anytime.
  */
 export function OrientationOffer() {
-  const helpTopic = useSyncExternalStore(subscribeHelp, getHelpTopic);
+  const helpTopic = useHelpStore((s) => s.topic);
+  const tourActive = useHelpStore((s) => s.tourActive);
   const [dismissed, setDismissed] = useState(() => orientationSeen());
 
   const handleDismiss = useCallback(() => {
@@ -46,13 +40,7 @@ export function OrientationOffer() {
 
   const hasShareHash = typeof window !== "undefined" && window.location.hash.startsWith("#v1.");
 
-  if (
-    dismissed ||
-    orientationSeen() ||
-    isOrientationActive() ||
-    helpTopic !== null ||
-    hasShareHash
-  ) {
+  if (dismissed || orientationSeen() || tourActive || helpTopic !== null || hasShareHash) {
     return null;
   }
 

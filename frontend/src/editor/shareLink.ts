@@ -1,8 +1,9 @@
-import { fetchCatalogItemDocument } from "../catalog/client";
+import { queryClient } from "../catalog/queryClient";
+import { catalogDocument } from "../catalog/client";
 import { isOidcCallbackUrl } from "../catalog/auth";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { EffectTarget } from "../library/effectRack";
-import { closeMarket, isSlottedKind, openLoadSlotModal } from "../seedbank/seedbankBridge";
+import { closeMarket, isSlottedKind, openLoadSlotModal } from "../seedbank/marketStore";
 import { loadDocumentLossless } from "../storage/studioSessionBridge";
 import {
   openOrCreateTutorialWorkspace,
@@ -40,7 +41,7 @@ function resolveDocTitle(doc: Record<string, unknown>, fallback: string): string
 export async function openCatalogRequestInStudio(req: CatalogOpenReq): Promise<void> {
   try {
     toast("Loading " + req.slug + "…");
-    const doc = await fetchCatalogItemDocument(req.slug, { part: req.part });
+    const doc = await queryClient.fetchQuery(catalogDocument(req.slug, { part: req.part }));
     const kind = (req.targetKind ?? doc.kind ?? "project") as ShareDocumentKind;
     if (isSlottedKind(kind)) {
       openLoadSlotModal({

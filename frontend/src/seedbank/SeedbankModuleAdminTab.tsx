@@ -1,5 +1,7 @@
+import { useQuery, useMutation } from "@tanstack/react-query";
+
 import { useCallback, useMemo, useState, type ChangeEvent } from "react";
-import { updateModuleMeta } from "../catalog/taxonomyClient";
+import { editModuleMetadata, catalogModules } from "../catalog/taxonomyClient";
 import type {
   CatalogModuleMeta,
   ModuleCapabilities,
@@ -7,7 +9,6 @@ import type {
   ModuleTag,
 } from "../catalog/types";
 import { ModuleCategoriesManager, ModuleTagsManager } from "./SeedbankModuleTaxonomies";
-import { useCatalogModules } from "./useCatalogTaxonomy";
 
 type ModuleAdminSubTab = "modules" | "categories" | "tags";
 type CapFilter = "all" | "generator" | "control" | "modulator" | "processor" | "utility";
@@ -76,7 +77,7 @@ function ModuleMetaRow({
   categories: ModuleCategory[];
   allTags: ModuleTag[];
   busy: boolean;
-  onSave: (slug: string, category: string, tags: string[]) => Promise<void>;
+  onSave: (slug: string, category: string, tags: string[]) => void;
 }) {
   const [category, setCategory] = useState(mod.category);
   const [tags, setTags] = useState<string[]>(mod.tags);
@@ -155,7 +156,7 @@ function ModuleListPanel({
   categories: ModuleCategory[];
   tags: ModuleTag[];
   busy: boolean;
-  onSaveModule: (slug: string, category: string, nextTags: string[]) => Promise<void>;
+  onSaveModule: (slug: string, category: string, nextTags: string[]) => void;
 }) {
   const [search, setSearch] = useState("");
   const [capFilter, setCapFilter] = useState<CapFilter>("all");
@@ -223,7 +224,6 @@ function ModuleAdminContent({
   tags,
   busy,
   onSaveModule,
-  runMutation,
 }: {
   subTab: ModuleAdminSubTab;
   loading: boolean;
@@ -231,19 +231,16 @@ function ModuleAdminContent({
   categories: ModuleCategory[];
   tags: ModuleTag[];
   busy: boolean;
-  onSaveModule: (slug: string, category: string, nextTags: string[]) => Promise<void>;
-  runMutation: (op: () => Promise<string>) => Promise<void>;
+  onSaveModule: (slug: string, category: string, nextTags: string[]) => void;
 }) {
   if (loading && modules.length === 0) {
     return <p className="mkAuthorText">Loading module catalog…</p>;
   }
   if (subTab === "categories") {
-    return (
-      <ModuleCategoriesManager categories={categories} busy={busy} runMutation={runMutation} />
-    );
+    return <ModuleCategoriesManager categories={categories} />;
   }
   if (subTab === "tags") {
-    return <ModuleTagsManager tags={tags} busy={busy} runMutation={runMutation} />;
+    return <ModuleTagsManager tags={tags} />;
   }
   return (
     <ModuleListPanel
@@ -302,41 +299,17 @@ function ModuleAdminTabList({
   );
 }
 
-export function SeedbankModuleAdminTab({ onChanged }: { onChanged: () => void }) {
-  const { modules, categories, tags, loading, error, reload } = useCatalogModules();
+const EMPTY_MODULES = { modules: [], categories: [], tags: [] };
+
+export function SeedbankModuleAdminTab() {
+  const { data, isPending: loading, error } = useQuery(catalogModules);
+  const { modules, categories, tags } = data ?? EMPTY_MODULES;
   const [subTab, setSubTab] = useState<ModuleAdminSubTab>("modules");
-  const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("");
-  const [errMsg, setErrMsg] = useState("");
-
-  const runMutation = useCallback(
-    async (op: () => Promise<string>) => {
-      setBusy(true);
-      setErrMsg("");
-      setStatusMsg("");
-      try {
-        setStatusMsg(await op());
-        reload();
-        onChanged();
-      } catch (err) {
-        setErrMsg(err instanceof Error ? err.message : "Module metadata update failed.");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onChanged, reload]
-  );
-
-  const handleSaveModule = useCallback(
-    (slug: string, category: string, nextTags: string[]) =>
-      runMutation(async () => {
-        await updateModuleMeta(slug, { category, tags: nextTags });
-        return `Saved module "${slug}".`;
-      }),
-    [runMutation]
-  );
-
-  const bannerError = errMsg || error;
+  const mutation = useMutation(editModuleMetadata);
+  function handleSaveModule(slug: string, category: string, tags: string[]) {
+    mutation.mutate({ slug, category, tags });
+  }
+  const bannerError = mutation.error?.message ?? error?.message;
 
   return (
     <>
@@ -348,16 +321,15 @@ export function SeedbankModuleAdminTab({ onChanged }: { onChanged: () => void })
         tagCount={tags.length}
       />
       {bannerError && <div className="mkAudioBanner error">{bannerError}</div>}
-      {statusMsg && <div className="mkAudioBanner">{statusMsg}</div>}
+      {mutation.data && <div className="mkAudioBanner">Saved module “{mutation.data.slug}”.</div>}
       <ModuleAdminContent
         subTab={subTab}
         loading={loading}
         modules={modules}
         categories={categories}
         tags={tags}
-        busy={busy}
+        busy={mutation.isPending}
         onSaveModule={handleSaveModule}
-        runMutation={runMutation}
       />
     </>
   );

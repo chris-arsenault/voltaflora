@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  openMarketDrawer,
-  openPinVersionModal,
-  shareActiveProject,
-} from "../seedbank/seedbankBridge";
+import { openMarketDrawer, openPinVersionModal, shareActiveProject } from "../seedbank/marketStore";
 import { useStudioStore } from "../storage/studioStore";
 
 interface MenuEntry {
@@ -48,7 +44,7 @@ function useDismiss(
 }
 
 export function ProjectMenu() {
-  const { saveStatus } = useStudioStore();
+  const saveStatus = useStudioStore((s) => s.saveStatus);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);

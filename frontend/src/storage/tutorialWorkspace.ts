@@ -1,7 +1,10 @@
-import { getCatalogAuthSnapshot } from "../catalog/auth";
+import { MutationObserver } from "@tanstack/react-query";
+import { queryClient } from "../catalog/queryClient";
+import { useCatalogAuth } from "../catalog/auth";
 import {
-  fetchCatalogItemDocument,
-  listCatalogItems,
+  catalogDocument,
+  catalogPage,
+  invalidatePublishedItems,
   saveCatalogItem,
   updateCatalogItem,
 } from "../catalog/client";
@@ -19,7 +22,7 @@ import {
   isSlottedKind,
   openLoadSlotModal,
   type SlottedDocumentKind,
-} from "../seedbank/seedbankBridge";
+} from "../seedbank/marketStore";
 import { safe } from "../views/studio";
 import {
   loadDocumentLossless,
@@ -28,7 +31,7 @@ import {
 } from "./studioSessionBridge";
 import {
   getStudioItem,
-  getStudioStoreState,
+  useStudioStore,
   initStudioStore,
   persistStudioRecord,
   type StudioItemRecord,
@@ -41,9 +44,9 @@ function cleanOpt(val: string | null | undefined): string | undefined {
 export function findTutorialProject(workspace: string): StudioItemRecord | undefined {
   const clean = cleanOpt(workspace);
   if (!clean) return undefined;
-  return getStudioStoreState().items.find(
-    (i) => i.kind === "project" && i.tutorialWorkspace === clean
-  );
+  return useStudioStore
+    .getState()
+    .items.find((i) => i.kind === "project" && i.tutorialWorkspace === clean);
 }
 
 export async function updateProjectTutorialMeta(
@@ -75,7 +78,6 @@ export async function updateProjectTutorialMeta(
 }
 
 let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
-let cloudSyncInflight = false;
 
 export function resolveTutorialWorkspaceKey(params: {
   workspace?: string | null;
@@ -87,32 +89,35 @@ export function resolveTutorialWorkspaceKey(params: {
 }
 
 function canSyncCloud(): boolean {
-  return hasCatalogApi() && getCatalogAuthSnapshot().authenticated;
+  return hasCatalogApi() && useCatalogAuth.getState().authenticated;
 }
 
 async function fetchCloudTutorialItem(workspace: string): Promise<CatalogItemSummary | null> {
   if (!canSyncCloud()) return null;
   try {
-    const res = await listCatalogItems({
-      scope: "mine",
-      kind: "project",
-      tutorialWorkspace: workspace,
-      includeTutorials: true,
-      limit: 1,
-    });
+    const res = await queryClient.fetchQuery(
+      catalogPage(
+        {
+          scope: "mine",
+          kind: "project",
+          tutorialWorkspace: workspace,
+          includeTutorials: true,
+          limit: 1,
+        },
+        useCatalogAuth.getState().sub
+      )
+    );
     return res.items[0] ?? null;
   } catch {
     return null;
   }
 }
 
-async function upsertCloudTutorialProject(
-  record: StudioItemRecord,
-  doc: Record<string, unknown>
-): Promise<void> {
-  if (!record.tutorialWorkspace || !canSyncCloud() || cloudSyncInflight) return;
-  cloudSyncInflight = true;
-  try {
+const syncTutorial = new MutationObserver(queryClient, {
+  scope: { id: "tutorial-sync" },
+  mutationFn: async ({ id, doc }: { id: string; doc: Record<string, unknown> }) => {
+    const record = getStudioItem(id);
+    if (!record?.tutorialWorkspace || !canSyncCloud()) return;
     if (record.cloudItemId) {
       await updateCatalogItem(record.cloudItemId, {
         title: record.name,
@@ -146,12 +151,14 @@ async function upsertCloudTutorialProject(
       doc,
     });
     await updateProjectTutorialMeta(record.id, { cloudItemId: created.item.id });
-  } catch {
-    // Keep local draft intact if cloud sync fails or user is offline.
-  } finally {
-    cloudSyncInflight = false;
-  }
-}
+  },
+  onSuccess: invalidatePublishedItems,
+});
+
+const detachCloudTutorial = new MutationObserver(queryClient, {
+  mutationFn: (id: string) => updateCatalogItem(id, { isTutorial: false, tutorialWorkspace: null }),
+  onSuccess: invalidatePublishedItems,
+});
 
 export function scheduleTutorialCloudSync(
   record: StudioItemRecord,
@@ -163,7 +170,7 @@ export function scheduleTutorialCloudSync(
     cloudSyncTimer = null;
     const latest = getStudioItem(record.id);
     if (!latest?.tutorialWorkspace) return;
-    void upsertCloudTutorialProject(latest, doc);
+    void syncTutorial.mutate({ id: latest.id, doc }).catch(() => undefined);
   }, 2000);
 }
 
@@ -183,10 +190,7 @@ export async function detachTutorialWorkspace(
     tutorialSeedSlug: null,
   });
   if (clearCloudTutorialFlag && cloudId && canSyncCloud()) {
-    await updateCatalogItem(cloudId, {
-      isTutorial: false,
-      tutorialWorkspace: null,
-    }).catch(() => undefined);
+    await detachCloudTutorial.mutate(cloudId).catch(() => undefined);
   }
 }
 
@@ -204,7 +208,7 @@ async function pullCloudTutorial(
   cloud: CatalogItemSummary,
   local?: StudioItemRecord
 ): Promise<StudioItemRecord | null> {
-  const doc = await fetchCatalogItemDocument(cloud.slug);
+  const doc = await queryClient.fetchQuery(catalogDocument(cloud.slug));
   if (local) {
     await loadDocumentLossless(doc, {
       targetKind: "project",
@@ -236,7 +240,7 @@ async function activateResolvedTutorial(
     return pullCloudTutorial(workspace, cloud, local);
   }
   if (!local) return null;
-  if (getStudioStoreState().activeProjectId !== local.id) {
+  if (useStudioStore.getState().activeProjectId !== local.id) {
     await switchToLocalProject(local.id);
   } else {
     toast(`Continuing "${local.name}"`);
@@ -256,9 +260,9 @@ async function createFreshTutorialProject(
     initialPinTag: seedSlug ? "From Pathiel tutorial" : "Tutorial start",
     tutorialMeta: { tutorialWorkspace: workspace, tutorialSeedSlug: seedSlug },
   });
-  const active = getStudioItem(getStudioStoreState().activeProjectId);
+  const active = getStudioItem(useStudioStore.getState().activeProjectId);
   if (active?.tutorialWorkspace) {
-    void upsertCloudTutorialProject(active, doc);
+    if (canSyncCloud()) void syncTutorial.mutate({ id: active.id, doc }).catch(() => undefined);
   }
 }
 
@@ -284,7 +288,7 @@ function showCatchupChoiceModal(opts: {
   document.querySelector<HTMLButtonElement>("#tutReplaceBtn")?.addEventListener("click", () => {
     dlg.close();
     void (async () => {
-      if (getStudioStoreState().activeProjectId !== opts.existing.id) {
+      if (useStudioStore.getState().activeProjectId !== opts.existing.id) {
         await switchToLocalProject(opts.existing.id);
       }
       await pinCurrentProjectVersion("Before catch-up").catch(() => undefined);
@@ -302,7 +306,7 @@ function showCatchupChoiceModal(opts: {
   });
   document.querySelector<HTMLButtonElement>("#tutKeepBtn")?.addEventListener("click", () => {
     dlg.close();
-    if (getStudioStoreState().activeProjectId !== opts.existing.id) {
+    if (useStudioStore.getState().activeProjectId !== opts.existing.id) {
       void switchToLocalProject(opts.existing.id);
     }
   });
@@ -323,7 +327,7 @@ async function openSlottedSeedInTutorial(
   existing: StudioItemRecord | null,
   closeDrawerOnCommit?: boolean
 ): Promise<void> {
-  if (existing && getStudioStoreState().activeProjectId !== existing.id) {
+  if (existing && useStudioStore.getState().activeProjectId !== existing.id) {
     await switchToLocalProject(existing.id);
   }
   openLoadSlotModal({
@@ -351,7 +355,7 @@ async function openProjectSeedInTutorial(
   }
   if (!existing.tutorialSeedSlug || existing.tutorialSeedSlug === slug) {
     await updateProjectTutorialMeta(existing.id, { tutorialSeedSlug: slug });
-    if (getStudioStoreState().activeProjectId !== existing.id) {
+    if (useStudioStore.getState().activeProjectId !== existing.id) {
       await switchToLocalProject(existing.id);
     }
     toast(`Resumed your tutorial song "${existing.name}"`);
@@ -372,7 +376,7 @@ async function openSeedInTutorialWorkspace(
 ): Promise<void> {
   const slug = opts.seedSlug!;
   toast("Loading " + slug + "…");
-  const doc = await fetchCatalogItemDocument(slug, { part: opts.part });
+  const doc = await queryClient.fetchQuery(catalogDocument(slug, { part: opts.part }));
   const kind = (opts.targetKind ?? doc.kind ?? "project") as ShareDocumentKind;
   const title = typeof doc.name === "string" && doc.name.trim() ? doc.name.trim() : slug;
 

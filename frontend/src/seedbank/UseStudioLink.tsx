@@ -1,6 +1,6 @@
 import { useCallback, type MouseEvent, type ReactNode } from "react";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import { openItemInStudio } from "./seedbankBridge";
+import { openItemInStudio } from "./marketStore";
 
 export interface UseStudioLinkProps {
   slug: string;

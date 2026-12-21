@@ -7,7 +7,7 @@ import {
   openLoadSlotModal,
   openShareView,
   type DrawerTargetContext,
-} from "./seedbankBridge";
+} from "./marketStore";
 import type { MarketAudioController } from "./useSeedbankAudio";
 import {
   decodeStudioDoc,

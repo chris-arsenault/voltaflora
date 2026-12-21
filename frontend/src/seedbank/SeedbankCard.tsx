@@ -1,7 +1,8 @@
+import { queryClient } from "../catalog/queryClient";
 import { useCallback, type MouseEvent } from "react";
-import { fetchCatalogItemDocument } from "../catalog/client";
+import { catalogDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemSummary, FacetBucket, ModuleBadge } from "../catalog/types";
+import type { CatalogTag, CatalogItemSummary, FacetBucket, ModuleBadge } from "../catalog/types";
 import { buildItemStatPills, describeMatch, hasInternalControl, kindSingularLabel } from "./format";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { VariationBadge } from "./SeedbankVariations";
@@ -9,13 +10,12 @@ import { UseStudioLink } from "./UseStudioLink";
 import { UnlistedPill } from "./UnlistedPill";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
-type CardTags = ReadonlyMap<string, Pick<FacetBucket, "label" | "description" | "group">>;
-
+type CardTags = (FacetBucket | CatalogTag)[];
 export interface MarketCardProps {
   item: CatalogItemSummary;
   audio: MarketAudioController;
   variant?: "card" | "row";
-  tagMap?: CardTags;
+  tagLabels?: CardTags;
   onOpenDetail: (slug: string) => void;
   onToggleStar: (item: CatalogItemSummary) => void;
   onFilterModule: (slug: string) => void;
@@ -41,10 +41,12 @@ function useCardPlayCallback(
       previewKey,
       item.title,
       () =>
-        fetchCatalogItemDocument(item.slug, {
-          version: item.updatedAt,
-          title: item.title,
-        }),
+        queryClient.fetchQuery(
+          catalogDocument(item.slug, {
+            version: item.updatedAt,
+            title: item.title,
+          })
+        ),
       item.auditionNotes,
       {
         kindLabel: kindSingularLabel(item.kind),
@@ -116,12 +118,12 @@ function CardCategoryChip({
 
 function CardInlinePills({
   item,
-  tagMap,
+  tagLabels,
   onFilterModule,
   onFilterTag,
 }: {
   item: CatalogItemSummary;
-  tagMap?: CardTags;
+  tagLabels?: CardTags;
   onFilterModule: (slug: string) => void;
   onFilterTag?: (slug: string) => void;
 }) {
@@ -158,7 +160,7 @@ function CardInlinePills({
         </button>
       ))}
       {tags.map((slug) => {
-        const meta = tagMap?.get(slug);
+        const meta = tagLabels?.find((t) => ("slug" in t ? t.slug : t.value) === slug);
         const label = meta?.label ?? slug;
         const tip = meta?.description
           ? `${meta.group}: ${meta.description}`
@@ -281,7 +283,7 @@ function DrawerRowCard(p: BaseCardViewProps) {
 }
 
 function FullCompactCard(
-  p: BaseCardViewProps & Pick<MarketCardProps, "tagMap" | "onFilterModule" | "onFilterTag">
+  p: BaseCardViewProps & Pick<MarketCardProps, "tagLabels" | "onFilterModule" | "onFilterTag">
 ) {
   const { item } = p;
   const summary =
@@ -321,7 +323,7 @@ function FullCompactCard(
       <div className="mkCardBottomBar">
         <CardInlinePills
           item={item}
-          tagMap={p.tagMap}
+          tagLabels={p.tagLabels}
           onFilterModule={p.onFilterModule}
           onFilterTag={p.onFilterTag}
         />
@@ -342,7 +344,7 @@ export function MarketCard({
   item,
   audio,
   variant = "card",
-  tagMap,
+  tagLabels,
   onOpenDetail,
   onToggleStar,
   onFilterModule,
@@ -375,7 +377,7 @@ export function MarketCard({
   return (
     <FullCompactCard
       item={item}
-      tagMap={tagMap}
+      tagLabels={tagLabels}
       isPlaying={isPlaying}
       isLoading={isLoading}
       onPlay={handlePlay}

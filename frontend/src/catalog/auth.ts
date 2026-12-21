@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { queryClient } from "./queryClient";
+import { create } from "zustand";
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import { getCatalogConfig, hasCognitoAuth } from "./config";
 
@@ -16,20 +17,18 @@ export interface AuthSnapshot {
 
 let manager: UserManager | undefined;
 let currentUser: User | null = null;
-let authReady = false;
 let initPromise: Promise<User | null> | null = null;
-const listeners = new Set<() => void>();
 const beforeRedirectHooks = new Set<() => void>();
 
-let cachedSnapshot: AuthSnapshot = {
-  ready: false,
-  configured: false,
+export const useCatalogAuth = create<AuthSnapshot>(() => ({
+  ready: !hasCognitoAuth(),
+  configured: hasCognitoAuth(),
   authenticated: false,
   isAdmin: false,
   sub: null,
   handle: null,
   email: null,
-};
+}));
 
 function parseJwtPayload(token: string | undefined): Record<string, unknown> {
   if (!token) return {};
@@ -81,23 +80,21 @@ function resolveEmail(user: User | null): string | null {
   return typeof user?.profile.email === "string" ? user.profile.email : null;
 }
 
-function rebuildSnapshot(): void {
-  const configured = hasCognitoAuth();
+function publishUser(ready = useCatalogAuth.getState().ready): void {
   const activeUser = currentUser && !currentUser.expired ? currentUser : null;
-  cachedSnapshot = {
-    ready: authReady || !configured,
-    configured,
+  const sub = activeUser?.profile.sub ?? null;
+  const isAdmin = hasVoltafloraAdminRole(activeUser?.access_token);
+  const previous = useCatalogAuth.getState();
+  if (previous.sub !== sub || previous.isAdmin !== isAdmin) queryClient.clear();
+  useCatalogAuth.setState({
+    ready,
+    configured: hasCognitoAuth(),
     authenticated: activeUser !== null,
-    isAdmin: hasVoltafloraAdminRole(activeUser?.access_token),
-    sub: activeUser?.profile.sub ?? null,
+    isAdmin,
+    sub,
     handle: resolveDisplayHandle(activeUser),
     email: resolveEmail(activeUser),
-  };
-}
-
-function emitChange(): void {
-  rebuildSnapshot();
-  for (const fn of listeners) fn();
+  });
 }
 
 function siteRootUrl(): string {
@@ -121,15 +118,15 @@ function getUserManager(): UserManager {
     });
     manager.events.addUserLoaded((u) => {
       currentUser = u;
-      emitChange();
+      publishUser();
     });
     manager.events.addUserUnloaded(() => {
       currentUser = null;
-      emitChange();
+      publishUser();
     });
     manager.events.addSilentRenewError(() => {
       currentUser = null;
-      emitChange();
+      publishUser();
     });
   }
   return manager;
@@ -138,9 +135,8 @@ function getUserManager(): UserManager {
 export function resetCatalogAuthForTests(): void {
   manager = undefined;
   currentUser = null;
-  authReady = false;
   initPromise = null;
-  rebuildSnapshot();
+  publishUser(!hasCognitoAuth());
 }
 
 export function onBeforeAuthRedirect(hook: () => void): () => void {
@@ -164,8 +160,7 @@ function sanitizeReturnPath(rawState: unknown): string {
 
 export async function initCatalogAuth(): Promise<User | null> {
   if (!hasCognitoAuth()) {
-    authReady = true;
-    emitChange();
+    publishUser(true);
     return null;
   }
   if (initPromise) return initPromise;
@@ -197,8 +192,7 @@ export async function initCatalogAuth(): Promise<User | null> {
       currentUser = null;
       return null;
     } finally {
-      authReady = true;
-      emitChange();
+      publishUser(true);
     }
   })();
   return initPromise;
@@ -206,13 +200,13 @@ export async function initCatalogAuth(): Promise<User | null> {
 
 export async function readAccessToken(): Promise<string | null> {
   if (!hasCognitoAuth()) return null;
-  if (!authReady) await initCatalogAuth();
+  if (!useCatalogAuth.getState().ready) await initCatalogAuth();
   if (!currentUser) return null;
   if (currentUser.expired) {
     currentUser = await getUserManager()
       .signinSilent()
       .catch(() => null);
-    emitChange();
+    publishUser();
   }
   return currentUser?.access_token ?? null;
 }
@@ -236,7 +230,7 @@ export async function startSignOut(): Promise<void> {
     await getUserManager().removeUser();
   }
   currentUser = null;
-  emitChange();
+  publishUser();
   if (cfg.authDomain && cfg.cognitoClientId) {
     const domainBase =
       cfg.authDomain.startsWith("http://") || cfg.authDomain.startsWith("https://")
@@ -247,24 +241,4 @@ export async function startSignOut(): Promise<void> {
     logoutUrl.searchParams.set("logout_uri", siteRootUrl());
     window.location.assign(logoutUrl.toString());
   }
-}
-
-export function subscribeCatalogAuth(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-export function getCatalogAuthSnapshot(): AuthSnapshot {
-  if (!authReady && hasCognitoAuth() && !initPromise) {
-    void initCatalogAuth();
-  } else if (!hasCognitoAuth() && !cachedSnapshot.ready) {
-    rebuildSnapshot();
-  }
-  return cachedSnapshot;
-}
-
-export function useCatalogAuth(): AuthSnapshot {
-  return useSyncExternalStore(subscribeCatalogAuth, getCatalogAuthSnapshot, getCatalogAuthSnapshot);
 }

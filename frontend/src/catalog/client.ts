@@ -1,8 +1,8 @@
 import { agentTextToDocument, documentToAgentText } from "../documents/agentGzip";
-import type { ShareDocumentKind } from "../documents/documentKinds";
+import { mutationOptions, queryOptions, infiniteQueryOptions } from "@tanstack/react-query";
 import { apiGet, apiSend, CatalogApiError } from "./api";
-import { readAccessToken } from "./auth";
-import { invalidateCatalogTaxonomyCaches } from "./taxonomyClient";
+import { readAccessToken, useCatalogAuth } from "./auth";
+import { queryClient } from "./queryClient";
 import type {
   CatalogCategory,
   CatalogItemDetail,
@@ -14,32 +14,7 @@ import type {
   StarResponse,
   UpdateCatalogInput,
   UpdateCategoryInput,
-  UserProfile,
 } from "./types";
-
-const documentCache = new Map<string, DocumentText>();
-let categoriesCache: CatalogCategory[] | null = null;
-let categoriesInflight: Promise<CatalogCategory[]> | null = null;
-
-export function clearCatalogDocumentCache(): void {
-  documentCache.clear();
-  categoriesCache = null;
-  categoriesInflight = null;
-  invalidateCatalogTaxonomyCaches();
-}
-
-export function invalidateCatalogCategoriesCache(): void {
-  categoriesCache = null;
-  categoriesInflight = null;
-}
-
-function cacheDocument(key: string, text: DocumentText): void {
-  if (documentCache.size > 64) {
-    const oldest = documentCache.keys().next().value;
-    if (oldest) documentCache.delete(oldest);
-  }
-  documentCache.set(key, text);
-}
 
 function setIfPresent(params: URLSearchParams, key: string, value?: string | number): void {
   if (value === undefined) return;
@@ -81,23 +56,12 @@ function buildQueryString(query: CatalogQuery = {}): string {
   return qs ? `?${qs}` : "";
 }
 
-export async function fetchCurrentUserProfile(): Promise<UserProfile | null> {
-  const token = await readAccessToken();
-  if (!token) return null;
-  try {
-    const res = await apiGet<{ user: UserProfile }>("/api/me", "required");
-    return res.user;
-  } catch {
-    return null;
-  }
-}
-
-export async function listCatalogItems(query: CatalogQuery = {}): Promise<CatalogListResponse> {
+async function readPage(query: CatalogQuery, signal: AbortSignal): Promise<CatalogListResponse> {
   const qs = buildQueryString(query);
   const token = await readAccessToken();
   if (token) {
     try {
-      return await apiGet<CatalogListResponse>(`/api/items${qs}`, "required");
+      return await apiGet<CatalogListResponse>(`/api/items${qs}`, "required", signal);
     } catch (err) {
       if (
         err instanceof CatalogApiError &&
@@ -105,28 +69,50 @@ export async function listCatalogItems(query: CatalogQuery = {}): Promise<Catalo
         query.scope !== "mine" &&
         query.scope !== "starred"
       ) {
-        return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none");
+        return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none", signal);
       }
       throw err;
     }
   }
-  return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none");
+  return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none", signal);
 }
 
 /** Reads an item as its viewer, falling back to what everyone may see. */
-async function readItem<T>(path: string): Promise<T> {
+async function readItem<T>(path: string, signal: AbortSignal): Promise<T> {
   if (await readAccessToken()) {
     try {
-      return await apiGet<T>(`/api/items/${path}`, "required");
+      return await apiGet<T>(`/api/items/${path}`, "required", signal);
     } catch (err) {
       if (!(err instanceof CatalogApiError && err.status === 401)) throw err;
     }
   }
-  return apiGet<T>(`/api/public/items/${path}`, "none");
+  return apiGet<T>(`/api/public/items/${path}`, "none", signal);
 }
 
-export async function getCatalogItemDetail(slugOrId: string): Promise<CatalogItemDetail> {
-  return readItem<CatalogItemDetail>(encodeURIComponent(slugOrId));
+export function catalogPage(query: CatalogQuery, viewer: string | null) {
+  return queryOptions({
+    queryKey: ["items", "page", viewer, query],
+    queryFn: ({ signal }) => readPage(query, signal),
+  });
+}
+
+export function catalogBrowse(query: CatalogQuery, viewer: string | null) {
+  return infiniteQueryOptions({
+    queryKey: ["items", "browse", viewer, query],
+    queryFn: ({ signal, pageParam }) => readPage({ ...query, offset: pageParam }, signal),
+    initialPageParam: 0,
+    getNextPageParam: (page, _pages, offset) => {
+      const next = offset + page.items.length;
+      return page.items.length && next < page.total ? next : undefined;
+    },
+  });
+}
+
+export function catalogDetail(slugOrId: string, viewer: string | null) {
+  return queryOptions({
+    queryKey: ["detail", viewer, slugOrId],
+    queryFn: ({ signal }) => readItem<CatalogItemDetail>(encodeURIComponent(slugOrId), signal),
+  });
 }
 
 export interface DocumentRequest {
@@ -137,75 +123,60 @@ export interface DocumentRequest {
   title?: string;
 }
 
-export async function fetchCatalogItemDocument(
-  slugOrId: string,
-  { part, version, title }: DocumentRequest = {}
-): Promise<Record<string, unknown>> {
+export function catalogDocument(slugOrId: string, { part, version, title }: DocumentRequest = {}) {
   const query = part ? `?part=${encodeURIComponent(part)}` : "";
   const path = `${encodeURIComponent(slugOrId)}/document${query}`;
-  const key = version ? `${path} ${version}` : "";
-  let text = documentCache.get(key);
-  if (!text) {
-    text = await readItem<DocumentText>(path);
-    if (key) cacheDocument(key, text);
-  }
-  return agentTextToDocument(text.agentText, title);
+  return queryOptions({
+    queryKey: ["document", useCatalogAuth.getState().sub, slugOrId, part, version, title],
+    staleTime: version ? Infinity : 0,
+    queryFn: async ({ signal }) => {
+      const text = await readItem<DocumentText>(path, signal);
+      return agentTextToDocument(text.agentText, title);
+    },
+  });
 }
 
-export async function listCatalogCategories(
-  kind?: ShareDocumentKind,
-  forceRefresh = false
-): Promise<CatalogCategory[]> {
-  if (forceRefresh) invalidateCatalogCategoriesCache();
-  if (!categoriesCache) {
-    categoriesInflight ??= apiGet<{ categories: CatalogCategory[] }>(
-      "/api/public/categories",
-      "none"
-    )
-      .then((res) => {
-        categoriesCache = res.categories;
-        return res.categories;
-      })
-      .finally(() => {
-        categoriesInflight = null;
-      });
-    await categoriesInflight;
-  }
-  const all = categoriesCache ?? [];
-  return kind ? all.filter((c) => c.kind === kind) : all;
-}
+export const catalogCategories = queryOptions({
+  queryKey: ["categories"],
+  queryFn: ({ signal }) =>
+    apiGet<{ categories: CatalogCategory[] }>("/api/public/categories", "none", signal),
+  staleTime: Infinity,
+});
 
-export async function createCatalogCategory(input: CreateCategoryInput): Promise<CatalogCategory> {
-  const created = await apiSend<CatalogCategory>("POST", "/api/admin/categories", input);
-  invalidateCatalogCategoriesCache();
-  return created;
-}
-
-export async function updateCatalogCategory(
-  id: string,
-  input: UpdateCategoryInput
-): Promise<CatalogCategory> {
-  const updated = await apiSend<CatalogCategory>(
-    "PUT",
-    `/api/admin/categories/${encodeURIComponent(id)}`,
-    input
-  );
-  invalidateCatalogCategoriesCache();
-  return updated;
-}
-
-export async function deleteCatalogCategory(
-  id: string,
-  reassignTo?: string
-): Promise<{ deleted: boolean; reassignedCount: number }> {
-  const qs = reassignTo ? `?reassignTo=${encodeURIComponent(reassignTo)}` : "";
-  const res = await apiSend<{ deleted: boolean; reassignedCount: number }>(
-    "DELETE",
-    `/api/admin/categories/${encodeURIComponent(id)}${qs}`
-  );
-  invalidateCatalogCategoriesCache();
-  return res;
-}
+export const editCategory = mutationOptions({
+  mutationFn: async (
+    input:
+      | { create: CreateCategoryInput }
+      | { id: string; update: UpdateCategoryInput }
+      | { id: string; reassignTo?: string }
+  ) => {
+    if ("create" in input) {
+      await apiSend<CatalogCategory>("POST", "/api/admin/categories", input.create);
+      return `Added "${input.create.name}".`;
+    }
+    if ("update" in input) {
+      await apiSend<CatalogCategory>(
+        "PUT",
+        `/api/admin/categories/${encodeURIComponent(input.id)}`,
+        input.update
+      );
+      return `Updated "${input.update.name}".`;
+    }
+    const qs = input.reassignTo ? `?reassignTo=${encodeURIComponent(input.reassignTo)}` : "";
+    const res = await apiSend<{ reassignedCount: number }>(
+      "DELETE",
+      `/api/admin/categories/${encodeURIComponent(input.id)}${qs}`
+    );
+    return res.reassignedCount > 0
+      ? `Deleted category and moved ${res.reassignedCount} item(s).`
+      : "Deleted category.";
+  },
+  onSuccess: () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: catalogCategories.queryKey }),
+      invalidateCatalogItems(),
+    ]),
+});
 
 export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogItemDetail> {
   const namedDoc = { ...input.doc, name: input.title.trim() || (input.doc.name as string) };
@@ -224,36 +195,21 @@ export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogI
   });
 }
 
-function buildUpdatePayload(input: UpdateCatalogInput): Record<string, unknown> {
-  const entries: [string, unknown][] = [
-    ["title", input.title?.trim()],
-    ["summary", input.summary?.trim()],
-    ["category", input.category !== undefined ? input.category.trim() : undefined],
-    ["auditionNotes", input.auditionNotes],
-    ["playHint", input.playHint],
-    ["visibility", input.visibility],
-    ["isOfficial", input.isOfficial],
-    ["isTutorial", input.isTutorial],
-    ["tutorialWorkspace", input.tutorialWorkspace === null ? "" : input.tutorialWorkspace?.trim()],
-    ["sortRank", input.sortRank],
-    ["tags", input.tags],
-  ];
-  return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
-}
-
 export async function updateCatalogItem(
   id: string,
-  input: UpdateCatalogInput
+  { doc, title, summary, category, tutorialWorkspace, ...changes }: UpdateCatalogInput
 ): Promise<CatalogItemDetail> {
-  const payload = buildUpdatePayload(input);
-  if (input.doc !== undefined) {
-    payload.agentText = documentToAgentText(input.doc);
-  }
-  return apiSend<CatalogItemDetail>("PUT", `/api/items/${encodeURIComponent(id)}`, payload);
+  return apiSend<CatalogItemDetail>("PUT", `/api/items/${encodeURIComponent(id)}`, {
+    ...changes,
+    title: title?.trim(),
+    summary: summary?.trim(),
+    category: category?.trim(),
+    tutorialWorkspace: tutorialWorkspace === null ? "" : tutorialWorkspace?.trim(),
+    agentText: doc === undefined ? undefined : documentToAgentText(doc),
+  });
 }
 
 export async function deleteCatalogItem(id: string): Promise<void> {
-  clearCatalogDocumentCache();
   await apiSend<void>("DELETE", `/api/items/${encodeURIComponent(id)}`);
 }
 
@@ -262,4 +218,21 @@ export async function setCatalogItemStar(id: string, starred: boolean): Promise<
     starred ? "PUT" : "DELETE",
     `/api/items/${encodeURIComponent(id)}/star`
   );
+}
+
+export async function invalidateCatalogItems() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["items"] }),
+    queryClient.invalidateQueries({ queryKey: ["detail"] }),
+  ]);
+}
+
+export async function invalidatePublishedItems() {
+  await Promise.all([
+    invalidateCatalogItems(),
+    queryClient.invalidateQueries({ queryKey: ["categories"] }),
+    queryClient.invalidateQueries({ queryKey: ["tags"] }),
+    queryClient.invalidateQueries({ queryKey: ["modules"] }),
+    queryClient.invalidateQueries({ queryKey: ["document"] }),
+  ]);
 }

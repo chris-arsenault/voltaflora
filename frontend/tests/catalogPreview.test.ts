@@ -1,17 +1,17 @@
+import { queryClient } from "../src/catalog/queryClient";
 import { afterEach, expect, test } from "vitest";
 import {
-  getCatalogAuthSnapshot,
+  useCatalogAuth,
   hasVoltafloraAdminRole,
   isOidcCallbackUrl,
   onBeforeAuthRedirect,
   resetCatalogAuthForTests,
 } from "../src/catalog/auth";
 import {
-  clearCatalogDocumentCache,
   deleteCatalogItem,
-  fetchCatalogItemDocument,
-  listCatalogCategories,
-  listCatalogItems,
+  catalogDocument,
+  catalogCategories,
+  catalogPage,
   saveCatalogItem,
   setCatalogItemStar,
 } from "../src/catalog/client";
@@ -45,7 +45,7 @@ function installSyntheticSampleBanks(): void {
 afterEach(() => {
   delete (globalThis as { window?: unknown }).window;
   resetCatalogAuthForTests();
-  clearCatalogDocumentCache();
+  queryClient.clear();
 });
 
 test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () => {
@@ -83,8 +83,9 @@ test("runtime config builds Use in Voltaflora and Marketplace URLs cleanly", () 
   });
   unsub();
   expect(flushed).toBe(0);
-  expect(getCatalogAuthSnapshot().configured).toBe(true);
-  expect(getCatalogAuthSnapshot().isAdmin).toBe(false);
+  resetCatalogAuthForTests();
+  expect(useCatalogAuth.getState().configured).toBe(true);
+  expect(useCatalogAuth.getState().isAdmin).toBe(false);
 
   const makeTok = (claims: Record<string, unknown>) =>
     `e30.${btoa(JSON.stringify(claims)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}.sig`;
@@ -170,26 +171,27 @@ test("catalog client lists items, opens whole items and single parts, and guards
       })
     ).rejects.toThrow(/Sign in/);
 
-    const list = await listCatalogItems({ kind: "kit" });
+    const list = await queryClient.fetchQuery(catalogPage({ kind: "kit" }, null));
     expect(list.total).toBe(1);
 
-    const patchCats = await listCatalogCategories("patch");
-    expect(patchCats.map((c) => c.name)).toEqual(["Bass"]);
-    const allCats = await listCatalogCategories();
+    const { categories: allCats } = await queryClient.fetchQuery(catalogCategories);
+    expect(allCats.filter((c) => c.kind === "patch").map((c) => c.name)).toEqual(["Bass"]);
     expect(allCats).toHaveLength(2);
 
-    const doc = await fetchCatalogItemDocument("saved-hybrid-kit");
+    const doc = await queryClient.fetchQuery(catalogDocument("saved-hybrid-kit"));
     expect(doc.kind).toBe("kit");
 
     const part = "kit-bus";
-    const fxDoc = await fetchCatalogItemDocument("saved-hybrid-kit", { part, title: "Chorus" });
+    const fxDoc = await queryClient.fetchQuery(
+      catalogDocument("saved-hybrid-kit", { part, title: "Chorus" })
+    );
     expect(fxDoc.kind).toBe("fx");
     expect(fxDoc.name).toBe("Chorus");
 
     // The same version is read once. A newer version is read again.
     requested.length = 0;
     for (const version of ["1", "1", "2"])
-      await fetchCatalogItemDocument("saved-hybrid-kit", { version });
+      await queryClient.fetchQuery(catalogDocument("saved-hybrid-kit", { version }));
     expect(requested).toHaveLength(2);
 
     await expect(setCatalogItemStar("id-1", true)).rejects.toThrow(/Sign in/);

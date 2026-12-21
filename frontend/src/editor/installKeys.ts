@@ -12,7 +12,7 @@ import { clamp } from "../modules/modules";
 import { percent, routeOverlay } from "../components/modRings";
 import { inspectCable } from "./inspector";
 import { play } from "./playback";
-import { openPinVersionModal } from "../seedbank/seedbankBridge";
+import { openPinVersionModal } from "../seedbank/marketStore";
 import { openEditor } from "./studioController";
 import { deskKeys } from "../views/desk";
 import { mods } from "./routes";

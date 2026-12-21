@@ -1,4 +1,11 @@
-import { useSyncExternalStore } from "react";
+import type { CatalogQuery } from "../catalog/types";
+import {
+  defaultCatalogQuery,
+  readCatalogQueryFromLocation,
+  syncCatalogBrowseUrl,
+  marketRootPath,
+} from "./catalogRoute";
+import { create } from "zustand";
 import { initCatalogAuth, isOidcCallbackUrl } from "../catalog/auth";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { EffectTarget } from "../library/effectRack";
@@ -41,39 +48,31 @@ export interface StudioOpenRequest {
   instrumentIndex?: number | null;
 }
 
-export interface MarketBridgeState {
+export interface MarketState {
   surface: MarketSurface;
   drawerTab: DrawerTab;
   activeModal: StudioUtilityModal;
   pendingLoad: PendingSlotLoad | null;
   studioBooted: boolean;
   drawerTarget: DrawerTargetContext | null;
-  targetVersion: number;
+  query: CatalogQuery;
+  activeSlug: string | null;
   /** My Studio item whose share view is open. */
   shareItemId: string | null;
 }
 
-const listeners = new Set<() => void>();
 let marketMounted = false;
-let state: MarketBridgeState = {
+export const useMarketStore = create<MarketState>(() => ({
   surface: "studio",
   drawerTab: "seedbank",
   activeModal: "none",
   pendingLoad: null,
   studioBooted: false,
   drawerTarget: null,
-  targetVersion: 0,
+  query: defaultCatalogQuery(),
+  activeSlug: null,
   shareItemId: null,
-};
-
-function emit(): void {
-  for (const fn of listeners) fn();
-}
-
-function setState(patch: Partial<MarketBridgeState>): void {
-  state = { ...state, ...patch };
-  emit();
-}
+}));
 
 export function isMarketPath(pathname = window.location.pathname): boolean {
   return (
@@ -92,19 +91,15 @@ export function readMarketRouteSlug(pathname = window.location.pathname): string
   return null;
 }
 
-export function marketRootPath(): string {
-  return "/seedbank";
-}
-
 export function marketItemPath(slug: string): string {
   return `/seedbank/items/${encodeURIComponent(slug)}`;
 }
 
 export async function ensureStudioBooted(): Promise<void> {
-  if (state.studioBooted) return;
+  if (useMarketStore.getState().studioBooted) return;
   const mod = await import("../editor/bootStudio");
   await mod.bootStudioApp();
-  setState({ studioBooted: true });
+  useMarketStore.setState({ studioBooted: true });
 }
 
 async function ensureMarketMounted(): Promise<void> {
@@ -115,11 +110,16 @@ async function ensureMarketMounted(): Promise<void> {
 }
 
 export function openMarketDrawer(target?: DrawerTargetContext): void {
-  setState({
+  const { surface, query, activeSlug, drawerTab } = useMarketStore.getState();
+  const filters = surface === "studio" ? defaultCatalogQuery() : query;
+  useMarketStore.setState({
     surface: "drawer",
-    drawerTab: target?.tab ?? state.drawerTab,
+    drawerTab: target?.tab ?? drawerTab,
     drawerTarget: target ?? null,
-    targetVersion: state.targetVersion + 1,
+    activeSlug: surface === "studio" || target?.kind ? null : activeSlug,
+    query: target?.kind
+      ? { ...filters, kind: target.kind, category: undefined, offset: 0 }
+      : filters,
     shareItemId: null,
   });
   void ensureMarketMounted();
@@ -127,11 +127,11 @@ export function openMarketDrawer(target?: DrawerTargetContext): void {
 
 export function openShareView(itemId: string): void {
   openMarketDrawer({ tab: "studio" });
-  setState({ shareItemId: itemId });
+  useMarketStore.setState({ shareItemId: itemId });
 }
 
 export function closeShareView(): void {
-  setState({ shareItemId: null });
+  useMarketStore.setState({ shareItemId: null });
 }
 
 /** Opens the share view for the current project, leaving full-screen Seedbank if needed. */
@@ -146,35 +146,36 @@ export async function shareActiveProject(): Promise<void> {
 }
 
 export function setDrawerTab(tab: DrawerTab): void {
-  setState({ drawerTab: tab, shareItemId: null });
+  useMarketStore.setState({ drawerTab: tab, shareItemId: null });
 }
 
 export function openPinVersionModal(): void {
-  setState({ activeModal: "pin" });
+  useMarketStore.setState({ activeModal: "pin" });
   void ensureMarketMounted();
 }
 
 export function openImportSheet(): void {
-  setState({ activeModal: "import" });
+  useMarketStore.setState({ activeModal: "import" });
   void ensureMarketMounted();
 }
 
 export function closeStudioModal(): void {
-  setState({ activeModal: "none" });
+  useMarketStore.setState({ activeModal: "none" });
 }
 
 export function openLoadSlotModal(pendingLoad: PendingSlotLoad): void {
-  setState({ pendingLoad });
+  useMarketStore.setState({ pendingLoad });
   void ensureMarketMounted();
 }
 
 export function closeLoadSlotModal(): void {
-  setState({ pendingLoad: null });
+  useMarketStore.setState({ pendingLoad: null });
 }
 
 export function toggleMarketDrawer(tab?: DrawerTab): void {
-  if (state.surface === "drawer" && (!tab || state.drawerTab === tab)) {
-    setState({ surface: "studio", drawerTarget: null });
+  const { surface, drawerTab } = useMarketStore.getState();
+  if (surface === "drawer" && (!tab || drawerTab === tab)) {
+    useMarketStore.setState({ surface: "studio", drawerTarget: null });
     return;
   }
   openMarketDrawer(tab ? { tab } : undefined);
@@ -185,20 +186,38 @@ export function openMarketFull(slug?: string): void {
   if (window.location.pathname !== nextPath) {
     window.history.pushState(null, "", nextPath);
   }
-  setState({ surface: "full", drawerTarget: null });
+  useMarketStore.setState({ surface: "full", drawerTarget: null, activeSlug: slug ?? null });
+  if (!slug) syncCatalogBrowseUrl(useMarketStore.getState().query);
   void ensureMarketMounted();
+}
+
+export function updateQuery(patch: Partial<CatalogQuery>) {
+  const { query, surface, activeSlug } = useMarketStore.getState();
+  const next = { ...query, ...patch };
+  if (surface === "full") {
+    if (activeSlug) window.history.pushState(null, "", marketRootPath());
+    syncCatalogBrowseUrl(next);
+  }
+  useMarketStore.setState({ query: next, activeSlug: null });
+}
+
+export function toggleModule(slug: string) {
+  const modules = new Set(useMarketStore.getState().query.modules);
+  if (modules.has(slug)) modules.delete(slug);
+  else modules.add(slug);
+  updateQuery({ modules: [...modules], offset: 0 });
 }
 
 export function closeMarket(): void {
   if (isMarketPath()) {
     window.history.pushState(null, "", "/");
   }
-  setState({ surface: "studio", drawerTarget: null });
+  useMarketStore.setState({ surface: "studio", drawerTarget: null });
   void ensureStudioBooted();
 }
 
 function resolveOpenRequest(req: StudioOpenRequest): StudioOpenRequest {
-  const target = state.drawerTarget;
+  const target = useMarketStore.getState().drawerTarget;
   return {
     ...req,
     fxTarget: req.fxTarget ?? target?.fxTarget ?? null,
@@ -209,23 +228,23 @@ function resolveOpenRequest(req: StudioOpenRequest): StudioOpenRequest {
 
 export async function openItemInStudio(req: StudioOpenRequest): Promise<void> {
   const payload = resolveOpenRequest(req);
-  const fromFull = state.surface === "full" || isMarketPath();
+  const fromFull = useMarketStore.getState().surface === "full" || isMarketPath();
   if (fromFull) {
     if (isMarketPath()) window.history.pushState(null, "", "/");
-    setState({ surface: "studio", drawerTarget: null });
+    useMarketStore.setState({ surface: "studio", drawerTarget: null });
   }
   await ensureStudioBooted();
   const shareMod = await import("../editor/shareLink");
   await shareMod.openCatalogRequestInStudio({
     ...payload,
-    closeDrawerOnCommit: state.surface === "drawer",
+    closeDrawerOnCommit: useMarketStore.getState().surface === "drawer",
   });
 }
 
 export async function readLiveStudioDocument(
   kind: ShareDocumentKind
 ): Promise<{ title: string; doc: Record<string, unknown> } | null> {
-  if (!state.studioBooted) return null;
+  if (!useMarketStore.getState().studioBooted) return null;
   const [{ studioState }, { documentOf }, { clampActiveInstrument }, { defaultEffectTarget }] =
     await Promise.all([
       import("../editor/state"),
@@ -248,26 +267,18 @@ export async function readLiveStudioDocument(
   return { title, doc };
 }
 
-export function subscribeMarketBridge(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-export function getMarketBridgeState(): MarketBridgeState {
-  return state;
-}
-
-export function useMarketBridge(): MarketBridgeState {
-  return useSyncExternalStore(subscribeMarketBridge, getMarketBridgeState, getMarketBridgeState);
-}
-
 export async function initUnifiedApp(): Promise<void> {
   window.addEventListener("popstate", () => {
     if (isMarketPath()) {
-      setState({ surface: "full", drawerTarget: null });
+      useMarketStore.setState({
+        surface: "full",
+        drawerTarget: null,
+        activeSlug: readMarketRouteSlug(),
+        query: readCatalogQueryFromLocation(),
+      });
       void ensureMarketMounted();
-    } else if (state.surface === "full") {
-      setState({ surface: "studio", drawerTarget: null });
+    } else if (useMarketStore.getState().surface === "full") {
+      useMarketStore.setState({ surface: "studio", drawerTarget: null });
       void ensureStudioBooted();
     }
   });
@@ -278,7 +289,11 @@ export async function initUnifiedApp(): Promise<void> {
 
   if (isMarketPath()) {
     await initCatalogAuth().catch(() => undefined);
-    setState({ surface: "full" });
+    useMarketStore.setState({
+      surface: "full",
+      activeSlug: readMarketRouteSlug(),
+      query: readCatalogQueryFromLocation(),
+    });
     await ensureMarketMounted();
     return;
   }

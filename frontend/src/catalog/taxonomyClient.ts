@@ -1,3 +1,6 @@
+import { queryClient } from "./queryClient";
+import { invalidateCatalogItems } from "./client";
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { apiGet, apiSend } from "./api";
 import type {
   CatalogModuleMeta,
@@ -14,157 +17,119 @@ import type {
   UpdateTagInput,
 } from "./types";
 
-let tagsCache: CatalogTag[] | null = null;
-let tagsInflight: Promise<CatalogTag[]> | null = null;
-let modulesCache: CatalogModulesResponse | null = null;
-let modulesInflight: Promise<CatalogModulesResponse> | null = null;
+export const catalogTags = queryOptions({
+  queryKey: ["tags"],
+  queryFn: ({ signal }) => apiGet<{ tags: CatalogTag[] }>("/api/public/tags", "none", signal),
+  staleTime: Infinity,
+});
 
-export function invalidateCatalogTaxonomyCaches(): void {
-  tagsCache = null;
-  tagsInflight = null;
-  modulesCache = null;
-  modulesInflight = null;
-}
+export const catalogModules = queryOptions({
+  queryKey: ["modules"],
+  queryFn: ({ signal }) => apiGet<CatalogModulesResponse>("/api/public/modules", "none", signal),
+  staleTime: Infinity,
+});
 
-export async function listCatalogTags(forceRefresh = false): Promise<CatalogTag[]> {
-  if (forceRefresh) {
-    tagsCache = null;
-    tagsInflight = null;
-  }
-  if (!tagsCache) {
-    tagsInflight ??= apiGet<{ tags: CatalogTag[] }>("/api/public/tags", "none")
-      .then((res) => {
-        tagsCache = res.tags;
-        return res.tags;
-      })
-      .finally(() => {
-        tagsInflight = null;
-      });
-    await tagsInflight;
-  }
-  return tagsCache ?? [];
-}
+export const editTag = mutationOptions({
+  mutationFn: async (
+    input:
+      | { create: CreateTagInput }
+      | { id: string; update: UpdateTagInput }
+      | { id: string; reassignTo?: string }
+  ) => {
+    if ("create" in input) {
+      const created = await apiSend<CatalogTag>("POST", "/api/admin/tags", input.create);
+      return `Added #${created.slug} in ${created.group}.`;
+    }
+    if ("update" in input) {
+      const updated = await apiSend<CatalogTag>(
+        "PUT",
+        `/api/admin/tags/${encodeURIComponent(input.id)}`,
+        input.update
+      );
+      return `Updated #${updated.slug}.`;
+    }
+    const qs = input.reassignTo ? `?reassignTo=${encodeURIComponent(input.reassignTo)}` : "";
+    const res = await apiSend<{ reassignedCount: number }>(
+      "DELETE",
+      `/api/admin/tags/${encodeURIComponent(input.id)}${qs}`
+    );
+    return input.reassignTo
+      ? `Merged into target tag (${res.reassignedCount} item(s) updated) and deleted.`
+      : "Deleted tag.";
+  },
+  onSuccess: () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: catalogTags.queryKey }),
+      invalidateCatalogItems(),
+    ]),
+});
 
-export async function createCatalogTag(input: CreateTagInput): Promise<CatalogTag> {
-  const created = await apiSend<CatalogTag>("POST", "/api/admin/tags", input);
-  tagsCache = null;
-  return created;
-}
+export const editModuleCategory = mutationOptions({
+  mutationFn: async (
+    input:
+      | { create: CreateModuleCategoryInput }
+      | { id: string; update: UpdateModuleCategoryInput }
+      | { id: string; reassignTo?: string }
+  ) => {
+    if ("create" in input) {
+      await apiSend<ModuleCategory>("POST", "/api/admin/module-categories", input.create);
+      return `Added module category "${input.create.name}".`;
+    }
+    if ("update" in input) {
+      await apiSend<ModuleCategory>(
+        "PUT",
+        `/api/admin/module-categories/${encodeURIComponent(input.id)}`,
+        input.update
+      );
+      return `Updated module category "${input.update.name}".`;
+    }
+    const qs = input.reassignTo ? `?reassignTo=${encodeURIComponent(input.reassignTo)}` : "";
+    const res = await apiSend<{ reassignedCount: number }>(
+      "DELETE",
+      `/api/admin/module-categories/${encodeURIComponent(input.id)}${qs}`
+    );
+    return `Deleted module category (${res.reassignedCount} reassigned).`;
+  },
+  onSuccess: invalidateModuleMetadata,
+});
 
-export async function updateCatalogTag(id: string, input: UpdateTagInput): Promise<CatalogTag> {
-  const updated = await apiSend<CatalogTag>(
-    "PUT",
-    `/api/admin/tags/${encodeURIComponent(id)}`,
-    input
-  );
-  tagsCache = null;
-  return updated;
-}
+export const editModuleTag = mutationOptions({
+  mutationFn: async (
+    input:
+      | { create: CreateModuleTagInput }
+      | { id: string; update: UpdateModuleTagInput }
+      | { id: string }
+  ) => {
+    if ("create" in input) {
+      const created = await apiSend<ModuleTag>("POST", "/api/admin/module-tags", input.create);
+      return `Added module tag #${created.slug}.`;
+    }
+    if ("update" in input) {
+      const updated = await apiSend<ModuleTag>(
+        "PUT",
+        `/api/admin/module-tags/${encodeURIComponent(input.id)}`,
+        input.update
+      );
+      return `Updated module tag #${updated.slug}.`;
+    }
+    await apiSend<{ reassignedCount: number }>(
+      "DELETE",
+      `/api/admin/module-tags/${encodeURIComponent(input.id)}`
+    );
+    return "Deleted module tag.";
+  },
+  onSuccess: invalidateModuleMetadata,
+});
 
-export async function deleteCatalogTag(
-  id: string,
-  reassignTo?: string
-): Promise<{ deleted: boolean; reassignedCount: number }> {
-  const qs = reassignTo ? `?reassignTo=${encodeURIComponent(reassignTo)}` : "";
-  const res = await apiSend<{ deleted: boolean; reassignedCount: number }>(
-    "DELETE",
-    `/api/admin/tags/${encodeURIComponent(id)}${qs}`
-  );
-  tagsCache = null;
-  return res;
-}
+export const editModuleMetadata = mutationOptions({
+  mutationFn: ({ slug, ...input }: UpdateModuleMetaInput & { slug: string }) =>
+    apiSend<CatalogModuleMeta>("PUT", `/api/admin/modules/${encodeURIComponent(slug)}`, input),
+  onSuccess: invalidateModuleMetadata,
+});
 
-export async function listCatalogModules(forceRefresh = false): Promise<CatalogModulesResponse> {
-  if (forceRefresh) {
-    modulesCache = null;
-    modulesInflight = null;
-  }
-  if (!modulesCache) {
-    modulesInflight ??= apiGet<CatalogModulesResponse>("/api/public/modules", "none")
-      .then((res) => {
-        modulesCache = res;
-        return res;
-      })
-      .finally(() => {
-        modulesInflight = null;
-      });
-    await modulesInflight;
-  }
-  return modulesCache ?? { modules: [], categories: [], tags: [] };
-}
-
-export async function createModuleCategory(
-  input: CreateModuleCategoryInput
-): Promise<ModuleCategory> {
-  const created = await apiSend<ModuleCategory>("POST", "/api/admin/module-categories", input);
-  modulesCache = null;
-  return created;
-}
-
-export async function updateModuleCategory(
-  id: string,
-  input: UpdateModuleCategoryInput
-): Promise<ModuleCategory> {
-  const updated = await apiSend<ModuleCategory>(
-    "PUT",
-    `/api/admin/module-categories/${encodeURIComponent(id)}`,
-    input
-  );
-  modulesCache = null;
-  return updated;
-}
-
-export async function deleteModuleCategory(
-  id: string,
-  reassignTo?: string
-): Promise<{ deleted: boolean; reassignedCount: number }> {
-  const qs = reassignTo ? `?reassignTo=${encodeURIComponent(reassignTo)}` : "";
-  const res = await apiSend<{ deleted: boolean; reassignedCount: number }>(
-    "DELETE",
-    `/api/admin/module-categories/${encodeURIComponent(id)}${qs}`
-  );
-  modulesCache = null;
-  return res;
-}
-
-export async function createModuleTag(input: CreateModuleTagInput): Promise<ModuleTag> {
-  const created = await apiSend<ModuleTag>("POST", "/api/admin/module-tags", input);
-  modulesCache = null;
-  return created;
-}
-
-export async function updateModuleTag(id: string, input: UpdateModuleTagInput): Promise<ModuleTag> {
-  const updated = await apiSend<ModuleTag>(
-    "PUT",
-    `/api/admin/module-tags/${encodeURIComponent(id)}`,
-    input
-  );
-  modulesCache = null;
-  return updated;
-}
-
-export async function deleteModuleTag(
-  id: string,
-  reassignTo?: string
-): Promise<{ deleted: boolean; reassignedCount: number }> {
-  const qs = reassignTo ? `?reassignTo=${encodeURIComponent(reassignTo)}` : "";
-  const res = await apiSend<{ deleted: boolean; reassignedCount: number }>(
-    "DELETE",
-    `/api/admin/module-tags/${encodeURIComponent(id)}${qs}`
-  );
-  modulesCache = null;
-  return res;
-}
-
-export async function updateModuleMeta(
-  slug: string,
-  input: UpdateModuleMetaInput
-): Promise<CatalogModuleMeta> {
-  const updated = await apiSend<CatalogModuleMeta>(
-    "PUT",
-    `/api/admin/modules/${encodeURIComponent(slug)}`,
-    input
-  );
-  modulesCache = null;
-  return updated;
+async function invalidateModuleMetadata() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: catalogModules.queryKey }),
+    invalidateCatalogItems(),
+  ]);
 }

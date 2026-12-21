@@ -5,7 +5,7 @@ import { toast, modal, btn, $, dlg } from "./dom";
 import { update, snapshot, restore } from "./history";
 import { nameAllocator } from "../modules/moduleNames";
 import { subset, insert } from "./files";
-import { openImportSheet, openMarketDrawer, openPinVersionModal } from "../seedbank/seedbankBridge";
+import { openImportSheet, openMarketDrawer, openPinVersionModal } from "../seedbank/marketStore";
 import { active, consoleRack, graphForId, node } from "./selection";
 import { draw } from "./draw";
 import { openHelp } from "../help/helpStore";

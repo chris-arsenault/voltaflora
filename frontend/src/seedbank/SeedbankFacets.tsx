@@ -260,7 +260,7 @@ function SidebarModuleFacets({
 }
 
 export function MarketSidebar(p: MarketSidebarProps) {
-  const auth = useCatalogAuth();
+  const authenticated = useCatalogAuth((s) => s.authenticated);
   const sel = useSidebarSelections(p.query);
   const handleSelectScope = useCallback(
     (scope: NonNullable<CatalogQuery["scope"]>) => p.onUpdateQuery({ scope, offset: 0 }),
@@ -284,7 +284,7 @@ export function MarketSidebar(p: MarketSidebarProps) {
 
       <ScopeDirectory
         scope={p.query.scope ?? "all"}
-        authenticated={auth.authenticated}
+        authenticated={authenticated}
         onSelectScope={handleSelectScope}
       />
       <TutorialFilterSection
@@ -374,7 +374,7 @@ function ResultsScopeSortSelects({
 }
 
 export function MarketResultsToolbar(p: MarketResultsToolbarProps) {
-  const auth = useCatalogAuth();
+  const authenticated = useCatalogAuth((s) => s.authenticated);
   const activeDept = DEPARTMENTS.find((d) => d.value === (p.query.kind ?? "all")) ?? DEPARTMENTS[0];
 
   return (
@@ -389,7 +389,7 @@ export function MarketResultsToolbar(p: MarketResultsToolbarProps) {
         <ResultsScopeSortSelects
           scope={p.query.scope}
           sort={p.query.sort}
-          authenticated={auth.authenticated}
+          authenticated={authenticated}
           onUpdateQuery={p.onUpdateQuery}
         />
       </div>

@@ -1,9 +1,10 @@
 import { useCallback, useState, type ChangeEvent, type SyntheticEvent } from "react";
-import type { CatalogCategory, ItemVisibility } from "../catalog/types";
+import type { CatalogCategory, CatalogTag, ItemVisibility } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { CategorySelectField, PublishAsField } from "./SeedbankPublishFields";
 import { SeedbankAuditionNotesField, SeedbankTagPicker } from "./SeedbankTagPicker";
-import { useCatalogTags } from "./useCatalogTaxonomy";
+import { useQuery } from "@tanstack/react-query";
+import { catalogTags } from "../catalog/taxonomyClient";
 import { VISIBILITY_OPTIONS } from "./visibility";
 
 export interface ShareDraft {
@@ -107,13 +108,30 @@ function detailsSummary(draft: ShareDraft): string {
   return set.length ? set.join(", ") : "tags, description, playing tip";
 }
 
+const NO_TAGS: CatalogTag[] = [];
+
 function ShareDetails(p: ShareFieldsProps) {
   const { draft, onChange } = p;
   const [open, setOpen] = useState(false);
-  const { tags, loading } = useCatalogTags(open);
+  const { data, isPending: loading } = useQuery({ ...catalogTags, enabled: open });
   const handleToggle = useCallback(
     (e: SyntheticEvent<HTMLDetailsElement>) => setOpen(e.currentTarget.open),
     []
+  );
+  const changeSummary = useCallback((summary: string) => onChange({ summary }), [onChange]);
+  const changePlayHint = useCallback((playHint: string) => onChange({ playHint }), [onChange]);
+  const changeTags = useCallback((tags: string[]) => onChange({ tags }), [onChange]);
+  const changeAuditionNotes = useCallback(
+    (auditionNotes: string) => onChange({ auditionNotes }),
+    [onChange]
+  );
+  const changeIsOfficial = useCallback(
+    (isOfficial: boolean) => onChange({ isOfficial }),
+    [onChange]
+  );
+  const changeIsTutorial = useCallback(
+    (isTutorial: boolean) => onChange({ isTutorial }),
+    [onChange]
   );
   return (
     <details className="mkShareDetails" onToggle={handleToggle}>
@@ -121,41 +139,36 @@ function ShareDetails(p: ShareFieldsProps) {
         Details <small>{detailsSummary(draft)}</small>
       </summary>
       <div className="mkShareDetailsBody">
-        <TextField
-          label="Description"
-          max={240}
-          value={draft.summary}
-          onChange={(summary) => onChange({ summary })}
-        />
+        <TextField label="Description" max={240} value={draft.summary} onChange={changeSummary} />
         <TextField
           label="Playing tip"
           max={120}
           placeholder="e.g. Hold a chord and sweep Filter Cutoff"
           value={draft.playHint}
-          onChange={(playHint) => onChange({ playHint })}
+          onChange={changePlayHint}
         />
         <SeedbankTagPicker
           selected={draft.tags}
-          tags={tags}
+          tags={data?.tags ?? NO_TAGS}
           loading={loading}
-          onChange={(next) => onChange({ tags: next })}
+          onChange={changeTags}
         />
         <SeedbankAuditionNotesField
           kind={p.kind}
           value={draft.auditionNotes}
-          onChange={(auditionNotes) => onChange({ auditionNotes })}
+          onChange={changeAuditionNotes}
         />
         {p.isAdmin && (
           <PublishAsField
             label={p.handle ? `Personal (@${p.handle})` : "Personal account"}
             isOfficial={draft.isOfficial}
-            onOfficial={(isOfficial) => onChange({ isOfficial })}
+            onOfficial={changeIsOfficial}
           />
         )}
         <CheckField
           label="Tutorial item (left out of the default Seedbank list)"
           checked={draft.isTutorial}
-          onChange={(isTutorial) => onChange({ isTutorial })}
+          onChange={changeIsTutorial}
         />
       </div>
     </details>
@@ -164,26 +177,27 @@ function ShareDetails(p: ShareFieldsProps) {
 
 export function ShareFields(p: ShareFieldsProps) {
   const { draft, onChange } = p;
+  const changeTitle = useCallback((title: string) => onChange({ title }), [onChange]);
+  const changeCategory = useCallback((category: string) => onChange({ category }), [onChange]);
+  const changeKeepLessonLink = useCallback(
+    (keepLessonLink: boolean) => onChange({ keepLessonLink }),
+    [onChange]
+  );
   return (
     <>
-      <TextField
-        label="Title"
-        max={96}
-        value={draft.title}
-        onChange={(title) => onChange({ title })}
-      />
+      <TextField label="Title" max={96} value={draft.title} onChange={changeTitle} />
       <CategorySelectField
         value={draft.category}
         categories={p.categories}
         loading={p.categoriesLoading}
-        onChange={(category) => onChange({ category })}
+        onChange={changeCategory}
       />
       <VisibilityChoice draft={draft} onChange={onChange} />
       {p.tutorialWorkspace && (
         <CheckField
           label={`Retain as Pathiel tutorial target (${p.tutorialWorkspace})`}
           checked={draft.keepLessonLink}
-          onChange={(keepLessonLink) => onChange({ keepLessonLink })}
+          onChange={changeKeepLessonLink}
         />
       )}
       <ShareDetails {...p} />

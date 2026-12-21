@@ -7,7 +7,7 @@ import {
   extractProjectSubParts,
   forkProjectFromDocument,
   getStudioItem,
-  getStudioStoreState,
+  useStudioStore,
   initStudioStore,
   MAX_AUTO_CHECKPOINTS,
   resetStudioStoreForTests,
@@ -44,12 +44,12 @@ beforeEach(async () => {
 
 test("auto-saves active project and forks cleanly on open without clobbering previous project", async () => {
   const first = await saveActiveProjectDraft(makeProjectDoc("Session One", 110), "Session One");
-  expect(getStudioStoreState().activeProjectId).toBe(first.id);
+  expect(useStudioStore.getState().activeProjectId).toBe(first.id);
 
   const forked = await forkProjectFromDocument(makeProjectDoc("Daybreak", 104), "Daybreak");
   expect(forked.id).not.toBe(first.id);
   expect(forked.name).toBe("Daybreak");
-  expect(getStudioStoreState().activeProjectId).toBe(forked.id);
+  expect(useStudioStore.getState().activeProjectId).toBe(forked.id);
   expect(getStudioItem(first.id)?.name).toBe("Session One");
 
   const secondFork = await forkProjectFromDocument(makeProjectDoc("Daybreak", 104), "Daybreak");

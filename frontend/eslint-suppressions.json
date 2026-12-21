@@ -1048,23 +1048,6 @@
       "count": 7
     }
   },
-  "src/views/fileDesk.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 37
-    },
-    "complexity": {
-      "count": 3
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
   "src/views/mappingUi.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 16

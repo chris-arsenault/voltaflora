@@ -16,7 +16,7 @@ import {
   InstrumentSlotsSection,
   PatchVoicesSection,
 } from "./LoadSlotSections";
-import { closeLoadSlotModal, closeMarket, type PendingSlotLoad } from "./seedbankBridge";
+import { closeLoadSlotModal, closeMarket, type PendingSlotLoad } from "./marketStore";
 
 export interface LoadSlotModalProps {
   pending: PendingSlotLoad;

@@ -1,3 +1,5 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "../catalog/queryClient";
 import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import "../styles/seedbank.css";
@@ -16,7 +18,9 @@ export function mountMarketOverlay(): void {
   marketRoot = createRoot(container);
   marketRoot.render(
     <StrictMode>
-      <MarketOverlayHost />
+      <QueryClientProvider client={queryClient}>
+        <MarketOverlayHost />
+      </QueryClientProvider>
     </StrictMode>
   );
 }

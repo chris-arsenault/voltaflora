@@ -1,5 +1,6 @@
+import { queryClient } from "../catalog/queryClient";
 import { useCallback, type MouseEvent } from "react";
-import { fetchCatalogItemDocument } from "../catalog/client";
+import { catalogDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemSummary, CatalogTag, PartSummary } from "../catalog/types";
 import { formatBytes, formatPartPlace, kindSingularLabel } from "./format";
@@ -25,7 +26,7 @@ export function PartRow({ item, part, audio, onOpenDetail }: PartRowProps) {
   const useUrl = buildUseInVoltafloraUrl(slug, { part: part.part, targetKind: part.kind });
 
   const handlePlay = useCallback(() => {
-    const load = () => fetchCatalogItemDocument(slug, { part: part.part, version });
+    const load = () => queryClient.fetchQuery(catalogDocument(slug, { part: part.part, version }));
     audio.toggle(key, part.name, load, "", {
       kindLabel: kindSingularLabel(part.kind),
       useHref: useUrl,
@@ -145,11 +146,11 @@ export function DetailCategoryBadge({
 
 export function DetailTagList({
   tags,
-  tagMap,
+  tagLabels,
   onFilterTag,
 }: {
   tags: string[];
-  tagMap?: Map<string, CatalogTag>;
+  tagLabels?: CatalogTag[];
   onFilterTag?: (slug: string) => void;
 }) {
   const handleTagClick = useCallback(
@@ -164,7 +165,7 @@ export function DetailTagList({
   return (
     <div className="mkStatsRow">
       {tags.map((slug) => {
-        const meta = tagMap?.get(slug);
+        const meta = tagLabels?.find((t) => t.slug === slug);
         const label = meta?.label ?? slug;
         const tip = meta?.description
           ? `${meta.group}: ${meta.description}`

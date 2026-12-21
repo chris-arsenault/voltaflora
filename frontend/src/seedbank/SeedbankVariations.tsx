@@ -1,5 +1,6 @@
+import { queryClient } from "../catalog/queryClient";
 import { useCallback } from "react";
-import { fetchCatalogItemDocument } from "../catalog/client";
+import { catalogDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type {
   CatalogItemDetail,
@@ -58,7 +59,7 @@ function VariationRow({
   const author = variation.isOfficial ? "Voltaflora" : `@${variation.authorHandle}`;
   const handleOpen = useCallback(() => onOpenDetail(slug), [onOpenDetail, slug]);
   const handlePlay = useCallback(() => {
-    audio.toggle(key, title, () => fetchCatalogItemDocument(slug, { title }), "", {
+    audio.toggle(key, title, () => queryClient.fetchQuery(catalogDocument(slug, { title })), "", {
       kindLabel: "Patch",
       authorLabel: author,
       slug,

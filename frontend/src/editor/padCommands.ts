@@ -1,4 +1,4 @@
-import { openMarketDrawer } from "../seedbank/seedbankBridge";
+import { openMarketDrawer } from "../seedbank/marketStore";
 import { clampActiveInstrument, selectInstrument, selectRack, folded } from "./selection";
 import { studioState } from "./state";
 import { renderPad } from "./deskController";

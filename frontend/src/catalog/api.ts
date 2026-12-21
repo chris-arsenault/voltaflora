@@ -45,10 +45,11 @@ async function parseErrorMessage(resp: Response): Promise<string> {
   return `Catalog request failed (${resp.status})`;
 }
 
-export async function apiGet<T>(path: string, auth: AuthMode = "none"): Promise<T> {
+export async function apiGet<T>(path: string, auth: AuthMode, signal: AbortSignal): Promise<T> {
   const url = resolveApiUrl(path);
   const headers = await buildHeaders(auth, false);
-  const resp = await fetch(url, { method: "GET", headers });
+  signal.throwIfAborted();
+  const resp = await fetch(url, { method: "GET", headers, signal });
   if (!resp.ok) {
     throw new CatalogApiError(await parseErrorMessage(resp), resp.status);
   }

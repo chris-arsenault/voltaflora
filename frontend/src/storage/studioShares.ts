@@ -4,7 +4,7 @@ import {
   decodeStudioDoc,
   extractProjectSubParts,
   getStudioItem,
-  getStudioStoreState,
+  useStudioStore,
   persistStudioRecord,
 } from "./studioStore";
 
@@ -46,7 +46,7 @@ export async function readShareDocument(
   itemId: string,
   partKey: string
 ): Promise<Record<string, unknown>> {
-  if (getStudioStoreState().activeProjectId === itemId) {
+  if (useStudioStore.getState().activeProjectId === itemId) {
     const { flushProjectAutosave } = await import("./studioSessionBridge");
     await flushProjectAutosave();
   }

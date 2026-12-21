@@ -1,395 +1,189 @@
+import { useMutation, useQuery, useIsFetching } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
+import { startSignIn, useCatalogAuth } from "../catalog/auth";
+import { catalogDetail, invalidateCatalogItems, setCatalogItemStar } from "../catalog/client";
 import type { ShareDocumentKind } from "../documents/documentKinds";
+import type { CatalogItemSummary } from "../catalog/types";
+import { BrowseContent } from "./SeedbankBrowse";
 import {
+  marketItemPath,
+  updateQuery,
+  toggleModule,
   openImportSheet,
   openPinVersionModal,
   setDrawerTab,
   shareActiveProject,
-  useMarketBridge,
-} from "./seedbankBridge";
+  useMarketStore,
+} from "./marketStore";
 import { MyStudioPanel } from "./MyStudioPanel";
-import { MarketCard, MarketCardSkeleton } from "./SeedbankCard";
 import { SeedbankCategoryAdminModal } from "./SeedbankCategoryAdminModal";
-import { MarketDepartments } from "./SeedbankDepartments";
 import { MarketDetail } from "./SeedbankDetail";
 import { MarketDetailSkeleton } from "./SeedbankDetailParts";
-import { DrawerFilterStrip } from "./SeedbankDrawerFilters";
-import { MarketResultsToolbar, MarketSidebar } from "./SeedbankFacets";
 import { MarketHeader } from "./SeedbankHeader";
 import { MarketPlayerDock } from "./SeedbankPlayerDock";
 import { useMarketAudio, type MarketAudioController } from "./useSeedbankAudio";
-import { useBrowseFilterHandlers, useBrowseTagMap } from "./useCatalogTaxonomy";
-import { useMarketCatalog } from "./useSeedbankCatalog";
 
-const SKELETON_KEYS = ["sk-1", "sk-2", "sk-3", "sk-4", "sk-5", "sk-6"];
-
-export interface MarketAppProps {
-  mode?: "drawer" | "full";
+function backToKind(kind: ShareDocumentKind) {
+  updateQuery({ kind, category: undefined, offset: 0 });
+}
+function backToCategory(kind: ShareDocumentKind, category: string) {
+  updateQuery({ kind, category, offset: 0 });
+}
+function filterModuleCategory(moduleCategory: string) {
+  updateQuery({ moduleCategory, offset: 0 });
+}
+function filterTag(tag: string) {
+  updateQuery({ tags: [tag], offset: 0 });
+}
+function searchCatalog(q: string) {
+  updateQuery({ q, offset: 0 });
 }
 
-interface BrowseContentProps {
-  mode: "drawer" | "full";
-  cat: ReturnType<typeof useMarketCatalog>;
+function ItemDetail({
+  slug,
+  audio,
+  navigateHome,
+  openDetail,
+  toggleStar,
+}: {
+  slug: string;
   audio: MarketAudioController;
-  onToggleModule: (slug: string) => void;
-}
-
-function BrowseResultsGrid({
-  mode,
-  cat,
-  audio,
-  onToggleModule,
-  onSelectCategory,
-  onToggleTag,
-  onClear,
-}: BrowseContentProps & {
-  onSelectCategory: (category: string) => void;
-  onToggleTag: (slug: string) => void;
-  onClear: () => void;
+  navigateHome: () => void;
+  openDetail: (slug: string) => void;
+  toggleStar: (item: CatalogItemSummary) => void;
 }) {
-  const tagMap = useBrowseTagMap(cat.facets.tags, mode === "full" ? cat.items : []);
-  const variant = mode === "drawer" ? "row" : "card";
-  const gridClass = mode === "drawer" ? "mkGrid mkGrid-rows" : "mkGrid";
-  if (cat.isInitialLoading && cat.items.length === 0) {
-    return (
-      <div className={gridClass}>
-        {SKELETON_KEYS.map((key) => (
-          <MarketCardSkeleton key={key} variant={variant} />
-        ))}
-      </div>
-    );
-  }
-  if (cat.items.length === 0) {
-    return (
-      <div className="mkEmptyState">
-        <strong>No matching soundware found</strong>
-        <p>Try clearing a module, tag, or search filter to explore more of the catalog.</p>
-        <button type="button" className="mkBtn mkBtnPrimary" onClick={onClear}>
-          Reset all filters
-        </button>
-      </div>
-    );
-  }
-  const hasMore = cat.items.length < cat.total;
+  const viewer = useCatalogAuth((s) => s.sub);
+  const { data, error } = useQuery(catalogDetail(slug, viewer));
+  const handleStar = useCallback(() => {
+    if (data) toggleStar(data.item);
+  }, [data, toggleStar]);
+  if (error) return <div className="mkEmptyState">{error.message}</div>;
+  if (!data) return <MarketDetailSkeleton />;
   return (
-    <>
-      <div className={gridClass}>
-        {cat.items.map((item) => (
-          <MarketCard
-            key={item.id}
-            item={item}
-            audio={audio}
-            variant={variant}
-            tagMap={tagMap}
-            onOpenDetail={cat.openDetail}
-            onToggleStar={cat.handleStarItem}
-            onFilterModule={onToggleModule}
-            onFilterCategory={onSelectCategory}
-            onFilterTag={onToggleTag}
-          />
-        ))}
-      </div>
-      {hasMore && (
-        <div className="mkLoadMoreWrap">
-          <button
-            type="button"
-            className="mkBtn"
-            disabled={cat.isLoadingMore}
-            onClick={() => void cat.loadMore()}
-          >
-            {cat.isLoadingMore
-              ? "Loading more…"
-              : `Load more (showing ${cat.items.length} of ${cat.total})`}
-          </button>
-        </div>
-      )}
-    </>
+    <MarketDetail
+      detail={data}
+      audio={audio}
+      onBack={navigateHome}
+      onBackToKind={backToKind}
+      onBackToCategory={backToCategory}
+      onOpenDetail={openDetail}
+      onFilterModule={toggleModule}
+      onFilterModuleCategory={filterModuleCategory}
+      onFilterTag={filterTag}
+      onToggleStar={handleStar}
+      onDeleted={navigateHome}
+    />
   );
 }
 
-function BrowseContent({ mode, cat, audio, onToggleModule }: BrowseContentProps) {
-  const { query, total, facets, updateQuery } = cat;
-  const f = useBrowseFilterHandlers(query, updateQuery);
-  const activeCatDesc = query.category
-    ? facets.categories.find((b) => b.value.toLowerCase() === query.category?.toLowerCase())
-        ?.description
-    : undefined;
-
-  return (
-    <div className={mode === "drawer" ? "mkBrowseLayout mkBrowseLayout-drawer" : "mkBrowseLayout"}>
-      {mode === "full" && (
-        <MarketSidebar
-          query={query}
-          facets={facets}
-          onUpdateQuery={updateQuery}
-          onToggleModule={onToggleModule}
-          onToggleGenerator={f.handleToggleGen}
-          onToggleControl={f.handleToggleCtrl}
-          onSelectCategory={f.handleSelectCat}
-          onToggleTag={f.handleToggleTag}
-          onSelectModuleCategory={f.handleSelectModCat}
-          onSelectModuleTag={f.handleSelectModTag}
-          onClearFilters={f.handleClear}
-        />
-      )}
-
-      <section className="mkResultsColumn" aria-label="Catalog items">
-        <MarketResultsToolbar
-          mode={mode}
-          query={query}
-          total={total}
-          activeCategoryDescription={activeCatDesc}
-          onUpdateQuery={updateQuery}
-          onToggleModule={onToggleModule}
-          onToggleGenerator={f.handleToggleGen}
-          onToggleControl={f.handleToggleCtrl}
-          onToggleTag={f.handleToggleTag}
-          onClearFilters={f.handleClear}
-        />
-        {mode === "drawer" && (
-          <DrawerFilterStrip
-            query={query}
-            facets={facets}
-            onUpdateQuery={updateQuery}
-            onSelectCategory={f.handleSelectCat}
-            onToggleModule={onToggleModule}
-            onToggleGenerator={f.handleToggleGen}
-            onToggleControl={f.handleToggleCtrl}
-            onHasControl={f.handleHasControl}
-            onToggleTag={f.handleToggleTag}
-            onSelectModuleCategory={f.handleSelectModCat}
-            onSelectModuleTag={f.handleSelectModTag}
-          />
-        )}
-        <BrowseResultsGrid
-          mode={mode}
-          cat={cat}
-          audio={audio}
-          onToggleModule={onToggleModule}
-          onSelectCategory={f.handleSelectCat}
-          onToggleTag={f.handleToggleTag}
-          onClear={f.handleClear}
-        />
-      </section>
-    </div>
-  );
-}
-
-function useDetailCallbacks(cat: ReturnType<typeof useMarketCatalog>) {
-  return {
-    backToKind: useCallback(
-      (kind: ShareDocumentKind) => cat.updateQuery({ kind, category: undefined, offset: 0 }),
-      [cat]
-    ),
-    backToCategory: useCallback(
-      (kind: ShareDocumentKind, category: string) => cat.updateQuery({ kind, category, offset: 0 }),
-      [cat]
-    ),
-    filterTag: useCallback((slug: string) => cat.updateQuery({ tags: [slug], offset: 0 }), [cat]),
-    filterModuleCategory: useCallback(
-      (moduleCategory: string) => cat.updateQuery({ moduleCategory, offset: 0 }),
-      [cat]
-    ),
-  };
-}
-
-function MarketMainBody({
+function MarketContent({
   mode,
-  cat,
   audio,
-  onToggleModule,
-  onDetailStar,
-  onDeleted,
+  openDetail,
+  navigateHome,
+  toggleStar,
 }: {
   mode: "drawer" | "full";
-  cat: ReturnType<typeof useMarketCatalog>;
   audio: MarketAudioController;
-  onToggleModule: (slug: string) => void;
-  onDetailStar: () => void;
-  onDeleted: () => void;
+  openDetail: (slug: string) => void;
+  navigateHome: () => void;
+  toggleStar: (item: CatalogItemSummary) => void;
 }) {
-  const dcb = useDetailCallbacks(cat);
-  if (cat.errorText) {
-    return (
-      <main className="mkMain">
-        <div className="mkEmptyState">{cat.errorText}</div>
-      </main>
-    );
-  }
-  if (cat.activeSlug) {
-    return (
-      <main className="mkMain">
-        {cat.detail ? (
-          <MarketDetail
-            detail={cat.detail}
-            audio={audio}
-            onBack={cat.navigateHome}
-            onBackToKind={dcb.backToKind}
-            onBackToCategory={dcb.backToCategory}
-            onOpenDetail={cat.openDetail}
-            onFilterModule={onToggleModule}
-            onFilterModuleCategory={dcb.filterModuleCategory}
-            onFilterTag={dcb.filterTag}
-            onToggleStar={onDetailStar}
-            onUpdated={cat.setDetail}
-            onDeleted={onDeleted}
-          />
-        ) : (
-          <MarketDetailSkeleton />
-        )}
-      </main>
-    );
-  }
-  return (
-    <main className="mkMain">
-      <BrowseContent mode={mode} cat={cat} audio={audio} onToggleModule={onToggleModule} />
-    </main>
-  );
-}
-
-function DrawerOrMarketContent({
-  mode,
-  isMyStudio,
-  cat,
-  audio,
-  drawerTarget,
-  shareItemId,
-  onViewItem,
-  onToggleModule,
-  onDetailStar,
-  onDeleted,
-}: {
-  mode: "drawer" | "full";
-  isMyStudio: boolean;
-  cat: ReturnType<typeof useMarketCatalog>;
-  audio: MarketAudioController;
-  drawerTarget: ReturnType<typeof useMarketBridge>["drawerTarget"];
-  shareItemId: string | null;
-  onViewItem: (slug: string) => void;
-  onToggleModule: (slug: string) => void;
-  onDetailStar: () => void;
-  onDeleted: () => void;
-}) {
-  if (isMyStudio) {
+  const activeSlug = useMarketStore((s) => s.activeSlug);
+  const drawerTab = useMarketStore((s) => s.drawerTab);
+  const shareItemId = useMarketStore((s) => s.shareItemId);
+  const drawerTarget = useMarketStore((s) => s.drawerTarget);
+  const search = useMarketStore((s) => s.query.q);
+  if (mode === "drawer" && drawerTab === "studio")
     return (
       <main className="mkMain">
         <MyStudioPanel
-          searchQuery={cat.query.q ?? ""}
+          searchQuery={search ?? ""}
           drawerTarget={drawerTarget}
           audio={audio}
           onOpenPin={openPinVersionModal}
           onOpenImport={openImportSheet}
           shareItemId={shareItemId}
-          onShared={cat.bumpReload}
-          onViewItem={onViewItem}
+          onViewItem={openDetail}
         />
       </main>
     );
-  }
-  return (
-    <>
-      {!cat.activeSlug && (
-        <MarketDepartments
-          mode={mode}
-          query={cat.query}
-          facets={cat.facets}
-          onUpdateQuery={cat.updateQuery}
+  if (activeSlug)
+    return (
+      <main className="mkMain">
+        <ItemDetail
+          slug={activeSlug}
+          audio={audio}
+          navigateHome={navigateHome}
+          openDetail={openDetail}
+          toggleStar={toggleStar}
         />
-      )}
-      <MarketMainBody
-        mode={mode}
-        cat={cat}
-        audio={audio}
-        onToggleModule={onToggleModule}
-        onDetailStar={onDetailStar}
-        onDeleted={onDeleted}
-      />
-    </>
+      </main>
+    );
+  return (
+    <BrowseContent mode={mode} audio={audio} openDetail={openDetail} toggleStar={toggleStar} />
   );
 }
+export function MarketApp({ mode = "full" }: { mode?: "full" | "drawer" }) {
+  const drawerTab = useMarketStore((s) => s.drawerTab);
+  const drawerTarget = useMarketStore((s) => s.drawerTarget);
 
-function useMarketAppCallbacks(cat: ReturnType<typeof useMarketCatalog>) {
-  const [categoriesOpen, setCategoriesOpen] = useState(false);
-
-  const handleSearch = useCallback((q: string) => cat.updateQuery({ q, offset: 0 }), [cat]);
-  const handleToggleModule = useCallback(
-    (slug: string) => {
-      const cur = new Set(cat.query.modules ?? []);
-      if (cur.has(slug)) cur.delete(slug);
-      else cur.add(slug);
-      cat.updateQuery({ modules: [...cur], offset: 0 });
-    },
-    [cat]
-  );
-  const handleDetailStar = useCallback(() => {
-    if (cat.detail) void cat.handleStarItem(cat.detail.item);
-  }, [cat]);
-  const handleViewItem = useCallback(
-    (slug: string) => {
-      setDrawerTab("seedbank");
-      cat.openDetail(slug);
-    },
-    [cat]
-  );
-  const handleDeleted = useCallback(() => {
-    cat.bumpReload();
-    cat.navigateHome();
-  }, [cat]);
-
-  return {
-    categoriesOpen,
-    handleSearch,
-    handleToggleModule,
-    handleDetailStar,
-    handleOpenCategories: useCallback(() => setCategoriesOpen(true), []),
-    handleCloseCategories: useCallback(() => setCategoriesOpen(false), []),
-    handleViewItem,
-    handleDeleted,
-  };
-}
-
-export function MarketApp({ mode = "full" }: MarketAppProps) {
-  const bridge = useMarketBridge();
+  const studioBooted = useMarketStore((s) => s.studioBooted);
+  const activeSlug = useMarketStore((s) => s.activeSlug);
+  const query = useMarketStore((s) => s.query);
   const audio = useMarketAudio();
-  const isMyStudio = mode === "drawer" && bridge.drawerTab === "studio";
-  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion, isMyStudio);
-  const cb = useMarketAppCallbacks(cat);
-  const adminInitialKind: ShareDocumentKind =
-    cat.query.kind && cat.query.kind !== "all" ? cat.query.kind : "patch";
-
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const isMyStudio = mode === "drawer" && drawerTab === "studio";
+  const openCategories = useCallback(() => setCategoriesOpen(true), []);
+  const closeCategories = useCallback(() => setCategoriesOpen(false), []);
+  const fetching = useIsFetching({ queryKey: ["items", "browse"] });
+  const star = useMutation({
+    mutationFn: (item: CatalogItemSummary) => setCatalogItemStar(item.id, !item.starred),
+    onSuccess: invalidateCatalogItems,
+  });
+  function toggleStar(item: CatalogItemSummary) {
+    const auth = useCatalogAuth.getState();
+    if (auth.authenticated) star.mutate(item);
+    else if (auth.configured) void startSignIn();
+  }
+  function openDetail(slug: string) {
+    audio.stop();
+    if (mode === "full") window.history.pushState(null, "", marketItemPath(slug));
+    if (isMyStudio) setDrawerTab("seedbank");
+    useMarketStore.setState({ activeSlug: slug });
+  }
+  function navigateHome() {
+    audio.stop();
+    updateQuery({});
+  }
   return (
     <div className={mode === "drawer" ? "mkShell mkShell-drawer" : "mkShell mkShell-full"}>
       <MarketHeader
         mode={mode}
-        drawerTab={bridge.drawerTab}
-        studioBooted={bridge.studioBooted}
-        activeSlug={cat.activeSlug}
-        drawerTarget={bridge.drawerTarget}
-        searchQuery={cat.query.q ?? ""}
-        isFetching={cat.isFetchingList}
-        onSearchChange={cb.handleSearch}
-        onNavigateHome={cat.navigateHome}
+        drawerTab={drawerTab}
+        studioBooted={studioBooted}
+        activeSlug={activeSlug}
+        drawerTarget={drawerTarget}
+        searchQuery={query.q ?? ""}
+        isFetching={fetching > 0}
+        onSearchChange={searchCatalog}
+        onNavigateHome={navigateHome}
         onShareFromStudio={shareActiveProject}
-        onOpenCategories={cb.handleOpenCategories}
+        onOpenCategories={openCategories}
       />
-      <DrawerOrMarketContent
+      {star.error && <div className="mkAudioBanner error">{star.error.message}</div>}
+      <MarketContent
         mode={mode}
-        isMyStudio={isMyStudio}
-        cat={cat}
         audio={audio}
-        drawerTarget={bridge.drawerTarget}
-        shareItemId={bridge.shareItemId}
-        onViewItem={cb.handleViewItem}
-        onToggleModule={cb.handleToggleModule}
-        onDetailStar={cb.handleDetailStar}
-        onDeleted={cb.handleDeleted}
+        openDetail={openDetail}
+        navigateHome={navigateHome}
+        toggleStar={toggleStar}
       />
-      <MarketPlayerDock audio={audio} activeSlug={cat.activeSlug} onOpenDetail={cat.openDetail} />
-      {cb.categoriesOpen && (
+      <MarketPlayerDock audio={audio} activeSlug={activeSlug} onOpenDetail={openDetail} />
+      {categoriesOpen && (
         <SeedbankCategoryAdminModal
-          initialKind={adminInitialKind}
-          onClose={cb.handleCloseCategories}
-          onChanged={cat.bumpReload}
+          initialKind={query.kind && query.kind !== "all" ? query.kind : "patch"}
+          onClose={closeCategories}
         />
       )}
     </div>

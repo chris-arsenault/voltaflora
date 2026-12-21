@@ -5,7 +5,7 @@ import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { LocalCutRow, ProjectPartsDrawer } from "./MyStudioParts";
 import { MyStudioShare } from "./MyStudioShare";
 import { MyStudioVersions } from "./MyStudioVersions";
-import { openShareView, type DrawerTargetContext } from "./seedbankBridge";
+import { openShareView, type DrawerTargetContext } from "./marketStore";
 import type { MarketAudioController } from "./useSeedbankAudio";
 import {
   decodeStudioDoc,
@@ -26,7 +26,6 @@ export interface MyStudioPanelProps {
   onOpenPin: () => void;
   onOpenImport: () => void;
   shareItemId: string | null;
-  onShared: () => void;
   onViewItem: (slug: string) => void;
 }
 
@@ -284,14 +283,10 @@ function MyStudioToolbar({
   );
 }
 
-export function MyStudioPanel({
-  shareItemId,
-  onShared,
-  onViewItem,
-  ...listProps
-}: MyStudioPanelProps) {
-  const store = useStudioStore();
-  const shareItem = shareItemId ? store.items.find((i) => i.id === shareItemId) : undefined;
+export function MyStudioPanel({ shareItemId, onViewItem, ...listProps }: MyStudioPanelProps) {
+  const shareItem = useStudioStore((s) =>
+    shareItemId ? s.items.find((i) => i.id === shareItemId) : undefined
+  );
 
   useEffect(() => {
     void initStudioStore();
@@ -303,7 +298,6 @@ export function MyStudioPanel({
         key={shareItem.id}
         item={shareItem}
         audio={listProps.audio}
-        onShared={onShared}
         onViewItem={onViewItem}
       />
     );
@@ -317,8 +311,9 @@ function MyStudioLibrary({
   audio,
   onOpenPin,
   onOpenImport,
-}: Omit<MyStudioPanelProps, "shareItemId" | "onShared" | "onViewItem">) {
-  const store = useStudioStore();
+}: Omit<MyStudioPanelProps, "shareItemId" | "onViewItem">) {
+  const items = useStudioStore((s) => s.items);
+  const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const [cutFilter, setCutFilter] = useState<Exclude<ShareDocumentKind, "project"> | "all">(
     drawerTarget?.kind && drawerTarget.kind !== "project" ? drawerTarget.kind : "all"
   );
@@ -326,22 +321,22 @@ function MyStudioLibrary({
   const q = searchQuery.trim().toLowerCase();
   const projects = useMemo(
     () =>
-      store.items.filter(
+      items.filter(
         (i) =>
           i.kind === "project" &&
           (!q || i.name.toLowerCase().includes(q) || i.summary.toLowerCase().includes(q))
       ),
-    [q, store.items]
+    [q, items]
   );
   const cuts = useMemo(
     () =>
-      store.items.filter(
+      items.filter(
         (i) =>
           i.kind !== "project" &&
           (cutFilter === "all" || i.kind === cutFilter) &&
           (!q || i.name.toLowerCase().includes(q) || i.summary.toLowerCase().includes(q))
       ),
-    [cutFilter, q, store.items]
+    [cutFilter, q, items]
   );
   const saveTargetKind: Exclude<ShareDocumentKind, "project"> =
     drawerTarget?.kind && drawerTarget.kind !== "project" ? drawerTarget.kind : "patch";
@@ -363,7 +358,7 @@ function MyStudioLibrary({
             <LocalProjectRow
               key={item.id}
               item={item}
-              isActive={item.id === store.activeProjectId}
+              isActive={item.id === activeProjectId}
               drawerTarget={drawerTarget}
               audio={audio}
             />

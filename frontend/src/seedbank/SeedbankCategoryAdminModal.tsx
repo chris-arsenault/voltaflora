@@ -7,7 +7,6 @@ import { SeedbankTagAdminTab } from "./SeedbankTagAdminTab";
 export interface CategoryAdminModalProps {
   initialKind?: ShareDocumentKind;
   onClose: () => void;
-  onChanged: () => void;
 }
 
 type AdminModalTab = "categories" | "tags" | "modules";
@@ -15,7 +14,6 @@ type AdminModalTab = "categories" | "tags" | "modules";
 export function SeedbankCategoryAdminModal({
   initialKind = "patch",
   onClose,
-  onChanged,
 }: CategoryAdminModalProps) {
   const [tab, setTab] = useState<AdminModalTab>("categories");
   const [kind, setKind] = useState<ShareDocumentKind>(initialKind);
@@ -63,11 +61,9 @@ export function SeedbankCategoryAdminModal({
             Modules
           </button>
         </div>
-        {tab === "categories" && (
-          <SeedbankCategoryAdminTab kind={kind} onSelectKind={setKind} onChanged={onChanged} />
-        )}
-        {tab === "tags" && <SeedbankTagAdminTab onChanged={onChanged} />}
-        {tab === "modules" && <SeedbankModuleAdminTab onChanged={onChanged} />}
+        {tab === "categories" && <SeedbankCategoryAdminTab kind={kind} onSelectKind={setKind} />}
+        {tab === "tags" && <SeedbankTagAdminTab />}
+        {tab === "modules" && <SeedbankModuleAdminTab />}
       </div>
     </div>
   );

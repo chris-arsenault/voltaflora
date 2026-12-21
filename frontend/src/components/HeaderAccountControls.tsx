@@ -1,11 +1,12 @@
 import { useCallback, type MouseEvent } from "react";
 import { useCatalogAuth } from "../catalog/auth";
-import { toggleMarketDrawer, useMarketBridge } from "../seedbank/seedbankBridge";
+import { toggleMarketDrawer, useMarketStore } from "../seedbank/marketStore";
 
 export function HeaderAccountControls() {
   const auth = useCatalogAuth();
-  const bridge = useMarketBridge();
-  const drawerOpen = bridge.surface === "drawer" && bridge.drawerTab === "seedbank";
+  const drawerTab = useMarketStore((s) => s.drawerTab);
+  const surface = useMarketStore((s) => s.surface);
+  const drawerOpen = surface === "drawer" && drawerTab === "seedbank";
 
   const handleMarketClick = useCallback((e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;

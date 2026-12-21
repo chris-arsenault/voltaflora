@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { startSignIn, useCatalogAuth } from "../catalog/auth";
-import { hasCatalogApi } from "../catalog/config";
-import { exportDocumentText, type TextExportFormat } from "../storage/studioExport";
-import { readShareDocument, WHOLE_ITEM } from "../storage/studioShares";
+import { hasCatalogApi, buildMarketplaceItemUrl } from "../catalog/config";
+import { ExportSection } from "./MyStudioExport";
+import { findStudioShare, readShareDocument, WHOLE_ITEM } from "../storage/studioShares";
 import {
   decodeStudioDoc,
   extractProjectSubParts,
@@ -11,15 +11,24 @@ import {
   type StudioProjectPart,
 } from "../storage/studioStore";
 import { kindSingularLabel } from "./format";
-import { ShareFields } from "./MyStudioShareFields";
-import { closeShareView } from "./seedbankBridge";
+import { ShareFields, type ShareDraft } from "./MyStudioShareFields";
+import { closeShareView } from "./marketStore";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import type { MarketAudioController } from "./useSeedbankAudio";
 import { UnlistedPill } from "./UnlistedPill";
-import { useStudioShare, type ShareSubject } from "./useStudioShare";
+import {
+  copyLink,
+  doneMessage,
+  emptyDraft,
+  publishSubject,
+  type ShareSubject,
+} from "./publishSubject";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { catalogCategories, catalogDetail, invalidatePublishedItems } from "../catalog/client";
+import { CatalogApiError } from "../catalog/api";
+import type { CatalogItemSummary, CatalogCategory } from "../catalog/types";
 
 interface ShareCallbacks {
-  onShared: () => void;
   onViewItem: (slug: string) => void;
 }
 
@@ -43,14 +52,19 @@ function useProjectParts(item: StudioItemRecord): StudioProjectPart[] {
 }
 
 function LinkedItemBar({
-  share,
+  linked,
+  setMessage,
   onViewItem,
 }: {
-  share: ReturnType<typeof useStudioShare>;
+  linked: CatalogItemSummary;
+  setMessage: (text: string) => void;
   onViewItem: (slug: string) => void;
 }) {
-  const { linked } = share;
-  if (!linked) return null;
+  async function onCopy() {
+    setMessage(
+      (await copyLink(linked.slug)) ? "Link copied." : buildMarketplaceItemUrl(linked.slug)
+    );
+  }
   return (
     <div className="mkShareLinked">
       <span>
@@ -59,7 +73,7 @@ function LinkedItemBar({
       </span>
       <div className="mkLocalActions">
         {linked.visibility !== "private" && (
-          <button type="button" className="mkBtn mkBtnSm" onClick={() => void share.copy()}>
+          <button type="button" className="mkBtn mkBtnSm" onClick={onCopy}>
             Copy link
           </button>
         )}
@@ -75,31 +89,37 @@ function LinkedItemBar({
   );
 }
 
-function publishLabel(share: ReturnType<typeof useStudioShare>): string {
-  if (share.busy) return share.linked ? "Updating…" : "Sharing…";
-  if (share.linked) return "Update shared copy";
-  return share.draft.visibility === "private" ? "Save to my account" : "Share and copy link";
+interface ShareFormProps extends ShareCallbacks {
+  subject: ShareSubject;
+  audio: MarketAudioController;
 }
 
-function SeedbankShareForm({
+function publishLabel(publishing: boolean, linked: boolean, visibility: string) {
+  if (publishing) return linked ? "Updating…" : "Sharing…";
+  if (linked) return "Update shared copy";
+  return visibility === "private" ? "Save to my account" : "Share and copy link";
+}
+
+function ShareActions({
   subject,
   audio,
-  onShared,
-  onViewItem,
-}: ShareCallbacks & { subject: ShareSubject; audio: MarketAudioController }) {
-  const auth = useCatalogAuth();
-  const share = useStudioShare(subject, onShared);
-  const { publish, draft } = share;
+  draft,
+  linked,
+  publishing,
+  loading,
+  unlink,
+}: {
+  subject: ShareSubject;
+  audio: MarketAudioController;
+  draft: ShareDraft;
+  linked: boolean;
+  publishing: boolean;
+  loading: boolean;
+  unlink: () => void;
+}) {
   const playKey = `share:${subject.item.id}:${subject.partKey}`;
   const isPlaying = audio.playingKey === playKey;
 
-  const handleSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault();
-      void publish();
-    },
-    [publish]
-  );
   const handlePlay = () =>
     audio.toggle(
       playKey,
@@ -109,57 +129,160 @@ function SeedbankShareForm({
       { kindLabel: kindSingularLabel(subject.kind) }
     );
 
-  if (share.checking) return <p className="mkVerEmpty">Checking your shared copy…</p>;
+  return (
+    <div className="mkShareActions">
+      <button type="submit" className="mkBtn mkBtnPrimary" disabled={publishing || loading}>
+        {publishLabel(publishing, linked, draft.visibility)}
+      </button>
+      <button type="button" className="mkBtn mkBtnGhost" onClick={handlePlay}>
+        {isPlaying ? <StopIcon /> : <PlayIcon />}
+        <span>{isPlaying ? "Stop" : "Preview"}</span>
+      </button>
+      {linked && (
+        <button type="button" className="mkResetLink" onClick={unlink}>
+          Share as a separate item
+        </button>
+      )}
+    </div>
+  );
+}
+function categoryName(categories: { name: string }[], name: string) {
+  return categories.some((c) => c.name === name) ? name : (categories[0]?.name ?? "");
+}
+function ShareFeedback({ message, error }: { message: string; error?: string }) {
+  return (
+    <>
+      {error && (
+        <p className="mkFormError" role="alert">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p className="mkShareDone" role="status">
+          {message}
+        </p>
+      )}
+    </>
+  );
+}
 
+interface PublishFormProps extends ShareFormProps {
+  existing: CatalogItemSummary | null;
+  categories: CatalogCategory[];
+  isPending: boolean;
+  categoryError: Error | null;
+}
+
+function SeedbankShareForm({
+  subject,
+  audio,
+  onViewItem,
+  existing,
+  categories,
+  isPending,
+  categoryError,
+}: PublishFormProps) {
+  const auth = useCatalogAuth();
+  const [fields, setFields] = useState<ShareDraft>(() => ({
+    ...emptyDraft(subject.name),
+    ...existing,
+  }));
+  const draft = useMemo(
+    () => ({ ...fields, category: categoryName(categories, fields.category) }),
+    [fields, categories]
+  );
+  const [message, setMessage] = useState("");
+  const [separate, setSeparate] = useState(false);
+  const publish = useMutation({
+    mutationFn: (target: CatalogItemSummary | null) =>
+      publishSubject(subject, draft, target, auth.isAdmin),
+    onSuccess: async (saved, target) => {
+      const copied = saved.visibility !== "private" && (await copyLink(saved.slug));
+      setMessage(doneMessage(saved, Boolean(target), copied));
+      setSeparate(false);
+      await invalidatePublishedItems();
+    },
+  });
+  const linked = separate ? null : (publish.data ?? publish.variables ?? existing);
+
+  const { reset } = publish;
+  const unlink = useCallback(() => {
+    setSeparate(true);
+    setMessage("");
+    reset();
+  }, [reset]);
+  const error = publish.error?.message ?? categoryError?.message;
+  const change = useCallback(
+    (patch: Partial<ShareDraft>) => setFields((prev) => ({ ...prev, ...patch })),
+    []
+  );
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setMessage("");
+    publish.mutate(linked);
+  }
   return (
     <form className="mkShareForm" onSubmit={handleSubmit} aria-label="Share to Seedbank">
-      <LinkedItemBar share={share} onViewItem={onViewItem} />
+      {linked && <LinkedItemBar linked={linked} setMessage={setMessage} onViewItem={onViewItem} />}
       <ShareFields
         kind={subject.kind}
         draft={draft}
-        categories={share.categories}
-        categoriesLoading={share.categoriesLoading}
+        categories={categories}
+        categoriesLoading={isPending}
         isAdmin={auth.isAdmin}
         handle={auth.handle}
         tutorialWorkspace={
           subject.partKey === WHOLE_ITEM ? subject.item.tutorialWorkspace : undefined
         }
-        onChange={share.onChange}
+        onChange={change}
       />
-      <div className="mkShareActions">
-        <button type="submit" className="mkBtn mkBtnPrimary" disabled={share.blocked}>
-          {publishLabel(share)}
-        </button>
-        <button type="button" className="mkBtn mkBtnGhost" onClick={handlePlay}>
-          {isPlaying ? <StopIcon /> : <PlayIcon />}
-          <span>{isPlaying ? "Stop" : "Preview"}</span>
-        </button>
-        {share.linked && (
-          <button type="button" className="mkResetLink" onClick={share.unlink}>
-            Share as a separate item
-          </button>
-        )}
-      </div>
-      {share.error && (
-        <p className="mkFormError" role="alert">
-          {share.error}
-        </p>
-      )}
-      {share.message && (
-        <p className="mkShareDone" role="status">
-          {share.message}
-        </p>
-      )}
+      <ShareActions
+        audio={audio}
+        draft={draft}
+        subject={subject}
+        linked={Boolean(linked)}
+        publishing={publish.isPending}
+        loading={isPending}
+        unlink={unlink}
+      />
+      <ShareFeedback message={message} error={error} />
     </form>
   );
 }
 
-function SeedbankShareSection(
-  props: ShareCallbacks & {
-    subject: ShareSubject;
-    audio: MarketAudioController;
+function ShareLookup(props: ShareFormProps) {
+  const { item, partKey, name, kind } = props.subject;
+  const categories = useQuery(catalogCategories);
+  const matching = useMemo(
+    () => categories.data?.categories.filter((c) => c.kind === kind) ?? [],
+    [categories.data, kind]
+  );
+  const viewer = useCatalogAuth((s) => s.sub);
+  const [id] = useState(() => findStudioShare(item.id, partKey, name)?.catalogId);
+  const { data, isLoading, error } = useQuery({
+    ...catalogDetail(id ?? "", viewer),
+    enabled: Boolean(id),
+  });
+  if (isLoading) return <p className="mkVerEmpty">Checking your shared copy…</p>;
+  if (error && !(error instanceof CatalogApiError && error.status === 404)) {
+    return (
+      <p className="mkFormError" role="alert">
+        Could not check your shared copy. Close this view and try again.
+      </p>
+    );
   }
-) {
+  return (
+    <SeedbankShareForm
+      categories={matching}
+      isPending={categories.isPending}
+      categoryError={categories.error}
+      {...props}
+      existing={data?.item.canEdit ? data.item : null}
+    />
+  );
+}
+
+function SeedbankShareSection(props: ShareFormProps) {
   const auth = useCatalogAuth();
   if (!hasCatalogApi() || !auth.configured) {
     return (
@@ -180,72 +303,7 @@ function SeedbankShareSection(
       </div>
     );
   }
-  return <SeedbankShareForm {...props} />;
-}
-
-const TEXT_EXPORTS: Array<{ format: TextExportFormat; label: string; title: string }> = [
-  { format: "txt", label: "Agent text (.txt)", title: "Readable Voltaflora text" },
-  { format: "gz", label: "Compact file (.vf.gz)", title: "Compressed file for Import" },
-  { format: "copy", label: "Copy as text", title: "Compressed text to paste into chat or email" },
-];
-
-function ExportSection({ subject, isActive }: { subject: ShareSubject; isActive: boolean }) {
-  const [status, setStatus] = useState("");
-  const { item, partKey, name } = subject;
-  const wholeProject = item.kind === "project" && partKey === WHOLE_ITEM;
-
-  const exportText = useCallback(
-    async (format: TextExportFormat) => {
-      try {
-        const doc = await readShareDocument(item.id, partKey);
-        setStatus(await exportDocumentText(doc, name, format));
-      } catch (err) {
-        setStatus(err instanceof Error ? err.message : "Could not export this.");
-      }
-    },
-    [item.id, name, partKey]
-  );
-  const exportAudio = (format: "mp3" | "wav") =>
-    void import("../editor/files").then((m) => m.renderAudio(format));
-
-  return (
-    <section className="mkStudioSection" aria-label="Export">
-      <div className="mkStudioSectionHead">
-        <h3>Export</h3>
-      </div>
-      <div className="mkShareExports">
-        {wholeProject && isActive && (
-          <>
-            <button type="button" className="mkBtn mkBtnSm" onClick={() => exportAudio("mp3")}>
-              MP3 audio
-            </button>
-            <button type="button" className="mkBtn mkBtnSm" onClick={() => exportAudio("wav")}>
-              WAV audio
-            </button>
-          </>
-        )}
-        {TEXT_EXPORTS.map((x) => (
-          <button
-            key={x.format}
-            type="button"
-            className="mkBtn mkBtnSm"
-            title={x.title}
-            onClick={() => void exportText(x.format)}
-          >
-            {x.label}
-          </button>
-        ))}
-      </div>
-      {wholeProject && !isActive && (
-        <p className="mkVerEmpty">Open this project to export it as audio.</p>
-      )}
-      {status && (
-        <p className="mkVerEmpty" role="status">
-          {status}
-        </p>
-      )}
-    </section>
-  );
+  return <ShareLookup key={auth.sub} {...props} />;
 }
 
 function PartPicker({
@@ -279,10 +337,9 @@ function PartPicker({
 export function MyStudioShare({
   item,
   audio,
-  onShared,
   onViewItem,
 }: ShareCallbacks & { item: StudioItemRecord; audio: MarketAudioController }) {
-  const { activeProjectId } = useStudioStore();
+  const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const [partKey, setPartKey] = useState(WHOLE_ITEM);
   const parts = useProjectParts(item);
   const part = parts.find((p) => p.key === partKey);
@@ -309,7 +366,6 @@ export function MyStudioShare({
           key={subject.partKey}
           subject={subject}
           audio={audio}
-          onShared={onShared}
           onViewItem={onViewItem}
         />
       </div>

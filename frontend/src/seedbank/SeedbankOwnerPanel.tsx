@@ -1,6 +1,12 @@
+import { VISIBILITY_OPTIONS } from "./visibility";
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { useCatalogAuth } from "../catalog/auth";
-import { deleteCatalogItem, updateCatalogItem } from "../catalog/client";
+import {
+  deleteCatalogItem,
+  updateCatalogItem,
+  catalogCategories,
+  invalidatePublishedItems,
+} from "../catalog/client";
 import type {
   CatalogCategory,
   CatalogItemDetail,
@@ -10,16 +16,15 @@ import type {
   ItemVisibility,
 } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
-import { readLiveStudioDocument, useMarketBridge } from "./seedbankBridge";
+import { readLiveStudioDocument, useMarketStore } from "./marketStore";
 import { CategorySelectField, PublishAsField } from "./SeedbankPublishFields";
 import { SeedbankAuditionNotesField, SeedbankTagPicker } from "./SeedbankTagPicker";
-import { useCatalogCategories } from "./useCatalogCategories";
-import { useCatalogTags } from "./useCatalogTaxonomy";
-import { VISIBILITY_OPTIONS } from "./visibility";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { catalogTags } from "../catalog/taxonomyClient";
 
 export interface MarketOwnerPanelProps {
   detail: CatalogItemDetail;
-  onUpdated: (next: CatalogItemDetail) => void;
+
   onDeleted: () => void;
 }
 
@@ -170,8 +175,10 @@ function useOwnerDraftFields(
   handle: string | null,
   studioBooted: boolean
 ) {
-  const { categories, loading: categoriesLoading } = useCatalogCategories(item.kind);
-  const { tags: availableTags, loading: tagsLoading } = useCatalogTags();
+  const { data: categoryData, isPending: categoriesLoading } = useQuery(catalogCategories);
+  const categories = categoryData?.categories.filter((c) => c.kind === item.kind) ?? [];
+  const { data: tagData, isPending: tagsLoading } = useQuery(catalogTags);
+  const availableTags = tagData?.tags ?? [];
   const [title, setTitle] = useState(item.title);
   const [summary, setSummary] = useState(item.summary);
   const [category, setCategory] = useState(item.category);
@@ -257,61 +264,44 @@ async function buildOwnerUpdatePatch(
   return patch;
 }
 
-function useOwnerFormState({ detail, onUpdated, onDeleted }: MarketOwnerPanelProps) {
-  const auth = useCatalogAuth();
-  const bridge = useMarketBridge();
+export function MarketOwnerPanel({ detail, onDeleted }: MarketOwnerPanelProps) {
   const { item } = detail;
-  const draft = useOwnerDraftFields(item, auth.isAdmin, auth.handle, bridge.studioBooted);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-
-  const handleSave = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
-      setBusy(true);
-      setNotice("");
-      try {
-        const patch = await buildOwnerUpdatePatch(item, draft, auth.isAdmin);
-        onUpdated(await updateCatalogItem(item.id, patch));
-        draft.setReplaceSound(false);
-        setNotice("Saved changes.");
-      } catch (err) {
-        setNotice(err instanceof Error ? err.message : "Could not update item.");
-      } finally {
-        setBusy(false);
-      }
+  const { isAdmin, handle } = useCatalogAuth();
+  const studioBooted = useMarketStore((s) => s.studioBooted);
+  const draft = useOwnerDraftFields(item, isAdmin, handle, studioBooted);
+  const heading = ownerPanelHeading(item.isOfficial, item.isOwner);
+  const save = useMutation({
+    mutationFn: async () =>
+      updateCatalogItem(item.id, await buildOwnerUpdatePatch(item, draft, isAdmin)),
+    onSuccess: () => {
+      draft.setReplaceSound(false);
+      return invalidatePublishedItems();
     },
-    [auth.isAdmin, draft, item, onUpdated]
-  );
-
-  const handleDelete = useCallback(async () => {
-    setBusy(true);
-    try {
-      await deleteCatalogItem(item.id);
+  });
+  const remove = useMutation({
+    mutationFn: () => deleteCatalogItem(item.id),
+    onSuccess: () => {
       onDeleted();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not delete item.");
-      setBusy(false);
-    }
-  }, [item.id, onDeleted]);
-
-  return {
-    heading: ownerPanelHeading(item.isOfficial, item.isOwner),
-    fields: draft.fields,
-    busy,
-    notice,
-    handleSave,
-    handleDelete,
-  };
-}
-
-export function MarketOwnerPanel(props: MarketOwnerPanelProps) {
-  const { heading, fields, busy, notice, handleSave, handleDelete } = useOwnerFormState(props);
+      return invalidatePublishedItems();
+    },
+  });
+  const busy = save.isPending || remove.isPending;
+  const notice =
+    remove.error?.message ?? save.error?.message ?? (save.isSuccess ? "Saved changes." : "");
+  function handleSave(e: FormEvent) {
+    e.preventDefault();
+    remove.reset();
+    save.mutate();
+  }
+  function handleDelete() {
+    save.reset();
+    remove.mutate();
+  }
   return (
     <section className="mkDetailSection">
       <h2>{heading}</h2>
       <form className="mkOwnerForm" onSubmit={handleSave}>
-        <OwnerFields {...fields} />
+        <OwnerFields {...draft.fields} />
         <div className="mkDetailActions mkFullField">
           <button type="submit" className="mkBtn mkBtnPrimary" disabled={busy}>
             Save changes

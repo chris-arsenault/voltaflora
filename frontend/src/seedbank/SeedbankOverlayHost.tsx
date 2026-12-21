@@ -3,25 +3,28 @@ import { ImportSheetModal } from "./ImportSheetModal";
 import { LoadSlotModal } from "./LoadSlotModal";
 import { PinVersionModal } from "./PinVersionModal";
 import { MarketApp } from "./SeedbankApp";
-import { closeMarket, closeShareView, closeStudioModal, useMarketBridge } from "./seedbankBridge";
+import { closeMarket, closeShareView, closeStudioModal, useMarketStore } from "./marketStore";
 
 export function MarketOverlayHost() {
-  const bridge = useMarketBridge();
+  const activeModal = useMarketStore((s) => s.activeModal);
+  const pendingLoad = useMarketStore((s) => s.pendingLoad);
+  const shareItemId = useMarketStore((s) => s.shareItemId);
+  const surface = useMarketStore((s) => s.surface);
 
   useLayoutEffect(() => {
-    if (bridge.surface !== "drawer") return;
+    if (surface !== "drawer") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && bridge.activeModal === "none" && !bridge.pendingLoad) {
-        if (bridge.shareItemId) closeShareView();
+      if (e.key === "Escape" && activeModal === "none" && !pendingLoad) {
+        if (shareItemId) closeShareView();
         else closeMarket();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bridge.activeModal, bridge.pendingLoad, bridge.shareItemId, bridge.surface]);
+  }, [activeModal, pendingLoad, shareItemId, surface]);
 
-  const isDrawer = bridge.surface === "drawer";
-  const showOverlay = bridge.surface !== "studio";
+  const isDrawer = surface === "drawer";
+  const showOverlay = surface !== "studio";
 
   return (
     <>
@@ -34,9 +37,9 @@ export function MarketOverlayHost() {
           <MarketApp mode={isDrawer ? "drawer" : "full"} />
         </div>
       )}
-      {bridge.activeModal === "pin" && <PinVersionModal onClose={closeStudioModal} />}
-      {bridge.activeModal === "import" && <ImportSheetModal onClose={closeStudioModal} />}
-      {bridge.pendingLoad && <LoadSlotModal pending={bridge.pendingLoad} />}
+      {activeModal === "pin" && <PinVersionModal onClose={closeStudioModal} />}
+      {activeModal === "import" && <ImportSheetModal onClose={closeStudioModal} />}
+      {pendingLoad && <LoadSlotModal pending={pendingLoad} />}
     </>
   );
 }

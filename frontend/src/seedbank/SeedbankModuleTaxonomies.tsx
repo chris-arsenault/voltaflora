@@ -1,20 +1,14 @@
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
-import {
-  createModuleCategory,
-  createModuleTag,
-  deleteModuleCategory,
-  deleteModuleTag,
-  updateModuleCategory,
-  updateModuleTag,
-} from "../catalog/taxonomyClient";
+import { editModuleCategory, editModuleTag } from "../catalog/taxonomyClient";
 import type { ModuleCategory, ModuleTag } from "../catalog/types";
 
 interface ModuleCategoryRowProps {
   cat: ModuleCategory;
   peers: ModuleCategory[];
   busy: boolean;
-  onSave: (id: string, name: string, description: string, sortOrder: number) => Promise<void>;
-  onDelete: (id: string, reassignTo?: string) => Promise<void>;
+  onSave: (id: string, name: string, description: string, sortOrder: number) => void;
+  onDelete: (id: string, reassignTo?: string) => void;
 }
 
 function useModuleCatRowState({
@@ -160,17 +154,17 @@ function AddSimpleEntryForm({
   ariaLabel: string;
   buttonLabel: string;
   busy: boolean;
-  onAdd: (name: string, description: string) => Promise<void>;
+  onAdd: (name: string, description: string) => void;
 }) {
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const handleName = useCallback((e: ChangeEvent<HTMLInputElement>) => setName(e.target.value), []);
   const handleDesc = useCallback((e: ChangeEvent<HTMLInputElement>) => setDesc(e.target.value), []);
   const handleSubmit = useCallback(
-    async (e: FormEvent) => {
+    (e: FormEvent) => {
       e.preventDefault();
       if (!name.trim()) return;
-      await onAdd(name.trim(), desc.trim());
+      onAdd(name.trim(), desc.trim());
       setName("");
       setDesc("");
     },
@@ -199,42 +193,22 @@ function AddSimpleEntryForm({
   );
 }
 
-export function ModuleCategoriesManager({
-  categories,
-  busy,
-  runMutation,
-}: {
-  categories: ModuleCategory[];
-  busy: boolean;
-  runMutation: (op: () => Promise<string>) => Promise<void>;
-}) {
-  const handleAdd = useCallback(
-    (name: string, description: string) =>
-      runMutation(async () => {
-        await createModuleCategory({ name, description, sortOrder: 100 });
-        return `Added module category "${name}".`;
-      }),
-    [runMutation]
-  );
-  const handleSave = useCallback(
-    (id: string, name: string, description: string, sortOrder: number) =>
-      runMutation(async () => {
-        await updateModuleCategory(id, { name, description, sortOrder });
-        return `Updated module category "${name}".`;
-      }),
-    [runMutation]
-  );
-  const handleDelete = useCallback(
-    (id: string, reassignTo?: string) =>
-      runMutation(async () => {
-        const res = await deleteModuleCategory(id, reassignTo);
-        return `Deleted module category (${res.reassignedCount} reassigned).`;
-      }),
-    [runMutation]
-  );
-
+export function ModuleCategoriesManager({ categories }: { categories: ModuleCategory[] }) {
+  const mutation = useMutation(editModuleCategory);
+  function handleAdd(name: string, description: string) {
+    mutation.mutate({ create: { name, description, sortOrder: 100 } });
+  }
+  function handleSave(id: string, name: string, description: string, sortOrder: number) {
+    mutation.mutate({ id, update: { name, description, sortOrder } });
+  }
+  function handleDelete(id: string, reassignTo?: string) {
+    mutation.mutate({ id, reassignTo });
+  }
+  const busy = mutation.isPending;
   return (
     <>
+      {mutation.error && <div className="mkAudioBanner error">{mutation.error.message}</div>}
+      {mutation.data && <div className="mkAudioBanner">{mutation.data}</div>}
       <AddSimpleEntryForm
         placeholder="New module category…"
         ariaLabel="New module category"
@@ -260,8 +234,8 @@ export function ModuleCategoriesManager({
 
 function useModuleTagRowState(
   tag: ModuleTag,
-  onSave: (id: string, label: string, description: string, sortOrder: number) => Promise<void>,
-  onDelete: (id: string) => Promise<void>
+  onSave: (id: string, label: string, description: string, sortOrder: number) => void,
+  onDelete: (id: string) => void
 ) {
   const [label, setLabel] = useState(tag.label);
   const [description, setDescription] = useState(tag.description);
@@ -302,8 +276,8 @@ function ModuleTagRow({
 }: {
   tag: ModuleTag;
   busy: boolean;
-  onSave: (id: string, label: string, description: string, sortOrder: number) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
+  onSave: (id: string, label: string, description: string, sortOrder: number) => void;
+  onDelete: (id: string) => void;
 }) {
   const s = useModuleTagRowState(tag, onSave, onDelete);
 
@@ -355,42 +329,22 @@ function ModuleTagRow({
   );
 }
 
-export function ModuleTagsManager({
-  tags,
-  busy,
-  runMutation,
-}: {
-  tags: ModuleTag[];
-  busy: boolean;
-  runMutation: (op: () => Promise<string>) => Promise<void>;
-}) {
-  const handleAdd = useCallback(
-    (label: string, description: string) =>
-      runMutation(async () => {
-        const created = await createModuleTag({ label, description, sortOrder: 100 });
-        return `Added module tag #${created.slug}.`;
-      }),
-    [runMutation]
-  );
-  const handleSave = useCallback(
-    (id: string, label: string, description: string, sortOrder: number) =>
-      runMutation(async () => {
-        const updated = await updateModuleTag(id, { label, description, sortOrder });
-        return `Updated module tag #${updated.slug}.`;
-      }),
-    [runMutation]
-  );
-  const handleDelete = useCallback(
-    (id: string) =>
-      runMutation(async () => {
-        await deleteModuleTag(id);
-        return "Deleted module tag.";
-      }),
-    [runMutation]
-  );
-
+export function ModuleTagsManager({ tags }: { tags: ModuleTag[] }) {
+  const mutation = useMutation(editModuleTag);
+  function handleAdd(label: string, description: string) {
+    mutation.mutate({ create: { label, description, sortOrder: 100 } });
+  }
+  function handleSave(id: string, label: string, description: string, sortOrder: number) {
+    mutation.mutate({ id, update: { label, description, sortOrder } });
+  }
+  function handleDelete(id: string) {
+    mutation.mutate({ id });
+  }
+  const busy = mutation.isPending;
   return (
     <>
+      {mutation.error && <div className="mkAudioBanner error">{mutation.error.message}</div>}
+      {mutation.data && <div className="mkAudioBanner">{mutation.data}</div>}
       <AddSimpleEntryForm
         placeholder="New module tag label (e.g. Granular)…"
         ariaLabel="New module tag"

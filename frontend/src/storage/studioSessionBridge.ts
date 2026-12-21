@@ -27,7 +27,7 @@ import {
   decodeStudioDoc,
   forkProjectFromDocument,
   getStudioItem,
-  getStudioStoreState,
+  useStudioStore,
   initStudioStore,
   saveActiveProjectDraft,
   saveCutItem,
@@ -79,7 +79,7 @@ export async function flushProjectAutosave(): Promise<StudioItemRecord | null> {
 
 async function createFirstProject(): Promise<void> {
   await initStudioStore();
-  if (!getStudioStoreState().activeProjectId) await flushProjectAutosave();
+  if (!useStudioStore.getState().activeProjectId) await flushProjectAutosave();
 }
 
 let workspaceReady: Promise<void> | null = null;
@@ -292,7 +292,7 @@ export async function loadDocumentLossless(
 export async function switchToLocalProject(projectId: string): Promise<void> {
   const item = getStudioItem(projectId);
   if (!item || item.kind !== "project") return;
-  if (getStudioStoreState().activeProjectId === projectId) {
+  if (useStudioStore.getState().activeProjectId === projectId) {
     toast(`Already on "${item.name}"`);
     return;
   }
@@ -328,7 +328,7 @@ export async function createNewBlankProject(): Promise<StudioItemRecord> {
 export async function duplicateLocalProject(projectId: string): Promise<StudioItemRecord | null> {
   const item = getStudioItem(projectId);
   if (!item || item.kind !== "project") return null;
-  const isCurrent = getStudioStoreState().activeProjectId === projectId;
+  const isCurrent = useStudioStore.getState().activeProjectId === projectId;
   const doc = isCurrent
     ? currentProjectDoc().doc
     : await decodeStudioDoc(item.draftGzB64, item.name);
@@ -365,7 +365,7 @@ export async function restoreLocalItemVersion(itemId: string, versionId: string)
   const item = getStudioItem(itemId);
   if (!item) return;
   const isActiveProject =
-    item.kind === "project" && getStudioStoreState().activeProjectId === item.id;
+    item.kind === "project" && useStudioStore.getState().activeProjectId === item.id;
   const liveDoc = isActiveProject ? currentProjectDoc().doc : undefined;
   const { doc, version } = await restoreItemVersion(itemId, versionId, liveDoc);
 

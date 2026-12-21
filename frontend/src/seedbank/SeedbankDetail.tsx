@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { fetchCatalogItemDocument } from "../catalog/client";
+import { queryClient } from "../catalog/queryClient";
+import { useCallback, useState } from "react";
+import { catalogDocument } from "../catalog/client";
 import { buildMarketplaceItemUrl, buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemDetail, CatalogItemSummary, CatalogTag } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
@@ -21,7 +22,8 @@ import {
 import { MarketDocumentPreview } from "./SeedbankDocumentPreview";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { MarketOwnerPanel } from "./SeedbankOwnerPanel";
-import { useCatalogTagMap } from "./useCatalogTaxonomy";
+import { useQuery } from "@tanstack/react-query";
+import { catalogTags } from "../catalog/taxonomyClient";
 import { UseStudioLink } from "./UseStudioLink";
 import { DetailVariations } from "./SeedbankVariations";
 import { UnlistedPill } from "./UnlistedPill";
@@ -38,7 +40,6 @@ export interface MarketDetailProps {
   onFilterModuleCategory?: (category: string) => void;
   onFilterTag?: (slug: string) => void;
   onToggleStar: () => void;
-  onUpdated: (next: CatalogItemDetail) => void;
   onDeleted: () => void;
 }
 
@@ -105,35 +106,15 @@ function DetailVisualStage({
   isPlaying,
   isLoading,
   onPlay,
-  loadRootDoc,
 }: {
   item: CatalogItemSummary;
   isPlaying: boolean;
   isLoading: boolean;
   onPlay: () => void;
-  loadRootDoc: () => Promise<Record<string, unknown>>;
 }) {
-  const docKey = `${item.slug}:${item.updatedAt}`;
-  const [loadedDoc, setLoadedDoc] = useState<{
-    key: string;
-    doc: Record<string, unknown>;
-  } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    loadRootDoc()
-      .then((doc) => {
-        if (!cancelled) setLoadedDoc({ key: docKey, doc });
-      })
-      .catch(() => {
-        /* Fallback to decorative MarketArtwork if document fetch fails */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [docKey, loadRootDoc]);
-
-  const doc = loadedDoc?.key === docKey ? loadedDoc.doc : null;
+  const { data: doc } = useQuery(
+    catalogDocument(item.slug, { version: item.updatedAt, title: item.title })
+  );
   const playClass = `mkPlayBtn mkHeroPlay ${isPlaying ? "playing" : ""} ${isLoading ? "loading" : ""}`;
   return (
     <div className="mkDetailStage">
@@ -216,7 +197,7 @@ function DetailHeadBar({
 
 function DetailHeroSection({
   item,
-  tagMap,
+  tagLabels,
   isPlaying,
   isLoading,
   onPlay,
@@ -226,7 +207,7 @@ function DetailHeroSection({
   loadRootDoc,
 }: {
   item: CatalogItemSummary;
-  tagMap?: Map<string, CatalogTag>;
+  tagLabels?: CatalogTag[];
   isPlaying: boolean;
   isLoading: boolean;
   onPlay: () => void;
@@ -237,13 +218,7 @@ function DetailHeroSection({
 }) {
   return (
     <section className="mkDetailHero">
-      <DetailVisualStage
-        item={item}
-        isPlaying={isPlaying}
-        isLoading={isLoading}
-        onPlay={onPlay}
-        loadRootDoc={loadRootDoc}
-      />
+      <DetailVisualStage item={item} isPlaying={isPlaying} isLoading={isLoading} onPlay={onPlay} />
 
       <div className="mkDetailInfoCol">
         <DetailHeadBar
@@ -253,7 +228,7 @@ function DetailHeroSection({
         />
         <h1 className="mkDetailTitle">{item.title}</h1>
         <p className="mkDetailSummary">{item.summary || item.playHint}</p>
-        <DetailTagList tags={item.tags} tagMap={tagMap} onFilterTag={onFilterTag} />
+        <DetailTagList tags={item.tags} tagLabels={tagLabels} onFilterTag={onFilterTag} />
         <DetailExportBar
           item={item}
           isPlaying={isPlaying}
@@ -307,10 +282,12 @@ function useRootPreview(
 ) {
   const loadRootDoc = useCallback(
     () =>
-      fetchCatalogItemDocument(item.slug, {
-        version: item.updatedAt,
-        title: item.title,
-      }),
+      queryClient.fetchQuery(
+        catalogDocument(item.slug, {
+          version: item.updatedAt,
+          title: item.title,
+        })
+      ),
     [item.updatedAt, item.slug, item.title]
   );
 
@@ -348,10 +325,9 @@ export function MarketDetail(props: MarketDetailProps) {
     onFilterModuleCategory,
     onFilterTag,
     onToggleStar,
-    onUpdated,
     onDeleted,
   } = props;
-  const tagMap = useCatalogTagMap();
+  const { data: tagLabels } = useQuery({ ...catalogTags, enabled: detail.item.tags.length > 0 });
   const { item, parts } = detail;
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
@@ -372,7 +348,7 @@ export function MarketDetail(props: MarketDetailProps) {
 
       <DetailHeroSection
         item={item}
-        tagMap={tagMap}
+        tagLabels={tagLabels?.tags}
         isPlaying={isPlaying}
         isLoading={isLoading}
         onPlay={handlePlayRoot}
@@ -407,9 +383,7 @@ export function MarketDetail(props: MarketDetailProps) {
         </section>
       )}
 
-      {item.canEdit && (
-        <MarketOwnerPanel detail={detail} onUpdated={onUpdated} onDeleted={onDeleted} />
-      )}
+      {item.canEdit && <MarketOwnerPanel detail={detail} onDeleted={onDeleted} />}
     </div>
   );
 }

@@ -1,16 +1,16 @@
+import { create } from "zustand";
 import { DEFAULT_TOPIC } from "./topics";
 
 const ORIENTATION_KEY = "voltaflora-orientation-1";
 
-let currentTopic: string | null = null;
-let tourActive = false;
-let pendingTour = false;
-let tourRunner: ((onEnd: () => void) => void) | null = null;
-const listeners = new Set<() => void>();
+type TourRunner = (onEnd: () => void) => void;
 
-function emit(): void {
-  for (const listener of listeners) listener();
-}
+export const useHelpStore = create<{
+  topic: string | null;
+  tourActive: boolean;
+  pendingTour: boolean;
+  tourRunner: TourRunner | null;
+}>(() => ({ topic: null, tourActive: false, pendingTour: false, tourRunner: null }));
 
 /** Whether this browser has already taken or dismissed the first-visit tour offer. */
 export function orientationSeen(): boolean {
@@ -29,55 +29,32 @@ export function markOrientationSeen(): void {
   }
 }
 
-export function isOrientationActive(): boolean {
-  return tourActive;
-}
-
 function runRegisteredTour(): void {
+  const { tourRunner } = useHelpStore.getState();
   if (!tourRunner) {
-    pendingTour = true;
+    useHelpStore.setState({ pendingTour: true });
     return;
   }
-  pendingTour = false;
-  tourActive = true;
-  emit();
-  tourRunner(() => {
-    tourActive = false;
-    emit();
-  });
+  useHelpStore.setState({ pendingTour: false, tourActive: true });
+  tourRunner(() => useHelpStore.setState({ tourActive: false }));
 }
 
-export function registerTourRunner(runner: (onEnd: () => void) => void): void {
-  tourRunner = runner;
-  if (pendingTour) requestAnimationFrame(runRegisteredTour);
-}
-
-export function subscribeHelp(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-export function getHelpTopic(): string | null {
-  return currentTopic;
+export function registerTourRunner(tourRunner: TourRunner): void {
+  useHelpStore.setState({ tourRunner });
+  if (useHelpStore.getState().pendingTour) requestAnimationFrame(runRegisteredTour);
 }
 
 export function openHelp(topic = DEFAULT_TOPIC): void {
-  currentTopic = topic;
-  emit();
+  useHelpStore.setState({ topic });
 }
 
 export function closeHelp(): void {
-  if (currentTopic === null) return;
-  currentTopic = null;
-  emit();
+  useHelpStore.setState({ topic: null });
 }
 
 /** Closes Help if open, waits one frame for focus to settle, and starts the guided tour. */
 export function launchTour(): void {
   markOrientationSeen();
   closeHelp();
-  emit();
   requestAnimationFrame(runRegisteredTour);
 }

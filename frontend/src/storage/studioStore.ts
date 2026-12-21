@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { create } from "zustand";
 import type { StudioShareRecord } from "./studioShares";
 import {
   agentTextToDocument,
@@ -72,24 +72,13 @@ export interface StudioStoreState {
 }
 
 let dbPromise: Promise<StudioDbAdapter> | null = null;
-let initialized = false;
-let state: StudioStoreState = {
+export const useStudioStore = create<StudioStoreState>(() => ({
   ready: false,
   activeProjectId: null,
   saveStatus: "saved",
   lastSavedAt: null,
   items: [],
-};
-const listeners = new Set<() => void>();
-
-function emit(): void {
-  for (const fn of listeners) fn();
-}
-
-function setState(patch: Partial<StudioStoreState>): void {
-  state = { ...state, ...patch };
-  emit();
-}
+}));
 
 function sortItems(items: StudioItemRecord[]): StudioItemRecord[] {
   return [...items].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -106,15 +95,7 @@ async function getDb(): Promise<StudioDbAdapter> {
 
 export function resetStudioStoreForTests(adapter: StudioDbAdapter): void {
   dbPromise = Promise.resolve(adapter);
-  initialized = false;
-  state = {
-    ready: false,
-    activeProjectId: null,
-    saveStatus: "saved",
-    lastSavedAt: null,
-    items: [],
-  };
-  emit();
+  useStudioStore.setState(useStudioStore.getInitialState(), true);
 }
 
 export async function encodeStudioDoc(
@@ -143,8 +124,9 @@ export function dedupeName(kind: ShareDocumentKind, rawName: string, excludeId?:
   const base =
     rawName.trim().slice(0, 96) || (kind === "project" ? "Untitled project" : "Untitled");
   const existing = new Set(
-    state.items
-      .filter((i) => i.kind === kind && i.id !== excludeId)
+    useStudioStore
+      .getState()
+      .items.filter((i) => i.kind === kind && i.id !== excludeId)
       .map((i) => i.name.toLowerCase())
   );
   if (!existing.has(base.toLowerCase())) return base;
@@ -158,8 +140,11 @@ export function dedupeName(kind: ShareDocumentKind, rawName: string, excludeId?:
 export async function persistStudioRecord(record: StudioItemRecord): Promise<void> {
   const db = await getDb();
   await db.putItem(record);
-  const next = sortItems([record, ...state.items.filter((i) => i.id !== record.id)]);
-  setState({ items: next, saveStatus: "saved", lastSavedAt: record.updatedAt });
+  const next = sortItems([
+    record,
+    ...useStudioStore.getState().items.filter((i) => i.id !== record.id),
+  ]);
+  useStudioStore.setState({ items: next, saveStatus: "saved", lastSavedAt: record.updatedAt });
 }
 
 async function migrateLegacyLocalStorage(db: StudioDbAdapter): Promise<StudioItemRecord[]> {
@@ -196,7 +181,7 @@ async function migrateLegacyLocalStorage(db: StudioDbAdapter): Promise<StudioIte
 }
 
 export async function initStudioStore(): Promise<StudioStoreState> {
-  if (initialized) return state;
+  if (useStudioStore.getState().ready) return useStudioStore.getState();
   const db = await getDb();
   const [storedItems, activeProjectId, migrated] = await Promise.all([
     db.getAllItems<StudioItemRecord>(),
@@ -208,24 +193,19 @@ export async function initStudioStore(): Promise<StudioStoreState> {
     activeProjectId && merged.some((i) => i.id === activeProjectId && i.kind === "project")
       ? activeProjectId
       : (merged.find((i) => i.kind === "project")?.id ?? null);
-  initialized = true;
-  setState({ ready: true, items: merged, activeProjectId: validActive });
-  return state;
+  useStudioStore.setState({ ready: true, items: merged, activeProjectId: validActive });
+  return useStudioStore.getState();
 }
 
 export async function setActiveProjectId(projectId: string | null): Promise<void> {
   const db = await getDb();
   await db.putMeta("activeProjectId", projectId);
-  setState({ activeProjectId: projectId });
-}
-
-export function getStudioStoreState(): StudioStoreState {
-  return state;
+  useStudioStore.setState({ activeProjectId: projectId });
 }
 
 export function getStudioItem(id: string | null | undefined): StudioItemRecord | undefined {
   if (!id) return undefined;
-  return state.items.find((i) => i.id === id);
+  return useStudioStore.getState().items.find((i) => i.id === id);
 }
 
 function cleanOpt(val: string | null | undefined): string | undefined {
@@ -237,11 +217,11 @@ export async function saveActiveProjectDraft(
   name: string
 ): Promise<StudioItemRecord> {
   await initStudioStore();
-  setState({ saveStatus: "saving" });
+  useStudioStore.setState({ saveStatus: "saving" });
   const now = Date.now();
   const cleanName = name.trim().slice(0, 96) || "Untitled project";
   const encoded = await encodeStudioDoc("project", doc, cleanName);
-  const existing = getStudioItem(state.activeProjectId);
+  const existing = getStudioItem(useStudioStore.getState().activeProjectId);
 
   if (existing && existing.kind === "project") {
     const updated: StudioItemRecord = {
@@ -412,22 +392,14 @@ export async function renameStudioItem(
 export async function deleteStudioItem(itemId: string): Promise<void> {
   const db = await getDb();
   await db.deleteItem(itemId);
-  const remaining = state.items.filter((i) => i.id !== itemId);
+  const { items, activeProjectId } = useStudioStore.getState();
+  const remaining = items.filter((i) => i.id !== itemId);
   const nextActive =
-    state.activeProjectId === itemId
+    activeProjectId === itemId
       ? (remaining.find((i) => i.kind === "project")?.id ?? null)
-      : state.activeProjectId;
-  if (nextActive !== state.activeProjectId) {
+      : activeProjectId;
+  if (nextActive !== activeProjectId) {
     await db.putMeta("activeProjectId", nextActive);
   }
-  setState({ items: remaining, activeProjectId: nextActive });
-}
-
-export function subscribeStudioStore(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-export function useStudioStore(): StudioStoreState {
-  return useSyncExternalStore(subscribeStudioStore, getStudioStoreState, getStudioStoreState);
+  useStudioStore.setState({ items: remaining, activeProjectId: nextActive });
 }

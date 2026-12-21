@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { getStudioItem, useStudioStore } from "../storage/studioStore";
+import { useStudioStore } from "../storage/studioStore";
 
 export interface PinVersionModalProps {
   onClose: () => void;
@@ -62,8 +62,7 @@ function PinVersionActions({ busy, onClose }: { busy: boolean; onClose: () => vo
 }
 
 export function PinVersionModal({ onClose }: PinVersionModalProps) {
-  const store = useStudioStore();
-  const active = getStudioItem(store.activeProjectId);
+  const active = useStudioStore((s) => s.items.find((i) => i.id === s.activeProjectId));
   const nextDefault = `v${(active?.pinnedVersions.length ?? 0) + 1}`;
   const [tag, setTag] = useState("");
   const [retainTutorial, setRetainTutorial] = useState(true);
