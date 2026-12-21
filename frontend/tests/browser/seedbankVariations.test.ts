@@ -21,6 +21,48 @@ async function nudgeCutoff(page: Page): Promise<void> {
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
 }
 
+test("the tab and mixer mark only edits to the loaded instrument", async () => {
+  const { context, page } = await createConfiguredContext();
+  const expectLabel = async (label: string) => {
+    expect(await page.locator('[data-do="mainRack"]').textContent()).toBe(label);
+    expect(await page.locator('[data-channel="Main"] .channelHead strong').textContent()).toBe(
+      label
+    );
+    expect(await page.locator("#instTitle").inputValue()).toBe("Confluence");
+  };
+  try {
+    await page.goto(`${appUrl}/?open=confluence`);
+    const slot = page.getByRole("dialog", { name: "Choose destination slot" });
+    await slot.getByRole("button", { name: /^Load into/ }).click();
+    await expect.poll(() => slot.count()).toBe(0);
+    await expectLabel("Confluence");
+    await page.locator('[data-knob="strips.MainVol"]').press("ArrowDown");
+    await page.click('[data-do="muteInst:0"]');
+    await expectLabel("Confluence");
+    const cutoff = page.locator('[data-knob="filter.Cutoff"]');
+    await cutoff.press("ArrowUp");
+    await expectLabel("Confluence*");
+    await page.click('[data-do="undo"]');
+    await expectLabel("Confluence");
+    await page.click('[data-do="redo"]');
+    await expectLabel("Confluence*");
+    await page.reload();
+    await expectLabel("Confluence*");
+    await cutoff.press("ArrowDown");
+    await expectLabel("Confluence");
+    await cutoff.press("ArrowUp");
+    await page.goto(`${appUrl}/?open=copper-bells`);
+    await slot.getByRole("button", { name: /^Load into/ }).click();
+    await expect.poll(() => slot.count()).toBe(0);
+    expect(await page.locator('[data-do="mainRack"]').textContent()).toBe("Copper Bells");
+    expect(await page.locator('[data-channel="Main"] strong').textContent()).toBe("Copper Bells");
+    await page.click('[data-do="undo"]');
+    await expectLabel("Confluence*");
+  } finally {
+    await context.close();
+  }
+});
+
 test("a tweaked Seedbank patch is shared as a variation on the original's card", async () => {
   const { context, page } = await createConfiguredContext({ width: 1440, height: 920 });
   try {

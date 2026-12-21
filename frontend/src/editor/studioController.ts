@@ -13,6 +13,7 @@ import {
 } from "./selection";
 import { esc, modal, dlg, btn, $, toast } from "./dom";
 import { studioState } from "./state";
+import { refreshPatchMarks } from "./patchLabels";
 import { editor, settings, mutation, randomize, coord } from "../views/studio";
 import type { Mapping, ModuleNode } from "../engine/model";
 import { types, make, ports, clamp, validate } from "../modules/modules";
@@ -316,7 +317,9 @@ export function setStudio(el: any) {
   }
   if (id === "param") {
     n.p[key] = value;
-    publisher.knob(studioState.work, n.id, key, value, focusForGraph(graphForId(n.id)));
+    const graph = graphForId(n.id);
+    publisher.knob(studioState.work, n.id, key, value, focusForGraph(graph));
+    refreshPatchMarks(graph);
     const el = $('[data-knob="' + n.id + "." + key + '"]');
     if (el) el.outerHTML = knob(n, key);
     refreshDepths();

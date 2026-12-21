@@ -22,6 +22,7 @@ class EditorState {
   scratchSelection: any;
   detailed = false;
   activeInstrument = 0;
+  patchOriginals: string[] = [];
   focusPad: import("../audio/protocol").Focus = null;
   lastPad = 0;
   laneSource = "pad1";

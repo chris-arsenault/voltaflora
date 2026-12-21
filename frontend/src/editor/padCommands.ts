@@ -93,6 +93,7 @@ function handleRmInst({ key }: Command) {
     update(
       () => {
         nextIdx = removeInstrument(studioState.g, targetIdx, rootSlot);
+        studioState.patchOriginals.splice(targetIdx, 1);
         studioState.bank = rootSlot.bank;
         studioState.alternate = rootSlot.alternate;
         studioState.activeInstrument = nextIdx;

@@ -12,13 +12,19 @@ import { playbackSequence } from "../views/patternStrip";
 import { draw } from "./draw";
 import { recovery } from "../documents/recovery";
 import { scheduleProjectAutosave } from "../storage/studioSessionBridge";
+import { refreshPatchMarks } from "./patchLabels";
 
-export function snapshot() {
-  return JSON.stringify({
+function editorSnapshot() {
+  return {
     g: studioState.g,
     alternate: studioState.alternate,
     bank: studioState.bank,
-  });
+    patchOriginals: studioState.patchOriginals,
+  };
+}
+
+export function snapshot() {
+  return JSON.stringify(editorSnapshot());
 }
 
 export function restore(value: any) {
@@ -26,6 +32,7 @@ export function restore(value: any) {
     g: studioState.g,
     alternate: studioState.alternate,
     bank: studioState.bank,
+    patchOriginals: studioState.patchOriginals,
   } = JSON.parse(value));
   clampActiveInstrument();
 }
@@ -80,6 +87,7 @@ export function sync() {
   clampActiveInstrument();
   warmBanks();
   validateAllRacks();
+  refreshPatchMarks();
   if (studioState.work) {
     for (const t of [studioState.g, ...(studioState.g.layers || [])])
       for (const ns of t.notes) identity(ns);
@@ -115,7 +123,4 @@ export function update(fn: any, refresh = draw) {
   return true;
 }
 
-export const scratchStore = recovery(
-  () => ({ g: studioState.g, alternate: studioState.alternate, bank: studioState.bank }),
-  toast
-);
+export const scratchStore = recovery(editorSnapshot, toast);

@@ -37,6 +37,7 @@ const restored = scratchStore.read();
 
 if (restored) {
   ({ g: studioState.g, alternate: studioState.alternate, bank: studioState.bank } = restored);
+  studioState.patchOriginals = restored.patchOriginals;
   studioState.elapsed = studioState.g.loop?.[0] ?? 0;
   studioState.pattern = "Custom";
 }

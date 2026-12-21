@@ -1,5 +1,6 @@
 import { icon, pad, esc, arr, btn } from "./dom";
 import { studioState } from "./state";
+import { instrumentName, patchLabel } from "./patchLabels";
 import { expressionBar } from "../views/views";
 import { view, active, clampActiveInstrument, instrumentAccent } from "./selection";
 import { help } from "../components/hints";
@@ -13,11 +14,9 @@ export function targets() {
   const instButtons: string[] = [];
   for (let i = 0; i < count; i++) {
     const cmd = i === 0 ? "mainRack" : "instRack:" + i;
-    const label = count === 1 ? "Main" : "Inst " + (i + 1);
     const selected = studioState.focusPad === null && current === i;
-    const patchName = instrumentAt(studioState.g, i).name || label;
     instButtons.push(
-      `<button data-do="${cmd}" aria-pressed="${selected}" style="--ink:${instrumentAccent(i)}" title="${esc(patchName)}">${icon("keys")}${label}</button>`
+      `<button data-do="${cmd}" aria-pressed="${selected}" style="--ink:${instrumentAccent(i)}" title="${esc(instrumentName(i))}">${icon("keys")}${patchLabel(i)}</button>`
     );
   }
   const addBtn =

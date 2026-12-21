@@ -42,8 +42,10 @@ async function openPage(): Promise<Page> {
 test("add, duplicate, rename, mute, sequence, and remove 1-4 instruments without clobbering compositional sends", async () => {
   const page = await openPage();
   try {
-    // Initially 1 instrument ("Main") + "+" + "Drums", and compositional Send A exists
+    // Initially 1 instrument + "+" + "Drums", and compositional Send A exists
     expect(await page.locator('[data-do="mainRack"]').getAttribute("aria-pressed")).toBe("true");
+    expect(await page.locator('[data-do="mainRack"]').textContent()).toBe("Starter");
+    expect(await page.locator('[data-channel="Main"] strong').textContent()).toBe("Starter");
     expect(await page.locator('[data-zone="A"]').count()).toBe(1);
 
     // Add Instrument 2 ("+") and rename it inline
@@ -54,12 +56,17 @@ test("add, duplicate, rename, mute, sequence, and remove 1-4 instruments without
 
     await page.locator("#instTitle").fill("Bass Synth");
     await page.locator("#instTitle").press("Enter");
-    expect(await page.locator('[data-channel="Inst2"] .feedLink').textContent()).toBe("Bass Synth");
+    expect(await page.locator('[data-do="instRack:1"]').textContent()).toBe("Bass Synth*");
+    expect(await page.locator('[data-channel="Inst2"] strong').textContent()).toBe("Bass Synth*");
+    expect(await page.locator('[data-channel="Inst2"] .feedLink').getAttribute("title")).toBe(
+      "Show Bass Synth output"
+    );
 
     // Duplicate Instrument 2 -> creates Instrument 3 ("Bass Synth copy")
     await page.click('[data-do="dupInst"]');
     expect(await page.locator('[data-do="instRack:2"]').getAttribute("aria-pressed")).toBe("true");
     expect(await page.locator('[data-channel="Inst3"]').count()).toBe(1);
+    expect(await page.locator('[data-do="instRack:2"]').textContent()).toBe("Bass Synth copy");
 
     // Toggle Mute on Instrument 2 strip in the Mixer
     await page.click('[data-channel="Inst2"] [data-do="muteInst:1"]');
@@ -87,8 +94,22 @@ test("add, duplicate, rename, mute, sequence, and remove 1-4 instruments without
     await page.click('[data-do="mainRack"]');
     await page.click('[data-do="rmInst"]');
     expect(await page.locator("#instTitle").inputValue()).toBe("Bass Synth");
+    expect(await page.locator('[data-do="mainRack"]').textContent()).toBe("Bass Synth*");
+    expect(await page.locator('[data-channel="Main"] strong').textContent()).toBe("Bass Synth*");
+    expect(await page.locator('[data-channel="Inst2"] strong').textContent()).toBe(
+      "Bass Synth copy"
+    );
     expect(await page.locator('[data-zone="A"]').count()).toBe(1);
     expect(await page.locator('[data-channel="Inst3"]').count()).toBe(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#instTitle").fill('A very long patch name with "quotes" & <strings>');
+    await page.locator("#instTitle").press("Enter");
+    const mark = page.locator('[data-do="mainRack"] [data-patch-mark]');
+    expect(await mark.isVisible()).toBe(true);
+    expect(await page.locator('[data-do="mainRack"]').textContent()).toBe(
+      'A very long patch name with "quotes" & <strings>*'
+    );
   } finally {
     await page.close();
   }

@@ -288,6 +288,9 @@ function syncTabsAndWorkletAfterCommit(kind: string): void {
 export function loadDocument(next: LoadedDocumentResult, kind: string) {
   const { instrumentIndex } = next;
   checkpoint();
+  if (kind === "project") studioState.patchOriginals = [];
+  if (kind === "patch" && next.padIndex == null)
+    delete studioState.patchOriginals[instrumentIndex ?? 0];
   if (commitEarlyRackLoad(next, kind)) return;
   syncFocusBeforeCommit(kind, instrumentIndex);
   ({ g: studioState.g, alternate: studioState.alternate, bank: studioState.bank } = next);

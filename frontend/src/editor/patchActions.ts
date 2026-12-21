@@ -17,6 +17,7 @@ import {
   node,
 } from "./selection";
 import { studioState } from "./state";
+import { refreshPatchMarks } from "./patchLabels";
 import { picker } from "../components/catalog";
 import { types, clamp, ports, validate } from "../modules/modules";
 import { update, sync, scratchStore } from "./history";
@@ -199,7 +200,10 @@ export function setKnob(key: string, v: any) {
   } else if (l) {
     toast("Base changed · automation still reading");
     sync();
-  } else publisher.knob(studioState.work, id, k, n.p[k], focusForGraph(graph));
+  } else {
+    publisher.knob(studioState.work, id, k, n.p[k], focusForGraph(graph));
+    refreshPatchMarks(graph);
+  }
   const control = $('[data-knob="' + key + '"]');
   if (control?.classList.contains("fader")) {
     const x = n.p[k],

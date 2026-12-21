@@ -10,6 +10,8 @@ import {
 } from "./selection";
 import { icon, esc, btn } from "./dom";
 import { nameField, targets } from "./kitPanel";
+import { instrumentName, patchLabel } from "./patchLabels";
+import { moduleTitle } from "../modules/moduleNames";
 import { studioState } from "./state";
 import { help } from "../components/hints";
 import { rackOrder } from "./rackLayout";
@@ -237,52 +239,43 @@ function localChannelTitle(k: string): string {
   return isExtraChannel(k) ? "Input " + k.slice(2) : "Return " + k;
 }
 
-function channelTitle(k: string, local: boolean, multi: boolean): string {
+function channelTitle(k: string, local: boolean): string {
   if (local) return localChannelTitle(k);
   const idx = sourceInstrumentIndex(k);
-  if (idx >= 0) return multi ? "Inst " + (idx + 1) : "Instrument";
+  if (idx >= 0) return instrumentName(idx);
   if (k === "Drums") return "Drums";
   return isExtraChannel(k) ? "Input " + k.slice(2) : "Return " + k;
 }
 
-function resolveLayerSource(idx: number): {
+function resolveInstrumentSource(idx: number): {
   src: string | undefined;
   color: string;
   label: string;
 } {
   const layer = instrumentAt(studioState.g, idx);
-  const src = layer.wires.find(([, t]) => t === "instout.In")?.[0];
-  const mod = src ? layer.nodes.find((x: ModuleNode) => x.id === src.split(".")[0]) : undefined;
+  const output = idx === 0 ? "strips.Main" : "instout.In";
+  const src = layer.wires.find(([, t]) => t === output)?.[0];
+  if (!src) return { src, color: instrumentAccent(idx), label: "Unpatched" };
+  const [id, port] = src.split(".");
+  const mod = layer.nodes.find((x) => x.id === id);
+  if (!mod) return { src, color: instrumentAccent(idx), label: nice(src) };
   return {
     src,
-    color: mod ? types[mod.t].color : instrumentAccent(idx),
-    label: src ? layer.name : "Unpatched",
+    color: types[mod.t].color,
+    label: moduleTitle(mod, types[mod.t].name) + " · " + (port === "Pair" ? "Stereo" : port),
   };
-}
-
-function resolveDirectSource(
-  con: Patch,
-  destPort: string,
-  overrideLabel?: string
-): { src: string | undefined; color: string; label: string } {
-  const src = con.wires.find((e) => e[1] === destPort)?.[0];
-  if (!src) return { src: undefined, color: "#97a6ae", label: "Unpatched" };
-  return { src, color: wireColor(src), label: overrideLabel ?? nice(src) };
 }
 
 function resolveChannelSource(
   con: Patch,
   n: ModuleNode,
   k: string,
-  local: boolean,
-  multi: boolean
+  srcIdx: number
 ): { src: string | undefined; color: string; label: string } {
-  if (!local) {
-    const idx = sourceInstrumentIndex(k);
-    if (idx > 0) return resolveLayerSource(idx);
-    if (idx === 0 && multi) return resolveDirectSource(con, "strips.Main", studioState.g.name);
-  }
-  return resolveDirectSource(con, n.id + "." + k);
+  if (srcIdx >= 0) return resolveInstrumentSource(srcIdx);
+  const src = con.wires.find((e) => e[1] === n.id + "." + k)?.[0];
+  if (!src) return { src: undefined, color: "#97a6ae", label: "Unpatched" };
+  return { src, color: wireColor(src), label: nice(src) };
 }
 
 function stripMuteControls(srcIdx: number, local: boolean): string {
@@ -352,8 +345,8 @@ function renderMixChannel(
   const dry = isSourceChannel(k);
   const n = dry ? strips(con) : m;
   const srcIdx = local ? -1 : sourceInstrumentIndex(k);
-  const name = channelTitle(k, local, multi);
-  const { src, color, label: rawLabel } = resolveChannelSource(con, n, k, local, multi);
+  const name = channelTitle(k, local);
+  const { src, color, label: rawLabel } = resolveChannelSource(con, n, k, srcIdx);
   const custom = isCustomChannel(con, k, src, local, dry);
   const feed = channelFeedButton(k, name, rawLabel, custom, dry);
   const socket = custom ? jack(n, "inputs", k, signature(n, types[n.t]).inputs[k]) : "";
@@ -370,7 +363,7 @@ function renderMixChannel(
     '"><div class="channelHead">' +
     socket +
     "<strong>" +
-    name +
+    (srcIdx >= 0 ? patchLabel(srcIdx) : esc(name)) +
     "</strong>" +
     stripMuteControls(srcIdx, local) +
     drumPadJack(kit, k, custom) +

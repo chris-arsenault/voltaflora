@@ -4,7 +4,7 @@ import { documentOf, prepare } from "./documents";
 // One browser-local working copy, independent of named saves.
 export const scratchKey = "voltaflora-scratch-1";
 export function recovery(
-  current: () => { g: Session; alternate: Patch | null; bank: string },
+  current: () => { g: Session; alternate: Patch | null; bank: string; patchOriginals?: string[] },
   warn: (message: string) => void,
   storage: () => Pick<Storage, "getItem" | "setItem"> = () => localStorage
 ) {
@@ -18,15 +18,19 @@ export function recovery(
       if (!data) return;
       const doc = JSON.parse(data);
       if (doc.kind !== "project") throw Error("Invalid scratch");
-      return prepare(current().g, doc);
+      const patchOriginals: string[] = Array.isArray(doc.patchOriginals) ? doc.patchOriginals : [];
+      return { ...prepare(current().g, doc), patchOriginals };
     } catch {
       blocked = true;
       warn("Could not restore local work. Autosave paused to protect the previous copy.");
     }
   }
   function serialize() {
-    const { g, alternate, bank } = current();
-    return JSON.stringify(documentOf(g, "project", undefined, alternate, bank));
+    const { g, alternate, bank, patchOriginals } = current();
+    return JSON.stringify({
+      ...documentOf(g, "project", undefined, alternate, bank),
+      patchOriginals,
+    });
   }
   function flush() {
     clearTimeout(timer);

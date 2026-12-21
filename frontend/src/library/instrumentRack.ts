@@ -70,11 +70,7 @@ function validSourceForNodes(port: string, nodeIds: Set<string>): boolean {
   return isExpression(port) || nodeIds.has(owner(port));
 }
 
-function remapTerminalToInstout(
-  wires: Wire[],
-  synthIds: Set<string>,
-  synthNodes: ModuleNode[]
-): Wire[] {
+function remapTerminalToInstout(wires: Wire[], synthIds: Set<string>): Wire[] {
   const out: Wire[] = [];
   let hasTerminal = false;
   for (const [src, dst] of wires) {
@@ -87,10 +83,6 @@ function remapTerminalToInstout(
       continue;
     }
     if (synthIds.has(owner(dst))) out.push([src, dst]);
-  }
-  if (!hasTerminal) {
-    const legacyOut = synthNodes.find((n) => n.t === "out");
-    if (legacyOut) out.push([legacyOut.id + ".Pair", "instout.In"]);
   }
   return out;
 }
@@ -127,10 +119,9 @@ function copyPatchLocks(from: Patch, to: Patch, synthIds: Set<string>): void {
   if (from.lockInit !== undefined) to.lockInit = from.lockInit;
 }
 
-export function normalizePureInstrument(raw: Patch): Patch {
-  const synthNodes = raw.nodes
-    .filter((n) => !isConsoleNode(n) && n.t !== "instout")
-    .map((n) => structuredClone(n));
+/** Read-only view of the live instrument. Nodes (including sample data) are shared. */
+export function instrumentView(raw: Patch): Patch {
+  const synthNodes = raw.nodes.filter((n) => !isConsoleNode(n) && n.t !== "instout");
   const synthIds = new Set(synthNodes.map((n) => n.id));
   const oldTerminal = findTypeNode(raw, "instout") ?? findTypeNode(raw, "strips");
   const term = make("instout", "instout");
@@ -139,12 +130,22 @@ export function normalizePureInstrument(raw: Patch): Patch {
   const patch: Patch = {
     name: raw.name || "Instrument",
     nodes: [...synthNodes, term],
-    wires: remapTerminalToInstout(raw.wires ?? [], synthIds, synthNodes),
+    wires: remapTerminalToInstout(raw.wires ?? [], synthIds),
     mods: filterModsForNodes(raw.mods ?? [], synthIds),
     lanes: filterLanesForNodes(raw.lanes ?? [[], []], synthIds),
   };
   copyPatchMetadata(raw, patch);
   copyPatchLocks(raw, patch, synthIds);
+  return patch;
+}
+
+export function normalizePureInstrument(raw: Patch): Patch {
+  const patch = instrumentView(raw);
+  patch.nodes = structuredClone(patch.nodes);
+  if (!patch.wires.some(([, dst]) => dst === "instout.In")) {
+    const legacyOut = findTypeNode(patch, "out");
+    if (legacyOut) patch.wires.push([legacyOut.id + ".Pair", "instout.In"]);
+  }
   return patch;
 }
 

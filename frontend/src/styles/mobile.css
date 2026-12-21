@@ -86,8 +86,9 @@
 }
 @media(max-width:740px){
  #rack .zone[data-zone=main]>.zonebar{gap:4px}
- #rack .rackTabs{height:34px;margin-left:auto}
+ #rack .rackTabs{min-height:34px;margin-left:auto}
  #rack .rackTabs button{width:auto;min-width:68px;gap:4px}
+ #rack .rackTabs button:has(.patchLabel){flex:1 1 130px;padding-inline:6px}
  #rack .zone[data-zone=main]>.zonebar>.grow{display:none}
  #rack .zonebar .rackPatch{flex:1 0 55%;max-width:none;padding-left:4px}
  #rack .rackActions{margin-right:auto}
@@ -146,8 +147,7 @@
  #transport .row button{padding-inline:7px}
  #transport .readout{letter-spacing:0}
  #rack .zone[data-zone=main]>.zonebar>.fold{font-size:0;gap:0}
- #rack .zone[data-zone=main]>.zonebar .rackTabs{margin:0;flex:1}
- #rack .rackTabs button{flex:1}
+ #rack .zone[data-zone=main]>.zonebar .rackTabs{margin:0;flex:1 1 calc(100% - 36px)}
  .prNav .prTabs button{flex:1}
  #rack .mixDeck .channel{min-width:140px}
  #rack .mixDeck .origin:has(.sendBank){flex-basis:100%;max-width:100%;display:grid;grid-template-columns:1fr 1fr}
