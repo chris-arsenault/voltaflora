@@ -83,3 +83,39 @@ test("patch categories match the filters and explicit sorts keep one ordered lis
     await context.close();
   }
 });
+
+test("What’s inside keeps tracks with their sequence and opens each part independently", async () => {
+  const { context, page } = await createConfiguredContext({ width: 1440, height: 900 });
+  try {
+    await page.goto(`${marketUrl}/items/daybreak-project`);
+    const section = page.locator(".mkParts");
+    await section.waitFor();
+    const group = (name: string) =>
+      section.locator(".mkPartGroup").filter({
+        has: page.getByRole("heading", { name, exact: true }),
+      });
+    await group("Instruments").locator('[data-part="instrument-1"]').waitFor();
+    await group("Effects").locator('[data-part="send-a"]').waitFor();
+    const sequence = group("Sequence");
+    const track = sequence.locator('[data-part="notes-1"]');
+    expect(await track.locator(".mkPartName").textContent()).toContain("Daybreak");
+    await sequence.locator('[data-part="drums"]').waitFor();
+    const href = await track.getByRole("link", { name: /Use Notes/ }).getAttribute("href");
+    const params = new URL(href!).searchParams;
+    expect(params.get("part")).toBe("notes-1");
+    expect(params.get("target")).toBe("notes");
+    const preview = page.waitForResponse((res) =>
+      res.url().endsWith("/daybreak-project/document?part=instrument-1")
+    );
+    await group("Instruments").getByRole("button", { name: "Preview Daybreak" }).click();
+    expect((await preview).ok()).toBe(true);
+    await group("Instruments").getByRole("button", { name: "Stop Daybreak" }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await section.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await sequence.getByRole("button", { name: "Open Daybreak Sequence" }).click();
+    await group("Note tracks").locator('[data-part="notes-1"]').waitFor();
+    await group("Drum patterns").locator('[data-part="drums"]').waitFor();
+  } finally {
+    await context.close();
+  }
+});

@@ -2,7 +2,12 @@ import { queryClient } from "../catalog/queryClient";
 import { useCallback, type MouseEvent } from "react";
 import { catalogDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemSummary, CatalogTag, PartSummary } from "../catalog/types";
+import type {
+  CatalogItemDetail,
+  CatalogItemSummary,
+  CatalogTag,
+  PartSummary,
+} from "../catalog/types";
 import { formatBytes, formatPartPlace, kindSingularLabel } from "./format";
 import { ModuleCapabilityBadges } from "./SeedbankCapabilityFacets";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
@@ -10,16 +15,95 @@ import { OriginalLink } from "./SeedbankVariations";
 import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
-export interface PartRowProps {
+const PART_GROUPS = [
+  { key: "instruments", label: "Instruments", tone: "mint" },
+  { key: "pads", label: "Drum pads", tone: "rose" },
+  { key: "effects", label: "Effects", tone: "violet" },
+  { key: "sequence", label: "Sequence", tone: "cyan" },
+  { key: "notes", label: "Note tracks", tone: "cyan" },
+  { key: "drums", label: "Drum patterns", tone: "coral" },
+  { key: "kit", label: "Drum kit", tone: "rose" },
+] as const;
+
+function partGroup(parent: CatalogItemSummary["kind"], part: PartSummary) {
+  if (parent === "kit") return part.kind === "fx" ? "effects" : "pads";
+  if (parent === "sketch") return part.kind === "drums" ? "drums" : "notes";
+  if (part.part.startsWith("pad-") || part.part === "kit-bus" || part.kind === "kit") return "kit";
+  if (part.kind === "patch") return "instruments";
+  if (part.kind === "fx") return "effects";
+  return "sequence";
+}
+
+export function DetailParts({
+  detail: { item, parts },
+  audio,
+  onOpenDetail,
+}: {
+  detail: CatalogItemDetail;
+  audio: MarketAudioController;
+  onOpenDetail: (slug: string) => void;
+}) {
+  if (!parts.length) return null;
+  return (
+    <section className="mkDetailSection mkParts">
+      <h2>What’s inside</h2>
+      <div className="mkPartGroups">
+        {PART_GROUPS.map(({ key, label, tone }) => {
+          const members = parts.filter((part) => partGroup(item.kind, part) === key);
+          if (!members.length) return null;
+          return (
+            <div key={key} className={`mkPartGroup tone-${tone}`}>
+              <h3>{label}</h3>
+              {members.map((part) => (
+                <PartRow
+                  key={part.part}
+                  item={item}
+                  part={part}
+                  parts={parts}
+                  audio={audio}
+                  onOpenDetail={onOpenDetail}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function partContext(part: PartSummary, parts: PartSummary[]) {
+  if (part.kind === "notes") {
+    const slot = part.part.replace("notes-", "instrument-");
+    const instrument = parts.find((candidate) => candidate.part === slot);
+    if (!instrument) return "";
+    // Both banks play the same track, so only name a patch if it is unambiguous.
+    return parts.some((candidate) => candidate.part === slot + "-b")
+      ? formatPartPlace(slot)
+      : instrument.name;
+  }
+  if (part.kind === "sketch" || part.kind === "kit" || part.kind === "drums") return "";
+  const place = formatPartPlace(part.part);
+  return place === part.name ? "" : place;
+}
+
+function linkedPartLabel({ linkedItemTitle, name }: PartSummary) {
+  return linkedItemTitle && linkedItemTitle !== name
+    ? `Open ${linkedItemTitle}`
+    : "View in Seedbank";
+}
+
+interface PartRowProps {
+  parts: PartSummary[];
   item: CatalogItemSummary;
   part: PartSummary;
   audio: MarketAudioController;
   onOpenDetail: (slug: string) => void;
 }
 
-export function PartRow({ item, part, audio, onOpenDetail }: PartRowProps) {
+function PartRow({ item, part, parts, audio, onOpenDetail }: PartRowProps) {
   const { slug, updatedAt: version } = item;
-  const place = formatPartPlace(part.part);
+  const place = partContext(part, parts);
   const key = `part:${slug}:${part.part}`;
   const isPlaying = audio.playingKey === key;
   const isLoading = audio.loadingKey === key;
@@ -38,49 +122,44 @@ export function PartRow({ item, part, audio, onOpenDetail }: PartRowProps) {
   }, [onOpenDetail, part.linkedItemSlug]);
 
   return (
-    <div className={`mkSubRow depth-${part.depth}`} data-part={part.part}>
-      <div className="mkSubInfo">
-        <button
-          type="button"
-          className={`mkPlayBtn ${isPlaying ? "playing" : ""} ${isLoading ? "loading" : ""}`}
-          aria-label={isPlaying ? `Stop ${part.name}` : `Preview ${part.name}`}
-          onClick={handlePlay}
-        >
-          {isPlaying ? <StopIcon /> : <PlayIcon />}
-        </button>
-        <div className="mkSubTitleBlock">
-          <div className="mkSubTitleRow">
-            <strong>{part.name}</strong>
-            {place !== part.name && <small>{place}</small>}
-            <span className={`mkKindBadge kind-${part.kind}`}>{kindSingularLabel(part.kind)}</span>
-          </div>
-          {part.modules.length > 0 && (
-            <div className="mkSubModules">
-              {part.modules.slice(0, 5).map((m) => (
-                <span key={m.slug} className="mkStatPill">
-                  {m.name}
-                </span>
-              ))}
-            </div>
-          )}
+    <div className="mkSubRow mkInsideRow" data-part={part.part} data-depth={part.depth}>
+      <button
+        type="button"
+        className={`mkPlayBtn ${isPlaying ? "playing" : ""} ${isLoading ? "loading" : ""}`}
+        aria-label={isPlaying ? `Stop ${part.name}` : `Preview ${part.name}`}
+        onClick={handlePlay}
+      >
+        {isPlaying ? <StopIcon /> : <PlayIcon />}
+      </button>
+      <div className="mkPartInfo">
+        <div className="mkPartName">
+          <strong>{part.name}</strong>
+          {place && <span>{place}</span>}
         </div>
+        {part.modules.length > 0 && (
+          <div className="mkPartModules">
+            {part.modules
+              .slice(0, 5)
+              .map((m) => m.name)
+              .join(" · ")}
+          </div>
+        )}
         {part.linkedItemSlug && (
-          <button type="button" className="mkChip mkLinkedChip" onClick={handleOpenLinked}>
-            In Seedbank: {part.linkedItemTitle}
+          <button type="button" className="mkCrumbLink" onClick={handleOpenLinked}>
+            {linkedPartLabel(part)}
           </button>
         )}
         {part.original && <OriginalLink original={part.original} onOpenDetail={onOpenDetail} />}
       </div>
-      <div className="mkDetailActions">
-        <UseStudioLink
-          slug={slug}
-          part={part.part}
-          targetKind={part.kind}
-          className="mkBtn mkBtnSm mkBtnPrimary"
-        >
-          Use {kindSingularLabel(part.kind)} in Voltaflora
-        </UseStudioLink>
-      </div>
+      <UseStudioLink
+        slug={slug}
+        part={part.part}
+        targetKind={part.kind}
+        className="mkBtn mkBtnSm mkBtnGhost"
+        ariaLabel={`Use ${kindSingularLabel(part.kind)} in Voltaflora — ${part.name}`}
+      >
+        Use ↗
+      </UseStudioLink>
     </div>
   );
 }

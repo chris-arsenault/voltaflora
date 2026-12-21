@@ -7,10 +7,18 @@ export interface UseStudioLinkProps {
   part?: string;
   targetKind?: string;
   className: string;
+  ariaLabel?: string;
   children: ReactNode;
 }
 
-export function UseStudioLink({ slug, part, targetKind, className, children }: UseStudioLinkProps) {
+export function UseStudioLink({
+  slug,
+  part,
+  targetKind,
+  className,
+  ariaLabel,
+  children,
+}: UseStudioLinkProps) {
   const href = buildUseInVoltafloraUrl(slug, { part, targetKind });
 
   const handleClick = useCallback(
@@ -23,7 +31,7 @@ export function UseStudioLink({ slug, part, targetKind, className, children }: U
   );
 
   return (
-    <a className={className} href={href} onClick={handleClick}>
+    <a className={className} aria-label={ariaLabel} href={href} onClick={handleClick}>
       {children}
     </a>
   );

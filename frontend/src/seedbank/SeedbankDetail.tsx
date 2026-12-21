@@ -18,7 +18,7 @@ import {
   DetailModulesSection,
   DetailSpecMatrix,
   DetailTagList,
-  PartRow,
+  DetailParts,
 } from "./SeedbankDetailParts";
 import { MarketDocumentPreview } from "./SeedbankDocumentPreview";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
@@ -329,7 +329,7 @@ export function MarketDetail(props: MarketDetailProps) {
     onDeleted,
   } = props;
   const { data: tagLabels } = useQuery({ ...catalogTags, enabled: detail.item.tags.length > 0 });
-  const { item, parts } = detail;
+  const { item } = detail;
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
   const isLoading = audio.loadingKey === previewKey;
@@ -367,22 +367,7 @@ export function MarketDetail(props: MarketDetailProps) {
         onFilterModuleCategory={onFilterModuleCategory}
       />
 
-      {parts.length > 0 && (
-        <section className="mkDetailSection">
-          <h2>What’s inside</h2>
-          <div className="mkSubList">
-            {parts.map((part) => (
-              <PartRow
-                key={part.part}
-                item={item}
-                part={part}
-                audio={audio}
-                onOpenDetail={onOpenDetail}
-              />
-            ))}
-          </div>
-        </section>
-      )}
+      <DetailParts detail={detail} audio={audio} onOpenDetail={onOpenDetail} />
 
       {item.canEdit && <MarketOwnerPanel detail={detail} onDeleted={onDeleted} />}
     </div>
