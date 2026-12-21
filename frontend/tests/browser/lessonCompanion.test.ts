@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import { chromium, firefox, webkit, type Browser } from "playwright";
+import { chromium, firefox, webkit, type Browser, type FrameLocator, type Page } from "playwright";
 import { createServer, preview, type PreviewServer, type ViteDevServer } from "vite";
 
 let server: ViteDevServer | PreviewServer;
@@ -20,6 +20,14 @@ const STUB_IFRAME_HTML = `<!doctype html>
     <h1 id="title">Start your song</h1>
     <button id="cue-roll" type="button">Show Piano Roll</button>
     <button id="cue-save" type="button">Show Saved menu</button>
+    <button id="cue-pin" type="button">Pin Version</button>
+    <button id="cue-load-patch" type="button">Load patch</button>
+    <button id="cue-add-module" type="button">+ Module</button>
+    <button id="cue-add-inst" type="button">+ Instrument</button>
+    <button id="cue-pad-load" type="button">Pad load patch</button>
+    <button id="cue-ab-copy" type="button">A/B copy</button>
+    <button id="cue-mixer-sends" type="button">Mixer sends</button>
+    <button id="cue-voices" type="button">Voices</button>
     <button id="next-lesson" type="button">Next lesson</button>
     <script>
       window.parent.postMessage({
@@ -30,20 +38,21 @@ const STUB_IFRAME_HTML = `<!doctype html>
         section: "route",
         path: "synth:intro-path"
       }, "*");
-      document.getElementById("cue-roll").addEventListener("click", () => {
-        window.parent.postMessage({
-          type: "pathiel:vf-spotlight",
-          target: "roll",
-          label: "Piano Roll cue"
-        }, "*");
-      });
-      document.getElementById("cue-save").addEventListener("click", () => {
-        window.parent.postMessage({
-          type: "pathiel:vf-spotlight",
-          target: "save-menu",
-          label: "Pin Version menu"
-        }, "*");
-      });
+      const wire = (id, target, label) => {
+        document.getElementById(id).addEventListener("click", () => {
+          window.parent.postMessage({ type: "pathiel:vf-spotlight", target, label }, "*");
+        });
+      };
+      wire("cue-roll", "roll", "Piano Roll cue");
+      wire("cue-save", "save-menu", "Saved menu cue");
+      wire("cue-pin", "pin-version", "Pin Version cue");
+      wire("cue-load-patch", "load-patch", "Load patch cue");
+      wire("cue-add-module", "add-module", "Add module cue");
+      wire("cue-add-inst", "add-instrument", "Add instrument cue");
+      wire("cue-pad-load", "pad-load-patch", "Pad load patch cue");
+      wire("cue-ab-copy", "ab-copy", "A/B copy cue");
+      wire("cue-mixer-sends", "mixer-sends", "Mixer sends cue");
+      wire("cue-voices", "voices", "Voices cue");
       document.getElementById("next-lesson").addEventListener("click", () => {
         window.parent.postMessage({
           type: "pathiel:lesson-changed",
@@ -86,6 +95,39 @@ afterAll(async () => {
 afterEach(() => {
   expect(errors.splice(0)).toEqual([]);
 });
+
+const STUDIO_TARGET_CHECKS: [string, string, string][] = [
+  ["#cue-save", "Saved menu cue", ".projMenuBtn"],
+  ["#cue-pin", "Pin Version cue", '[data-help-id="pin-version"]'],
+  ["#cue-load-patch", "Load patch cue", '[data-do="loadMain"]'],
+  ["#cue-add-module", "Add module cue", '[data-do="add:main"]'],
+  ["#cue-add-inst", "Add instrument cue", '[data-do="addInst"]'],
+  ["#cue-voices", "Voices cue", '[data-zone="main"] [data-do="voice"]'],
+  ["#cue-ab-copy", "A/B copy cue", '[data-do="cloneBank"]'],
+  ["#cue-mixer-sends", "Mixer sends cue", '[data-zone="mix"] .sendBank'],
+  ["#cue-pad-load", "Pad load patch cue", ".padLine.current .padLoad"],
+];
+
+async function assertStudioTargets(page: Page, frame: FrameLocator): Promise<void> {
+  const spotlight = page.locator(".driver-popover.voltaflora-spotlight");
+  for (const [btnSel, expectedTitle, expectedTarget] of STUDIO_TARGET_CHECKS) {
+    await frame.locator(btnSel).click();
+    await spotlight.waitFor();
+    await expect
+      .poll(() => spotlight.locator(".driver-popover-title").textContent())
+      .toBe(expectedTitle);
+    await expect
+      .poll(() =>
+        page.evaluate((sel) => {
+          const el = document.querySelector(sel);
+          return Boolean(el?.classList.contains("driver-active-element"));
+        }, expectedTarget)
+      )
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => spotlight.count()).toBe(0);
+  }
+}
 
 test("docks Pathiel lesson companion without reparenting main and drives on-demand spotlights", async () => {
   const context = await browser.newContext({ viewport: { width: 1360, height: 840 } });
@@ -132,14 +174,7 @@ test("docks Pathiel lesson companion without reparenting main and drives on-dema
   await expect.poll(() => spotlight.count()).toBe(0);
   await expect.poll(() => page.locator(".piano").isVisible()).toBe(true);
 
-  // Clicking vf:save-menu spotlights the Saved button in the transport bar.
-  await frame.locator("#cue-save").click();
-  await spotlight.waitFor();
-  await expect
-    .poll(() => spotlight.locator(".driver-popover-title").textContent())
-    .toBe("Pin Version menu");
-  await page.keyboard.press("Escape");
-  await expect.poll(() => spotlight.count()).toBe(0);
+  await assertStudioTargets(page, frame);
 
   // Navigating to the next lesson inside the iframe syncs title and ?lesson= query param.
   await frame.locator("#next-lesson").click();

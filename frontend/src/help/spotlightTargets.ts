@@ -9,6 +9,8 @@ export interface SpotlightSpec {
   unfold?: string;
   variations?: boolean;
   scratchpad?: boolean;
+  /** Optional trigger button selector to click if `selector` is inside a closed popover menu. */
+  openBeforeSelector?: string;
 }
 
 const CUSTOM_SPECS: Record<string, SpotlightSpec> = {
@@ -49,9 +51,17 @@ const CUSTOM_SPECS: Record<string, SpotlightSpec> = {
   },
   "save-menu": {
     selector: ".projMenuBtn",
-    title: "Saved & Pin Version",
+    title: "Saved menu",
     text: "Open this menu to pin a version, switch projects, or export.",
     side: "bottom",
+    view: "keep",
+  },
+  "pin-version": {
+    selector: '[data-help-id="pin-version"]',
+    openBeforeSelector: ".projMenuBtn",
+    title: "Pin Version",
+    text: "Save a named checkpoint you can return to anytime (or press Ctrl/⌘ S).",
+    side: "right",
     view: "keep",
   },
   "my-studio": {
@@ -75,6 +85,62 @@ const CUSTOM_SPECS: Record<string, SpotlightSpec> = {
     side: "bottom",
     view: "keep",
   },
+  "load-patch": {
+    selector: '[data-do="loadMain"]',
+    title: "Load patch",
+    text: "Browse factory or Seedbank patches to load into this instrument.",
+    side: "bottom",
+    view: "rack-main",
+    unfold: "main",
+  },
+  "add-module": {
+    selector: '[data-do="add:main"]',
+    title: "+ Module",
+    text: "Add an oscillator, filter, envelope, effect, or utility module to the rack.",
+    side: "bottom",
+    view: "rack-main",
+    unfold: "main",
+  },
+  "add-instrument": {
+    selector: '[data-do="addInst"]',
+    title: "+ Instrument",
+    text: "Add another independent instrument layer (up to four).",
+    side: "bottom",
+    view: "rack-main",
+    unfold: "main",
+  },
+  "pad-load-patch": {
+    selector: ".padLine.current .padLoad, .padLoad",
+    title: "Load pad patch",
+    text: "Load a different synthesis or sample sound into this drum pad.",
+    side: "right",
+    view: "rack-drums",
+    unfold: "main",
+  },
+  "ab-copy": {
+    selector: '[data-do="cloneBank"]',
+    title: "Copy A/B variation",
+    text: "Copy your current sound to the other bank so you can experiment safely.",
+    side: "bottom",
+    view: "rack-main",
+    variations: true,
+  },
+  "mixer-sends": {
+    selector: '[data-zone="mix"] .sendBank',
+    title: "Mixer send knobs",
+    text: "Turn up post-fader sends A, B, or C to route this channel into shared effects.",
+    side: "top",
+    view: "rack-main",
+    unfold: "mix",
+  },
+  voices: {
+    selector: '[data-zone="main"] [data-do="voice"]',
+    title: "Voices & polyphony",
+    text: "Set how many simultaneous notes this instrument can play, plus unison and glide.",
+    side: "bottom",
+    view: "rack-main",
+    unfold: "main",
+  },
 };
 
 const ALIAS_MAP: Record<string, string> = {
@@ -86,12 +152,17 @@ const ALIAS_MAP: Record<string, string> = {
   "seq-drums": "drum-steps",
   "seq-auto": "automation",
   saved: "save-menu",
-  "pin-version": "save-menu",
   title: "project-name",
+  "copy-variation": "ab-copy",
+  "copy-ab": "ab-copy",
+  polyphony: "voices",
+  "add-inst": "add-instrument",
+  "mixer-send": "mixer-sends",
 };
 
 const SAFE_MODULE_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const SAFE_KNOB_KEY = /^[a-zA-Z0-9_.-]{1,96}$/;
+const SAFE_PAD_NUM = /^([1-9]|1[0-6])$/;
 
 function resolveDynamicSpec(key: string): SpotlightSpec | null {
   if (key.startsWith("module:")) {
@@ -109,12 +180,26 @@ function resolveDynamicSpec(key: string): SpotlightSpec | null {
   if (key.startsWith("knob:")) {
     const knob = key.slice("knob:".length);
     if (!SAFE_KNOB_KEY.test(knob)) return null;
+    const isMixerKnob = knob.startsWith("strips.");
     return {
       selector: `[data-knob="${knob}"]`,
       title: knob,
       text: "Drag vertically on this knob to adjust it.",
       side: "top",
       view: "rack-main",
+      unfold: isMixerKnob ? "mix" : "main",
+    };
+  }
+  if (key.startsWith("pad-load-patch:")) {
+    const padNum = key.slice("pad-load-patch:".length);
+    if (!SAFE_PAD_NUM.test(padNum)) return null;
+    const idx = Number(padNum) - 1;
+    return {
+      selector: `[data-do="loadPad:${idx}"]`,
+      title: `Load patch into Pad ${padNum}`,
+      text: "Load a different synthesis or sample sound into this drum pad.",
+      side: "right",
+      view: "rack-drums",
       unfold: "main",
     };
   }

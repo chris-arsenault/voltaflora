@@ -13,10 +13,17 @@ import {
 } from "./orientation";
 import { resolveStudioTarget, type SpotlightSpec } from "./spotlightTargets";
 
+const PANEL_ZONES = new Set(["notes", "sends", "mix"]);
+
 let activeSpotlight: Driver | null = null;
 let detachListeners: (() => void) | null = null;
+let pendingFrame = 0;
 
 export function dismissStudioSpotlight(): void {
+  if (pendingFrame) {
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = 0;
+  }
   detachListeners?.();
   detachListeners = null;
   const current = activeSpotlight;
@@ -26,12 +33,20 @@ export function dismissStudioSpotlight(): void {
 
 function unfoldZone(zone: string | undefined): boolean {
   const curFolded = folded as Set<string>;
-  if (!zone || !curFolded.has(zone)) return false;
-  curFolded.delete(zone);
-  return true;
+  if (!zone) return false;
+  let changed = false;
+  if (PANEL_ZONES.has(zone) && !studioState.showPanels) {
+    studioState.showPanels = true;
+    changed = true;
+  }
+  if (curFolded.has(zone)) {
+    curFolded.delete(zone);
+    changed = true;
+  }
+  return changed;
 }
 
-function prepareSpotlightElement(spec: SpotlightSpec): HTMLElement {
+function prepareSpotlightView(spec: SpotlightSpec): void {
   const unfoldedMain = unfoldZone(spec.unfold);
   const unfoldedDrums = spec.view === "rack-drums" && unfoldZone("main");
   const viewChanged = applyStopView(spec);
@@ -42,24 +57,10 @@ function prepareSpotlightElement(spec: SpotlightSpec): HTMLElement {
     studioState.scratch = true;
     foot();
   }
-
-  const target = resolveVisibleTarget(spec.selector);
-  scrollIntoMain(target);
-  return target;
 }
 
-/**
- * Switches view if needed and shows a non-blocking Driver.js spotlight on a studio control.
- * Dismisses automatically on click, interaction, or Escape while leaving the new view open.
- */
-export function spotlightStudioTarget(rawTarget: string, label?: string): boolean {
-  const spec = resolveStudioTarget(rawTarget);
-  if (!spec) return false;
-
-  dismissStudioSpotlight();
-  if (dlg.open) dlg.close();
-
-  const element = prepareSpotlightElement(spec);
+function showSpotlightOn(element: HTMLElement, spec: SpotlightSpec, label?: string): void {
+  scrollIntoMain(element);
   const reducedMotion =
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -115,5 +116,34 @@ export function spotlightStudioTarget(rawTarget: string, label?: string): boolea
       align: "start",
     },
   });
+}
+
+/**
+ * Switches view if needed and shows a non-blocking Driver.js spotlight on a studio control.
+ * Dismisses automatically on click, interaction, or Escape while leaving the new view open.
+ */
+export function spotlightStudioTarget(rawTarget: string, label?: string): boolean {
+  const spec = resolveStudioTarget(rawTarget);
+  if (!spec) return false;
+
+  dismissStudioSpotlight();
+  if (dlg.open) dlg.close();
+  prepareSpotlightView(spec);
+
+  if (spec.openBeforeSelector && !document.querySelector(spec.selector)) {
+    const trigger = document.querySelector<HTMLElement>(spec.openBeforeSelector);
+    if (trigger) {
+      trigger.click();
+      pendingFrame = requestAnimationFrame(() => {
+        pendingFrame = 0;
+        const nextEl = resolveVisibleTarget(spec.selector);
+        showSpotlightOn(nextEl, spec, label);
+      });
+      return true;
+    }
+  }
+
+  const element = resolveVisibleTarget(spec.selector);
+  showSpotlightOn(element, spec, label);
   return true;
 }

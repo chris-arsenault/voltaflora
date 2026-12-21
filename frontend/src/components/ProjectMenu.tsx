@@ -119,7 +119,12 @@ function ProjectMenuPopover({
         >
           <span>+ New Project</span>
         </button>
-        <button type="button" role="menuitem" onClick={act(openPinVersionModal)}>
+        <button
+          type="button"
+          role="menuitem"
+          data-help-id="pin-version"
+          onClick={act(openPinVersionModal)}
+        >
           <span>Pin Version…</span>
           <kbd>⌘S</kbd>
         </button>
