@@ -1,8 +1,8 @@
 import { queryClient } from "../catalog/queryClient";
-import { useCallback, type MouseEvent } from "react";
+import { useCallback } from "react";
 import { catalogDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogTag, CatalogItemSummary, FacetBucket, ModuleBadge } from "../catalog/types";
+import type { CatalogItemSummary } from "../catalog/types";
 import { buildItemStatPills, describeMatch, hasInternalControl, kindSingularLabel } from "./format";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { VariationBadge } from "./SeedbankVariations";
@@ -10,23 +10,14 @@ import { UseStudioLink } from "./UseStudioLink";
 import { UnlistedPill } from "./UnlistedPill";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
-type CardTags = (FacetBucket | CatalogTag)[];
 export interface MarketCardProps {
   item: CatalogItemSummary;
   audio: MarketAudioController;
   variant?: "card" | "row";
-  tagLabels?: CardTags;
+  showKind?: boolean;
   onOpenDetail: (slug: string) => void;
   onToggleStar: (item: CatalogItemSummary) => void;
-  onFilterModule: (slug: string) => void;
   onFilterCategory?: (category: string) => void;
-  onFilterTag?: (slug: string) => void;
-}
-
-function moduleToneClass(mod: ModuleBadge): string {
-  if (mod.capabilities?.isControl) return "mkModuleMini is-ctrl";
-  if (mod.capabilities?.isGenerator) return "mkModuleMini is-gen";
-  return "mkModuleMini";
 }
 
 function useCardPlayCallback(
@@ -116,72 +107,6 @@ function CardCategoryChip({
   );
 }
 
-function CardInlinePills({
-  item,
-  tagLabels,
-  onFilterModule,
-  onFilterTag,
-}: {
-  item: CatalogItemSummary;
-  tagLabels?: CardTags;
-  onFilterModule: (slug: string) => void;
-  onFilterTag?: (slug: string) => void;
-}) {
-  const handleMod = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      const slug = e.currentTarget.dataset.mod;
-      if (slug) onFilterModule(slug);
-    },
-    [onFilterModule]
-  );
-  const handleTag = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      const slug = e.currentTarget.dataset.tag;
-      if (slug && onFilterTag) onFilterTag(slug);
-    },
-    [onFilterTag]
-  );
-  const mods = item.modules.slice(0, 3);
-  const tags = item.tags.slice(0, 2);
-  if (mods.length === 0 && tags.length === 0) return null;
-
-  return (
-    <div className="mkCompactChips">
-      {mods.map((mod) => (
-        <button
-          key={mod.slug}
-          type="button"
-          className={moduleToneClass(mod)}
-          data-mod={mod.slug}
-          title={`Filter by ${mod.name} (${mod.family})`}
-          onClick={handleMod}
-        >
-          {mod.name}
-        </button>
-      ))}
-      {tags.map((slug) => {
-        const meta = tagLabels?.find((t) => ("slug" in t ? t.slug : t.value) === slug);
-        const label = meta?.label ?? slug;
-        const tip = meta?.description
-          ? `${meta.group}: ${meta.description}`
-          : `Filter by #${label}`;
-        return (
-          <button
-            key={slug}
-            type="button"
-            className="mkTagInlineBtn"
-            data-tag={slug}
-            title={tip}
-            onClick={handleTag}
-          >
-            #{label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function CardStatusBadges({
   item,
   onFilterCategory,
@@ -200,6 +125,14 @@ function CardStatusBadges({
           CTRL
         </span>
       )}
+      <ItemStatus item={item} />
+    </>
+  );
+}
+
+function ItemStatus({ item }: { item: CatalogItemSummary }) {
+  return (
+    <>
       <VariationBadge item={item} />
       {item.isTutorial && <span className="mkTutorialPill">Tutorial</span>}
       <UnlistedPill visibility={item.visibility} />
@@ -223,7 +156,7 @@ function CardStarButton({
       onClick={onStarClick}
     >
       <StarIcon filled={item.starred} />
-      <span>{item.starCount}</span>
+      {item.starCount > 0 && <span>{item.starCount}</span>}
     </button>
   );
 }
@@ -282,60 +215,47 @@ function DrawerRowCard(p: BaseCardViewProps) {
   );
 }
 
-function FullCompactCard(
-  p: BaseCardViewProps & Pick<MarketCardProps, "tagLabels" | "onFilterModule" | "onFilterTag">
-) {
+function SoundCard(p: BaseCardViewProps & { showKind?: boolean }) {
   const { item } = p;
-  const summary =
-    describeMatch(item) ||
-    item.summary ||
-    item.playHint ||
-    buildItemStatPills(item).slice(0, 2).join(" · ") ||
-    item.category;
-
+  const description =
+    describeMatch(item) || item.summary || item.playHint || buildItemStatPills(item).join(" · ");
   return (
     <article
-      className={`mkCard mkCard-compact ${p.isPlaying ? "is-playing" : ""}`}
+      className={`mkCard mkSoundCard ${p.isPlaying ? "is-playing" : ""}`}
       data-slug={item.slug}
     >
-      <div className="mkCardTopLine">
-        <CardPlayButton
-          item={item}
-          isPlaying={p.isPlaying}
-          isLoading={p.isLoading}
-          onPlay={p.onPlay}
-        />
-        <div className="mkCardTitleStack">
-          <button type="button" className="mkTitleLink mkCompactTitle" onClick={p.onTitleClick}>
+      <CardPlayButton
+        item={item}
+        isPlaying={p.isPlaying}
+        isLoading={p.isLoading}
+        onPlay={p.onPlay}
+      />
+      <div className="mkSoundInfo">
+        <div className="mkSoundTitle">
+          <button type="button" className="mkTitleLink" onClick={p.onTitleClick}>
             {item.title}
           </button>
-          <div className="mkCardMetaLine">
-            <CardStatusBadges item={item} onFilterCategory={p.onFilterCategory} />
-            <span className={item.isOfficial ? "mkAuthorBadge official" : "mkAuthorBadge"}>
-              {item.isOfficial && <VerifiedIcon />}
-              <span>{item.isOfficial ? "Voltaflora" : `@${item.authorHandle}`}</span>
+          {item.isOfficial ? (
+            <VerifiedIcon />
+          ) : (
+            <span className="mkAuthorText">@{item.authorHandle}</span>
+          )}
+          {p.showKind && (
+            <span className={`mkKindBadge mkKindMini kind-${item.kind}`}>
+              {kindSingularLabel(item.kind)}
             </span>
-          </div>
+          )}
+          {p.onFilterCategory && (
+            <CardCategoryChip category={item.category} onFilterCategory={p.onFilterCategory} />
+          )}
+          <ItemStatus item={item} />
         </div>
-        <CardStarButton item={item} onStarClick={p.onStarClick} />
+        <p>{description}</p>
       </div>
-      <p className="mkCompactSummary">{summary}</p>
-      <div className="mkCardBottomBar">
-        <CardInlinePills
-          item={item}
-          tagLabels={p.tagLabels}
-          onFilterModule={p.onFilterModule}
-          onFilterTag={p.onFilterTag}
-        />
-        <div className="mkCardBottomActions">
-          <button type="button" className="mkBtn mkBtnXs mkBtnGhost" onClick={p.onTitleClick}>
-            Inspect
-          </button>
-          <UseStudioLink slug={item.slug} className="mkBtn mkBtnXs mkBtnPrimary">
-            Use ↗
-          </UseStudioLink>
-        </div>
-      </div>
+      <CardStarButton item={item} onStarClick={p.onStarClick} />
+      <UseStudioLink slug={item.slug} className="mkBtn mkBtnSm mkBtnGhost">
+        Use ↗
+      </UseStudioLink>
     </article>
   );
 }
@@ -344,12 +264,10 @@ export function MarketCard({
   item,
   audio,
   variant = "card",
-  tagLabels,
+  showKind,
   onOpenDetail,
   onToggleStar,
-  onFilterModule,
   onFilterCategory,
-  onFilterTag,
 }: MarketCardProps) {
   const previewKey = `item:${item.slug}`;
   const isPlaying = audio.playingKey === previewKey;
@@ -360,33 +278,19 @@ export function MarketCard({
   const handleTitleClick = useCallback(() => onOpenDetail(item.slug), [item.slug, onOpenDetail]);
   const handleStarClick = useCallback(() => onToggleStar(item), [item, onToggleStar]);
 
-  if (variant === "row") {
-    return (
-      <DrawerRowCard
-        item={item}
-        isPlaying={isPlaying}
-        isLoading={isLoading}
-        onPlay={handlePlay}
-        onTitleClick={handleTitleClick}
-        onStarClick={handleStarClick}
-        onFilterCategory={onFilterCategory}
-      />
-    );
-  }
-
-  return (
-    <FullCompactCard
-      item={item}
-      tagLabels={tagLabels}
-      isPlaying={isPlaying}
-      isLoading={isLoading}
-      onPlay={handlePlay}
-      onTitleClick={handleTitleClick}
-      onStarClick={handleStarClick}
-      onFilterModule={onFilterModule}
-      onFilterCategory={onFilterCategory}
-      onFilterTag={onFilterTag}
-    />
+  const controls = {
+    item,
+    isPlaying,
+    isLoading,
+    onPlay: handlePlay,
+    onTitleClick: handleTitleClick,
+    onStarClick: handleStarClick,
+    onFilterCategory,
+  };
+  return variant === "row" ? (
+    <DrawerRowCard {...controls} />
+  ) : (
+    <SoundCard {...controls} showKind={showKind} />
   );
 }
 

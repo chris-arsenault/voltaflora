@@ -1,9 +1,10 @@
 import { useCallback, type MouseEvent } from "react";
 import type { CatalogFacets, CatalogQuery } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
-import { DEPARTMENTS, type DepartmentSpec } from "./artworkData";
+import { openSeedbankOverview } from "./marketStore";
+import { DEPARTMENTS } from "./artworkData";
 
-function DeptIcon({ kind }: { kind: ShareDocumentKind | "all" }) {
+export function DeptIcon({ kind }: { kind: ShareDocumentKind }) {
   if (kind === "project") {
     return (
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -58,19 +59,9 @@ function DeptIcon({ kind }: { kind: ShareDocumentKind | "all" }) {
       </svg>
     );
   }
-  if (kind === "drums") {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 8h3M10.5 8h3M17 8h3M4 13h3M17 13h3M4 18h3M10.5 18h3" />
-      </svg>
-    );
-  }
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" />
-      <rect x="13.5" y="3.5" width="7" height="7" rx="1.8" />
-      <rect x="3.5" y="13.5" width="7" height="7" rx="1.8" />
-      <rect x="13.5" y="13.5" width="7" height="7" rx="1.8" />
+      <path d="M4 8h3M10.5 8h3M17 8h3M4 13h3M17 13h3M4 18h3M10.5 18h3" />
     </svg>
   );
 }
@@ -90,11 +81,10 @@ export function MarketDepartments({
 }: MarketDepartmentsProps) {
   const activeKind = query.kind ?? "all";
   const countMap = new Map(facets.kinds.map((b) => [b.value, b.count]));
-  const totalKinds = facets.kinds.reduce((acc, b) => acc + b.count, 0);
 
   const handleSelect = useCallback(
     (e: MouseEvent<HTMLButtonElement>) => {
-      const k = e.currentTarget.dataset.kind as ShareDocumentKind | "all";
+      const k = e.currentTarget.dataset.kind as ShareDocumentKind;
       onUpdateQuery({ kind: k, category: undefined, offset: 0 });
     },
     [onUpdateQuery]
@@ -107,8 +97,11 @@ export function MarketDepartments({
     >
       <div className="mkContainer">
         <div className="mkDeptBar" role="group" aria-label="Document kinds">
-          {DEPARTMENTS.map((dept: DepartmentSpec) => {
-            const count = dept.value === "all" ? totalKinds : (countMap.get(dept.value) ?? 0);
+          <button type="button" className="mkDeptTab" onClick={openSeedbankOverview}>
+            <span className="mkDeptLabel">← Overview</span>
+          </button>
+          {DEPARTMENTS.map((dept) => {
+            const count = countMap.get(dept.value) ?? 0;
             const selected = activeKind === dept.value;
             return (
               <button

@@ -5,11 +5,6 @@ import type { CatalogCategory } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { DEPARTMENTS } from "./artworkData";
 
-const KIND_TABS = DEPARTMENTS.filter((d) => d.value !== "all") as Array<{
-  value: ShareDocumentKind;
-  label: string;
-}>;
-
 function CategoryMergeBar({
   itemCount,
   peers,
@@ -278,13 +273,13 @@ export function SeedbankCategoryAdminTab({
   function handleDelete(id: string, reassignTo?: string) {
     mutation.mutate({ id, reassignTo });
   }
-  const activeTab = KIND_TABS.find((t) => t.value === kind) ?? KIND_TABS[0];
+  const activeTab = DEPARTMENTS.find((t) => t.value === kind) ?? DEPARTMENTS[0];
 
   const bannerError = mutation.error ?? error;
   return (
     <>
       <div className="mkPublishTabs" role="tablist" aria-label="Document kinds">
-        {KIND_TABS.map((tab) => (
+        {DEPARTMENTS.map((tab) => (
           <button
             key={tab.value}
             type="button"

@@ -195,10 +195,14 @@ export function updateQuery(patch: Partial<CatalogQuery>) {
   const { query, surface, activeSlug } = useMarketStore.getState();
   const next = { ...query, ...patch };
   if (surface === "full") {
-    if (activeSlug) window.history.pushState(null, "", marketRootPath());
-    syncCatalogBrowseUrl(next);
+    const leavingOverview = !window.location.search && Boolean(next.q?.trim());
+    syncCatalogBrowseUrl(next, Boolean(activeSlug) || next.kind !== query.kind || leavingOverview);
   }
   useMarketStore.setState({ query: next, activeSlug: null });
+}
+
+export function openSeedbankOverview() {
+  updateQuery(defaultCatalogQuery());
 }
 
 export function toggleModule(slug: string) {

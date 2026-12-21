@@ -1,11 +1,12 @@
 import type { CatalogQuery } from "../catalog/types";
-import type { ShareDocumentKind } from "../documents/documentKinds";
+import { isDocumentKind } from "../documents/documentKinds";
 export function marketRootPath() {
   return "/seedbank";
 }
 export function defaultCatalogQuery(): CatalogQuery {
   return {
     q: "",
+    author: undefined,
     kind: "all",
     category: undefined,
     tags: [],
@@ -32,9 +33,10 @@ function parseBoolParam(raw: string | null): boolean | undefined {
 
 export function readCatalogQueryFromLocation(): CatalogQuery {
   const params = new URLSearchParams(window.location.search);
+  const kind = params.get("kind");
   return {
     q: params.get("q") ?? "",
-    kind: (params.get("kind") as ShareDocumentKind | "all" | null) ?? "all",
+    kind: isDocumentKind(kind) ? kind : "all",
     category: params.get("category") ?? undefined,
     tags: params.getAll("tag").filter(Boolean),
     modules: params.getAll("module").filter(Boolean),
@@ -70,7 +72,7 @@ function putIfNotDefault(
   if (value && value !== defaultVal) params.set(key, value);
 }
 
-export function syncCatalogBrowseUrl(query: CatalogQuery): void {
+export function syncCatalogBrowseUrl(query: CatalogQuery, push = false): void {
   const params = new URLSearchParams();
   putOptionalParam(params, "q", query.q);
   putIfNotDefault(params, "kind", query.kind, "all");
@@ -90,5 +92,7 @@ export function syncCatalogBrowseUrl(query: CatalogQuery): void {
   putIfNotDefault(params, "sort", query.sort, "featured");
   const qs = params.toString();
   const base = marketRootPath();
-  window.history.replaceState(null, "", qs ? `${base}?${qs}` : base);
+  const url = qs ? `${base}?${qs}` : base;
+  if (push) window.history.pushState(null, "", url);
+  else window.history.replaceState(null, "", url);
 }

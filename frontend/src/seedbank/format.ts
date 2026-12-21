@@ -5,17 +5,6 @@ import { describe } from "../documents/recipe";
 import { starterSession } from "../editor/starter";
 import type { EffectTarget } from "../library/effectRack";
 
-export const KIND_TABS: Array<{ value: ShareDocumentKind | "all"; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "project", label: "Projects" },
-  { value: "patch", label: "Patches" },
-  { value: "fx", label: "Effects" },
-  { value: "kit", label: "Kits" },
-  { value: "sketch", label: "Sequences" },
-  { value: "notes", label: "Notes" },
-  { value: "drums", label: "Drums" },
-];
-
 export function kindSingularLabel(kind: ShareDocumentKind): string {
   return labels[kind] ?? kind;
 }
@@ -65,18 +54,19 @@ function hasModuleListFilter(q: CatalogQuery): boolean {
 }
 
 export function hasAnyFilter(q: CatalogQuery): boolean {
-  if (hasTextOrFacet(q) || hasModuleListFilter(q)) return true;
-  const nonDefaultKind = Boolean(q.kind && q.kind !== "all");
-  const nonDefaultScope = Boolean(q.scope && q.scope !== "all");
-  return nonDefaultKind || nonDefaultScope;
+  return hasRefinementTokens(q) || Boolean(q.scope && q.scope !== "all");
 }
 
 export function hasRefinementTokens(q: CatalogQuery): boolean {
   return hasTextOrFacet(q) || hasModuleListFilter(q);
 }
 
+export function offersCategoryGrouping(mode: "drawer" | "full", query: CatalogQuery): boolean {
+  return mode === "full" && query.kind === "patch" && !query.q?.trim();
+}
+
 export function isUnfilteredRootQuery(q: CatalogQuery): boolean {
-  return !hasAnyFilter(q);
+  return (!q.kind || q.kind === "all") && !hasAnyFilter(q);
 }
 
 export function formatBytes(bytes: number): string {

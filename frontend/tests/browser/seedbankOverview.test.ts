@@ -1,0 +1,85 @@
+import { expect, test } from "vitest";
+import { createConfiguredContext, marketUrl } from "./seedbankApp";
+
+test("Seedbank opens by type and keeps results behind a choice or search", async () => {
+  const { context, page } = await createConfiguredContext({ width: 1440, height: 900 });
+  try {
+    await page.goto(marketUrl);
+    const types = page.getByRole("navigation", { name: "Browse by type" });
+    await types.locator("small:not(:empty)").first().waitFor();
+    expect(await types.getByRole("button").count()).toBe(7);
+    expect(await page.locator(".mkGrid, .mkSidebar, .mkDeptBar").count()).toBe(0);
+    const patches = types.getByRole("button", { name: /^Patches/ });
+    const count = Number(await patches.locator("small").textContent());
+    expect(count).toBeGreaterThan(0);
+    await patches.press("Enter");
+    await expect.poll(() => page.locator(".mkCard").count()).toBe(count);
+    expect(page.url()).toBe(`${marketUrl}?kind=patch`);
+    expect(await page.locator('.mkKindTab[data-kind="all"]').count()).toBe(0);
+
+    await page.goBack();
+    await types.waitFor();
+    await page.goForward();
+    await page.locator(".mkCard").first().waitFor();
+    const search = page.getByRole("searchbox");
+    await search.fill("Copper Bells");
+    await page.getByRole("button", { name: "Reset all", exact: true }).first().click();
+    await expect.poll(() => page.locator(".mkCard").count()).toBe(count);
+    await page.locator(".mkBrand").click();
+    await types.waitFor();
+    expect(page.url()).toBe(marketUrl);
+
+    await search.fill("Copper Bells");
+    await page.getByRole("heading", { name: "Search results" }).waitFor();
+    await page.locator('.mkCard[data-slug="copper-bells"]').waitFor();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await types.waitFor();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const last = types.getByRole("button", { name: /^Drums/ });
+    expect(await last.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
+    await last.click();
+    await page.locator(".mkCard").first().waitFor();
+    expect(await page.locator(".mkSidebar").isVisible()).toBe(false);
+    await page.getByRole("button", { name: "Show filters" }).click();
+    await page.locator(".mkSidebar").waitFor();
+    await page.getByRole("button", { name: /Overview/ }).click();
+    await types.waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test("patch categories match the filters and explicit sorts keep one ordered list", async () => {
+  const { context, page } = await createConfiguredContext();
+  try {
+    await page.goto(`${marketUrl}?kind=patch`);
+    const groups = page.locator(".mkSoundGroup");
+    await groups.first().waitFor();
+    const categories = page.locator(".mkSidebar .mkDirItem");
+    expect(await groups.locator("h3").allTextContents()).toEqual(
+      await categories.locator("span").allTextContents()
+    );
+    const cards = page.locator(".mkCard");
+    const slugs = () =>
+      cards.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-slug")).sort());
+    const all = await slugs();
+    const first = await groups.first().locator(".mkTitleLink").allTextContents();
+    await categories.first().click();
+    await expect.poll(() => groups.count()).toBe(1);
+    expect(await page.locator(".mkTitleLink").allTextContents()).toEqual(first);
+    await categories.first().click();
+    await expect.poll(slugs).toEqual(all);
+    await page.getByRole("combobox", { name: "Sort order" }).selectOption("title");
+    await expect.poll(slugs).toEqual(all);
+    expect(await groups.count()).toBe(0);
+    await page.getByRole("combobox", { name: "Sort order" }).selectOption("featured");
+    await groups.first().waitFor();
+    await groups.first().locator(".mkTitleLink").first().click();
+    await page.getByRole("button", { name: /Back to catalog/ }).click();
+    await expect.poll(slugs).toEqual(all);
+    await groups.first().waitFor();
+  } finally {
+    await context.close();
+  }
+});

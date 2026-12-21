@@ -50,8 +50,8 @@ export function useBrowseFilterHandlers(
     [query.moduleTag, updateQuery]
   );
   const handleClear = useCallback(
-    () => updateQuery({ ...defaultCatalogQuery(), author: undefined }),
-    [updateQuery]
+    () => updateQuery({ ...defaultCatalogQuery(), kind: query.kind }),
+    [query.kind, updateQuery]
   );
   return {
     handleSelectCat,

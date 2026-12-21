@@ -4,6 +4,7 @@ import { catalogDocument } from "../catalog/client";
 import { buildMarketplaceItemUrl, buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemDetail, CatalogItemSummary, CatalogTag } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
+import { openSeedbankOverview } from "./marketStore";
 import { DEPARTMENTS } from "./artworkData";
 import {
   hasInternalControl,
@@ -261,7 +262,7 @@ function DetailBreadcrumb({
         ← Back to catalog
       </button>
       <span className="mkCrumbTrail">
-        <button type="button" className="mkCrumbLink" onClick={onBack}>
+        <button type="button" className="mkCrumbLink" onClick={openSeedbankOverview}>
           Seedbank
         </button>
         <span aria-hidden="true">/</span>

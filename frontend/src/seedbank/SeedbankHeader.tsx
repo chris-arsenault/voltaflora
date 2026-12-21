@@ -72,7 +72,7 @@ function MarketSearchInput({
         type="search"
         className="mkSearchInput"
         aria-label="Search catalog"
-        placeholder="Search patches, sessions, effects, kits, modules, or tags…"
+        placeholder="Search by name, module or tag…"
         value={searchQuery}
         onChange={handleInput}
       />

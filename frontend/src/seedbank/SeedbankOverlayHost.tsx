@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { ImportSheetModal } from "./ImportSheetModal";
 import { LoadSlotModal } from "./LoadSlotModal";
 import { PinVersionModal } from "./PinVersionModal";
@@ -10,6 +10,12 @@ export function MarketOverlayHost() {
   const pendingLoad = useMarketStore((s) => s.pendingLoad);
   const shareItemId = useMarketStore((s) => s.shareItemId);
   const surface = useMarketStore((s) => s.surface);
+  const kind = useMarketStore((s) => s.query.kind);
+  const overlay = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    overlay.current?.scrollTo(0, 0);
+  }, [kind]);
 
   useLayoutEffect(() => {
     if (surface !== "drawer") return;
@@ -30,6 +36,7 @@ export function MarketOverlayHost() {
     <>
       {showOverlay && (
         <div
+          ref={overlay}
           className={isDrawer ? "mkOverlay mkOverlay-drawer" : "mkOverlay mkOverlay-full"}
           role={isDrawer ? "complementary" : undefined}
           aria-label={isDrawer ? "Voltaflora Studio Browser" : undefined}

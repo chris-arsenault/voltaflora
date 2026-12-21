@@ -2,7 +2,7 @@ import type { CatalogItemSummary } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 
 export interface DepartmentSpec {
-  value: ShareDocumentKind | "all";
+  value: ShareDocumentKind;
   label: string;
   headline: string;
   subtitle: string;
@@ -11,17 +11,10 @@ export interface DepartmentSpec {
 
 export const DEPARTMENTS: DepartmentSpec[] = [
   {
-    value: "all",
-    label: "All Soundware",
-    headline: "Complete Soundware Catalog",
-    subtitle: "Every modular format",
-    accent: "mint",
-  },
-  {
     value: "project",
     label: "Projects",
     headline: "Studio Sessions & Projects",
-    subtitle: "Full multi-track sessions",
+    subtitle: "Complete multitrack sessions",
     accent: "amber",
   },
   {
@@ -35,21 +28,21 @@ export const DEPARTMENTS: DepartmentSpec[] = [
     value: "fx",
     label: "Effects",
     headline: "Stereo Effect Racks",
-    subtitle: "Send & bus processors",
+    subtitle: "Stereo effect racks",
     accent: "violet",
   },
   {
     value: "kit",
     label: "Kits",
     headline: "Hybrid Drum Kits",
-    subtitle: "16-pad percussion racks",
+    subtitle: "16-pad drum kits",
     accent: "rose",
   },
   {
     value: "sketch",
     label: "Sequences",
     headline: "Multi-Track Sequences",
-    subtitle: "Arranged song clips",
+    subtitle: "Melody and drums",
     accent: "cyan",
   },
   {
@@ -63,10 +56,27 @@ export const DEPARTMENTS: DepartmentSpec[] = [
     value: "drums",
     label: "Drums",
     headline: "Rhythmic Step Patterns",
-    subtitle: "16-step drum grooves",
+    subtitle: "Rhythm patterns",
     accent: "coral",
   },
 ];
+
+const CATEGORY_TONES = [
+  "mint",
+  "violet",
+  "amber",
+  "cyan",
+  "rose",
+  "lime",
+  "coral",
+  "ice",
+  "gold",
+  "lilac",
+];
+
+export function categoryTone(index: number) {
+  return `tone-${CATEGORY_TONES[index % CATEGORY_TONES.length] ?? "mint"}`;
+}
 
 export interface ArtworkPalette {
   bgStart: string;

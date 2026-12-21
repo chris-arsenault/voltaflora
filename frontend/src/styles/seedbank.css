@@ -107,7 +107,7 @@ body:has(.mkOverlay-full) {
 .mkOverlay .mkHeaderInner,
 .mkOverlay .mkMain {
   width: 100%;
-  max-width: 1920px;
+  max-width: 1520px;
   margin-left: auto;
   margin-right: auto;
   padding-left: 20px;
@@ -410,6 +410,199 @@ a.mkBtnLg {
    Storefront Department Hero & Visual Department Cards
    ============================================================================ */
 
+.mkOverlay .mkMain.mkOverview {
+  max-width: 1240px;
+  container-type: inline-size;
+  padding-top: clamp(16px, 4vh, 52px);
+}
+
+.mkSplash {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(220px, min(29cqw, 36vh), 360px);
+  margin-bottom: 24px;
+  background:
+    url("./seedbank-flower.svg") 105% center / 60% 108% no-repeat,
+    radial-gradient(ellipse 39% 84% at 74% 52%, #23625485, transparent),
+    linear-gradient(115deg, #162c25, #0e1d1e 63%, #181927);
+  border-radius: 20px;
+  border: 1px solid var(--mk-border);
+  padding: 4cqw 5cqw;
+}
+
+.mkSplash h1 {
+  margin: 0;
+  color: #effff5;
+  font-size: 7.4cqw;
+  line-height: 1.09;
+  letter-spacing: -0.055em;
+  font-weight: 650;
+}
+
+.mkSplash p {
+  margin: 16px 0 0;
+  max-width: 38%;
+  font-size: clamp(16px, 1.6cqw, 21px);
+  color: #b6cdc4;
+  text-wrap: balance;
+}
+
+.mkOverlay .mkTypes {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1.4cqw;
+}
+
+.mkOverlay .mkTypeButton {
+  --dept-accent: var(--mk-mint);
+  grid-column: span 3;
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  gap: 1.2cqw;
+  padding: 2cqw 1.6cqw;
+  border-radius: 14px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--dept-accent);
+  background: var(--mk-panel);
+  border: 1px solid var(--mk-border);
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.mkTypeButton svg {
+  display: block;
+  width: 2.4cqw;
+  height: auto;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mkTypeCopy {
+  display: grid;
+  gap: 4px;
+  font-size: clamp(12px, 1.17cqw, 14px);
+  color: #a4b6b0;
+}
+
+.mkTypeCopy strong {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: clamp(16px, 1.55cqw, 19px);
+  color: var(--mk-text);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.mkTypeCopy small {
+  font: 13px var(--mk-mono);
+  letter-spacing: normal;
+  color: var(--dept-accent);
+}
+
+.mkTypeArrow {
+  margin-left: auto;
+  font-size: 20px;
+}
+
+.mkOverlay .mkTypeButton:nth-child(-n + 3) {
+  grid-column: span 4;
+  flex-wrap: wrap;
+  padding: 2cqw;
+  background-image: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--dept-accent) 10%, transparent),
+    transparent
+  );
+  border-color: color-mix(in srgb, var(--dept-accent) 21%, transparent);
+}
+
+.mkTypeButton:nth-child(-n + 3) svg {
+  width: 100%;
+  height: 7.5cqw;
+  margin-block: 0.5cqw;
+  stroke-width: 1.25;
+}
+
+.mkTypeButton:nth-child(-n + 3) strong {
+  font-size: 2.2cqw;
+}
+
+.mkOverlay .mkTypes .mkTypeButton:is(:hover, :focus-visible) {
+  background-color: var(--mk-panel-hi);
+  border-color: var(--dept-accent);
+}
+
+@container (max-width: 940px) {
+  .mkOverlay .mkTypeButton:nth-child(n + 4) {
+    grid-column: span 6;
+  }
+}
+
+@container (max-width: 760px) {
+  .mkSplash {
+    min-height: 30cqw;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    background-position:
+      113% center,
+      center,
+      center;
+    background-size:
+      67% auto,
+      auto,
+      auto;
+  }
+
+  .mkSplash h1 {
+    font-size: max(26px, 7.5cqw);
+  }
+
+  .mkSplash p {
+    font-size: 13px;
+    margin-top: 6px;
+    max-width: 50%;
+  }
+
+  .mkOverlay .mkTypes {
+    gap: 8px;
+  }
+
+  .mkOverlay .mkTypes .mkTypeButton {
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    padding: 10px 16px;
+    gap: 14px;
+    border-radius: 10px;
+  }
+
+  .mkTypes .mkTypeButton svg {
+    width: 44px;
+    height: 23px;
+    margin: 0;
+  }
+
+  .mkTypes .mkTypeButton strong {
+    font-size: 16px;
+  }
+
+  .mkTypeCopy {
+    gap: 0;
+  }
+}
+
+.mkOverlay-drawer .mkMain.mkOverview {
+  padding-top: 12px;
+}
+
 .mkOverlay .mkDeptSection {
   padding: 8px 0;
   border-bottom: 1px solid var(--mk-border);
@@ -448,22 +641,22 @@ a.mkBtnLg {
     color 0.14s ease;
 }
 
-.mkDeptTab.accent-amber {
+:is(.mkDeptTab, .mkTypeButton).accent-amber {
   --dept-accent: var(--mk-amber);
 }
-.mkDeptTab.accent-violet {
+:is(.mkDeptTab, .mkTypeButton).accent-violet {
   --dept-accent: var(--mk-violet);
 }
-.mkDeptTab.accent-rose {
+:is(.mkDeptTab, .mkTypeButton).accent-rose {
   --dept-accent: var(--mk-rose);
 }
-.mkDeptTab.accent-cyan {
+:is(.mkDeptTab, .mkTypeButton).accent-cyan {
   --dept-accent: var(--mk-cyan);
 }
-.mkDeptTab.accent-ice {
+:is(.mkDeptTab, .mkTypeButton).accent-ice {
   --dept-accent: var(--mk-ice);
 }
-.mkDeptTab.accent-coral {
+:is(.mkDeptTab, .mkTypeButton).accent-coral {
   --dept-accent: var(--mk-coral);
 }
 
@@ -657,6 +850,10 @@ a.mkBtnLg {
   align-items: start;
 }
 
+.mkBtn.mkFilterToggle {
+  display: none;
+}
+
 .mkSidebar {
   position: sticky;
   top: 62px;
@@ -811,6 +1008,7 @@ a.mkBtnLg {
    ============================================================================ */
 
 .mkResultsColumn {
+  container-type: inline-size;
   min-width: 0;
 }
 
@@ -897,8 +1095,14 @@ a.mkBtnLg {
 
 .mkGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+@container (max-width: 880px) {
+  .mkGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .mkGrid-rows {
@@ -1240,21 +1444,6 @@ a.mkBtnLg {
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-}
-
-.mkModuleMini {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: rgba(133, 203, 238, 0.09);
-  border: 1px solid rgba(133, 203, 238, 0.16);
-  color: #b3e1f7;
-  cursor: pointer;
-}
-
-.mkModuleMini:hover {
-  background: rgba(133, 203, 238, 0.2);
-  border-color: rgba(133, 203, 238, 0.38);
 }
 
 .mkModuleOverflow {
@@ -2204,6 +2393,13 @@ a.mkBtnLg {
   .mkDetailHero {
     grid-template-columns: 1fr;
   }
+  .mkBtn.mkFilterToggle {
+    display: inline-flex;
+    justify-self: start;
+  }
+  .mkFilterToggle[aria-expanded="false"] + .mkSidebar {
+    display: none;
+  }
   .mkSidebar {
     position: static;
   }
@@ -2214,7 +2410,12 @@ a.mkBtnLg {
     display: grid;
   }
   .mkHeaderInner {
+    gap: 6px;
     flex-wrap: wrap;
+  }
+  .mkShell-full .mkHeaderRight {
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .mkSearchWrap {
     order: 3;
@@ -2224,6 +2425,25 @@ a.mkBtnLg {
 }
 
 @media (max-width: 640px) {
+  .mkOverlay .mkMain.mkOverview {
+    padding-top: 14px;
+  }
+  .mkShell-full .mkHeaderRight .mkBtn {
+    padding-inline: 8px;
+    height: 32px;
+    font-size: 12px;
+  }
+  .mkBrandWordmark,
+  .mkBrandDivider {
+    display: none;
+  }
+  .mkBrand {
+    gap: 4px;
+  }
+  .mkBrandSub {
+    color: var(--mk-text);
+    font-weight: 600;
+  }
   .mkOverlay-drawer {
     width: 100vw;
     border-left: 0;
@@ -3099,16 +3319,6 @@ a.mkBtnLg {
   background: rgba(140, 228, 180, 0.14);
 }
 
-.mkModuleMini.is-gen {
-  border-color: rgba(140, 228, 180, 0.35);
-  color: #b8f5d3;
-}
-
-.mkModuleMini.is-ctrl {
-  border-color: rgba(195, 161, 255, 0.38);
-  color: #dcc6ff;
-}
-
 .mkModuleCardTrigger {
   display: flex;
   flex-direction: column;
@@ -3450,18 +3660,6 @@ a.mkBtnLg {
   flex-shrink: 0;
 }
 
-.mkCard-compact {
-  padding: 10px 12px;
-  gap: 7px;
-  border-radius: 10px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
-}
-
-.mkCard-compact:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-}
-
 .mkCardTopLine {
   display: flex;
   align-items: flex-start;
@@ -3477,83 +3675,190 @@ a.mkBtnLg {
   gap: 3px;
 }
 
-.mkCompactTitle {
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.tone-mint {
+  --tone: var(--mk-mint);
+}
+.tone-violet {
+  --tone: var(--mk-violet);
+}
+.tone-amber {
+  --tone: var(--mk-amber);
+}
+.tone-cyan {
+  --tone: var(--mk-cyan);
+}
+.tone-rose {
+  --tone: var(--mk-rose);
+}
+.tone-lime {
+  --tone: #c9d990;
+}
+.tone-coral {
+  --tone: var(--mk-coral);
+}
+.tone-gold {
+  --tone: #e6cd84;
+}
+.tone-lilac {
+  --tone: #c799f1;
+}
+.tone-ice {
+  --tone: var(--mk-ice);
 }
 
-.mkCardMetaLine {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex-wrap: nowrap;
-  overflow: hidden;
+.mkDirItem::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+  flex: none;
 }
-
-.mkCompactSummary {
-  margin: 0;
-  font-size: 12px;
-  color: var(--mk-muted);
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.mkDirItem small {
+  margin-left: auto;
 }
-
-.mkCardBottomBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.055);
-  min-width: 0;
+.mkDirItem span {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
-
-.mkCompactChips {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  flex-wrap: nowrap;
+.mkMoreFilters {
+  padding-top: 12px;
+  border-top: 1px solid var(--mk-border);
 }
-
-.mkCompactChips .mkModuleMini {
-  font-size: 10.5px;
-  padding: 1px 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.mkTagInlineBtn {
-  padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid rgba(137, 223, 191, 0.18);
-  background: rgba(137, 223, 191, 0.07);
-  color: #a9dbc7;
-  font-size: 10.5px;
-  white-space: nowrap;
-  flex-shrink: 0;
+.mkMoreFilters summary {
   cursor: pointer;
+  color: var(--mk-text);
+  font-size: 13px;
+  font-weight: 550;
+}
+.mkFilterBody {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
 }
 
-.mkTagInlineBtn:hover {
-  border-color: var(--mk-mint);
-  color: #fff;
+.mkSoundGroups {
+  display: grid;
+  gap: 28px;
+  margin-top: 18px;
 }
 
-.mkCardBottomActions {
+.mkSoundGroup h3 {
   display: flex;
   align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
+  gap: 16px;
+  color: var(--tone);
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.mkSoundGroup h3::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--tone) 25%, transparent);
+}
+
+.mkSoundCard {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.mkSoundGroup .mkSoundCard {
+  background: color-mix(in srgb, var(--tone) 5%, #101415);
+  border-color: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+.mkSoundCard:is(:hover, :focus-within, .is-playing) {
+  border-color: var(--tone, var(--mk-mint));
+  box-shadow: none;
+  transform: none;
+}
+.mkSoundCard .mkRowPlay {
+  width: 36px;
+  height: 36px;
+  margin-right: 4px;
+}
+.mkSoundGroup .mkRowPlay {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+}
+.mkSoundGroup .mkRowPlay:is(:hover, .playing) {
+  color: var(--mk-bg);
+  background: var(--tone);
+}
+.mkSoundCard .mkStarBtnCompact {
+  justify-content: center;
+  height: 32px;
+  min-width: 32px;
+  border: 0;
+  background: transparent;
+}
+.mkSoundCard .mkStarGlyph {
+  width: 16px;
+  height: 16px;
+}
+
+.mkSoundTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+}
+.mkSoundTitle .mkTitleLink {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mkSoundTitle .mkTitleLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mkSoundInfo p {
+  margin: 4px 0 0;
+  color: #a8b7b3;
+  font-size: 13px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 520px) {
+  .mkSoundCard {
+    padding: 12px;
+    gap: 6px;
+    align-items: start;
+  }
+  .mkSoundCard .mkRowPlay {
+    height: 30px;
+    width: 30px;
+    margin-right: 0;
+  }
+  .mkSoundInfo {
+    display: contents;
+  }
+  .mkSoundTitle {
+    align-self: center;
+  }
+  .mkSoundInfo p {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  .mkSoundCard .mkBtn {
+    grid-row: 1;
+    grid-column: 4;
+  }
+  .mkSoundCard .mkStarBtnCompact {
+    grid-row: 1;
+    grid-column: 3;
+  }
 }
 
 .mkSkeletonRow {

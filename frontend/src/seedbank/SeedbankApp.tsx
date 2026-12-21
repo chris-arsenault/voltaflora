@@ -4,9 +4,12 @@ import { startSignIn, useCatalogAuth } from "../catalog/auth";
 import { catalogDetail, invalidateCatalogItems, setCatalogItemStar } from "../catalog/client";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { CatalogItemSummary } from "../catalog/types";
+import { isUnfilteredRootQuery } from "./format";
+import { SeedbankOverview } from "./SeedbankOverview";
 import { BrowseContent } from "./SeedbankBrowse";
 import {
   marketItemPath,
+  openSeedbankOverview,
   updateQuery,
   toggleModule,
   openImportSheet,
@@ -42,13 +45,13 @@ function searchCatalog(q: string) {
 function ItemDetail({
   slug,
   audio,
-  navigateHome,
+  backToResults,
   openDetail,
   toggleStar,
 }: {
   slug: string;
   audio: MarketAudioController;
-  navigateHome: () => void;
+  backToResults: () => void;
   openDetail: (slug: string) => void;
   toggleStar: (item: CatalogItemSummary) => void;
 }) {
@@ -63,7 +66,7 @@ function ItemDetail({
     <MarketDetail
       detail={data}
       audio={audio}
-      onBack={navigateHome}
+      onBack={backToResults}
       onBackToKind={backToKind}
       onBackToCategory={backToCategory}
       onOpenDetail={openDetail}
@@ -71,7 +74,7 @@ function ItemDetail({
       onFilterModuleCategory={filterModuleCategory}
       onFilterTag={filterTag}
       onToggleStar={handleStar}
-      onDeleted={navigateHome}
+      onDeleted={backToResults}
     />
   );
 }
@@ -80,25 +83,25 @@ function MarketContent({
   mode,
   audio,
   openDetail,
-  navigateHome,
+  backToResults,
   toggleStar,
 }: {
   mode: "drawer" | "full";
   audio: MarketAudioController;
   openDetail: (slug: string) => void;
-  navigateHome: () => void;
+  backToResults: () => void;
   toggleStar: (item: CatalogItemSummary) => void;
 }) {
   const activeSlug = useMarketStore((s) => s.activeSlug);
   const drawerTab = useMarketStore((s) => s.drawerTab);
   const shareItemId = useMarketStore((s) => s.shareItemId);
   const drawerTarget = useMarketStore((s) => s.drawerTarget);
-  const search = useMarketStore((s) => s.query.q);
+  const query = useMarketStore((s) => s.query);
   if (mode === "drawer" && drawerTab === "studio")
     return (
       <main className="mkMain">
         <MyStudioPanel
-          searchQuery={search ?? ""}
+          searchQuery={query.q ?? ""}
           drawerTarget={drawerTarget}
           audio={audio}
           onOpenPin={openPinVersionModal}
@@ -114,12 +117,13 @@ function MarketContent({
         <ItemDetail
           slug={activeSlug}
           audio={audio}
-          navigateHome={navigateHome}
+          backToResults={backToResults}
           openDetail={openDetail}
           toggleStar={toggleStar}
         />
       </main>
     );
+  if (isUnfilteredRootQuery(query)) return <SeedbankOverview />;
   return (
     <BrowseContent mode={mode} audio={audio} openDetail={openDetail} toggleStar={toggleStar} />
   );
@@ -154,6 +158,10 @@ export function MarketApp({ mode = "full" }: { mode?: "full" | "drawer" }) {
   }
   function navigateHome() {
     audio.stop();
+    openSeedbankOverview();
+  }
+  function backToResults() {
+    audio.stop();
     updateQuery({});
   }
   return (
@@ -176,7 +184,7 @@ export function MarketApp({ mode = "full" }: { mode?: "full" | "drawer" }) {
         mode={mode}
         audio={audio}
         openDetail={openDetail}
-        navigateHome={navigateHome}
+        backToResults={backToResults}
         toggleStar={toggleStar}
       />
       <MarketPlayerDock audio={audio} activeSlug={activeSlug} onOpenDetail={openDetail} />

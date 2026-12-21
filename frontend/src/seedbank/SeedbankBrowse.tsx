@@ -1,7 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import type { CatalogFacets, CatalogItemSummary } from "../catalog/types";
 import { catalogBrowse } from "../catalog/client";
-import { catalogTags } from "../catalog/taxonomyClient";
+import { offersCategoryGrouping } from "./format";
+import { categoryTone } from "./artworkData";
 import { useCatalogAuth } from "../catalog/auth";
 import { useMarketStore, updateQuery, toggleModule } from "./marketStore";
 import type { MarketAudioController } from "./useSeedbankAudio";
@@ -30,6 +31,18 @@ interface BrowseContentProps {
   toggleStar: (item: CatalogItemSummary) => void;
 }
 
+function groupPatches(items: CatalogItemSummary[], categories: CatalogFacets["categories"]) {
+  // Use the administrator's category order, retaining featured order within each group.
+  // Include categories outside the facet limit and patches without a category.
+  const groups = new Map(categories.map((b) => [b.value, [] as CatalogItemSummary[]]));
+  for (const item of items) {
+    const group = groups.get(item.category);
+    if (group) group.push(item);
+    else groups.set(item.category, [item]);
+  }
+  return groups;
+}
+
 function BrowseResultsGrid({
   mode,
   items,
@@ -39,22 +52,16 @@ function BrowseResultsGrid({
   isPending,
   audio,
   onSelectCategory,
-  onToggleTag,
   onClear,
 }: BrowseContentProps & {
   items: CatalogItemSummary[];
   facets: CatalogFacets;
   isPending: boolean;
   onSelectCategory: (category: string) => void;
-  onToggleTag: (slug: string) => void;
   onClear: () => void;
 }) {
-  const missing =
-    mode === "full" &&
-    items.some((item) =>
-      item.tags.slice(0, 2).some((slug) => !facets.tags.some((t) => t.value === slug))
-    );
-  const tags = useQuery({ ...catalogTags, enabled: missing });
+  const query = useMarketStore((s) => s.query);
+  const grouped = offersCategoryGrouping(mode, query) && query.sort === "featured";
   const variant = mode === "drawer" ? "row" : "card";
   const gridClass = mode === "drawer" ? "mkGrid mkGrid-rows" : "mkGrid";
   if (isPending && items.length === 0) {
@@ -78,22 +85,33 @@ function BrowseResultsGrid({
     );
   }
 
+  const renderItem = (item: CatalogItemSummary) => (
+    <MarketCard
+      key={item.id}
+      item={item}
+      audio={audio}
+      variant={variant}
+      showKind={!query.kind || query.kind === "all"}
+      onOpenDetail={openDetail}
+      onToggleStar={toggleStar}
+      onFilterCategory={grouped ? undefined : onSelectCategory}
+    />
+  );
+  if (!grouped) return <div className={gridClass}>{items.map(renderItem)}</div>;
+
+  const groups = groupPatches(items, facets.categories);
   return (
-    <div className={gridClass}>
-      {items.map((item) => (
-        <MarketCard
-          key={item.id}
-          item={item}
-          audio={audio}
-          variant={variant}
-          tagLabels={missing && tags.data ? tags.data.tags : facets.tags}
-          onOpenDetail={openDetail}
-          onToggleStar={toggleStar}
-          onFilterModule={toggleModule}
-          onFilterCategory={onSelectCategory}
-          onFilterTag={onToggleTag}
-        />
-      ))}
+    <div className="mkSoundGroups">
+      {Array.from(
+        groups,
+        ([category, patches], index) =>
+          patches.length > 0 && (
+            <section key={category} className={`mkSoundGroup ${categoryTone(index)}`}>
+              <h3>{category || "Uncategorized"}</h3>
+              <div className="mkGrid">{patches.map(renderItem)}</div>
+            </section>
+          )
+      )}
     </div>
   );
 }
@@ -190,7 +208,6 @@ export function BrowseContent(props: BrowseContentProps) {
                 facets={facets}
                 isPending={browse.isPending}
                 onSelectCategory={f.handleSelectCat}
-                onToggleTag={f.handleToggleTag}
                 onClear={f.handleClear}
               />
             )}

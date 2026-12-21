@@ -110,7 +110,8 @@ test("catalog requests start only when Seedbank is opened", async () => {
     expect(requests).toEqual([]);
 
     await page.getByRole("tab", { name: "Seedbank" }).click();
-    await page.locator(".mkCard .mkTitleLink").first().waitFor();
+    await page.locator(".mkTypeButton small:not(:empty)").first().waitFor();
+    expect(requests[0].searchParams.get("limit")).toBe("1");
     expect(requests.map((url) => url.pathname)).toEqual(["/api/public/items"]);
     await page.keyboard.press("Escape");
     requests.length = 0;
@@ -144,21 +145,23 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await page.locator(".mkOverlay-full .mkCard").first().waitFor();
 
     await assertFullScreenLayoutAligned(page);
-    await page.click('.mkKindTab[data-kind="all"]');
+    await page.click('.mkKindTab[data-kind="patch"]');
     await expect.poll(() => page.locator(".mkOverlay-full .mkCard").count()).toBeGreaterThan(20);
-    expect(await countVisibleCards(page, ".mkOverlay-full .mkCard")).toBeGreaterThanOrEqual(20);
+    expect(await page.locator(".mkSoundGroup h3").count()).toBeGreaterThan(1);
+    expect(await page.locator(".mkSoundGroup .mkCard").count()).toBeGreaterThan(20);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await assertFullScreenLayoutAligned(page);
 
-    for (const kind of ["all", "project", "patch", "fx", "kit", "sketch", "notes", "drums"]) {
+    for (const kind of ["project", "patch", "fx", "kit", "sketch", "notes", "drums"]) {
       const tab = page.locator(`.mkKindTab[data-kind="${kind}"]`);
       expect(await tab.isVisible()).toBe(true);
       expect(Number(await tab.locator("small").textContent())).toBeGreaterThan(0);
     }
 
-    await page.click('.mkKindTab[data-kind="all"]');
+    await page.getByRole("button", { name: /Overview/ }).click();
     await page.getByRole("searchbox", { name: "Search catalog" }).fill("Copper Bells");
+    await page.getByText("Modules and controls", { exact: true }).click();
     await page.locator('.mkSidebar .mkChip[data-val="resonator"]').first().click();
     await expect.poll(() => page.locator('.mkCard[data-slug="copper-bells"]').count()).toBe(1);
     await page.locator('.mkCard[data-slug="copper-bells"] .mkTitleLink').click();
@@ -176,7 +179,7 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
 
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.click(".marketNavLink");
-    await page.locator(".mkOverlay-drawer .mkKindTab[data-kind='all']").click();
+    await page.locator(".mkOverlay-drawer .mkTypeButton[data-kind='patch']").click();
     await expect
       .poll(() => page.locator(".mkOverlay-drawer .mkCard-row").count())
       .toBeGreaterThan(20);
