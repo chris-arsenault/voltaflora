@@ -66,7 +66,9 @@ function modifiers(text: string, hit = false) {
   const [left, more] = (" " + (text || "")).split(/ with (?=\{)/);
   const data = options(
     more,
-    hit ? Object.values<any>(hitKeys) : [...marks, ...expression, "dynamic", "slides", "id", "to"]
+    hit
+      ? Object.values<any>(hitKeys)
+      : [...marks, ...expression, "dynamic", "slides", "vibrato", "trill", "id", "to"]
   );
   const words = left.trim() ? left.trim().split(/\s+/) : [];
   while (words.length) {

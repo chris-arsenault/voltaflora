@@ -990,162 +990,94 @@ main:has(.sketchDesk),
   }
 }
 
-/* The score uses the same time viewport and expression lane as the keys. */
-.scoreDesk {
-  overflow-anchor: none;
+.pianoDesk .prNote .prWaveBase {
+  fill: var(--tone);
+  fill-opacity: 0.24;
+  stroke: var(--tone);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
 }
-.scoreDesk .prEditor {
-  --keyW: var(--staffW, 106px);
-}
-.scoreDesk .prCorner {
-  color: #a3b7b0;
-  font: 11px monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
-.scoreDesk .prTools svg {
-  width: 16px;
-  height: 16px;
+.pianoDesk .prNote .prRibbon {
+  stroke: var(--tone);
+  stroke-opacity: 0.35;
   fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
+}
+.pianoDesk .prNote .prWave {
+  stroke: var(--tone);
+  fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--tone) 55%, transparent));
 }
-.scoreDesk .prKeys {
-  background: #1e2729;
-  border-right: 1px solid #445353;
-  color: #465455;
+.prNote.bent.sounding .prWave {
+  stroke: #fff;
 }
-.scoreDesk .prKeys .staffInk {
-  color: #d0e1df;
-  font:
-    700 18px Georgia,
-    serif;
+.prNote.accent {
+  box-shadow:
+    inset 3px 0 0 #fffc,
+    inset 0 1px #fff4,
+    0 1px 2px #0004;
 }
-.scoreDesk .prSheet {
-  background: #181e20;
+.prNote.staccato:not(.bent) {
+  background: linear-gradient(
+    90deg,
+    var(--tone) 0%,
+    var(--tone) 48%,
+    color-mix(in srgb, var(--tone) 26%, transparent) 52%,
+    color-mix(in srgb, var(--tone) 12%, transparent) 100%
+  );
 }
-.scoreDesk .prRows {
+.prArcLayer,
+.prStrumLayer {
   position: absolute;
   inset: 0;
-  color: #546366;
   pointer-events: none;
+  z-index: 2;
 }
-.staffArt {
+.prArcs,
+.prStrumOverlay {
   display: block;
-  user-select: none;
-  touch-action: none;
+  overflow: visible;
 }
-.staffRests {
-  color: #7a898a;
+.prSlurArc {
+  fill: none;
+  stroke: #ffe1a8;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  opacity: 0.9;
 }
-.staffNote {
-  color: var(--tone);
-  pointer-events: visiblePainted;
-  cursor: grab;
+.prTieArc {
+  fill: none;
+  stroke: #a6e3c8;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  opacity: 0.85;
 }
-.staffNote .staffHit {
-  fill: transparent;
-  pointer-events: all;
+.prStrumOverlay line {
+  stroke: #ffd186;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
 }
-.staffNote .staffLength {
-  opacity: 0.6;
-  pointer-events: none;
+.prStrumOverlay circle {
+  fill: #ffd186;
+  stroke: #172122;
+  stroke-width: 1.5;
 }
-.staffLength [data-resize] {
-  pointer-events: stroke;
-  cursor: ew-resize;
-}
-.staffNote:hover {
-  filter: brightness(1.2);
-}
-.staffNote.sounding {
-  color: #fff;
-  filter: drop-shadow(0 0 5px var(--tone));
-}
-.staffDynamic {
-  font-family: Georgia, serif;
-  font-style: italic;
-  font-weight: 600;
-}
-.scoreDesk .prGhost {
-  inset: 0;
-  border: 0;
-  padding: 0;
-  background: none;
-  height: 100%;
-  color: #9df4bb;
-  opacity: 0.48;
-}
-.staffMarks {
+.prMarks {
   display: flex;
   gap: 3px;
   align-items: center;
   border-right: 1px solid #394444;
   padding-right: 9px;
 }
-.staffMarks button[aria-pressed="true"] {
+.prMarks button[aria-pressed="true"] {
   color: #ffe1a8;
   border-color: #82724c;
   background: #493b28;
 }
-.staffMarks button:disabled {
-  opacity: 0.65;
-}
-.scoreDesk .prInfo {
-  min-width: 0;
-}
-.scoreDesk .prStatus {
-  max-width: 100%;
-  overflow: hidden;
-}
-.scoreDesk .prStatus .grow {
-  min-width: 0;
-}
-.scoreDesk .prTools {
-  gap: 7px;
-}
-.scoreDesk .prTools .prGroup + .prGroup {
-  padding-left: 9px;
-}
-.scoreDesk .prTools [data-k="acc"] {
-  font-size: 13px;
-}
-@media (max-width: 1260px) {
-  .scoreDesk .prTools .prGroup:first-child button {
-    font-size: 0;
-    gap: 0;
-  }
-}
-@media (max-width: 1100px) {
-  .scoreDesk .prTools .prGroup:nth-child(3) label {
-    font-size: 0;
-    gap: 0;
-  }
-}
-@media (max-width: 950px) {
-  .scoreDesk .prTools .prGroup + .prGroup {
-    padding-left: 5px;
-  }
-  .scoreDesk .prTools {
-    gap: 4px;
-  }
-  .scoreDesk .prTools label {
-    font-size: 0;
-    gap: 0;
-  }
-  .scoreDesk .prTools [data-prfield="Scale"] {
-    margin-left: 0;
-  }
-}
-@media (max-width: 740px) {
-  .scoreDesk .prStatus .prInfo {
-    order: 3;
-  }
-  .scoreDesk .prStatus {
-    min-height: 76px;
-  }
+.prMarks button:disabled {
+  opacity: 0.55;
 }
 .prNote.underPlayhead:not(.sounding) {
   outline: 1px solid #e3f5ec88;

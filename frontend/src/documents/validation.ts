@@ -4,7 +4,7 @@ import { canBypass } from "../engine/bypass";
 import { pcm } from "../modules/percussion";
 import { checkDrumPatterns } from "../sequencing/drumPatterns";
 import { checkSwing } from "../sequencing/groove";
-import { validSlide } from "../sequencing/slides";
+import { validSlide, validTrill, validVibrato } from "../sequencing/slides";
 import { checkPatterns } from "../sequencing/patterns";
 import { effects } from "../engine/returns";
 import { migrateRoutes } from "./migration";
@@ -74,6 +74,26 @@ function checkPatch(doc: any) {
   assert(typeof doc.name === "string" && range(doc.bpm, 35, 250) && range(doc.volume, 0, 1));
   upgrade(doc);
   assert(doc.notes.length === 2);
+  const validNoteField = (k: string, v: unknown): boolean => {
+    if (k === "slides") return validSlide(v);
+    if (k === "vibrato") return validVibrato(v);
+    if (k === "trill") return validTrill(v);
+    if (["slur", "tie", "accent", "staccato"].includes(k)) return typeof v === "boolean";
+    if (["id", "to", "dynamic"].includes(k))
+      return typeof v === "string" && /^[a-z0-9–-]{1,40}$/i.test(v);
+    return (
+      [
+        "voice",
+        "bend",
+        "timbre",
+        "pressure",
+        "timbreEnd",
+        "pressureEnd",
+        "gate",
+        "strength",
+      ].includes(k) && range(v, -1, 4)
+    );
+  };
   function checkNotes(ns: any) {
     assert(
       ns.every(
@@ -85,24 +105,7 @@ function checkPatch(doc: any) {
       if (note[4])
         assert(
           typeof note[4] === "object" &&
-            Object.entries<any>(note[4]).every(([k, v]) =>
-              k === "slides"
-                ? validSlide(v)
-                : ["slur", "tie", "accent", "staccato"].includes(k)
-                  ? typeof v === "boolean"
-                  : ["id", "to", "dynamic"].includes(k)
-                    ? typeof v === "string" && /^[a-z0-9–-]{1,40}$/i.test(v)
-                    : [
-                        "voice",
-                        "bend",
-                        "timbre",
-                        "pressure",
-                        "timbreEnd",
-                        "pressureEnd",
-                        "gate",
-                        "strength",
-                      ].includes(k) && range(v, -1, 4)
-            )
+            Object.entries<unknown>(note[4]).every(([k, v]) => validNoteField(k, v))
         );
     }
   }

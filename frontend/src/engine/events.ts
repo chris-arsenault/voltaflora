@@ -1,6 +1,6 @@
 import type { Session } from "./model";
 import { groove } from "../sequencing/groove";
-import { slidePitch } from "../sequencing/slides";
+import { notePitchAt } from "../sequencing/slides";
 import { combineTies, q } from "../sequencing/music";
 import { gateLength } from "./expression";
 
@@ -269,9 +269,10 @@ export class Events {
     h.attack = fresh && v.attack;
     b.Trigger.v = +(f.pulse > 0);
     if (f.pulse > 0) f.pulse--;
-    const pitch = mark?.slides
-      ? slidePitch(v.pitch, mark.slides, (this.frame - v.start) / v.duration)
-      : v.pitch;
+    const pitch =
+      mark?.slides || mark?.vibrato || mark?.trill
+        ? notePitchAt(v.pitch, mark, (this.frame - v.start) / v.duration, v.duration / this.sr)
+        : v.pitch;
     b.Pitch.v = pitch;
     b.Velocity.v = v.velocity;
     b.Gate.v = +gate;

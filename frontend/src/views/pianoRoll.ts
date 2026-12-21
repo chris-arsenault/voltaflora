@@ -1,8 +1,25 @@
 import type { Note, Session } from "../engine/model";
 import { help } from "../components/hints";
-import { staffLayout } from "../sequencing/score";
 import { resetSequence } from "./patternStrip";
-import { drawSlide, slidePitch } from "../sequencing/slides";
+import {
+  applyStrum,
+  drawSlide,
+  drawTrill,
+  drawVibrato,
+  slidePitch,
+  type TrillSpec,
+  type VibratoSpec,
+} from "../sequencing/slides";
+import {
+  findStrumChord,
+  formatTrillLabel,
+  formatVibratoLabel,
+  hasPitchContour,
+  nextScalePitchOffset,
+  noteContourSvg,
+  slurArcsSvg,
+  strumGuideSvg,
+} from "./pianoContours";
 import {
   grids,
   q,
@@ -21,7 +38,6 @@ import {
   isTonic,
   rollRows,
   rowIndex,
-  rowPosition,
 } from "../sequencing/scales";
 import { count, beat } from "../sequencing/rhythm";
 import { clamp, roots } from "../engine/values";
@@ -29,7 +45,7 @@ import { VOICE_COUNTS, formatVoiceOption, maxSimultaneousNotes } from "../librar
 
 const pitch = (p: number) => formatPitch(p);
 const black = (p: number) => Number.isInteger(p) && [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
-const tools = ["Draw", "Select", "Slide", "Erase"];
+const tools = ["Draw", "Select", "Slide", "Vibrato", "Trill", "Strum", "Erase"];
 const paths: Record<string, string> = {
   Pan: "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
   Automation: "M3 18L10 7l5 7 6-10 M1 16h4v4H1z M8 5h4v4H8z M13 12h4v4h-4z",
@@ -38,6 +54,9 @@ const paths: Record<string, string> = {
   Draw: "M4 15 16 3l5 5L9 20l-6 1zM13 6l5 5",
   Select: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M4 12h.2M12 4h.2M20 12h.2M12 20h.2",
   Slide: "M3 17h6l6-10h6M3 14v6M21 4v6",
+  Vibrato: "M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0",
+  Trill: "M2 16h3V8h4v8h4V8h4v8h5",
+  Strum: "M4 18h5M8 12h7M13 6h7M4 20 18 4",
   Erase: "m3 14 11-11 8 8-10 10H9zM7 10l8 8M12 21h10",
   Listen: "M3 10v5h4l5 4V5l-5 5zM16 9q3 3 0 6M19 6q6 6 0 12",
   Plus: "M5 12h14M12 5v14",
@@ -190,7 +209,7 @@ export function resetRoll(resetKey = false) {
     left: 0,
     zoom: 1,
   });
-  view.anchor = view.staffAnchor = null;
+  view.anchor = null;
   if (resetKey) resetSequence();
   if (resetKey)
     Object.assign(view, { scale: null, root: null, fold: false, pan: false, tool: "Draw" });
@@ -305,31 +324,17 @@ export function shiftNotes(
     });
   }
 }
-const scoreSelect = (k: any, label: string, value: any, options: any) =>
+const voiceSelect = (k: string, label: string, value: number, options: number[]) =>
   `<label>${label}<select data-k="${k}" aria-label="${label || k}">${options
-    .map((o: any) => {
-      const [id, name] = Array.isArray(o) ? o : [o, o];
-      return `<option value="${id}" ${String(value) === String(id) ? "selected" : ""}>${name}</option>`;
-    })
+    .map(
+      (id) =>
+        `<option value="${id}" ${String(value) === String(id) ? "selected" : ""}>${id}</option>`
+    )
     .join("")}</select></label>`;
-function staffControls({ length, clef, acc }: any, snap: any, voice: any, sel: any) {
-  const note = sel[0];
-  const len = note ? gridKeys.find((k) => q(grids[k]) === q(note[2])) || "Custom" : length;
-  return `<div class="prGroup">${control("Snap", "Snap", snap, gridKeys)}
-   ${scoreSelect("length", "Duration", len, len === "Custom" ? [["Custom", "Custom"], ...gridKeys] : gridKeys)}</div>
-   <div class="prGroup">${scoreSelect("clef", "Staff", clef, ["Grand", "Treble", "Bass"])}
-   ${scoreSelect("acc", "Accidental", acc, [
-     ["Key", "Key"],
-     [-1, "♭"],
-     [0, "♮"],
-     [1, "♯"],
-   ])}
-   ${scoreSelect("voice", "Voice", note ? note[4].voice || 1 : voice, [1, 2, 3, 4])}</div>`;
-}
-function articulations(sel: any) {
+function articulations(sel: Note[]) {
   const m = sel[0]?.[4] || {};
   return (
-    '<div class="staffMarks">' +
+    '<div class="prMarks">' +
     ["Slur", "Tie", "Accent", "Staccato"]
       .map(
         (k) =>
@@ -339,68 +344,79 @@ function articulations(sel: any) {
     "</div>"
   );
 }
-export function rollMarkup({ g, config, snap, sel, mode, voice, visible, notation }: any) {
+const toolShortcuts: Record<string, Array<[string, string]>> = {
+  Draw: [
+    ["Click", "Add or select a note"],
+    ["Drag", "Move a note or resize its edge"],
+    ["Shift + click", "Erase a note"],
+    ["Shift + drag", "Extend the selection"],
+    ["Right-drag", "Adjust velocity"],
+  ],
+  Select: [
+    ["Drag", "Select notes in a box"],
+    ["Ctrl/⌘ + click", "Toggle a note"],
+    ["Shift + click", "Erase a note"],
+    ["Arrow keys", "Move selected notes"],
+  ],
+  Slide: [
+    ["Drag from note", "Draw a pitch slide"],
+    ["Click note", "Clear its slide"],
+  ],
+  Vibrato: [
+    ["Drag on note", "Up/down depth · left/right rate"],
+    ["Start mid-note", "Delay vibrato bloom"],
+    ["Click note", "Clear vibrato"],
+  ],
+  Trill: [
+    ["Drag on note", "Up/down target pitch · left/right speed"],
+    ["Click note", "Clear trill"],
+  ],
+  Strum: [
+    ["Drag across chord", "Fan notes down or up along the line"],
+    ["Wider angle", "Slower harp-like strum"],
+  ],
+  Erase: [
+    ["Click or drag", "Remove notes"],
+    ["Ctrl/⌘ + Z", "Undo the last edit"],
+  ],
+};
+const toolShortcutKeys = ["D", "S", "G", "V", "T", "R", "E"];
+export function rollMarkup({ g, config, snap, sel, mode, voice, visible }: any) {
   view.root = clamp(Math.round(config.root) || 0, 0, 11);
   view.scale = Object.hasOwn(scales, config.scale) ? config.scale : "Minor";
-  if (notation && view.tool === "Slide") view.tool = "Draw";
-  const shortcuts: Record<string, any> = {
-    Draw: [
-      ["Click", "Add or select a note"],
-      ["Drag", "Move a note or resize its edge"],
-      ["Shift + click", "Erase a note"],
-      ["Shift + drag", "Extend the selection"],
-      ["Right-drag", "Adjust velocity"],
-    ],
-    Select: [
-      ["Drag", "Select notes in a box"],
-      ["Ctrl/⌘ + click", "Toggle a note"],
-      ["Shift + click", "Erase a note"],
-      ["Arrow keys", "Move selected notes"],
-    ],
-    Slide: [
-      ["Drag from note", "Slide to a new pitch"],
-      ["Click note", "Remove its slide"],
-    ],
-    Erase: [
-      ["Click or drag", "Remove notes"],
-      ["Ctrl/⌘ + Z", "Undo the last edit"],
-    ],
-  };
   const entries = tools
-    .map((t, i) => {
-      if (notation && t === "Slide") return "";
-      const key = ["D", "S", "G", "E"][i];
-      return button(t, t + " (" + key + ")", view.tool === t, "", false, {
+    .map((t, i) =>
+      button(t, t + " (" + toolShortcutKeys[i] + ")", view.tool === t, "", false, {
         title: t,
-        key,
-        gestures: shortcuts[t],
-      });
-    })
+        key: toolShortcutKeys[i],
+        gestures: toolShortcuts[t],
+      })
+    )
     .join("");
   const any = sel.length > 0;
   return `<div class="piano">
  <div class="prTools">
   <div class="prGroup">${entries}<button class="panTool ${view.pan ? "on" : ""}" data-pr="Pan" aria-pressed="${!!view.pan}" aria-label="Pan piano roll">${icon("Pan")}Pan</button></div>
-  ${notation ? staffControls(notation, snap, voice, sel) : `<div class="prGroup">${control("Snap", "Snap", snap, gridKeys)}${control("Length", "Length", view.length, ["Grid", ...gridKeys])}</div>`}
-  <div class="prGroup">${control("Root", "Key", roots[view.root], roots)}${scaleControl(view.scale)}${notation ? "" : button("Fold", "Fold to scale and used pitches", view.fold)}</div>
+  <div class="prGroup">${control("Snap", "Snap", snap, gridKeys)}${control("Length", "Length", view.length, ["Grid", ...gridKeys])}</div>
+  <div class="prGroup">${control("Root", "Key", roots[view.root], roots)}${scaleControl(view.scale)}${button("Fold", "Fold to scale and used pitches", view.fold)}</div>
   <div class="grow"></div>
   ${button("Listen", "Preview notes while editing", view.preview)}
   <div class="prGroup">${button("Minus", "Zoom out", false, "", view.zoom <= 1)}${button("Fit", "Fit phrase")}${button("Plus", "Zoom in", false, "", view.zoom >= 128)}</div>
   <details><summary>Edit ${icon("Down")}</summary><div class="prMenu">
    ${menu("All", "Select all", "Ctrl A")}${menu("Copy", "Copy", "Ctrl C")}${menu("Paste", "Paste", "Ctrl V")}${menu("Duplicate", "Duplicate", "Ctrl D")}${menu("Quantize", "Quantize", "Q")}${menu("−1", "Down a semitone", "↓")}${menu("+1", "Up a semitone", "↑")}${menu("Delete", "Delete", "Del")}
-   ${notation ? "" : scoreSelect("voice", "Score voice", voice, [1, 2, 3, 4])}
+   ${voiceSelect("voice", "Voice", voice, [1, 2, 3, 4])}
   </div></details>
  </div>
  <div class="prEditor">
-   <div class="prCorner">${notation ? "<span>Score</span>" : button("Up", "Up an octave") + button("Down", "Down an octave")}</div>
+   <div class="prCorner">${button("Up", "Up an octave") + button("Down", "Down an octave")}</div>
    <div class="prRuler"><div></div></div>
    <div class="prKeys"><div></div></div>
-   <div class="prScroll"><div class="prSheet"><div class="prRows"></div><div class="prLines"></div><div class="prNotes"></div><div class="prGhost" hidden></div><div class="prBox" hidden></div></div></div>
+   <div class="prScroll"><div class="prSheet"><div class="prRows"></div><div class="prLines"></div><div class="prNotes"></div><div class="prArcLayer"></div><div class="prStrumLayer" hidden></div><div class="prGhost" hidden></div><div class="prBox" hidden></div></div></div>
    <div class="prLaneLabel">${control("Expression", "", view.attr, Object.keys(attrs))}<output></output></div>
    <div class="prLane"><div><div class="prLines"></div><div class="prStems"></div></div></div>
    <div class="prHead" hidden></div>
  </div>
- <div class="prStatus">${notation ? articulations(sel) : ""}<span class="prInfo"></span><div class="grow"></div>
+ <div class="prStatus">${articulations(sel)}<span class="prInfo"></span><div class="grow"></div>
  ${mode ? "<span>Scratchpad active</span>" : !g.clip ? "<span>Generator active</span>" : ""}
  ${any ? "<strong>" + sel.length + " selected</strong>" + '<button data-pr="details" aria-expanded="false" title="Note details" aria-label="Note details">' + icon("Settings") + "</button>" : "<span>" + visible.length + " notes</span>"}
  </div>
@@ -436,24 +452,80 @@ export function pianoNav(g: Session, source: any, page = "Roll", inst?: Session)
  </div>`;
 }
 
+const toolKeys: Record<string, string> = {
+  d: "Draw",
+  s: "Select",
+  g: "Slide",
+  v: "Vibrato",
+  t: "Trill",
+  r: "Strum",
+  e: "Erase",
+};
+function pickNoteKind(tool: string, hasStem: boolean, rightButton: boolean): string {
+  if (hasStem) return "lane";
+  if (rightButton) return "velocity";
+  if (tool === "Slide") return "slide";
+  if (tool === "Vibrato") return "vibrato";
+  if (tool === "Trill") return "trill";
+  return "existing";
+}
+function clearContourOnClick(d: Record<string, any>): boolean {
+  if (d.kind === "slide") {
+    if (!d.note[4].slides) return false;
+    delete d.note[4].slides;
+    return true;
+  }
+  if (d.kind === "vibrato") {
+    if (!d.note[4].vibrato) return false;
+    delete d.note[4].vibrato;
+    return true;
+  }
+  if (d.kind === "trill") {
+    if (!d.note[4].trill) return false;
+    delete d.note[4].trill;
+    return true;
+  }
+  return true;
+}
+function notePitchBounds(notes: Note[]): [number, number] {
+  let min = notes.length ? 127 : 48;
+  let max = notes.length ? 0 : 72;
+  for (const n of notes) {
+    min = Math.min(min, n[1]);
+    max = Math.max(max, n[1]);
+    const m = n[4];
+    for (const [, y] of (m?.slides as Array<[number, number]>) || []) {
+      const p = clamp(n[1] + y, 0, 127);
+      min = Math.min(min, p);
+      max = Math.max(max, p);
+    }
+    if (m?.trill) {
+      const tp = clamp(n[1] + (m.trill as TrillSpec)[0], 0, 127);
+      min = Math.min(min, tp);
+      max = Math.max(max, tp);
+    }
+    if (m?.vibrato) {
+      const dp = (m.vibrato as VibratoSpec)[0];
+      min = Math.min(min, clamp(n[1] - dp, 0, 127));
+      max = Math.max(max, clamp(n[1] + dp, 0, 127));
+    }
+  }
+  return [min, max];
+}
+function noteAriaTitle(n: Note, posText: string): string {
+  const [, p, , v, m = {}] = n;
+  let title = pitch(p) + " · " + posText + " · velocity " + Math.round(v * 127);
+  if (m.slides) title += " · slide to " + pitch(qp(slidePitch(p, m.slides, 1)));
+  if (m.vibrato) title += " · " + formatVibratoLabel(m.vibrato as VibratoSpec);
+  if (m.trill) title += " · " + formatTrillLabel(m.trill as TrillSpec);
+  return title;
+}
+
 // Transient edits stay local until pointer-up, giving a whole gesture one undo step.
 export function mountRoll(api: any, state: any) {
   const { g, root, redraw, preview } = api;
-  const {
-    notation,
-    notes,
-    sel,
-    edit,
-    choose,
-    pick,
-    voice,
-    snap,
-    current,
-    setCursor,
-    setSnap,
-    start,
-    end,
-  } = state;
+  const { notes, sel, edit, choose, pick, voice, snap, current, setCursor, setSnap, start, end } =
+    state;
   const controller = new AbortController(),
     options = { signal: controller.signal };
   const $ = (q: any) => root.querySelector(q),
@@ -468,20 +540,32 @@ export function mountRoll(api: any, state: any) {
     ghost = $(".prGhost"),
     box = $(".prBox"),
     info = $(".prInfo");
+  const ensureLayer = (cls: string, hide = false): HTMLElement => {
+    let el = sheet.querySelector("." + cls) as HTMLElement | null;
+    if (!el) {
+      el = document.createElement("div");
+      el.className = cls;
+      el.hidden = hide;
+      sheet.insertBefore(el, ghost);
+    }
+    return el;
+  };
+  const arcLayer = ensureLayer("prArcLayer", false);
+  const strumLayer = ensureLayer("prStrumLayer", true);
   const details = $(".noteDetails");
   function toggleDetails(open: any) {
     if (!details) return;
     details.hidden = !open;
     $('[data-pr="details"]').setAttribute("aria-expanded", String(open));
   }
-  const rows = rollPitches(view.root, view.scale, !notation && view.fold, notes);
+  const rows = rollPitches(view.root, view.scale, view.fold, notes);
   const total = end - start,
     bar = count(g),
     unitBeat = beat(g),
     grid = grids[snap];
-  const duration = notation ? (sel[0]?.[2] ?? grids[notation.length]) : grids[view.length] || grid;
-  const inputVoice = notation && sel.length ? sel[0][4].voice || 1 : voice;
-  const selected = new Set(sel.map((n: any) => n[4].id));
+  const duration = grids[view.length] || grid;
+  const inputVoice = voice;
+  const selected = new Set<string>(sel.map((n: any) => n[4].id));
   const snapTime = (x: number) => q(Math.round(x / grid) * grid);
   const cell = (x: number) => {
     const off = Math.floor(x / bar) * bar;
@@ -494,8 +578,6 @@ export function mountRoll(api: any, state: any) {
   const colors = ["#8eebbb", "#ffbc8b", "#90cafa", "#c5a9ff"];
   let H: any,
     step: any,
-    staff: any,
-    inset = 0,
     gesture: any,
     lastAudition: any,
     lastPlay: any,
@@ -510,8 +592,8 @@ export function mountRoll(api: any, state: any) {
       1 + Math.floor((t % bar) / unitBeat),
       1 + Math.round((t % unitBeat) / grid),
     ].join(".");
-  const label = (p: any) => staff?.noteName(p) ?? pitch(p);
-  const timeX = (t: any) => inset + (t - start) * step;
+  const label = (p: any) => pitch(p);
+  const timeX = (t: any) => (t - start) * step;
   const clearHint = () => {
     info.textContent = sel.length ? "" : view.tool;
   };
@@ -539,7 +621,6 @@ export function mountRoll(api: any, state: any) {
     preview(p, v, force);
   };
   const showKey = (p: any) => {
-    if (notation) return;
     hotKey?.classList.remove("prHot");
     hover?.classList.remove("prHot");
     hotKey = keys.querySelector('[data-pitch="' + p + '"]');
@@ -551,11 +632,11 @@ export function mountRoll(api: any, state: any) {
     Object.assign(el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
   }
   function anchorAt(p: number | undefined) {
-    if (p != null && !staff && H)
+    if (p != null && H)
       view.focusAnchor = { pitch: p, offset: rowIndex(rows, p) * H - scroll.scrollTop };
   }
   function anchorSurviving(p: number) {
-    if (staff || !H) return;
+    if (!H) return;
     const keep = rows.find((r) => inScale(r, view.root, view.scale) && r >= p) ?? rows[0];
     anchorAt(keep);
   }
@@ -565,23 +646,11 @@ export function mountRoll(api: any, state: any) {
     keys.style.transform = "translateY(" + -y + "px)";
     ruler.style.transform = lane.style.transform = "translateX(" + -x + "px)";
     view.left = x / step;
-    if (staff)
-      view.staffAnchor = {
-        offset: y - staff.top,
-        clef: notation.clef,
-        height: scroll.clientHeight,
-      };
-    else {
-      const midRow = clamp(
-        (y + scroll.clientHeight / 2) / H - 0.5,
-        0,
-        Math.max(0, rows.length - 1)
-      );
-      const idx = Math.round(midRow);
-      view.anchor = { top: y, H, rows: rows.join() };
-      view.center = rows[idx];
-      view.centerOffset = midRow - idx;
-    }
+    const midRow = clamp((y + scroll.clientHeight / 2) / H - 0.5, 0, Math.max(0, rows.length - 1));
+    const idx = Math.round(midRow);
+    view.anchor = { top: y, H, rows: rows.join() };
+    view.center = rows[idx];
+    view.centerOffset = midRow - idx;
     if (!gesture) {
       ghost.hidden = true;
       showKey(null);
@@ -589,7 +658,7 @@ export function mountRoll(api: any, state: any) {
     if (lastPlay != null) playhead(lastPlay);
   }
   function playhead(pos: any) {
-    const x = inset + pos * total * step - scroll.scrollLeft;
+    const x = pos * total * step - scroll.scrollLeft;
     head.hidden = pos < 0 || pos >= 1 || x < 0 || x > scroll.clientWidth;
     head.style.transform = "translateX(" + x + "px)";
   }
@@ -603,8 +672,8 @@ export function mountRoll(api: any, state: any) {
       lastPlay !== pos &&
       !gesture &&
       lastPlay !== null &&
-      inset + lastPlay * total * step - scroll.scrollLeft <= scroll.clientWidth &&
-      inset + pos * total * step - scroll.scrollLeft > scroll.clientWidth
+      lastPlay * total * step - scroll.scrollLeft <= scroll.clientWidth &&
+      pos * total * step - scroll.scrollLeft > scroll.clientWidth
     )
       scroll.scrollLeft = pos * total * step;
     lastPlay = pos;
@@ -623,47 +692,9 @@ export function mountRoll(api: any, state: any) {
       el.classList.toggle("underPlayhead", hit);
       el.classList.toggle("sounding", hit && held.has(voiceId));
     }
-    if (!staff) {
-      const activeKeys = new Set(activePitches.map((p) => rows[rowIndex(rows, p)]));
-      for (const key of keys.children)
-        key.classList.toggle("sounding", activeKeys.has(+key.dataset.pitch));
-    }
-  }
-  function contour(n: any, w: any) {
-    const pins = n[4].slides,
-      d = n[2] * step,
-      r = rowIndex(rows, n[1]),
-      mid = H / 2 - 1;
-    const point = (x: number, y: any) => [
-      x * d,
-      mid + (rowPosition(rows, clamp(n[1] + y, 0, 127)) - r) * H,
-    ];
-    const points = [[0, mid], ...pins.map(([x, y]: any) => point(x, y))];
-    if (pins.at(-1)![0] < 1) points.push(point(1, pins.at(-1)![1]));
-    const stroke = Math.max(4, H - 5);
-    const path = "M" + points.map((a) => a.join(",")).join(" L");
-    const [ex, ey] = points.at(-1);
-    return (
-      '<svg class="prCurve" width="' +
-      w +
-      '" height="' +
-      (H - 2) +
-      '" aria-hidden="true"><path d="' +
-      path +
-      '" style="stroke-width:' +
-      stroke +
-      '"/><path class="prCurveHit" d="' +
-      path +
-      '" style="stroke-width:' +
-      H +
-      '"/><circle cx="' +
-      Math.max(0, ex - 2) +
-      '" cy="' +
-      ey +
-      '" r="' +
-      Math.min(5, stroke / 2) +
-      '"/></svg>'
-    );
+    const activeKeys = new Set(activePitches.map((p) => rows[rowIndex(rows, p)]));
+    for (const key of keys.children)
+      key.classList.toggle("sounding", activeKeys.has(+key.dataset.pitch));
   }
   function drawNotes(list: any, ids: any) {
     let blocks = "",
@@ -677,50 +708,45 @@ export function mountRoll(api: any, state: any) {
         x = timeX(t);
       const sel = ids.has(m.id),
         col = sel ? "#ffd186" : colors[(m.voice || 1) - 1] || colors[0];
-      if (!staff) {
-        const top = rowIndex(rows, p) * H,
-          w = Math.max(4, Math.min(end - t, d) * step - 2);
-        const tag =
-          (m.accent ? "› " : "") +
-          pitch(p) +
-          (m.staccato ? " •" : "") +
-          (m.slur ? " ⌒" : m.tie ? " ~" : "");
-        const title =
-          pitch(p) +
-          " · " +
-          position(t) +
-          " · velocity " +
-          Math.round(v * 127) +
-          (m.slides ? " · slide to " + pitch(qp(slidePitch(p, m.slides, 1))) : "");
-        blocks +=
-          '<div data-midi="' +
-          i +
-          '" role="button" aria-label="' +
-          title +
-          '" aria-pressed="' +
-          sel +
-          '" class="prNote' +
-          (m.slides ? " bent" : "") +
-          (sel ? " picked" : "") +
-          '" style="top:' +
-          (top + 1) +
-          "px;left:" +
-          (x + 1) +
-          "px;width:" +
-          w +
-          "px;--tone:" +
-          col +
-          ";--level:" +
-          v +
-          '">' +
-          (m.slides ? contour(n, w) : w > 27 ? tag : "") +
-          "</div>";
-      }
+      const top = rowIndex(rows, p) * H,
+        w = Math.max(4, Math.min(end - t, d) * step - 2);
+      const bent = hasPitchContour(m);
+      const tag =
+        (m.accent ? "› " : "") +
+        pitch(p) +
+        (m.staccato ? " •" : "") +
+        (m.slur ? " ⌒" : m.tie ? " ~" : "");
+      const title = noteAriaTitle(n, position(t));
+      blocks +=
+        '<div data-midi="' +
+        i +
+        '" role="button" aria-label="' +
+        title +
+        '" aria-pressed="' +
+        sel +
+        '" class="prNote' +
+        (bent ? " bent" : "") +
+        (m.accent ? " accent" : "") +
+        (m.staccato ? " staccato" : "") +
+        (sel ? " picked" : "") +
+        '" style="top:' +
+        (top + 1) +
+        "px;left:" +
+        (x + 1) +
+        "px;width:" +
+        w +
+        "px;--tone:" +
+        col +
+        ";--level:" +
+        v +
+        '">' +
+        (bent ? noteContourSvg(n, w, H, step, g.bpm, rows) : w > 27 ? tag : "") +
+        "</div>";
       const offset = at.get(t) || 0;
       at.set(t, offset + 1);
       const xx = Math.min(
-        total * step + inset - 5,
-        x + (staff ? 0 : 6) + offset * Math.max(3, Math.min(11, (grid * step - 6) / stacks.get(t)))
+        total * step - 5,
+        x + 6 + offset * Math.max(3, Math.min(11, (grid * step - 6) / stacks.get(t)))
       );
       const y = laneAmount(n, view.attr) * 100;
       const zero = view.attr === "Bend" ? 50 : 0;
@@ -745,7 +771,16 @@ export function mountRoll(api: any, state: any) {
         Math.abs(y - zero) +
         '%"><i></i></div>';
     }
-    $(".prNotes").innerHTML = staff ? staff.render(list, ids, colors, "#ffd186") : blocks;
+    $(".prNotes").innerHTML = blocks;
+    arcLayer.innerHTML = slurArcsSvg(
+      list,
+      rows,
+      H,
+      step,
+      start,
+      Math.round(total * step),
+      rows.length * H
+    );
     $(".prStems").innerHTML = stems;
     const origins = new Map();
     combineTies(g.notes[0], origins);
@@ -756,79 +791,43 @@ export function mountRoll(api: any, state: any) {
     });
   }
   function layout() {
-    // A fractional scrollbar width can otherwise trigger a spurious second
-    // layout and shift all staff hit targets on the first interaction.
     scroll.style.overflowX = view.zoom === 1 ? "hidden" : "auto";
     const span = scroll.clientWidth,
       height = scroll.clientHeight;
     if (!span || !height) return;
     const left = view.left,
       anchor = view.anchor;
-    let min = notes.length ? 127 : 48,
-      max = notes.length ? 0 : 72;
-    for (const n of notes) {
-      min = Math.min(min, n[1]);
-      max = Math.max(max, n[1]);
-      for (const [, y] of n[4]?.slides || []) {
-        const p = clamp(n[1] + y, 0, 127);
-        min = Math.min(min, p);
-        max = Math.max(max, p);
-      }
-    }
+    const [min, max] = notePitchBounds(notes);
     const center = view.center ?? (min + max) / 2;
     const inRange = rows.filter((p) => p >= min - 1e-4 && p <= max + 1e-4).length;
-    // Keep the keyboard steady when a new note extends the pitch range.
     view.span ??= Math.max(view.fold ? 14 : 20, inRange + 3);
     const minRowH = globalThis.matchMedia?.("(pointer:coarse), (max-width:740px)").matches
       ? 23
       : 13;
     const fillRowH = Math.min(34, Math.ceil(height / Math.max(1, rows.length)));
     H = Math.max(clamp(Math.floor(height / view.span), minRowH, 27), fillRowH);
-    // Fit always shows the whole loop, including long phrases on fine grids.
     const limit = Math.min(
       128,
       Math.max(8, 2 ** Math.ceil(Math.log2((total * 24) / (grid * span))))
     );
     view.zoom = Math.min(view.zoom, limit);
     $('[data-pr="Plus"]').disabled = view.zoom >= limit;
-    inset = notation ? 23 : 0;
     const w = Math.round(span * view.zoom);
-    step = (w - 2 * inset) / total;
+    step = w / total;
     sheet.style.width = ruler.style.width = lane.style.width = w + "px";
-    if (notation) {
-      panel.classList.remove("scaleMode");
-      staff = staffLayout({
-        g,
-        notes,
-        start,
-        end,
-        height,
-        width: w,
-        step,
-        inset,
-        root: view.root,
-        scale: view.scale,
-        ...notation,
-      });
-      panel.style.setProperty("--staffW", staff.leftWidth + "px");
-      sheet.style.height = keys.style.height = staff.height + "px";
-      keys.innerHTML = staff.signature;
-      $(".prRows").innerHTML = staff.art;
-    } else {
-      const scaleMode = !!view.fold || isMicrotonalScale(view.scale) || rows.length !== 128;
-      panel.classList.toggle("scaleMode", scaleMode);
-      sheet.style.height = keys.style.height = rows.length * H + "px";
-      panel.style.setProperty("--prH", H + "px");
-      const keyLayout = [view.root, view.scale, view.fold, scaleMode, ...rows].join();
-      if (keys.dataset.layout !== keyLayout) {
-        keys.dataset.layout = keyLayout;
-        keys.innerHTML = rows
-          .map((p) => keyButtonMarkup(p, view.root, view.scale, !!view.fold))
-          .join("");
-        $(".prRows").innerHTML = rows
-          .map((p) => rowMarkup(p, view.root, view.scale, !!view.fold, scaleMode))
-          .join("");
-      }
+    const scaleMode = !!view.fold || isMicrotonalScale(view.scale) || rows.length !== 128;
+    panel.classList.toggle("scaleMode", scaleMode);
+    sheet.style.height = keys.style.height = rows.length * H + "px";
+    panel.style.setProperty("--prH", H + "px");
+    const keyLayout = [view.root, view.scale, view.fold, scaleMode, ...rows].join();
+    if (keys.dataset.layout !== keyLayout) {
+      keys.dataset.layout = keyLayout;
+      keys.innerHTML = rows
+        .map((p) => keyButtonMarkup(p, view.root, view.scale, !!view.fold))
+        .join("");
+      $(".prRows").innerHTML = rows
+        .map((p) => rowMarkup(p, view.root, view.scale, !!view.fold, scaleMode))
+        .join("");
     }
     let times = "",
       lines = "";
@@ -866,41 +865,101 @@ export function mountRoll(api: any, state: any) {
     for (const el of all(".prLines")) el.innerHTML = lines;
     lane.classList.toggle("bipolar", view.attr === "Bend");
     drawNotes(notes, selected);
-    if (staff) {
-      const a = view.staffAnchor;
-      scroll.scrollTop =
-        a && a.clef === notation.clef && a.height === height
-          ? a.offset + staff.top
-          : Math.max(0, (staff.height - height) / 2);
-    } else {
-      const focus = view.focusAnchor;
-      view.focusAnchor = null;
-      const same = anchor && anchor.H === H && anchor.rows === rows.join();
-      if (focus) scroll.scrollTop = rowIndex(rows, focus.pitch) * H - focus.offset;
-      else if (!same) {
-        const offset = view.center != null ? (view.centerOffset ?? 0) : 0;
-        scroll.scrollTop = (rowIndex(rows, center) + 0.5 + offset) * H - height / 2;
-      } else if (scroll.scrollTop !== anchor.top) scroll.scrollTop = anchor.top;
-    }
+    const focus = view.focusAnchor;
+    view.focusAnchor = null;
+    const same = anchor && anchor.H === H && anchor.rows === rows.join();
+    if (focus) scroll.scrollTop = rowIndex(rows, focus.pitch) * H - focus.offset;
+    else if (!same) {
+      const offset = view.center != null ? (view.centerOffset ?? 0) : 0;
+      scroll.scrollTop = (rowIndex(rows, center) + 0.5 + offset) * H - height / 2;
+    } else if (scroll.scrollTop !== anchor.top) scroll.scrollTop = anchor.top;
     scroll.scrollLeft = left * step;
     syncScroll();
   }
   function point(e: any) {
     const r = sheet.getBoundingClientRect();
-    const x = clamp(e.clientX - r.left - inset, 0, total * step - 0.01),
+    const x = clamp(e.clientX - r.left, 0, total * step - 0.01),
       y = clamp(e.clientY - r.top, 0, sheet.offsetHeight - 0.01);
-    if (staff) {
-      const t = nearest(start + x / step);
-      return { x, y, p: staff.pitchAt(y), t: t >= end ? cell(end - 0.00001) : t };
-    }
     const row = Math.floor(y / H);
     return { x, y, row, p: rows[row], t: cell(start + x / step) };
   }
   function edge(el: any, e: any) {
-    if (staff) return e.target.dataset.resize || "";
     const r = el.getBoundingClientRect(),
       limit = e.pointerType === "touch" ? Math.min(13, r.width * 0.3) : Math.min(8, r.width * 0.23);
     return r.right - e.clientX < limit ? "right" : e.clientX - r.left < limit ? "left" : "";
+  }
+  function applyStrumGesture(d: Record<string, any>, pos: any): void {
+    strumLayer.hidden = false;
+    strumLayer.innerHTML = strumGuideSvg(
+      d.start.x,
+      d.start.y,
+      pos.x,
+      pos.y,
+      Math.round(total * step),
+      rows.length * H
+    );
+    for (let i = 0; i < d.list.length; i++) {
+      d.list[i][0] = notes[i][0];
+      d.list[i][2] = notes[i][2];
+    }
+    const indices = findStrumChord(
+      notes,
+      selected,
+      d.start.t,
+      d.start.y,
+      pos.y,
+      rows,
+      H,
+      Math.max(grid * 2, 1)
+    );
+    if (indices.length < 2) {
+      d.strummed = false;
+      info.textContent = "Drag across 2+ chord notes to strum";
+      drawNotes(d.list, d.ids);
+      return;
+    }
+    const group = indices.map((idx) => d.list[idx]);
+    const before = indices.map((idx) => notes[idx].slice(0, 3) as [number, number, number]);
+    const spanT = Math.abs(pos.x - d.start.x) / step;
+    const downDir = pos.y >= d.start.y;
+    applyStrum(group, before, downDir, spanT, end);
+    d.ids = new Set(group.map((a) => a[4].id));
+    d.strummed = true;
+    info.textContent =
+      "Strum " +
+      (downDir ? "↓" : "↑") +
+      " · " +
+      group.length +
+      " notes · " +
+      Math.round(spanT * unit) +
+      " ticks";
+    drawNotes(d.list, d.ids);
+  }
+  function applyDrawnExpressive(d: Record<string, any>, pos: any, dx: number, dy: number): boolean {
+    if (d.kind === "strum") {
+      applyStrumGesture(d, pos);
+      return true;
+    }
+    if (d.kind === "vibrato") {
+      if (!d.dragged) return true;
+      const spec = drawVibrato(d.note, d.startU, dy, dx, H);
+      d.ids = new Set([d.note[4].id]);
+      info.textContent = pitch(d.note[1]) + " · " + formatVibratoLabel(spec);
+      drawNotes(d.list, d.ids);
+      return true;
+    }
+    if (d.kind === "trill") {
+      if (!d.dragged) return true;
+      const fallback = nextScalePitchOffset(rows, d.note[1], dy > 0 ? 1 : -1);
+      const spec = drawTrill(d.note, pos.p, d.startU, dx, fallback);
+      d.ids = new Set([d.note[4].id]);
+      showKey(pos.p);
+      audition(pos.p, d.note[3]);
+      info.textContent = pitch(d.note[1]) + " · " + formatTrillLabel(spec);
+      drawNotes(d.list, d.ids);
+      return true;
+    }
+    return false;
   }
   function move(e: any) {
     const pos = point(e),
@@ -913,8 +972,7 @@ export function mountRoll(api: any, state: any) {
       const sheetHover = sheet.contains(e.target);
       const target = el || e.target.closest("[data-stem]");
       ghost.hidden = !sheetHover || !!el || view.tool !== "Draw" || e.shiftKey;
-      if (!ghost.hidden && staff) ghost.innerHTML = staff.ghost(pos.p, pos.t);
-      else if (!ghost.hidden) {
+      if (!ghost.hidden) {
         geometry(
           ghost,
           (pos.t - start) * step + 1,
@@ -928,7 +986,7 @@ export function mountRoll(api: any, state: any) {
         el.style.cursor =
           view.tool === "Erase"
             ? "not-allowed"
-            : view.tool === "Slide"
+            : ["Slide", "Vibrato", "Trill", "Strum"].includes(view.tool)
               ? "crosshair"
               : edge(el, e)
                 ? "ew-resize"
@@ -953,18 +1011,19 @@ export function mountRoll(api: any, state: any) {
       audition(pos.p, 0.8, true);
       return;
     }
+    if (applyDrawnExpressive(d, pos, dx, dy)) return;
     if (d.kind === "box") {
       const a = Math.min(pos.x, d.start.x),
         b = Math.max(pos.x, d.start.x);
-      const lo = staff ? Math.min(pos.y, d.start.y) : Math.min(pos.row!, d.start.row) * H;
-      const hi = staff ? Math.max(pos.y, d.start.y) : (Math.max(pos.row!, d.start.row) + 1) * H;
-      geometry(box, a + inset, lo, b - a, hi - lo);
+      const lo = Math.min(pos.row!, d.start.row) * H;
+      const hi = (Math.max(pos.row!, d.start.row) + 1) * H;
+      geometry(box, a, lo, b - a, hi - lo);
       box.hidden = false;
       d.ids = new Set(d.additive ? selected : []);
       for (const n of notes) {
-        const y = staff ? staff.yFor(n[1]) : (rowIndex(rows, n[1]) + 0.5) * H;
+        const y = (rowIndex(rows, n[1]) + 0.5) * H;
         const x = (n[0] - start) * step;
-        if (x < b && (staff ? x : x + n[2] * step) > a && y >= lo && y <= hi) d.ids.add(n[4].id);
+        if (x < b && x + n[2] * step > a && y >= lo && y <= hi) d.ids.add(n[4].id);
       }
       drawNotes(notes, d.ids);
       info.textContent = d.ids.size + " selected";
@@ -973,9 +1032,7 @@ export function mountRoll(api: any, state: any) {
     if (d.kind === "erase") {
       for (const n of notes) {
         const x = (n[0] - start) * step;
-        const hit = staff
-          ? Math.abs(x - pos.x) < 10 && Math.abs(pos.y - staff.yFor(n[1])) < 7
-          : n[1] === pos.p && x <= pos.x && x + n[2] * step > pos.x;
+        const hit = n[1] === pos.p && x <= pos.x && x + n[2] * step > pos.x;
         if (hit) d.ids.add(n[4].id);
       }
       drawNotes(
@@ -996,8 +1053,7 @@ export function mountRoll(api: any, state: any) {
     }
     if (
       d.kind === "slide" ||
-      (!staff &&
-        d.edge === "right" &&
+      (d.edge === "right" &&
         d.kind === "existing" &&
         view.tool === "Draw" &&
         Math.abs(dy) >= H * 0.6)
@@ -1040,20 +1096,7 @@ export function mountRoll(api: any, state: any) {
         n[1] = d.before[i][1];
         n[2] = d.before[i][2];
       });
-      shiftNotes(
-        d.group,
-        snapTime(dx / step),
-        staff ? 0 : Math.round(dy / H),
-        d.edge,
-        end,
-        rows,
-        grid,
-        start
-      );
-      if (staff && !d.edge) {
-        const delta = staff.degreeAt(pos.y) - staff.degreeAt(d.start.y);
-        for (const n of d.group) n[1] = staff.movePitch(n[1], delta);
-      }
+      shiftNotes(d.group, snapTime(dx / step), Math.round(dy / H), d.edge, end, rows, grid, start);
       if (!d.edge) audition(d.note[1], d.note[3]);
     }
     display(d.note);
@@ -1069,7 +1112,7 @@ export function mountRoll(api: any, state: any) {
     if (ruler.contains(e.target) && !e.button) {
       e.preventDefault();
       const t = clamp(
-        nearest(start + (e.clientX - ruler.getBoundingClientRect().left - inset) / step),
+        nearest(start + (e.clientX - ruler.getBoundingClientRect().left) / step),
         start,
         end - 1 / unit
       );
@@ -1087,8 +1130,8 @@ export function mountRoll(api: any, state: any) {
       index = +(el?.dataset.midi ?? stem?.dataset.stem),
       n = notes[index],
       id = n?.[4].id;
-    if ((e.button === 2 && !el) || (!key && !stem && !el && view.tool === "Slide" && !e.shiftKey))
-      return;
+    const noteOnlyTool = ["Slide", "Vibrato", "Trill"].includes(view.tool);
+    if ((e.button === 2 && !el) || (!key && !stem && !el && noteOnlyTool && !e.shiftKey)) return;
     if (el && e.shiftKey && !e.button) {
       anchorSurviving(n[1]);
       edit(() => {
@@ -1125,6 +1168,13 @@ export function mountRoll(api: any, state: any) {
       move(e);
       return;
     }
+    if (!stem && !e.button && view.tool === "Strum") {
+      d.kind = "strum";
+      d.list = structuredClone(notes);
+      d.ids = new Set(selected);
+      move(e);
+      return;
+    }
     if (!n && (e.shiftKey || view.tool === "Select")) {
       d.kind = "box";
       if (e.shiftKey) d.ids = new Set(selected);
@@ -1140,13 +1190,7 @@ export function mountRoll(api: any, state: any) {
       d.ids.add(d.note[4].id);
       audition(pos.p);
     } else {
-      d.kind = stem
-        ? "lane"
-        : e.button === 2
-          ? "velocity"
-          : view.tool === "Slide"
-            ? "slide"
-            : "existing";
+      d.kind = pickNoteKind(view.tool, Boolean(stem), e.button === 2);
       d.index = index;
       d.note = d.list[index];
       d.ids = selected.has(id) ? new Set(selected) : new Set([id]);
@@ -1155,6 +1199,7 @@ export function mountRoll(api: any, state: any) {
       d.edge = el ? edge(el, e) : "";
       d.vel = d.group.map((a: any) => a[3]);
       d.from = d.kind === "slide" ? q(pos.t - n[0]) : q(Math.max(0, n[2] - grid));
+      d.startU = clamp((start + pos.x / step - n[0]) / Math.max(1 / unit, n[2]), 0, 0.85);
       if (d.kind === "existing" && !api.isPlaying()) audition(n[1], n[3]);
     }
     move(e);
@@ -1165,6 +1210,8 @@ export function mountRoll(api: any, state: any) {
     if (e.type === "pointerup" && (e.clientX !== d.x || e.clientY !== d.y)) move(e);
     gesture = null;
     box.hidden = true;
+    strumLayer.hidden = true;
+    strumLayer.innerHTML = "";
     showKey(null);
     clearHint();
     if (e.type !== "pointerup") {
@@ -1173,13 +1220,13 @@ export function mountRoll(api: any, state: any) {
       return;
     }
     if (d.kind === "key") return;
+    if (d.kind === "strum" && !d.strummed) return;
     if (d.kind === "velocity") {
       $(".prLaneLabel output").textContent = "";
       if (!d.dragged) return;
     }
-    if (d.kind === "slide" && !d.dragged) {
-      if (!d.note[4].slides) return;
-      delete d.note[4].slides;
+    if (!d.dragged && ["slide", "vibrato", "trill"].includes(d.kind)) {
+      if (!clearContourOnClick(d)) return;
     }
     if (d.kind === "box") {
       pick(notes.filter((n: any) => d.ids.has(n[4].id)));
@@ -1206,15 +1253,15 @@ export function mountRoll(api: any, state: any) {
       const changes = new Map(d.list.map((a: any) => [a[4].id, a]));
       g.notes[0] = g.notes[0].map((n: any) => changes.get(n[4].id) || n);
       if (d.kind === "add") g.notes[0].push(d.note);
-      if (d.kind !== "velocity") setCursor(q(d.note[0] + d.note[2]));
+      if (d.note && d.kind !== "velocity") setCursor(q(d.note[0] + d.note[2]));
       choose(d.list.filter((n: any) => d.ids.has(n[4].id)));
     });
   }
   const zoom = (ratio: any) => {
-    const center = scroll.clientWidth / 2 - inset;
+    const center = scroll.clientWidth / 2;
     const mid = (scroll.scrollLeft + center) / step;
     view.zoom = clamp(view.zoom * ratio, 1, 128);
-    const nextStep = (scroll.clientWidth * view.zoom - 2 * inset) / total;
+    const nextStep = (scroll.clientWidth * view.zoom) / total;
     view.left = Math.max(0, mid - center / nextStep);
     redraw();
   };
@@ -1231,9 +1278,9 @@ export function mountRoll(api: any, state: any) {
       return true;
     }
     if (ctrl) return false;
-    if (["s", "e", "d", "g"].includes(k) && (!notation || k !== "g")) {
+    if (Object.hasOwn(toolKeys, k)) {
       view.pan = false;
-      view.tool = ({ s: "Select", e: "Erase", d: "Draw", g: "Slide" } as Record<string, string>)[k];
+      view.tool = toolKeys[k];
       redraw();
       return true;
     }

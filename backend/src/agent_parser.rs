@@ -2353,7 +2353,7 @@ fn validate_note_modifiers(raw: &str) -> Result<()> {
     if let Some(json_str) = opts {
         let mut allowed: Vec<&str> = NOTE_MARKS.to_vec();
         allowed.extend_from_slice(NOTE_EXPRESSION);
-        allowed.extend_from_slice(&["dynamic", "slides", "id", "to"]);
+        allowed.extend_from_slice(&["dynamic", "slides", "vibrato", "trill", "id", "to"]);
         let _ = parse_json_object(json_str, &allowed)?;
     }
     let mut words = left.split_whitespace();
@@ -2579,5 +2579,16 @@ Connect burst.End to crash.Trigger
 Connect crash.Out to instrument
 ";
         assert!(parse_and_validate_agent_text(patch).is_ok());
+
+        let notes = "\
+Voltaflora notes 1 \"Melodic Express\"
+Bars 1
+Meter 4/4
+
+Playback clip
+Play C4 at 0 for 8 velocity 0.85 accent with {\"vibrato\":[1.2,6,0.1]}
+Play E4 at 8 for 8 velocity 0.85 staccato with {\"trill\":[2,8,0]}
+";
+        assert!(parse_and_validate_agent_text(notes).is_ok());
     }
 }

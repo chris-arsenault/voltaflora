@@ -24,71 +24,32 @@ const wireKit = [
   "Connect kit.Pair to instrument",
 ].join("\n");
 
-test("staff pitch and key mapping, clefs, focused bar timing, note selection and shared editing controls", async () => {
-  const { spelling, staffLayout } = await import("../src/sequencing/score");
+test("piano roll markup, selection, articulations and shared navigation controls", async () => {
   const { identity, defaults } = await import("../src/sequencing/music");
   const { bloom } = await import("./fixtures/presets");
   const { rollMarkup, pianoNav } = await import("../src/views/pianoRoll");
   const g = bloom(),
     notes = identity(g.notes[0]),
     sel = [notes[0]];
-  const before = structuredClone(notes);
-  const options = {
+  const markup = rollMarkup({
     g,
-    notes,
-    start: 0,
-    end: 16,
-    height: 340,
-    width: 1006,
-    step: 60,
-    inset: 23,
-    clef: "Grand",
-    acc: "Key",
-    root: 0,
-    scale: "Minor",
-  };
-  const layout = staffLayout(options);
-  assert.equal(layout.noteName(63), "E♭4");
-  assert.equal(layout.movePitch(55, 1), 56);
-  assert.equal(layout.pitchAt(layout.yFor(63)), 63);
-  assert.equal(staffLayout({ ...options, acc: "0" }).pitchAt(layout.yFor(63)), 64);
-  assert.equal(staffLayout({ ...options, acc: "1" }).pitchAt(layout.yFor(63)), 65);
-  assert.equal(spelling(7, "Major").noteName(66), "F♯4");
-  for (const clef of ["Grand", "Treble", "Bass"]) {
-    const staff = staffLayout({ ...options, clef });
-    for (const p of [36, 43, 48, 50, 51, 53, 55, 56, 58, 60, 62, 63, 65, 67, 68, 70, 72, 84]) {
-      assert.equal(staff.pitchAt(staff.yFor(p)), p);
-      assert.equal(staff.movePitch(p, 0), p);
-    }
-    const markup = staff.render(notes, new Set([notes[0][4].id]), ["#fff"], "#ffa");
-    assert.doesNotMatch(markup, /NaN|undefined|Infinity/);
-    assert.equal((markup.match(/data-midi=/g) || []).length, notes.length);
-    assert.ok(markup.includes('data-resize="right"'));
-  }
-  const focused = staffLayout({ ...options, start: 16, end: 32, notes: [] });
-  assert.equal(focused.xFor(16), layout.xFor(0));
-  assert.equal(focused.xFor(20), layout.xFor(4));
-  assert.deepEqual(notes, before);
-  for (const page of ["Roll", "Score"]) {
-    const markup = rollMarkup({
-      g,
-      config: defaults,
-      sel,
-      visible: notes,
-      snap: "1/16",
-      mode: 0,
-      voice: 1,
-      notation: page === "Score" ? { clef: "Grand", length: "1/8", acc: "Key" } : null,
-    });
-    assert.ok(
-      markup.includes("1 selected") && markup.includes("prLane") && markup.includes("Note details")
-    );
-  }
+    config: defaults,
+    sel,
+    visible: notes,
+    snap: "1/16",
+    mode: 0,
+    voice: 1,
+  });
+  assert.ok(
+    markup.includes("1 selected") &&
+      markup.includes("prLane") &&
+      markup.includes("Note details") &&
+      markup.includes('data-cmd="art:Slur"') &&
+      markup.includes('data-cmd="art:Staccato"')
+  );
   assert.ok(pianoNav(g, "", "Roll").includes("Import MIDI"));
   assert(!pianoNav(g, "", "Drums").includes("Import MIDI"));
-  console.log(
-    "Passed staff pitch and key mapping, clefs, focused bar timing, note selection and shared editing controls."
-  );
+  console.log("Passed piano roll markup, selection, articulations and shared navigation controls.");
 });
 
 test("modular kits, mixed pad voices, typed cross-patch events, chance, stereo sample data, isolated edits, kit/project text, removal and agent example", async () => {

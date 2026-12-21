@@ -584,9 +584,13 @@ Play <pitch> at <time> for <length> <modifiers> with {<JSON>}
   - the flags `accent`, `staccato`, `slur`, `tie`
   - `pressure`, `pressureEnd`, `timbre`, `timbreEnd`, `bend`, `gate`, `strength`, `voice`, each
     followed by a number
-- `with` ends the line. Its JSON key `slides` takes `[[<position>,<semitones>], ...]`: each pair
-  gives the pitch offset reached at that position along the note. Positions rise from above 0
-  to 1.
+- `with` ends the line. Its JSON keys support:
+  - `slides`: `[[<position>,<semitones>], ...]` where each pair gives the pitch offset reached at
+    that position along the note (positions rise from above 0 to 1).
+  - `vibrato`: `[<depthSemitones>,<rateHz>,<startFraction>]` (`0 < depth <= 4`, `0.5 <= rate <= 20`,
+    `0 <= start < 1`).
+  - `trill`: `[<intervalSemitones>,<steps>,<startFraction>]` (`0.05 <= |interval| <= 24`, whole
+    `steps` `2..32`, `0 <= start < 1`).
 - Exported notes can carry `id` and `to` in the JSON. Keep both on linked notes.
 - `Playback clip`, the default, plays the written notes. `Playback generator` plays the rack's
   generator (section 4, Generate) shaped by a `Phrase` line.

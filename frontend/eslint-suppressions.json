@@ -259,7 +259,7 @@
   },
   "src/documents/validation.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 31
+      "count": 30
     },
     "complexity": {
       "count": 4
@@ -275,9 +275,6 @@
     },
     "sonarjs/concise-regex": {
       "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 2
     }
   },
   "src/editor/animation.ts": {
@@ -946,23 +943,6 @@
       "count": 2
     }
   },
-  "src/sequencing/score.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 55
-    },
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 2
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 3
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 8
-    }
-  },
   "src/sequencing/sequencing.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -1101,7 +1081,7 @@
   },
   "src/views/pianoRoll.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 118
+      "count": 108
     },
     "complexity": {
       "count": 9
@@ -1119,7 +1099,7 @@
       "count": 6
     },
     "sonarjs/no-nested-conditional": {
-      "count": 10
+      "count": 8
     }
   },
   "src/views/scopeUi.ts": {

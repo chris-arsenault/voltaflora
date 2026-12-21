@@ -15,7 +15,6 @@ import {
   rowPosition,
   scaleGroups,
 } from "../src/sequencing/scales";
-import { spelling, staffLayout } from "../src/sequencing/score";
 import { slidePitch } from "../src/sequencing/slides";
 import { rollPitches, shiftNotes } from "../src/views/pianoRoll";
 
@@ -125,24 +124,6 @@ test("microtonal Arabic phrases generate, render audio, and round-trip through J
   const imported = readMidi(midiBytes.buffer);
   expect(imported.map((n) => n[1])).toEqual([62, 63.25, 65.75, 63.5]);
   expect(Math.abs(slidePitch(imported[2][1], imported[2][4]?.slides, 1) - 67)).toBeLessThan(0.02);
-
-  const spell = spelling(2, "Hijaz");
-  expect(spell.noteName(63.25)).toBe("E♭4+25¢");
-  const staff = staffLayout({
-    g,
-    notes: g.notes[0],
-    start: 0,
-    end: 16,
-    height: 360,
-    width: 640,
-    step: 36,
-    inset: 23,
-    clef: "Treble",
-    acc: "Key",
-    root: 2,
-    scale: "Hijaz",
-  });
-  expect(staff.render(g.notes[0], new Set(), ["#8eebbb"], "#ffd186")).toContain("E♭4+25¢");
 
   const engine = new Ensemble(48000);
   engine.set({ ...g, bpm: 120, notes: [[[0, 63.25, 4, 0.85]], []] });

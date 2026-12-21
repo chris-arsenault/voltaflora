@@ -159,9 +159,8 @@ export function desk(api: any) {
     const m = first?.[4] || {};
     return `${first ? `<div class="rail">${num("value", "Velocity", Math.round(first[3] * 127), 1, 127)}${num("dur", "Ticks", Math.round(first[2] * unit), 1, unit * total)}${opt("dynamic", "Dynamic", m.dynamic || "–", ["–", "pp", "p", "mp", "mf", "f", "ff"])}${noteKeys.map((k) => num("note." + k, { pressureEnd: "End pressure", timbreEnd: "End timbre" }[k] || k[0].toUpperCase() + k.slice(1), m[k] ?? (k === "gate" ? (m.staccato ? 0.45 : Math.max(0.8, 1 - 0.09 / first[2])) : k === "strength" ? 1 : 0), k === "bend" ? -1 : 0, 1, 0.01)).join("")}</div>` : ""}`;
   };
-  const notation = null;
   const editor = () =>
-    rollMarkup({ g: inst, config, snap, sel, mode: api.mode, voice, visible, notation }) +
+    rollMarkup({ g: inst, config, snap, sel, mode: api.mode, voice, visible }) +
     (first
       ? '<div class="noteDetails" hidden>' +
         fields() +
@@ -246,7 +245,6 @@ export function desk(api: any) {
     mountRoll(
       { ...api, g: inst },
       {
-        notation,
         notes: visible,
         sel,
         edit,

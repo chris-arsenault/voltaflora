@@ -1,5 +1,5 @@
 import type { Session, Signal } from "./model";
-import { slidePitch } from "../sequencing/slides";
+import { notePitchAt } from "../sequencing/slides";
 import { q } from "../sequencing/music";
 import { register } from "./bindings";
 import { count } from "../sequencing/rhythm";
@@ -75,7 +75,9 @@ export class Performance {
   declare gateTap: Signal;
   declare velTap: Signal;
   declare eventTap: Signal;
+  declare bpm: number;
   replace(list: any, g: Session) {
+    this.bpm = g.bpm || 120;
     this.cursor = 0;
     this.phrases = list.map((notes: any, i: any) => {
       const length = count(g) * (i ? 1 : g.bars || 1);
@@ -110,10 +112,12 @@ export class Performance {
     if (seq[idx] && t >= seq[idx].start && t < seq[idx].end) note = seq[idx];
     // The clip module always has access to the written notes.
     if (note) {
-      this.pitch = slidePitch(
+      const noteLen = note.end - note.start;
+      this.pitch = notePitchAt(
         note.pitch,
-        note.n[4]?.slides,
-        (t - note.start) / (note.end - note.start)
+        note.n[4],
+        (t - note.start) / noteLen,
+        (noteLen * 15) / (this.bpm || 120)
       );
       this.velocity = note.velocity;
     }
