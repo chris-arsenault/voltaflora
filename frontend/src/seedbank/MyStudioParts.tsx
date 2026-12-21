@@ -2,7 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { kindSingularLabel } from "./format";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { MyStudioVersions } from "./MyStudioVersions";
-import { isSlottedKind, openLoadSlotModal, type DrawerTargetContext } from "./seedbankBridge";
+import {
+  isSlottedKind,
+  openLoadSlotModal,
+  openShareView,
+  type DrawerTargetContext,
+} from "./seedbankBridge";
 import type { MarketAudioController } from "./useSeedbankAudio";
 import {
   decodeStudioDoc,
@@ -125,6 +130,9 @@ function CutRowActions({
       <button type="button" className="mkBtn mkBtnSm mkBtnPrimary" onClick={onLoad}>
         Load
       </button>
+      <button type="button" className="mkBtn mkBtnSm" onClick={() => openShareView(item.id)}>
+        Share
+      </button>
       {item.pinnedVersions.length > 0 && (
         <button
           type="button"
@@ -188,6 +196,7 @@ export function LocalCutRow({
           <div className="mkLocalTitleLine">
             <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
             <strong>{item.name}</strong>
+            {Boolean(item.shares?.length) && <span className="mkSharedPill">Shared</span>}
           </div>
           <span className="mkVerSummary">{item.summary}</span>
         </div>

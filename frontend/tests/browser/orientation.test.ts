@@ -144,7 +144,7 @@ test("offers the tour once, walks every workspace area without mutating the proj
       "Parameter automation",
       "Scratchpad audition loop",
       "Visualizer and audio load",
-      "Share, Files and agent text",
+      "My Studio",
       "Help and shortcuts",
     ]) {
       expect(titles).toContain(expected);

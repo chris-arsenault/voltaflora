@@ -14,6 +14,10 @@ const TARGET_CASES: [string, Record<string, unknown>][] = [
     "pin-version",
     { selector: '[data-help-id="pin-version"]', openBeforeSelector: ".projMenuBtn", view: "keep" },
   ],
+  [
+    "share",
+    { selector: '[data-help-id="share-export"]', openBeforeSelector: ".projMenuBtn", view: "keep" },
+  ],
   ["load-patch", { selector: '[data-do="loadMain"]', view: "rack-main", unfold: "main" }],
   ["add-module", { selector: '[data-do="add:main"]', view: "rack-main", unfold: "main" }],
   ["add-instrument", { selector: '[data-do="addInst"]', view: "rack-main", unfold: "main" }],

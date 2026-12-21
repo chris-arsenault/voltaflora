@@ -49,6 +49,8 @@ export interface MarketBridgeState {
   studioBooted: boolean;
   drawerTarget: DrawerTargetContext | null;
   targetVersion: number;
+  /** My Studio item whose share view is open. */
+  shareItemId: string | null;
 }
 
 const listeners = new Set<() => void>();
@@ -61,6 +63,7 @@ let state: MarketBridgeState = {
   studioBooted: false,
   drawerTarget: null,
   targetVersion: 0,
+  shareItemId: null,
 };
 
 function emit(): void {
@@ -117,12 +120,33 @@ export function openMarketDrawer(target?: DrawerTargetContext): void {
     drawerTab: target?.tab ?? state.drawerTab,
     drawerTarget: target ?? null,
     targetVersion: state.targetVersion + 1,
+    shareItemId: null,
   });
   void ensureMarketMounted();
 }
 
+export function openShareView(itemId: string): void {
+  openMarketDrawer({ tab: "studio" });
+  setState({ shareItemId: itemId });
+}
+
+export function closeShareView(): void {
+  setState({ shareItemId: null });
+}
+
+/** Opens the share view for the current project, leaving full-screen Seedbank if needed. */
+export async function shareActiveProject(): Promise<void> {
+  if (isMarketPath()) window.history.pushState(null, "", "/");
+  await ensureStudioBooted();
+  const session = await import("../storage/studioSessionBridge");
+  await session.initStudioWorkspace();
+  const project = await session.flushProjectAutosave();
+  if (project) openShareView(project.id);
+  else openMarketDrawer({ tab: "studio" });
+}
+
 export function setDrawerTab(tab: DrawerTab): void {
-  setState({ drawerTab: tab });
+  setState({ drawerTab: tab, shareItemId: null });
 }
 
 export function openPinVersionModal(): void {

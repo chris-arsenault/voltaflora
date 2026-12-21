@@ -3,8 +3,9 @@ import type { ShareDocumentKind } from "../documents/documentKinds";
 import { kindSingularLabel } from "./format";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { LocalCutRow, ProjectPartsDrawer } from "./MyStudioParts";
+import { MyStudioShare } from "./MyStudioShare";
 import { MyStudioVersions } from "./MyStudioVersions";
-import type { DrawerTargetContext } from "./seedbankBridge";
+import { openShareView, type DrawerTargetContext } from "./seedbankBridge";
 import type { MarketAudioController } from "./useSeedbankAudio";
 import {
   decodeStudioDoc,
@@ -24,6 +25,9 @@ export interface MyStudioPanelProps {
   audio: MarketAudioController;
   onOpenPin: () => void;
   onOpenImport: () => void;
+  shareItemId: string | null;
+  onShared: () => void;
+  onViewItem: (slug: string) => void;
 }
 
 const CUT_KINDS: Array<{ value: Exclude<ShareDocumentKind, "project"> | "all"; label: string }> = [
@@ -35,6 +39,23 @@ const CUT_KINDS: Array<{ value: Exclude<ShareDocumentKind, "project"> | "all"; l
   { value: "notes", label: "Notes" },
   { value: "drums", label: "Drums" },
 ];
+
+function DetachButton({ item }: { item: StudioItemRecord }) {
+  return (
+    <button
+      type="button"
+      className="mkBtn mkBtnSm mkBtnGhost"
+      title={`Detach from Pathiel tutorial (${item.tutorialWorkspace})`}
+      onClick={() =>
+        void import("../storage/tutorialWorkspace").then((m) =>
+          m.detachTutorialWorkspace(item.id, true)
+        )
+      }
+    >
+      Detach
+    </button>
+  );
+}
 
 function LocalProjectActions({
   item,
@@ -58,20 +79,10 @@ function LocalProjectActions({
           Open
         </button>
       )}
-      {item.tutorialWorkspace && (
-        <button
-          type="button"
-          className="mkBtn mkBtnSm mkBtnGhost"
-          title={`Detach from Pathiel tutorial (${item.tutorialWorkspace})`}
-          onClick={() =>
-            void import("../storage/tutorialWorkspace").then((m) =>
-              m.detachTutorialWorkspace(item.id, true)
-            )
-          }
-        >
-          Detach
-        </button>
-      )}
+      {item.tutorialWorkspace && <DetachButton item={item} />}
+      <button type="button" className="mkBtn mkBtnSm" onClick={() => openShareView(item.id)}>
+        Share
+      </button>
       <button
         type="button"
         className="mkBtn mkBtnSm mkBtnGhost"
@@ -107,6 +118,26 @@ function LocalProjectActions({
         </button>
       )}
     </div>
+  );
+}
+
+function ProjectBadges({ item, isActive }: { item: StudioItemRecord; isActive: boolean }) {
+  return (
+    <>
+      {isActive && <span className="mkActivePill">Active</span>}
+      {item.tutorialWorkspace && (
+        <span
+          className="mkTutorialPill"
+          title={`Linked Pathiel tutorial target: ${item.tutorialWorkspace}`}
+        >
+          Tutorial
+        </span>
+      )}
+      {item.pinnedVersions.length > 0 && (
+        <span className="mkPinCount">{item.pinnedVersions.length} pinned</span>
+      )}
+      {Boolean(item.shares?.length) && <span className="mkSharedPill">Shared</span>}
+    </>
   );
 }
 
@@ -149,18 +180,7 @@ function LocalProjectRow({
         <div className="mkLocalInfo">
           <div className="mkLocalTitleLine">
             <strong>{item.name}</strong>
-            {isActive && <span className="mkActivePill">Active</span>}
-            {item.tutorialWorkspace && (
-              <span
-                className="mkTutorialPill"
-                title={`Linked Pathiel tutorial target: ${item.tutorialWorkspace}`}
-              >
-                Tutorial
-              </span>
-            )}
-            {item.pinnedVersions.length > 0 && (
-              <span className="mkPinCount">{item.pinnedVersions.length} pinned</span>
-            )}
+            <ProjectBadges item={item} isActive={isActive} />
           </div>
           <span className="mkVerSummary">{item.summary}</span>
         </div>
@@ -265,20 +285,43 @@ function MyStudioToolbar({
 }
 
 export function MyStudioPanel({
+  shareItemId,
+  onShared,
+  onViewItem,
+  ...listProps
+}: MyStudioPanelProps) {
+  const store = useStudioStore();
+  const shareItem = shareItemId ? store.items.find((i) => i.id === shareItemId) : undefined;
+
+  useEffect(() => {
+    void initStudioStore();
+  }, []);
+
+  if (shareItem) {
+    return (
+      <MyStudioShare
+        key={shareItem.id}
+        item={shareItem}
+        audio={listProps.audio}
+        onShared={onShared}
+        onViewItem={onViewItem}
+      />
+    );
+  }
+  return <MyStudioLibrary {...listProps} />;
+}
+
+function MyStudioLibrary({
   searchQuery,
   drawerTarget,
   audio,
   onOpenPin,
   onOpenImport,
-}: MyStudioPanelProps) {
+}: Omit<MyStudioPanelProps, "shareItemId" | "onShared" | "onViewItem">) {
   const store = useStudioStore();
   const [cutFilter, setCutFilter] = useState<Exclude<ShareDocumentKind, "project"> | "all">(
     drawerTarget?.kind && drawerTarget.kind !== "project" ? drawerTarget.kind : "all"
   );
-
-  useEffect(() => {
-    void initStudioStore();
-  }, []);
 
   const q = searchQuery.trim().toLowerCase();
   const projects = useMemo(

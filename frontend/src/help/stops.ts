@@ -186,8 +186,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: "files",
     selector: '[data-help-id="header-files"]',
-    title: "Share, Files and agent text",
-    text: "Use Share to copy a project link and My Studio to browse your projects. To download stereo audio, open Saved beside the project name and choose Export to MP3 or Render Audio (.wav).",
+    title: "My Studio",
+    text: "My Studio holds every project and saved cut. Open it to switch projects, restore a version, import, share to Seedbank, or export MP3, WAV and agent text.",
     side: "bottom",
     view: "rack-main",
     tryIt: false,

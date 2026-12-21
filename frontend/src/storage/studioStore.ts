@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { StudioShareRecord } from "./studioShares";
 import {
   agentTextToDocument,
   documentToAgentText,
@@ -42,6 +43,7 @@ export interface StudioItemRecord {
   summary: string;
   pinnedVersions: VersionSnapshot[];
   autoCheckpoints: VersionSnapshot[];
+  shares?: StudioShareRecord[];
   tutorialWorkspace?: string;
   tutorialSeedSlug?: string;
   cloudItemId?: string;
@@ -375,6 +377,7 @@ function buildCutRecord(
     summary: encoded.summary,
     pinnedVersions: mergeCutPin(prevPins, encoded, pinTag, now),
     autoCheckpoints: existing ? existing.autoCheckpoints : [],
+    shares: existing?.shares,
   };
 }
 

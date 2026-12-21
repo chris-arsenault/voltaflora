@@ -42,7 +42,7 @@
  #top nav button{padding-inline:7px;font-size:13px}
  #top .row{gap:1px}
  #top .row button,#transport .row button,.foot button{min-height:33px;min-width:33px}
- #top [data-do=files],#top [data-do=share]{font-size:0;gap:0;padding:0 8px}
+ #top [data-do=files]{font-size:0;gap:0;padding:0 8px}
  #transport .row:first-child{display:contents}
  #transport .middle.row{display:contents}
  #transport{display:flex;align-items:center;flex-wrap:wrap;justify-content:center}

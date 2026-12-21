@@ -40,7 +40,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         keys: ["Ctrl/⌘ S"],
         label: "Pin version",
         detail:
-          "Pin a version of your project. For audio exports, open the Saved menu beside the project name.",
+          "Pin a version of your project. The Saved menu beside the project name also shares and exports it.",
       },
       {
         keys: ["Ctrl/⌘ Z", "Ctrl/⌘ Shift Z"],
@@ -239,14 +239,14 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       {
         heading: "Export MP3 or WAV audio",
         paragraphs: [
-          "Open Saved beside the project name and choose Export to MP3 or Render Audio (.wav). Both download up to five minutes of stereo audio from your loop or full sequence. With scratchpad playback active, you get one bar of the focused instrument.",
+          "Open Saved beside the project name, choose Share or export, then MP3 audio or WAV audio. Both download up to five minutes of stereo audio from your loop or full sequence. With scratchpad playback active, you get one bar of the focused instrument.",
         ],
       },
       {
         heading: "Scoped imports and share links",
         paragraphs: [
           "Every load in Files stages a confirmation preview showing the exact destination and what will be replaced. Even from a full Project file, you can choose to import just a Patch into one instrument or pad, a Kit, a Sequence, or a single Notes/Drums row.",
-          "Click Share in the header to publish a project or patch and copy its Seedbank link.",
+          "In My Studio, choose Share on a project or saved cut. Pick the whole project or one part of it, then share it to Seedbank with a link or save it to your account. Sharing the same item again updates the shared copy.",
         ],
       },
       {

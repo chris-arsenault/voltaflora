@@ -261,7 +261,7 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
   }
 });
 
-test("OIDC PKCE auth journey: sign in, publish private then public effect, star, and delete", async () => {
+test("OIDC PKCE auth journey: sign in, share privately then publicly from My Studio, star, and delete", async () => {
   const { context, page } = await createConfiguredContext({ width: 1440, height: 920 });
   const anon = await createConfiguredContext({ width: 1440, height: 920 });
   try {
@@ -269,15 +269,28 @@ test("OIDC PKCE auth journey: sign in, publish private then public effect, star,
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.locator(".mkUserHandle", { hasText: "@studio_maker" }).waitFor();
 
-    await page.getByRole("button", { name: "+ Publish" }).click();
-    const modal = page.getByRole("dialog", { name: "Publish to catalog" });
-    await modal.getByLabel("Document source").fill(FX_RECIPE);
-    await modal.getByLabel("Visibility").selectOption("private");
-    await modal.getByPlaceholder(/Musical character/).fill("Private stereo slapback");
-    await modal.getByRole("button", { name: "Warm", exact: true }).click();
-    await modal.getByLabel("1-bar audition notes").fill("Play C4 at 0 for 4\nPlay G4 at 8 for 4");
-    await modal.getByRole("button", { name: "Save to Catalog" }).click();
+    await page.getByRole("button", { name: "Share from My Studio" }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+    await page.locator(".mkSharePanel").waitFor();
+    await page.getByRole("button", { name: "← My Studio" }).click();
+    await page.locator(".mkStudioToolbar").getByRole("button", { name: "Import…" }).click();
+    const impDlg = page.getByRole("dialog", { name: "Import soundware or project" });
+    await impDlg.locator("textarea").fill(FX_RECIPE);
+    await impDlg.getByRole("button", { name: "Save to My Cuts" }).click();
 
+    const cut = page.locator(".mkLocalCard", { hasText: "Velvet Echo" });
+    await cut.getByRole("button", { name: "Share" }).click();
+    const form = page.getByRole("form", { name: "Share to Seedbank" });
+    await form.getByLabel("Only me").check();
+    await form.locator(".mkShareDetails summary").click();
+    await form.getByLabel("Description").fill("Private stereo slapback");
+    await form.getByRole("button", { name: "Warm", exact: true }).click();
+    await form.getByLabel("1-bar audition notes").fill("Play C4 at 0 for 4\nPlay G4 at 8 for 4");
+    await form.getByRole("button", { name: "Save to my account" }).click();
+    await form.getByText("Saved. Only you can open it.").waitFor();
+    await form.getByRole("button", { name: "View in Seedbank" }).click();
+    await page.getByRole("heading", { name: "Velvet Echo" }).waitFor();
+    await page.getByRole("button", { name: /Full Screen/ }).click();
     await page.getByRole("heading", { name: "Velvet Echo" }).waitFor();
     expect(await page.locator(".mkPrivatePill").isVisible()).toBe(true);
     const itemPath = new URL(page.url()).pathname;
@@ -301,6 +314,46 @@ test("OIDC PKCE auth journey: sign in, publish private then public effect, star,
     await expect.poll(() => new URL(page.url()).pathname).toBe("/seedbank");
   } finally {
     await anon.context.close();
+    await context.close();
+  }
+});
+
+test("a multi-instrument project shares from the Saved menu and updates the same item", async () => {
+  const { context, page } = await createConfiguredContext({ width: 1440, height: 920 });
+  try {
+    await page.goto(appUrl);
+    await page.locator("#projectName").fill("Two Part Song");
+    await page.locator("#projectName").press("Tab");
+    await page.click('[data-do="addInst"]');
+    const openShare = async () => {
+      await page.locator(".projMenuBtn").click();
+      await page.getByRole("menuitem", { name: "Share or export…" }).click();
+      await page.getByRole("heading", { name: "Share “Two Part Song”" }).waitFor();
+    };
+    await openShare();
+    await page.getByRole("button", { name: "Sign in to share" }).click();
+    await page.locator(".authHandle", { hasText: "@studio_maker" }).waitFor();
+
+    await openShare();
+    const form = page.getByRole("form", { name: "Share to Seedbank" });
+    await form.getByRole("button", { name: "Share and copy link" }).click();
+    await form.getByText(/^Shared\. /).waitFor();
+
+    // Reopening finds the shared copy, so a second share cannot create a duplicate.
+    await page.keyboard.press("Escape");
+    await page.locator(".mkSharedPill").waitFor();
+    await page.locator(".mkLocalCard.is-active").getByRole("button", { name: "Share" }).click();
+    await form.getByLabel("Title").fill("Two Part Song, Revised");
+    await form.getByRole("button", { name: "Update shared copy" }).click();
+    await form.getByText(/^Updated\. /).waitFor();
+    await form.getByRole("button", { name: "View in Seedbank" }).click();
+    await page.getByRole("heading", { name: "Two Part Song, Revised" }).waitFor();
+    await page.getByRole("button", { name: /Back to catalog/ }).click();
+    await page.getByRole("searchbox", { name: "Search catalog" }).fill("Two Part Song");
+    await expect
+      .poll(() => page.locator(".mkCard .mkTitleLink").allTextContents())
+      .toEqual(["Two Part Song, Revised"]);
+  } finally {
     await context.close();
   }
 });

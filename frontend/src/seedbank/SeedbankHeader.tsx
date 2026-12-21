@@ -18,7 +18,7 @@ export interface MarketHeaderProps {
   isFetching?: boolean;
   onSearchChange: (next: string) => void;
   onNavigateHome: () => void;
-  onOpenPublish: () => void;
+  onShareFromStudio: () => void;
   onOpenCategories?: () => void;
 }
 
@@ -95,11 +95,11 @@ function MarketSearchInput({
 
 function FullHeaderActions({
   studioBooted,
-  onOpenPublish,
+  onShareFromStudio,
   onOpenCategories,
 }: {
   studioBooted: boolean;
-  onOpenPublish: () => void;
+  onShareFromStudio: () => void;
   onOpenCategories?: () => void;
 }) {
   const auth = useCatalogAuth();
@@ -119,8 +119,8 @@ function FullHeaderActions({
         </button>
       )}
       {auth.authenticated && (
-        <button type="button" className="mkBtn mkBtnPrimary" onClick={onOpenPublish}>
-          + Publish
+        <button type="button" className="mkBtn mkBtnPrimary" onClick={onShareFromStudio}>
+          Share from My Studio
         </button>
       )}
       <a className="mkBtn mkBtnGhost" href="/" onClick={handleOpenStudio}>
@@ -150,9 +150,8 @@ function DrawerHeader({
   searchQuery,
   isFetching,
   onSearchChange,
-  onOpenPublish,
   onOpenCategories,
-}: Omit<MarketHeaderProps, "mode" | "studioBooted" | "onNavigateHome">) {
+}: Omit<MarketHeaderProps, "mode" | "studioBooted" | "onNavigateHome" | "onShareFromStudio">) {
   const auth = useCatalogAuth();
   const handleExpand = useCallback(() => openMarketFull(activeSlug ?? undefined), [activeSlug]);
 
@@ -184,11 +183,6 @@ function DrawerHeader({
           {drawerTab === "seedbank" && auth.isAdmin && onOpenCategories && (
             <button type="button" className="mkBtn mkBtnSm mkBtnGhost" onClick={onOpenCategories}>
               Taxonomy
-            </button>
-          )}
-          {drawerTab === "seedbank" && auth.authenticated && (
-            <button type="button" className="mkBtn mkBtnSm mkBtnPrimary" onClick={onOpenPublish}>
-              + Publish
             </button>
           )}
           {drawerTab === "seedbank" && (
@@ -230,7 +224,6 @@ export function MarketHeader(props: MarketHeaderProps) {
         searchQuery={props.searchQuery}
         isFetching={props.isFetching}
         onSearchChange={props.onSearchChange}
-        onOpenPublish={props.onOpenPublish}
         onOpenCategories={props.onOpenCategories}
       />
     );
@@ -254,7 +247,7 @@ export function MarketHeader(props: MarketHeaderProps) {
 
         <FullHeaderActions
           studioBooted={props.studioBooted}
-          onOpenPublish={props.onOpenPublish}
+          onShareFromStudio={props.onShareFromStudio}
           onOpenCategories={props.onOpenCategories}
         />
       </div>

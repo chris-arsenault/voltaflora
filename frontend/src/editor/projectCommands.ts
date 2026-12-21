@@ -5,7 +5,6 @@ import { toast, modal, btn, $, dlg } from "./dom";
 import { update, snapshot, restore } from "./history";
 import { uid, subset, insert } from "./files";
 import { openImportSheet, openMarketDrawer, openPinVersionModal } from "../seedbank/seedbankBridge";
-import { shareCurrentProject } from "./shareLink";
 import { active, consoleRack, graphForId, node } from "./selection";
 import { draw } from "./draw";
 import { openHelp } from "../help/helpStore";
@@ -100,9 +99,6 @@ export const projectCommands = {
   files: handleFiles,
   pinVersion: handlePinVersion,
   importDoc: handleImport,
-  share: () => {
-    void shareCurrentProject();
-  },
   signIn: () => {
     void startSignIn();
   },

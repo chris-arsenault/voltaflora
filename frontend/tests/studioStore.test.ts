@@ -15,6 +15,12 @@ import {
   saveCutItem,
 } from "../src/storage/studioStore";
 import {
+  findStudioShare,
+  readShareDocument,
+  recordStudioShare,
+  WHOLE_ITEM,
+} from "../src/storage/studioShares";
+import {
   pinItemVersion,
   recordAutoCheckpoint,
   restoreItemVersion,
@@ -25,6 +31,10 @@ function makeProjectDoc(name: string, bpm = 120) {
   s.projectName = name;
   s.bpm = bpm;
   return documentOf(s, "project", name) as Record<string, unknown>;
+}
+
+function makeSketchDoc(name: string) {
+  return documentOf(starterSession(), "sketch", name) as Record<string, unknown>;
 }
 
 beforeEach(async () => {
@@ -82,4 +92,36 @@ test("caps rolling auto-checkpoints at 10 and supports cuts + project part extra
   const parts = extractProjectSubParts(makeProjectDoc("Full Song", 118));
   expect(parts.some((p) => p.kind === "patch")).toBe(true);
   expect(parts.some((p) => p.kind === "sketch")).toBe(true);
+});
+
+test("remembers what each part was shared as, through autosave but not into copies", async () => {
+  const cut = await saveCutItem("sketch", "Loop", makeSketchDoc("Loop"));
+  const share = {
+    partName: "Loop",
+    catalogId: "id-1",
+    slug: "loop",
+    visibility: "public" as const,
+  };
+  await recordStudioShare(cut.id, { ...share, partKey: WHOLE_ITEM });
+  await recordStudioShare(cut.id, { ...share, partKey: WHOLE_ITEM, slug: "loop-2" });
+  expect(getStudioItem(cut.id)?.shares).toEqual([
+    { ...share, partKey: WHOLE_ITEM, slug: "loop-2" },
+  ]);
+
+  const project = await saveActiveProjectDraft(makeProjectDoc("Song"), "Song");
+  await recordStudioShare(project.id, { ...share, partKey: "patch:0" });
+  await saveActiveProjectDraft(makeProjectDoc("Song", 140), "Song");
+  expect(getStudioItem(project.id)?.shares).toHaveLength(1);
+
+  // A different sound in the same slot must not update the one shared earlier.
+  expect(findStudioShare(project.id, "patch:0", "Loop")?.catalogId).toBe("id-1");
+  expect(findStudioShare(project.id, "patch:0", "Another sound")).toBeUndefined();
+
+  const copy = await forkProjectFromDocument(makeProjectDoc("Song"), "Song copy");
+  expect(copy.shares).toBeUndefined();
+  expect((await readShareDocument(project.id, "patch:0")).kind).toBe("patch");
+  expect((await readShareDocument(project.id, WHOLE_ITEM)).kind).toBe("project");
+  await expect(readShareDocument(project.id, "patch:9")).rejects.toThrow(
+    /no longer in this project/
+  );
 });

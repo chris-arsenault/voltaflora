@@ -59,12 +59,8 @@ const helpHint = JSON.stringify({
 });
 const studioBrowserHelp = JSON.stringify({
   title: "My Studio",
-  body: "Browse your auto-saved projects, version history, and saved cuts.",
+  body: "Open, share and export your projects, and find their history and saved cuts.",
   gestures: [["Ctrl/⌘ + S", "Pin Version"]],
-});
-const shareHelp = JSON.stringify({
-  title: "Share",
-  body: "Publish to get a Seedbank link or copy/download gzipped agent text.",
 });
 export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
   return (
@@ -99,13 +95,6 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
         <Action cmd="variations" label="A/B" title="Variations" />
         <Action cmd="help" icon="help" label="" title="Help (?)" hint={helpHint} helpId="help" />
         <div className="row" data-help-id="header-files">
-          <Action
-            cmd="share"
-            icon="link"
-            label="Share"
-            title="Copy project share link"
-            hint={shareHelp}
-          />
           <Action
             cmd="files"
             icon="folder"

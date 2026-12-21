@@ -1,5 +1,4 @@
 import type { CatalogItemSummary, CatalogQuery, SubComponentSummary } from "../catalog/types";
-import { parseAnyDocumentInput } from "../documents/agentGzip";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { labels, prepare } from "../documents/documents";
 import { describe } from "../documents/recipe";
@@ -253,10 +252,4 @@ export function exportDocumentRecipeText(doc: Record<string, unknown>, title: st
   const staged = prepare(starterSession(), { ...doc, name: title }, null, "A", null, 0, fxDest);
   const text = describe(staged.g, kind, title, staged.alternate, staged.bank, 0, fxDest);
   triggerBlobDownload(text, `${safeFileName(title)}.${kind}.txt`, "text/plain;charset=utf-8");
-}
-
-export async function parseUploadedInputToDocument(
-  rawText: string
-): Promise<Record<string, unknown>> {
-  return parseAnyDocumentInput(rawText);
 }

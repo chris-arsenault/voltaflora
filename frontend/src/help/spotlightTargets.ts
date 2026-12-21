@@ -55,7 +55,7 @@ const CUSTOM_SPECS: Record<string, SpotlightSpec> = {
   "save-menu": {
     selector: ".projMenuBtn",
     title: "Saved menu",
-    text: "Open this menu to pin a version, switch projects, or export.",
+    text: "Open this menu to start a project, pin a version, share, or export.",
     side: "bottom",
     view: "keep",
   },
@@ -70,7 +70,7 @@ const CUSTOM_SPECS: Record<string, SpotlightSpec> = {
   "my-studio": {
     selector: '[data-do="files"]',
     title: "My Studio",
-    text: "Open your auto-saved projects and pinned version history.",
+    text: "Open, share and export your auto-saved projects, and find their pinned versions.",
     side: "bottom",
     view: "keep",
   },
@@ -82,10 +82,11 @@ const CUSTOM_SPECS: Record<string, SpotlightSpec> = {
     view: "keep",
   },
   share: {
-    selector: '[data-do="share"]',
-    title: "Share",
-    text: "Publish a Seedbank link or export compact agent text.",
-    side: "bottom",
+    selector: '[data-help-id="share-export"]',
+    openBeforeSelector: ".projMenuBtn",
+    title: "Share or export",
+    text: "Share your project to Seedbank with a link, or export audio and agent text.",
+    side: "right",
     view: "keep",
   },
   "load-patch": {

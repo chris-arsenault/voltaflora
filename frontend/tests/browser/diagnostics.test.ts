@@ -85,8 +85,8 @@ Connect kit.Pair to instrument
 `;
 
 async function importProject(page: Page) {
-  await page.locator(".projMenuBtn").click();
-  await page.getByRole("menuitem", { name: /Import Agent Text/ }).click();
+  await page.click("[data-do=files]");
+  await page.locator(".mkStudioToolbar").getByRole("button", { name: "Import…" }).click();
   const imp = page.getByRole("dialog", { name: "Import soundware or project" });
   await imp.locator("textarea").fill(PASTED_PROJECT);
   await imp.locator(".mkDocPreview").waitFor();
@@ -96,15 +96,16 @@ async function importProject(page: Page) {
 }
 
 test.each([
-  { action: "Export to MP3", extension: "mp3" },
-  { action: "Render Audio (.wav)", extension: "wav" },
-])("the project menu exports stereo .$extension before playback", async ({ action, extension }) => {
+  { action: "MP3 audio", extension: "mp3" },
+  { action: "WAV audio", extension: "wav" },
+])("My Studio exports stereo .$extension before playback", async ({ action, extension }) => {
   const page = await openDiagnosticPage();
   try {
     await importProject(page);
     await page.locator(".projMenuBtn").click();
+    await page.getByRole("menuitem", { name: "Share or export…" }).click();
     const pending = page.waitForEvent("download");
-    await page.getByRole("menuitem", { name: action }).click();
+    await page.getByRole("button", { name: action }).click();
     const download = await pending;
     expect(download.suggestedFilename()).toBe(`Pasted Full Song.${extension}`);
     const bytes = await readFile(await download.path());

@@ -77,12 +77,17 @@ export async function flushProjectAutosave(): Promise<StudioItemRecord | null> {
   return saved;
 }
 
-export async function initStudioWorkspace(): Promise<void> {
+async function createFirstProject(): Promise<void> {
   await initStudioStore();
-  const st = getStudioStoreState();
-  if (!st.activeProjectId) {
-    await flushProjectAutosave();
-  }
+  if (!getStudioStoreState().activeProjectId) await flushProjectAutosave();
+}
+
+let workspaceReady: Promise<void> | null = null;
+
+/** Shared by every caller, so two at once cannot each create a first project. */
+export function initStudioWorkspace(): Promise<void> {
+  workspaceReady ??= createFirstProject();
+  return workspaceReady;
 }
 
 export interface LosslessLoadOptions {

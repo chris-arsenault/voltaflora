@@ -1,7 +1,12 @@
 import { useCallback, useState } from "react";
-import type { CatalogItemDetail } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
-import { openImportSheet, openPinVersionModal, useMarketBridge } from "./seedbankBridge";
+import {
+  openImportSheet,
+  openPinVersionModal,
+  setDrawerTab,
+  shareActiveProject,
+  useMarketBridge,
+} from "./seedbankBridge";
 import { MyStudioPanel } from "./MyStudioPanel";
 import { MarketCard, MarketCardSkeleton } from "./SeedbankCard";
 import { SeedbankCategoryAdminModal } from "./SeedbankCategoryAdminModal";
@@ -11,7 +16,6 @@ import { DrawerFilterStrip } from "./SeedbankDrawerFilters";
 import { MarketResultsToolbar, MarketSidebar } from "./SeedbankFacets";
 import { MarketHeader } from "./SeedbankHeader";
 import { MarketPlayerDock } from "./SeedbankPlayerDock";
-import { MarketPublishModal } from "./SeedbankPublishModal";
 import { useMarketAudio, type MarketAudioController } from "./useSeedbankAudio";
 import { useBrowseFilterHandlers, useBrowseTagMap } from "./useCatalogTaxonomy";
 import { useMarketCatalog } from "./useSeedbankCatalog";
@@ -248,6 +252,8 @@ function DrawerOrMarketContent({
   cat,
   audio,
   drawerTarget,
+  shareItemId,
+  onViewItem,
   onToggleModule,
   onDetailStar,
   onDeleted,
@@ -257,6 +263,8 @@ function DrawerOrMarketContent({
   cat: ReturnType<typeof useMarketCatalog>;
   audio: MarketAudioController;
   drawerTarget: ReturnType<typeof useMarketBridge>["drawerTarget"];
+  shareItemId: string | null;
+  onViewItem: (slug: string) => void;
   onToggleModule: (slug: string) => void;
   onDetailStar: () => void;
   onDeleted: () => void;
@@ -270,6 +278,9 @@ function DrawerOrMarketContent({
           audio={audio}
           onOpenPin={openPinVersionModal}
           onOpenImport={openImportSheet}
+          shareItemId={shareItemId}
+          onShared={cat.bumpReload}
+          onViewItem={onViewItem}
         />
       </main>
     );
@@ -297,7 +308,6 @@ function DrawerOrMarketContent({
 }
 
 function useMarketAppCallbacks(cat: ReturnType<typeof useMarketCatalog>) {
-  const [publishOpen, setPublishOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   const handleSearch = useCallback((q: string) => cat.updateQuery({ q, offset: 0 }), [cat]);
@@ -313,11 +323,10 @@ function useMarketAppCallbacks(cat: ReturnType<typeof useMarketCatalog>) {
   const handleDetailStar = useCallback(() => {
     if (cat.detail) void cat.handleStarItem(cat.detail.item);
   }, [cat]);
-  const handlePublished = useCallback(
-    (created: CatalogItemDetail) => {
-      setPublishOpen(false);
-      cat.bumpReload();
-      cat.openDetail(created.item.slug);
+  const handleViewItem = useCallback(
+    (slug: string) => {
+      setDrawerTab("seedbank");
+      cat.openDetail(slug);
     },
     [cat]
   );
@@ -327,16 +336,13 @@ function useMarketAppCallbacks(cat: ReturnType<typeof useMarketCatalog>) {
   }, [cat]);
 
   return {
-    publishOpen,
     categoriesOpen,
     handleSearch,
     handleToggleModule,
     handleDetailStar,
-    handleOpenPublish: useCallback(() => setPublishOpen(true), []),
-    handleClosePublish: useCallback(() => setPublishOpen(false), []),
     handleOpenCategories: useCallback(() => setCategoriesOpen(true), []),
     handleCloseCategories: useCallback(() => setCategoriesOpen(false), []),
-    handlePublished,
+    handleViewItem,
     handleDeleted,
   };
 }
@@ -362,7 +368,7 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
         isFetching={cat.isFetchingList}
         onSearchChange={cb.handleSearch}
         onNavigateHome={cat.navigateHome}
-        onOpenPublish={cb.handleOpenPublish}
+        onShareFromStudio={shareActiveProject}
         onOpenCategories={cb.handleOpenCategories}
       />
       <DrawerOrMarketContent
@@ -371,19 +377,13 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
         cat={cat}
         audio={audio}
         drawerTarget={bridge.drawerTarget}
+        shareItemId={bridge.shareItemId}
+        onViewItem={cb.handleViewItem}
         onToggleModule={cb.handleToggleModule}
         onDetailStar={cb.handleDetailStar}
         onDeleted={cb.handleDeleted}
       />
       <MarketPlayerDock audio={audio} activeSlug={cat.activeSlug} onOpenDetail={cat.openDetail} />
-      {cb.publishOpen && (
-        <MarketPublishModal
-          audio={audio}
-          studioBooted={bridge.studioBooted}
-          onClose={cb.handleClosePublish}
-          onPublished={cb.handlePublished}
-        />
-      )}
       {cb.categoriesOpen && (
         <SeedbankCategoryAdminModal
           initialKind={adminInitialKind}
