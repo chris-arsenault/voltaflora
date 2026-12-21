@@ -1,0 +1,42 @@
+.siteCredits {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: #98aca5;
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+}
+
+.siteCredits strong {
+  color: #c6ddd4;
+  font-weight: 600;
+}
+
+.siteCredits span + span {
+  padding-left: 12px;
+  border-left: 1px solid #394644;
+}
+
+#studioRoot .siteCredits {
+  padding-bottom: 4px;
+  font-size: 11px;
+}
+
+/* Keep the editor's height stable while the drawer supplies its own credit. */
+body:has(.mkOverlay) #studioRoot .siteCredits {
+  visibility: hidden;
+}
+
+@media (max-width: 380px) {
+  .siteCredits {
+    column-gap: 8px;
+    font-size: 11px;
+  }
+
+  .siteCredits span + span {
+    padding-left: 8px;
+  }
+}

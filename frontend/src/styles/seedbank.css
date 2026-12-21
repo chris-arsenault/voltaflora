@@ -103,6 +103,22 @@ body:has(.mkOverlay-full) {
   flex-direction: column;
 }
 
+.mkOverlay .mkFooter {
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  margin: 0;
+  border-top: 1px solid var(--mk-border);
+}
+
+.mkShell:has(.mkPlayerDock) .mkFooter {
+  margin-bottom: 84px;
+}
+
+@media (max-width: 640px) {
+  .mkShell:has(.mkPlayerDock) .mkFooter {
+    margin-bottom: 132px;
+  }
+}
+
 .mkOverlay .mkContainer,
 .mkOverlay .mkHeaderInner,
 .mkOverlay .mkMain {
@@ -413,7 +429,7 @@ a.mkBtnLg {
 .mkOverlay .mkMain.mkOverview {
   max-width: 1240px;
   container-type: inline-size;
-  padding-top: clamp(16px, 4vh, 52px);
+  padding-block: clamp(14px, 4vh, 52px) 16px;
 }
 
 .mkSplash {
@@ -428,24 +444,29 @@ a.mkBtnLg {
     linear-gradient(115deg, #162c25, #0e1d1e 63%, #181927);
   border-radius: 20px;
   border: 1px solid var(--mk-border);
-  padding: 4cqw 5cqw;
+  padding: 3cqw 5cqw;
 }
 
 .mkSplash h1 {
   margin: 0;
   color: #effff5;
-  font-size: 7.4cqw;
+  font-size: 6.6cqw;
   line-height: 1.09;
   letter-spacing: -0.055em;
   font-weight: 650;
 }
 
 .mkSplash p {
-  margin: 16px 0 0;
-  max-width: 38%;
-  font-size: clamp(16px, 1.6cqw, 21px);
-  color: #b6cdc4;
-  text-wrap: balance;
+  margin: 12px 0 0;
+  max-width: 49%;
+  font-size: clamp(16px, 1.6cqw, 20px);
+  color: #daeee5;
+  text-wrap: pretty;
+}
+
+.mkSplash p + p {
+  font-size: clamp(14px, 1.35cqw, 16px);
+  color: #adc6bc;
 }
 
 .mkOverlay .mkTypes {
@@ -536,6 +557,28 @@ a.mkBtnLg {
   font-size: 2.2cqw;
 }
 
+@media (max-height: 820px) {
+  .mkOverlay .mkMain.mkOverview {
+    padding-top: 16px;
+  }
+  @container (min-width: 941px) {
+    .mkSplash {
+      min-height: 32vh;
+      padding-block: 2cqw;
+      margin-bottom: 16px;
+    }
+    .mkSplash h1 {
+      font-size: 5.5cqw;
+    }
+    .mkOverlay .mkTypes .mkTypeButton {
+      padding-block: 1.2cqw;
+    }
+    .mkTypeButton:nth-child(-n + 3) svg {
+      height: 6cqw;
+    }
+  }
+}
+
 .mkOverlay .mkTypes .mkTypeButton:is(:hover, :focus-visible) {
   background-color: var(--mk-panel-hi);
   border-color: var(--dept-accent);
@@ -566,20 +609,21 @@ a.mkBtnLg {
     font-size: max(26px, 7.5cqw);
   }
 
-  .mkSplash p {
-    font-size: 13px;
-    margin-top: 6px;
-    max-width: 50%;
+  .mkSplash p,
+  .mkSplash p + p {
+    font-size: 14px;
+    margin-top: 8px;
+    max-width: 52%;
   }
 
   .mkOverlay .mkTypes {
-    gap: 8px;
+    gap: 7px;
   }
 
   .mkOverlay .mkTypes .mkTypeButton {
     grid-column: 1 / -1;
     flex-wrap: nowrap;
-    padding: 10px 16px;
+    padding: 7px 16px;
     gap: 14px;
     border-radius: 10px;
   }
@@ -599,8 +643,35 @@ a.mkBtnLg {
   }
 }
 
+@container (max-width: 600px) {
+  .mkSplash {
+    padding: 12px 16px 16px;
+    background-repeat: no-repeat;
+    background-position:
+      right -16px top -5px,
+      center,
+      center;
+    background-size:
+      158px auto,
+      auto,
+      auto;
+  }
+  .mkSplash h1 {
+    font-size: clamp(27px, 8cqw, 36px);
+    line-height: 48px;
+  }
+  .mkSplash p,
+  .mkSplash p + p {
+    max-width: none;
+    line-height: 1.4;
+  }
+  .mkSplash p + p {
+    font-size: 13px;
+  }
+}
+
 .mkOverlay-drawer .mkMain.mkOverview {
-  padding-top: 12px;
+  padding-block: 10px;
 }
 
 .mkOverlay .mkDeptSection {
@@ -713,7 +784,7 @@ a.mkBtnLg {
 .mkOverlay .mkMain {
   flex: 1;
   padding-top: 12px;
-  padding-bottom: 84px;
+  padding-bottom: 24px;
 }
 
 .mkOverlay .mkSpotlightSection {

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useIsFetching } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { startSignIn, useCatalogAuth } from "../catalog/auth";
+import { SiteCredits } from "../components/SiteCredits";
 import { catalogDetail, invalidateCatalogItems, setCatalogItemStar } from "../catalog/client";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import type { CatalogItemSummary } from "../catalog/types";
@@ -187,6 +188,9 @@ export function MarketApp({ mode = "full" }: { mode?: "full" | "drawer" }) {
         backToResults={backToResults}
         toggleStar={toggleStar}
       />
+      <footer className="mkFooter">
+        <SiteCredits />
+      </footer>
       <MarketPlayerDock audio={audio} activeSlug={activeSlug} onOpenDetail={openDetail} />
       {categoriesOpen && (
         <SeedbankCategoryAdminModal

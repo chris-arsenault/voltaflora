@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { Header, Transport, Variations, Scratchpad, type WorkspaceProps } from "./views/Workspace";
 import { HelpSurfaces } from "./components/HelpSurfaces";
 import { LessonCompanionDrawer } from "./components/LessonCompanionDrawer";
+import { SiteCredits } from "./components/SiteCredits";
 
 // The rack and score own long-lived canvas and pointer targets inside main.
 // Keep that DOM mounted when the transport or editor selection changes.
@@ -26,7 +27,10 @@ function Workspace({ state }: { state: WorkspaceProps | null }) {
       </section>
       <div id="tracks">{state && <Variations bank={state.bank} />}</div>
       <main />
-      <footer>{state && <Scratchpad {...state} />}</footer>
+      <footer>
+        {state && <Scratchpad {...state} />}
+        <SiteCredits />
+      </footer>
       <dialog />
       {state && <HelpSurfaces />}
       {state && <LessonCompanionDrawer />}

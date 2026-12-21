@@ -83,7 +83,14 @@ export function SeedbankOverview() {
     <main className="mkMain mkOverview">
       <div className="mkSplash">
         <h1>Seedbank</h1>
-        <p>Preview sounds and open them in Voltaflora.</p>
+        <p>
+          The shared sound library for Voltaflora, a modular synth and sequencer that runs in your
+          browser.
+        </p>
+        <p>
+          Preview a project, open it in Studio to see how it’s built, or use just the bass patch in
+          your own track.
+        </p>
       </div>
       <nav className="mkTypes" aria-label="Browse by type">
         {DEPARTMENTS.map((dept) => (

@@ -1,5 +1,16 @@
 import { expect, test } from "vitest";
+import type { Page } from "playwright";
 import { createConfiguredContext, marketUrl } from "./seedbankApp";
+
+async function checkCredits(page: Page) {
+  const credits = page.locator("footer .siteCredits:visible");
+  await expect.poll(() => credits.count()).toBe(1);
+  expect(await credits.locator("span").allTextContents()).toEqual([
+    "Maintained by Ahara",
+    "© 2026 Chris Arsenault",
+  ]);
+  expect(await credits.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+}
 
 test("Seedbank opens by type and keeps results behind a choice or search", async () => {
   const { context, page } = await createConfiguredContext({ width: 1440, height: 900 });
@@ -7,6 +18,8 @@ test("Seedbank opens by type and keeps results behind a choice or search", async
     await page.goto(marketUrl);
     const types = page.getByRole("navigation", { name: "Browse by type" });
     await types.locator("small:not(:empty)").first().waitFor();
+    expect(await page.locator(".mkSplash").innerText()).toContain("shared sound library");
+    await checkCredits(page);
     expect(await types.getByRole("button").count()).toBe(7);
     expect(await page.locator(".mkGrid, .mkSidebar, .mkDeptBar").count()).toBe(0);
     const patches = types.getByRole("button", { name: /^Patches/ });
@@ -14,6 +27,7 @@ test("Seedbank opens by type and keeps results behind a choice or search", async
     expect(count).toBeGreaterThan(0);
     await patches.press("Enter");
     await expect.poll(() => page.locator(".mkCard").count()).toBe(count);
+    await checkCredits(page);
     expect(page.url()).toBe(`${marketUrl}?kind=patch`);
     expect(await page.locator('.mkKindTab[data-kind="all"]').count()).toBe(0);
 
@@ -36,6 +50,10 @@ test("Seedbank opens by type and keeps results behind a choice or search", async
     await types.waitFor();
 
     await page.setViewportSize({ width: 390, height: 844 });
+    await checkCredits(page);
+    expect(await page.locator(".mkSplash").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true
+    );
     const last = types.getByRole("button", { name: /^Drums/ });
     expect(await last.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
     await last.click();
@@ -138,6 +156,7 @@ test("a live-style item page keeps the slot picker and both Studio drawers mount
     await page.locator("#root").waitFor({ state: "attached" });
     const use = page.getByRole("link", { name: /Use in Voltaflora/ });
     await page.locator(".mkDocPreview-graph").waitFor();
+    await checkCredits(page);
     for (const width of [320, 390, 430, 540, 768]) {
       await page.setViewportSize({ width, height: 844 });
       for (const el of [page.locator("h1"), use]) {
@@ -162,8 +181,10 @@ test("a live-style item page keeps the slot picker and both Studio drawers mount
     const dialog = page.getByRole("dialog", { name: "Choose destination slot" });
     await dialog.getByRole("button", { name: "Load into Inst 1" }).click();
     await expect.poll(() => page.locator("#instTitle").inputValue()).toBe("Copper Bells");
+    await checkCredits(page);
     await page.click('[data-do="files"]');
     await page.locator(".mkStudioPanel").waitFor();
+    await checkCredits(page);
     await page.keyboard.press("Escape");
     await page.click(".marketNavLink");
     await page.locator(".mkTypeButton").first().waitFor();
