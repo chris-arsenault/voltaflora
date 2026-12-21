@@ -61,7 +61,7 @@ function BrowseResultsGrid({
   onClear: () => void;
 }) {
   const query = useMarketStore((s) => s.query);
-  const grouped = offersCategoryGrouping(mode, query) && query.sort === "featured";
+  const grouped = offersCategoryGrouping(query) && query.sort === "featured";
   const variant = mode === "drawer" ? "row" : "card";
   const gridClass = mode === "drawer" ? "mkGrid mkGrid-rows" : "mkGrid";
   if (isPending && items.length === 0) {
@@ -108,7 +108,7 @@ function BrowseResultsGrid({
           patches.length > 0 && (
             <section key={category} className={`mkSoundGroup ${categoryTone(index)}`}>
               <h3>{category || "Uncategorized"}</h3>
-              <div className="mkGrid">{patches.map(renderItem)}</div>
+              <div className={gridClass}>{patches.map(renderItem)}</div>
             </section>
           )
       )}

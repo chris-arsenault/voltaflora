@@ -10,7 +10,16 @@ test("extracts topological module graph and caps large patches at 8 nodes", () =
   }));
   const wires = nodes.slice(0, -1).map((n, i) => [`${n.id}.Out`, `${nodes[i + 1].id}.In`]);
   const model = buildDocumentPreviewModel("patch", {
-    patch: { nodes: [...nodes, { id: "out", t: "out", p: {}, scope: "bus" }], wires, mods: [] },
+    patch: {
+      nodes: [
+        { id: "sendA", t: "sendin", p: {}, scope: "bus" },
+        ...nodes,
+        { id: "returnA", t: "sendout", p: {}, scope: "bus" },
+        { id: "out", t: "out", p: {}, scope: "bus" },
+      ],
+      wires,
+      mods: [],
+    },
   });
 
   expect(model?.kind).toBe("patch");

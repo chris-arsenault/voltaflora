@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { formatTopology, type Topology } from "./format";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import {
   buildDocumentPreviewModel,
@@ -13,6 +14,7 @@ import {
 export interface MarketDocumentPreviewProps {
   kind: ShareDocumentKind;
   doc: Record<string, unknown>;
+  topology?: Topology;
 }
 
 const ACCENT_HEX: Record<string, string> = {
@@ -76,13 +78,14 @@ function GraphNodeBox({ node, accent }: { node: PreviewGraphNode; accent: string
   );
 }
 
-function PatchGraphPreview({ model }: { model: PatchPreviewModel }) {
+function PatchGraphPreview({ model, topology }: { model: PatchPreviewModel; topology?: Topology }) {
   const accent = model.kind === "fx" ? "#b7abff" : "#89dfbf";
-  const countText = plural(model.totalNodes, "module", "modules");
-  const badgeText =
-    model.hiddenNodes > 0
-      ? `${countText} (+${model.hiddenNodes} more)`
-      : `${countText} · ${plural(model.totalWires, "cable", "cables")}`;
+  // A reconstructed rack includes routing cables absent from the authored document.
+  // Only local imports lack catalog metrics.
+  const totals = formatTopology(
+    topology ?? { moduleCount: model.totalNodes, wireCount: model.totalWires }
+  );
+  const badgeText = model.hiddenNodes ? `${totals} · partial view` : totals;
 
   return (
     <div className="mkDocPreview mkDocPreview-graph" data-preview-kind={model.kind}>
@@ -393,14 +396,14 @@ function ArrangementPreview({ model }: { model: ArrangementPreviewModel }) {
   );
 }
 
-export function MarketDocumentPreview({ kind, doc }: MarketDocumentPreviewProps) {
+export function MarketDocumentPreview({ kind, doc, topology }: MarketDocumentPreviewProps) {
   const model = useMemo(() => buildDocumentPreviewModel(kind, doc), [kind, doc]);
   if (!model) return null;
 
   switch (model.kind) {
     case "patch":
     case "fx":
-      return <PatchGraphPreview model={model} />;
+      return <PatchGraphPreview model={model} topology={topology} />;
     case "notes":
       return <NotesRollPreview model={model} />;
     case "drums":

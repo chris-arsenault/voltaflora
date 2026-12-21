@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { catalogDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemSummary } from "../catalog/types";
-import { buildItemStatPills, describeMatch, hasInternalControl, kindSingularLabel } from "./format";
+import { buildItemStatPills, describeMatch, kindSingularLabel } from "./format";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { VariationBadge } from "./SeedbankVariations";
 import { UseStudioLink } from "./UseStudioLink";
@@ -107,29 +107,6 @@ function CardCategoryChip({
   );
 }
 
-function CardStatusBadges({
-  item,
-  onFilterCategory,
-}: {
-  item: CatalogItemSummary;
-  onFilterCategory?: (category: string) => void;
-}) {
-  return (
-    <>
-      <span className={`mkKindBadge mkKindMini kind-${item.kind}`}>
-        {kindSingularLabel(item.kind)}
-      </span>
-      <CardCategoryChip category={item.category} onFilterCategory={onFilterCategory} />
-      {hasInternalControl(item) && (
-        <span className="mkCapBadge cap-ctrl" title="Includes internal control or sequencing">
-          CTRL
-        </span>
-      )}
-      <ItemStatus item={item} />
-    </>
-  );
-}
-
 function ItemStatus({ item }: { item: CatalogItemSummary }) {
   return (
     <>
@@ -171,57 +148,26 @@ interface BaseCardViewProps {
   onFilterCategory?: (category: string) => void;
 }
 
-function DrawerRowCard(p: BaseCardViewProps) {
-  const { item } = p;
-  const subText =
-    describeMatch(item) ||
-    item.summary ||
-    item.playHint ||
-    item.modules
-      .slice(0, 3)
-      .map((m) => m.name)
-      .join(" · ") ||
-    buildItemStatPills(item).slice(0, 2).join(" · ");
-
-  return (
-    <article
-      className={`mkCard mkCard-row ${p.isPlaying ? "is-playing" : ""}`}
-      data-slug={item.slug}
-    >
-      <CardPlayButton
-        item={item}
-        isPlaying={p.isPlaying}
-        isLoading={p.isLoading}
-        onPlay={p.onPlay}
-      />
-      <div className="mkRowMain">
-        <div className="mkRowTop">
-          <button type="button" className="mkTitleLink mkRowTitle" onClick={p.onTitleClick}>
-            {item.title}
-          </button>
-          <CardStatusBadges item={item} onFilterCategory={p.onFilterCategory} />
-        </div>
-        <div className="mkRowSub">
-          <span className="mkRowSummary">{subText}</span>
-        </div>
-      </div>
-      <div className="mkRowActions">
-        <CardStarButton item={item} onStarClick={p.onStarClick} />
-        <UseStudioLink slug={item.slug} className="mkBtn mkBtnXs mkBtnPrimary">
-          Use
-        </UseStudioLink>
-      </div>
-    </article>
-  );
+function patchSources(item: CatalogItemSummary) {
+  const sources = item.modules.filter((m) => m.capabilities?.isGenerator);
+  const others = item.modules.filter((m) => !m.capabilities?.isGenerator);
+  const names = [...sources, ...others].slice(0, 3).map((m) => m.name);
+  const extra = item.modules.length - names.length;
+  return names.join(" · ") + (extra ? ` +${extra}` : "");
 }
 
-function SoundCard(p: BaseCardViewProps & { showKind?: boolean }) {
+function cardDescription(item: CatalogItemSummary, compact: boolean) {
+  const match = describeMatch(item);
+  if (match) return match;
+  if (compact && item.kind === "patch" && item.modules.length) return patchSources(item);
+  return item.summary || item.playHint || buildItemStatPills(item).join(" · ");
+}
+
+function SoundCard(p: BaseCardViewProps & { showKind?: boolean; compact: boolean }) {
   const { item } = p;
-  const description =
-    describeMatch(item) || item.summary || item.playHint || buildItemStatPills(item).join(" · ");
   return (
     <article
-      className={`mkCard mkSoundCard ${p.isPlaying ? "is-playing" : ""}`}
+      className={`mkCard mkSoundCard ${p.compact ? "mkCard-row" : ""} ${p.isPlaying ? "is-playing" : ""}`}
       data-slug={item.slug}
     >
       <CardPlayButton
@@ -250,7 +196,7 @@ function SoundCard(p: BaseCardViewProps & { showKind?: boolean }) {
           )}
           <ItemStatus item={item} />
         </div>
-        <p>{description}</p>
+        <p>{cardDescription(item, p.compact)}</p>
       </div>
       <CardStarButton item={item} onStarClick={p.onStarClick} />
       <UseStudioLink slug={item.slug} className="mkBtn mkBtnSm mkBtnGhost">
@@ -287,11 +233,7 @@ export function MarketCard({
     onStarClick: handleStarClick,
     onFilterCategory,
   };
-  return variant === "row" ? (
-    <DrawerRowCard {...controls} />
-  ) : (
-    <SoundCard {...controls} showKind={showKind} />
-  );
+  return <SoundCard {...controls} showKind={showKind} compact={variant === "row"} />;
 }
 
 export function MarketCardSkeleton({ variant = "card" }: { variant?: "card" | "row" }) {

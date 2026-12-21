@@ -90,6 +90,8 @@ test("What’s inside keeps tracks with their sequence and opens each part indep
     await page.goto(`${marketUrl}/items/daybreak-project`);
     const section = page.locator(".mkParts");
     await section.waitFor();
+    await page.locator(".mkDocPreview").waitFor();
+    expect(await page.locator(".mkParts ~ .mkTechnical").count()).toBe(1);
     const group = (name: string) =>
       section.locator(".mkPartGroup").filter({
         has: page.getByRole("heading", { name, exact: true }),
@@ -115,6 +117,65 @@ test("What’s inside keeps tracks with their sequence and opens each part indep
     await sequence.getByRole("button", { name: "Open Daybreak Sequence" }).click();
     await group("Note tracks").locator('[data-part="notes-1"]').waitFor();
     await group("Drum patterns").locator('[data-part="drums"]').waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test("a live-style item page keeps the slot picker and both Studio drawers mounted", async () => {
+  const { context, page } = await createConfiguredContext({ width: 390, height: 844 });
+  try {
+    const url = marketUrl + "/items/copper-bells";
+    // Public share pages serve a generic root instead of the two Vite mounts.
+    await page.addInitScript(() => {
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState !== "interactive") return;
+        document.querySelector("#studioRoot")!.id = "root";
+        document.querySelector("#marketRoot")!.remove();
+      });
+    });
+    await page.goto(url);
+    await page.locator("#root").waitFor({ state: "attached" });
+    const use = page.getByRole("link", { name: /Use in Voltaflora/ });
+    await page.locator(".mkDocPreview-graph").waitFor();
+    for (const width of [320, 390, 430, 540, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const el of [page.locator("h1"), use]) {
+        const box = await el.boundingBox();
+        expect(box!.width).toBeGreaterThan(100);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      }
+      expect(
+        await page.locator(".mkOverlay").evaluate((el) => el.scrollWidth <= el.clientWidth)
+      ).toBe(true);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const tech = page.locator(".mkTechnical");
+    expect(await tech.locator(".mkSpecGrid").isVisible()).toBe(false);
+    await tech.locator("summary").click();
+    const counts = await tech
+      .locator(".mkSpecTile", { hasText: "Signal Topology" })
+      .locator("strong")
+      .innerText();
+    expect(await page.locator(".mkPreviewTag").innerText()).toBe(counts);
+    await use.click();
+    const dialog = page.getByRole("dialog", { name: "Choose destination slot" });
+    await dialog.getByRole("button", { name: "Load into Inst 1" }).click();
+    await expect.poll(() => page.locator("#instTitle").inputValue()).toBe("Copper Bells");
+    await page.click('[data-do="files"]');
+    await page.locator(".mkStudioPanel").waitFor();
+    await page.keyboard.press("Escape");
+    await page.click(".marketNavLink");
+    await page.locator(".mkTypeButton").first().waitFor();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.click('[data-do="loadMain"]');
+    const groups = page.locator(".mkOverlay-drawer .mkSoundGroup");
+    await expect.poll(() => groups.count()).toBeGreaterThan(1);
+    expect(await groups.locator(".mkKindBadge, .mkCatInline").count()).toBe(0);
+    await page.getByRole("combobox", { name: "Sort order" }).selectOption("title");
+    await expect.poll(() => groups.count()).toBe(0);
+    await page.locator(".mkCard-row .mkTitleLink").first().waitFor();
   } finally {
     await context.close();
   }

@@ -111,7 +111,7 @@
  .piano .prStatus{min-height:34px;flex-wrap:nowrap}
  .prStatus .prInfo{min-width:0;flex:1}
  .sketchDesk .prStatus>*{white-space:nowrap}
- .sketchDesk .prPatterns{position:relative;bottom:auto;grid-template-columns:83px minmax(0,1fr);padding:4px;gap:3px}
+ .sketchDesk .prPatterns{position:relative;bottom:auto;grid-template-columns:140px minmax(0,1fr);padding:4px;gap:3px}
  .prPatterns .seqTools{gap:3px}
  .prPatterns .seqPick{grid-column:auto}
  .prPatterns .seqPick small{display:none}
@@ -172,7 +172,8 @@
  .sketchDesk button:focus-visible{outline-offset:-2px}
 }
 @media(max-width:740px){
- .sketchDesk .prNav .prTabs{width:auto;flex:1;min-width:0}
+ .sketchDesk .prNav .prTabs{flex:1 0 max-content}
+ .sketchDesk .prNav .prVoices{margin-right:auto}
  .sketchDesk .prNav .prTabs button{font-size:12px;padding:0 6px;gap:3px}
  .sketchDesk .prNav>.grow,.sketchDesk .prNav .prTabs button svg{display:none}
  .prNav .prBars select{width:64px;font-size:11px;padding:0 2px}
@@ -193,6 +194,10 @@
  .prPatterns .seqPick select{padding:0 2px}
  .prPatterns .seqPick button{min-width:28px}
  .automationDesk .seqTools{grid-column:1/-1}
+}
+@media(max-width:540px){
+ .sketchDesk .prNav .prTabs{flex-basis:100%}
+ .sketchDesk .prNav .prVoices select{width:92px;padding:0 2px}
 }
 @media(max-width:389px){
  .prTools .prGroup:first-child .panTool svg,.prNav summary svg,.prTools summary svg{display:none}

@@ -1618,6 +1618,7 @@ a.mkBtnLg {
    ============================================================================ */
 
 .mkDetail {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -1670,6 +1671,7 @@ a.mkBtnLg {
 }
 
 .mkDetailStage {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1971,11 +1973,29 @@ a.mkBtnLg {
   color: var(--mk-mint);
 }
 
+.mkOverlay .mkTechnical {
+  border-top: 1px solid var(--mk-border);
+  padding-block: 4px;
+}
+.mkTechnical summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.mkTechnical[open] > summary,
+.mkTechnical summary:is(:hover, :focus-visible) {
+  color: var(--mk-mint);
+}
+.mkOverlay .mkTechnical .mkDetailSection {
+  border: none;
+  padding: 16px 0;
+  background: none;
+}
 .mkSpecGrid {
-  margin-top: auto;
-  padding-top: 10px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 10px;
 }
 
@@ -2450,7 +2470,7 @@ a.mkBtnLg {
 }
 
 .mkOverlay-drawer .mkDetailHero {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   padding: 16px;
   gap: 16px;
 }
@@ -2490,9 +2510,38 @@ a.mkBtnLg {
     padding-left: 16px;
     padding-right: 16px;
   }
-  .mkBrowseLayout,
-  .mkDetailHero {
+  .mkBrowseLayout {
     grid-template-columns: 1fr;
+  }
+  .mkOverlay .mkDetailHero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+    gap: 16px;
+  }
+  .mkOverlay-full .mkDetailInfoCol {
+    order: -1;
+    gap: 10px;
+  }
+  .mkDetailHead {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .mkDetailHead .mkStarBtn {
+    flex: none;
+  }
+  .mkDetailPrimaryActions .mkBtn {
+    flex: 1 0 auto;
+    padding-inline: 10px;
+  }
+  .mkDetailSecondaryActions {
+    gap: 5px;
+  }
+  .mkDetailSecondaryActions .mkBtn {
+    flex: 1 0 auto;
+    padding-inline: 5px;
+  }
+  .mkDetail {
+    gap: 16px;
   }
   .mkBtn.mkFilterToggle {
     display: inline-flex;
@@ -3102,6 +3151,7 @@ a.mkBtnLg {
 }
 
 .mkStatPillBtn {
+  border: 1px solid var(--mk-border-strong);
   cursor: pointer;
 }
 
@@ -3699,66 +3749,12 @@ a.mkBtnLg {
   flex-shrink: 0;
 }
 
-.mkCard-row {
-  flex-direction: row;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
-  border-radius: 9px;
-  box-shadow: none;
-}
-
-.mkCard-row:hover {
-  transform: none;
-  box-shadow: none;
-  background: var(--mk-panel-hi);
-}
-
 .mkRowMain {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.mkRowTop {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.mkRowTitle {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.mkRowSub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.mkRowSummary {
-  font-size: 11.5px;
-  color: var(--mk-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mkRowActions {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
 }
 
 .mkCardTopLine {
@@ -3838,8 +3834,30 @@ a.mkBtnLg {
   margin-top: 14px;
 }
 
+.mkOverlay-drawer .mkSoundGroups {
+  gap: 12px;
+  margin-top: 10px;
+}
+.mkOverlay-drawer .mkSoundGroup h3 {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.mkSoundCard.mkCard-row {
+  padding: 5px 10px;
+  gap: 8px;
+  border-radius: 8px;
+}
+.mkCard-row .mkSoundTitle .mkTitleLink {
+  font-size: 13px;
+}
+.mkCard-row .mkSoundInfo p {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+}
 .mkSoundGroups {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 28px;
   margin-top: 18px;
 }

@@ -355,7 +355,7 @@ export function MarketResultsToolbar(p: MarketResultsToolbarProps) {
           </span>
         </div>
         <ResultsScopeSortSelects
-          grouped={offersCategoryGrouping(p.mode ?? "full", p.query)}
+          grouped={offersCategoryGrouping(p.query)}
           scope={p.query.scope}
           sort={p.query.sort}
           authenticated={authenticated}

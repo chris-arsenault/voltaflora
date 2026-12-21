@@ -8,7 +8,7 @@ import type {
   CatalogTag,
   PartSummary,
 } from "../catalog/types";
-import { formatBytes, formatPartPlace, kindSingularLabel } from "./format";
+import { formatBytes, formatPartPlace, formatTopology, kindSingularLabel } from "./format";
 import { ModuleCapabilityBadges } from "./SeedbankCapabilityFacets";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
 import { OriginalLink } from "./SeedbankVariations";
@@ -189,10 +189,7 @@ export function DetailSpecMatrix({ item }: { item: CatalogItemSummary }) {
       </div>
       <div className="mkSpecTile">
         <span className="mkSpecLabel">Signal Topology</span>
-        <strong>
-          {item.moduleCount} {item.moduleCount === 1 ? "module" : "modules"} · {item.wireCount}{" "}
-          {item.wireCount === 1 ? "cable" : "cables"}
-        </strong>
+        <strong>{formatTopology(item)}</strong>
       </div>
       <div className="mkSpecTile">
         <span className="mkSpecLabel">{timing.label}</span>
@@ -298,7 +295,7 @@ export function DetailModulesSection({
 
   return (
     <section className="mkDetailSection">
-      <h2>Modules &amp; Sound Sources ({item.modules.length})</h2>
+      <h2>Modules &amp; sound sources</h2>
       <div className="mkModuleGrid">
         {item.modules.map((m) => (
           <div key={m.slug} className="mkModuleCard mkChip">

@@ -83,6 +83,8 @@ const TERMINAL_TYPES = new Set([
   "fxin",
   "fxout",
   "summer",
+  "sendin",
+  "sendout",
 ]);
 
 const MODULE_NAMES: Record<string, string> = {

@@ -64,7 +64,7 @@
 .auSlider:has(input:disabled){opacity:.4}
 .automationDesk .seqTools>:not([data-seq=loop]){display:none}
 .automationDesk .seqTools{display:flex;justify-content:center}
-.automationDesk .prPatterns{grid-template-columns:112px minmax(0,1fr) 110px}
+.automationDesk .prPatterns{grid-template-columns:clamp(164px,15vw,232px) minmax(0,1fr) 110px}
 .automationDesk:has(.auRail small) .prNav .prTabs button.current{color:#9ce8bf}
 @media(max-width:910px){
  .auBody{grid-template-columns:174px minmax(0,1fr) 133px}
@@ -74,7 +74,7 @@
  .auBody{grid-template-columns:minmax(0,1fr) 126px;grid-template-rows:102px minmax(375px,1fr);flex-basis:495px}
  .auRail{grid-column:1/-1}.auList{display:flex;min-height:0;gap:5px;padding:2px 4px}.auLane{min-width:166px;margin:0}
  .auRail>small{display:none}.auPicker{grid-column:1/-1}
- .automationDesk .prPatterns{grid-template-columns:76px minmax(0,1fr)}
+ .automationDesk .prPatterns{grid-template-columns:140px minmax(0,1fr)}
 }
 .auDial input{touch-action:none;cursor:ns-resize}
 #rack .auRec{color:#ff9e99;border-color:#774848;background:#462e31;font:bold 10px monospace}

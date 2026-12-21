@@ -22,19 +22,21 @@
 
 /* The two pattern rows always share bar edges and loop handles. */
 body:has(.sketchDesk) footer{margin-top:4px}
-.prPatterns{position:sticky;bottom:var(--scratchHeight,54px);z-index:4;display:grid;flex-shrink:0;grid-template-columns:138px minmax(0,1fr) 222px;background:#1c2022;gap:10px;align-items:center;border:1px solid var(--prLine);border-radius:8px;margin-top:4px;padding:3px 7px;user-select:none;--ink:#99ebbe;--tile:#273a33;--edge:#3d554a}
+.prPatterns{position:sticky;bottom:var(--scratchHeight,54px);z-index:4;display:grid;flex-shrink:0;grid-template-columns:clamp(164px,15vw,232px) minmax(0,1fr) 222px;background:#1c2022;gap:10px;align-items:center;border:1px solid var(--prLine);border-radius:8px;margin-top:4px;padding:3px 7px;user-select:none;--ink:#99ebbe;--tile:#273a33;--edge:#3d554a}
 .seqLabel,.sequence{position:relative;display:grid;gap:2px;grid-template-rows:14px repeat(var(--seq-rows,2),26px) 15px}
 .seqLabel{align-items:center}
 .seqHeader{display:flex;align-items:center;justify-content:space-between;gap:4px;padding-right:2px}
 .seqLabel .seqAddInst{min-height:15px;height:15px;min-width:17px;padding:0 4px;font:12px/1 monospace;border:1px solid #3a4245;background:#23292b;border-radius:3px;color:#b7c7c5}
 .seqRowHead{display:flex;align-items:center;gap:2px;min-width:0}
-.seqRowHead>[data-seq]{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seqRowHead>[data-seq]{flex:1;min-width:0}
+.seqRowHead>[data-seq]>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seqRowHead>[data-seq]:before{flex:none}
 .seqLabel .seqFlag{min-height:20px;min-width:18px;padding:0 3px;font:10px/1 monospace;justify-content:center;gap:0;border-color:#353c3f;background:#202527;color:#8e9d9f}
 .seqLabel .seqFlag:before{content:none}
 .seqLabel .seqFlag.active{background:var(--ink);border-color:var(--ink);color:#141a19;font-weight:700}
 .seqNumbers,.patternCells{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
-.seqNumbers,.seqLabel span,.seqLabel small{font:11px/15px monospace;text-align:center;color:#98a6a8}
-.seqLabel span,.seqLabel small{text-align:left;padding-left:7px;font-size:10px;letter-spacing:1.2px;text-transform:uppercase}
+.seqNumbers,.seqLabel>span,.seqLabel small{font:11px/15px monospace;text-align:center;color:#98a6a8}
+.seqLabel>span,.seqLabel small{text-align:left;padding-left:7px;font-size:10px;letter-spacing:1.2px;text-transform:uppercase}
 .seqLabel button,.prPatterns .patternCell,.seqTools button,.seqTools select{min-height:25px;font-size:12px;border:1px solid #393f42;background:#252b2d;border-radius:4px;padding:0 5px;color:#bbc7c6}
 .seqLabel button{justify-content:start;background:transparent;border-color:transparent;gap:9px}
 .seqLabel button:before{content:"";width:7px;height:7px;background:var(--ink);border-radius:2px}
@@ -53,8 +55,8 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .seqTools{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding-left:5px}
 .seqTools select{grid-column:span 2;width:100%;font:12px monospace;text-align:center}
 .seqTools button[aria-pressed=true]{background:#263c34;border-color:#42604f;color:#a1f4c0}
-@media(max-width:950px){.prPatterns{grid-template-columns:88px minmax(0,1fr) 177px;gap:6px;padding-inline:6px}.prPatterns button{font-size:11px}.patternCell i{font-size:10px}.seqLabel button{gap:5px}}
-@media(max-width:740px){.prPatterns{grid-template-columns:78px minmax(0,1fr);gap:3px}.seqTools{grid-column:1/-1;grid-template-columns:1.45fr repeat(4,1fr);padding:0}.seqTools select{grid-column:auto}.patternCells,.seqNumbers{gap:1px}.patternCell i{display:none}.prPatterns .patternCell{padding:0;font-size:11px}.prPatterns .seqLabel button{padding:0 3px}.prNav{gap:5px}.prNav .prTabs button{padding:0 8px}.noteDetails{bottom:194px}}
+@media(max-width:950px){.prPatterns{grid-template-columns:150px minmax(0,1fr) 177px;gap:6px;padding-inline:6px}.prPatterns button{font-size:11px}.patternCell i{font-size:10px}.seqLabel button{gap:5px}}
+@media(max-width:740px){.prPatterns{grid-template-columns:140px minmax(0,1fr);gap:3px}.seqTools{grid-column:1/-1;grid-template-columns:1.45fr repeat(4,1fr);padding:0}.seqTools select{grid-column:auto}.patternCells,.seqNumbers{gap:1px}.patternCell i{display:none}.prPatterns .patternCell{padding:0;font-size:11px}.prPatterns .seqLabel button{padding:0 3px}.prNav{gap:5px}.prNav .prTabs button{padding:0 8px}.noteDetails{bottom:194px}}
 
 /* Drum editor. Channel controls stay pinned while the ruler, steps and hit
    expression lane scroll together. */

@@ -102,13 +102,17 @@ function renderPatternRow(
   return `<div class="patternCells ${isDrum ? "drums" : ""}"${palette}>${cellsHtml}</div>`;
 }
 
-function renderRowLabel(tr: Session, idx: number, multi: boolean, selected: boolean): string {
-  const label = multi ? "Inst " + (idx + 1) : "Instrument";
+function trackName(track: Session, index: number) {
+  return track.name || `Instrument ${index + 1}`;
+}
+
+function renderRowLabel(tr: Session, idx: number, selected: boolean): string {
+  const label = safe(trackName(tr, idx));
   const palette = ROW_PALETTES[idx] ?? ROW_PALETTES[0];
   const muteBtns =
-    `<button type="button" class="seqFlag ${tr.muted ? "active" : ""}" data-do="muteInst:${idx}" title="Mute ${safe(tr.name)}" aria-label="Mute ${safe(tr.name)}" aria-pressed="${Boolean(tr.muted)}">M</button>` +
-    `<button type="button" class="seqFlag ${tr.solo ? "active" : ""}" data-do="soloInst:${idx}" title="Solo ${safe(tr.name)}" aria-label="Solo ${safe(tr.name)}" aria-pressed="${Boolean(tr.solo)}">S</button>`;
-  return `<div class="seqRowHead" style="${palette}"><button data-seq="notes" data-inst="${idx}" title="${safe(tr.name)}" aria-label="Open ${safe(label)} pattern" aria-pressed="${selected}">${label}</button>${muteBtns}</div>`;
+    `<button type="button" class="seqFlag ${tr.muted ? "active" : ""}" data-do="muteInst:${idx}" title="Mute ${label}" aria-label="Mute ${label}" aria-pressed="${Boolean(tr.muted)}">M</button>` +
+    `<button type="button" class="seqFlag ${tr.solo ? "active" : ""}" data-do="soloInst:${idx}" title="Solo ${label}" aria-label="Solo ${label}" aria-pressed="${Boolean(tr.solo)}">S</button>`;
+  return `<div class="seqRowHead" style="${palette}"><button data-seq="notes" data-inst="${idx}" title="${label}" aria-label="Open ${label} pattern" aria-pressed="${selected}"><span>${label}</span></button>${muteBtns}</div>`;
 }
 
 export function patternStrip(g: Session, page: any, _notePage = page, activeInst = 0) {
@@ -133,19 +137,12 @@ export function patternStrip(g: Session, page: any, _notePage = page, activeInst
       : "";
   const instLabels = tracks
     .map((tr, idx) =>
-      renderRowLabel(tr, idx, multi, !drums && page !== "Automation" && idx === clampedInst)
+      renderRowLabel(tr, idx, !drums && page !== "Automation" && idx === clampedInst)
     )
     .join("");
   const instRows = tracks
     .map((tr, idx) =>
-      renderPatternRow(
-        g,
-        tr,
-        multi ? "Inst " + (idx + 1) : "Instrument",
-        idx,
-        !drums && focus && idx === clampedInst,
-        p
-      )
+      renderPatternRow(g, tr, trackName(tr, idx), idx, !drums && focus && idx === clampedInst, p)
     )
     .join("");
   const drumRow = renderPatternRow(g, null, "Drums", -1, drums, p);

@@ -6,8 +6,17 @@ import { LessonCompanionDrawer } from "./components/LessonCompanionDrawer";
 
 // The rack and score own long-lived canvas and pointer targets inside main.
 // Keep that DOM mounted when the transport or editor selection changes.
-const host = document.getElementById("studioRoot") ?? document.body;
-const root = createRoot(host);
+// Live share pages can start with only #root. Mounting React on body would
+// discard the already-mounted Seedbank drawer and its destination picker.
+function studioHost() {
+  const existing = document.getElementById("studioRoot");
+  if (existing) return existing;
+  const host = document.createElement("div");
+  host.id = "studioRoot";
+  document.body.prepend(host);
+  return host;
+}
+const root = createRoot(studioHost());
 function Workspace({ state }: { state: WorkspaceProps | null }) {
   return (
     <>

@@ -61,8 +61,8 @@ export function hasRefinementTokens(q: CatalogQuery): boolean {
   return hasTextOrFacet(q) || hasModuleListFilter(q);
 }
 
-export function offersCategoryGrouping(mode: "drawer" | "full", query: CatalogQuery): boolean {
-  return mode === "full" && query.kind === "patch" && !query.q?.trim();
+export function offersCategoryGrouping(query: CatalogQuery): boolean {
+  return query.kind === "patch" && !query.q?.trim();
 }
 
 export function isUnfilteredRootQuery(q: CatalogQuery): boolean {
@@ -72,6 +72,12 @@ export function isUnfilteredRootQuery(q: CatalogQuery): boolean {
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+export type Topology = Pick<CatalogItemSummary, "moduleCount" | "wireCount">;
+
+export function formatTopology({ moduleCount, wireCount }: Topology): string {
+  return `${moduleCount} ${moduleCount === 1 ? "module" : "modules"} · ${wireCount} ${wireCount === 1 ? "cable" : "cables"}`;
 }
 
 function pushCountPills(pills: string[], item: CatalogItemSummary): void {

@@ -39,6 +39,20 @@ async function openPage(): Promise<Page> {
   return page;
 }
 
+async function checkMobileSequenceTabs(page: Page) {
+  for (const width of [320, 375, 390, 430, 540, 740]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const tab of ["Drums", "Automation"]) {
+      await page.click(`[data-cmd="page:${tab}"]`);
+      await page.click('[data-cmd="page:Roll"]');
+      await page.getByRole("combobox", { name: "Polyphony" }).waitFor();
+    }
+    expect(await page.locator(".prNav").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true
+    );
+  }
+}
+
 test("add, duplicate, rename, mute, sequence, and remove 1-4 instruments without clobbering compositional sends", async () => {
   const page = await openPage();
   try {
@@ -81,6 +95,15 @@ test("add, duplicate, rename, mute, sequence, and remove 1-4 instruments without
       await page.locator('.seqLabel [data-do="muteInst:1"]').getAttribute("aria-pressed")
     ).toBe("true");
 
+    expect(await page.locator('.seqRowHead [data-seq="notes"]').allTextContents()).toEqual([
+      "Starter",
+      "Bass Synth",
+      "Bass Synth copy",
+    ]);
+    expect(
+      await page.locator('.patternCell[data-inst="1"]').first().getAttribute("aria-label")
+    ).toContain("Bass Synth");
+
     // Select Instrument 2 row in pattern strip and create a pattern in Bar 1
     await page.click('.seqLabel [data-seq="notes"][data-inst="1"]');
     await page.click('[data-seq="unique"]');
@@ -110,6 +133,11 @@ test("add, duplicate, rename, mute, sequence, and remove 1-4 instruments without
     expect(await page.locator('[data-do="mainRack"]').textContent()).toBe(
       'A very long patch name with "quotes" & <strings>*'
     );
+    await page.click('[data-do="Composer"]');
+    expect(await page.locator('.seqRowHead [data-seq="notes"]').first().textContent()).toBe(
+      'A very long patch name with "quotes" & <strings>'
+    );
+    await checkMobileSequenceTabs(page);
   } finally {
     await page.close();
   }

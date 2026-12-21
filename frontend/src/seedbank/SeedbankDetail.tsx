@@ -83,7 +83,7 @@ function DetailExportBar({
         </UseStudioLink>
         <button type="button" className="mkBtn mkBtnLg" onClick={onPlay}>
           {isPlaying ? <StopIcon /> : <PlayIcon />}
-          <span>{isPlaying ? "Stop Preview" : "Live Audio Preview"}</span>
+          <span>{isPlaying ? "Stop" : "Preview"}</span>
         </button>
       </div>
       <div className="mkDetailSecondaryActions">
@@ -121,7 +121,7 @@ function DetailVisualStage({
     <div className="mkDetailStage">
       <div className="mkDetailStageMedia">
         {doc ? (
-          <MarketDocumentPreview kind={item.kind} doc={doc} />
+          <MarketDocumentPreview kind={item.kind} doc={doc} topology={item} />
         ) : (
           <MarketArtwork item={item} isPlaying={isPlaying} variant="hero" />
         )}
@@ -236,7 +236,6 @@ function DetailHeroSection({
           onPlay={onPlay}
           loadRootDoc={loadRootDoc}
         />
-        <DetailSpecMatrix item={item} />
       </div>
     </section>
   );
@@ -361,13 +360,17 @@ export function MarketDetail(props: MarketDetailProps) {
 
       <DetailVariations detail={detail} audio={audio} onOpenDetail={onOpenDetail} />
 
-      <DetailModulesSection
-        item={item}
-        onFilterModule={onFilterModule}
-        onFilterModuleCategory={onFilterModuleCategory}
-      />
-
       <DetailParts detail={detail} audio={audio} onOpenDetail={onOpenDetail} />
+
+      <details className="mkTechnical" key={item.slug}>
+        <summary>Technical details</summary>
+        <DetailSpecMatrix item={item} />
+        <DetailModulesSection
+          item={item}
+          onFilterModule={onFilterModule}
+          onFilterModuleCategory={onFilterModuleCategory}
+        />
+      </details>
 
       {item.canEdit && <MarketOwnerPanel detail={detail} onDeleted={onDeleted} />}
     </div>
