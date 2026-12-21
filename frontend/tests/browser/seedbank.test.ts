@@ -195,8 +195,8 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await page.getByRole("link", { name: /Use in Voltaflora/ }).click();
     await expect.poll(() => new URL(page.url()).pathname).toBe("/");
     const patchSlotDlg = page.getByRole("dialog", { name: "Choose destination slot" });
-    await patchSlotDlg.waitFor();
-    expect(await patchSlotDlg.getByRole("button", { name: /Pad 01/ }).isVisible()).toBe(true);
+    // The dialog opens before it has read the Studio's slots.
+    await patchSlotDlg.getByRole("button", { name: /Pad 01/ }).waitFor();
     await patchSlotDlg.getByRole("button", { name: /\+ New Instrument \(Inst 2\)/ }).click();
     await patchSlotDlg.getByRole("button", { name: "Add as Inst 2" }).click();
     await expect.poll(() => patchSlotDlg.count()).toBe(0);

@@ -195,7 +195,7 @@ test("opens Help with ?, searches guides and shortcuts, and allows live cable in
     await search.fill("microtonal");
     await help.getByRole("list", { name: "Search results" }).waitFor();
     await page.keyboard.press("Escape");
-    expect(await search.inputValue()).toBe("");
+    await expect.poll(() => search.inputValue()).toBe("");
     expect(await help.isVisible()).toBe(true);
 
     await help.getByRole("button", { name: "Take the tour", exact: true }).click();

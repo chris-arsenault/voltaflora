@@ -7,5 +7,7 @@ export default defineConfig({
     fileParallelism: true,
     testTimeout: 60000,
     hookTimeout: 90000,
+    // The default of 1 s is too short for a server round trip on a loaded CI runner.
+    expect: { poll: { timeout: 10000 } },
   },
 });

@@ -81,15 +81,18 @@ function showSpotlightOn(element: HTMLElement, spec: SpotlightSpec, label?: stri
     popoverClass: "voltaflora-tour voltaflora-spotlight",
     disableActiveInteraction: false,
     showButtons: ["close"],
-    onHighlighted: (_element, _step, { state }) => {
-      window.focus();
-      state.popover?.closeButton.focus({ preventScroll: true });
-    },
+    onHighlighted: () => takeFocus(),
     onDestroyed: () => {
       if (activeSpotlight === spot) activeSpotlight = null;
       cleanup();
     },
   });
+
+  const takeFocus = () => {
+    window.focus();
+    const popover = spot.getState("popover") as { closeButton?: HTMLElement } | undefined;
+    popover?.closeButton?.focus({ preventScroll: true });
+  };
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") dismissStudioSpotlight();
@@ -116,6 +119,9 @@ function showSpotlightOn(element: HTMLElement, spec: SpotlightSpec, label?: stri
       align: "start",
     },
   });
+  // The cue was clicked inside the lesson iframe, which still holds the keyboard. onHighlighted
+  // runs a frame later, so an Escape pressed before then would go to the iframe.
+  takeFocus();
 }
 
 /**
