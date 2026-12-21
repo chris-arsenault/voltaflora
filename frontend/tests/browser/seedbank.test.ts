@@ -245,7 +245,7 @@ test("unified Studio Browser journey: My Studio pin/import, drawer detail stacki
     await page.locator('.mkCard[data-slug="hybrid-modular-kit"] .mkTitleLink').click();
     await page.getByRole("heading", { name: "Hybrid Modular Kit" }).waitFor();
     await page.locator(".mkDocPreview").waitFor();
-    await page.getByText(/Normalized Component Graph/).waitFor();
+    await page.getByRole("heading", { name: "What’s inside" }).waitFor();
     expect(await page.getByText("Kit Bus Effect").isVisible()).toBe(true);
 
     await page.getByRole("link", { name: "Use Effect in Voltaflora" }).click();

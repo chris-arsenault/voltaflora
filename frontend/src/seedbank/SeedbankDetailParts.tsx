@@ -51,7 +51,6 @@ export function SubComponentRow({ parentSlug, sub, audio, onOpenDetail }: SubCom
           <div className="mkSubTitleRow">
             <strong>{roleTitle}</strong>
             <span className={`mkKindBadge kind-${sub.kind}`}>{kindSingularLabel(sub.kind)}</span>
-            <span className="mkAuthorText">{formatBytes(sub.packedSize)} gzip</span>
           </div>
           {sub.modules.length > 0 && (
             <div className="mkSubModules">
@@ -65,7 +64,7 @@ export function SubComponentRow({ parentSlug, sub, audio, onOpenDetail }: SubCom
         </div>
         {sub.linkedItemSlug && (
           <button type="button" className="mkChip mkLinkedChip" onClick={handleOpenLinked}>
-            Catalog: {sub.linkedItemTitle} ↗
+            In Seedbank: {sub.linkedItemTitle}
           </button>
         )}
       </div>

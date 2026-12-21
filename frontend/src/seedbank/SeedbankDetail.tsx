@@ -386,7 +386,7 @@ export function MarketDetail(props: MarketDetailProps) {
 
       {subComponents.length > 0 && (
         <section className="mkDetailSection">
-          <h2>Normalized Component Graph ({subComponents.length} reusable components)</h2>
+          <h2>What’s inside</h2>
           <div className="mkSubList">
             {subComponents.map((sub) => (
               <SubComponentRow
