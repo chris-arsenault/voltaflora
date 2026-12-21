@@ -1018,13 +1018,14 @@ main:has(.sketchDesk),
     inset 0 1px #fff4,
     0 1px 2px #0004;
 }
+.prNote.trimmed:not(.bent),
 .prNote.staccato:not(.bent) {
   background: linear-gradient(
     90deg,
     var(--tone) 0%,
-    var(--tone) 48%,
-    color-mix(in srgb, var(--tone) 26%, transparent) 52%,
-    color-mix(in srgb, var(--tone) 12%, transparent) 100%
+    var(--tone) var(--gate, 45%),
+    color-mix(in srgb, var(--tone) 24%, transparent) calc(var(--gate, 45%) + 2%),
+    color-mix(in srgb, var(--tone) 10%, transparent) 100%
   );
 }
 .prArcLayer,
@@ -1083,46 +1084,20 @@ main:has(.sketchDesk),
   pointer-events: none;
   z-index: 4;
 }
-.prNoteBar {
+.prTopBead {
   position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 3px;
-  border-radius: 999px;
-  background: #172122ee;
-  border: 1px solid #485b5b;
-  box-shadow: 0 4px 14px #0009;
-  pointer-events: auto;
-  touch-action: none;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: #ffd186;
+  border: 1.5px solid #162122;
+  box-shadow: 0 0 6px #ffd186aa;
+  pointer-events: none;
+  z-index: 5;
 }
-.prNoteBar button {
-  min-width: 22px;
-  height: 18px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: #bed0cf;
-  font: 600 11px/1 monospace;
-  cursor: crosshair;
-  display: inline-grid;
-  place-items: center;
-}
-.prNoteBar button[data-handle="accent"],
-.prNoteBar button[data-handle="staccato"] {
-  cursor: pointer;
-}
-.prNoteBar button:hover {
-  background: #2c3c3e;
-  color: #fff;
-}
-.prNoteBar button[aria-pressed="true"] {
-  background: #554328;
-  color: #ffe3a8;
-  box-shadow: inset 0 0 0 1px #9a7d48;
-}
-.prChordStrums {
+.prSculptSvg {
   display: block;
   overflow: visible;
   pointer-events: none;
@@ -1151,6 +1126,88 @@ main:has(.sketchDesk),
   stroke-width: 14;
   pointer-events: stroke;
   cursor: ew-resize;
+}
+.prNoteGrip {
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+.prNoteGrip.active,
+.prNoteGrip.hot,
+.prNoteGrip:hover {
+  opacity: 0.95;
+}
+.prSlurDot {
+  fill: #172122;
+  stroke: #ffe1a8;
+  stroke-width: 1.5;
+  pointer-events: all;
+  cursor: crosshair;
+}
+.prSlurDot.active,
+.prSlurDot:hover {
+  fill: #ffe1a8;
+}
+.prGateTick {
+  stroke: #d7fff0;
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.prGateTick.trimmed {
+  stroke: #ffd186;
+}
+.prGateHit {
+  fill: transparent;
+  pointer-events: all;
+  cursor: ew-resize;
+}
+.prWavePins {
+  opacity: 0.42;
+  transition: opacity 0.1s ease;
+}
+.prWavePins.active,
+.prWavePins.hot,
+.prWavePins:hover {
+  opacity: 1;
+}
+.prPinStem {
+  stroke: #ffd18688;
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+}
+.prPinStem.trill {
+  stroke: #8ce8ff88;
+}
+.prOnsetPin {
+  fill: #ffd186;
+  stroke: #162122;
+  stroke-width: 1.3;
+  pointer-events: all;
+  cursor: ew-resize;
+}
+.prOnsetPin.trill {
+  fill: #8ce8ff;
+}
+.prCrestPin {
+  fill: #162122;
+  stroke: #ffd186;
+  stroke-width: 1.8;
+  pointer-events: all;
+  cursor: move;
+}
+.prCrestPin:hover {
+  fill: #ffd186;
+}
+.prTrillPin {
+  fill: #162122;
+  stroke: #8ce8ff;
+  stroke-width: 1.8;
+  pointer-events: all;
+  cursor: move;
+}
+.prTrillPin:hover {
+  fill: #8ce8ff;
 }
 .prMarks {
   display: flex;

@@ -1099,7 +1099,7 @@
       "count": 6
     },
     "sonarjs/no-nested-conditional": {
-      "count": 8
+      "count": 6
     }
   },
   "src/views/scopeUi.ts": {

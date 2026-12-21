@@ -13,14 +13,16 @@ import {
   validVibrato,
   vibratoOffset,
 } from "../src/sequencing/slides";
+import { noteContourSvg, slurArcsSvg } from "../src/views/pianoContours";
 import {
   chordStrumLinesSvg,
   findSlurTarget,
-  noteContourSvg,
-  noteHandlesMarkup,
-  slurArcsSvg,
+  sculptNoteGate,
+  sculptOverlaySvg,
+  sculptTrillTarget,
+  sculptVibratoCrest,
   slurPreviewArcSvg,
-} from "../src/views/pianoContours";
+} from "../src/views/pianoSculpt";
 import { timeline } from "../src/engine/events";
 import { rollMarkup, rollPitches } from "../src/views/pianoRoll";
 import { bloom } from "./fixtures/presets";
@@ -137,24 +139,7 @@ test("drawn-on-canvas SVG contours, slur arcs, strum overlay, and piano roll mar
   const strumSvg = chordStrumLinesSvg(chord, new Set(), rows, 20, 40, 0, 640, rows.length * 20);
   expect(strumSvg).toContain("prChordLine strummed");
   expect(strumSvg).toContain("prStrumDash");
-  expect(strumSvg).toContain('data-handle="strum"');
-
-  // Floating direct-manipulation handles appear directly on selected notes (no tool switching)
-  const singleHandles = noteHandlesMarkup(
-    [n1, n2],
-    new Set(["n1"]),
-    rows,
-    20,
-    40,
-    0,
-    640,
-    rows.length * 20
-  );
-  expect(singleHandles).toContain("prNoteBar");
-  expect(singleHandles).toContain('data-handle="vibrato"');
-  expect(singleHandles).toContain('data-handle="trill"');
-  expect(singleHandles).toContain('data-handle="slur"');
-  expect(singleHandles).not.toContain("prChordLine");
+  expect(strumSvg).toContain('data-sculpt="strum"');
 
   const html = rollMarkup({
     g: song,
@@ -172,6 +157,40 @@ test("drawn-on-canvas SVG contours, slur arcs, strum overlay, and piano roll mar
   expect(html).toContain('class="prHandles"');
   expect(html).toContain('class="prMarks"');
   expect(html).not.toContain("scoreDesk");
+});
+
+test("on-geometry sculpting overlay and math preserve onset while shaping wave pins and gate", () => {
+  const song = bloom();
+  const rows = rollPitches(0, "Minor", false, song.notes[0]);
+  const n1: Note = [0, 60, 4, 0.85, { id: "n1", slur: true, to: "n2", vibrato: [0.8, 6, 0.1] }];
+  const n2: Note = [4, 64, 4, 0.85, { id: "n2", trill: [2, 8, 0], accent: true }];
+
+  const overlay = sculptOverlaySvg(
+    [n1, n2],
+    new Set(["n1"]),
+    rows,
+    20,
+    40,
+    0,
+    16,
+    640,
+    rows.length * 20
+  );
+  expect(overlay).not.toContain("prNoteBar");
+  expect(overlay).toContain('data-sculpt="vib-onset"');
+  expect(overlay).toContain('data-sculpt="vib-crest"');
+  expect(overlay).toContain('data-sculpt="trill-onset"');
+  expect(overlay).toContain('data-sculpt="trill-target"');
+  expect(overlay).toContain('data-sculpt="slur-dot"');
+  expect(overlay).toContain('data-sculpt="gate-tick"');
+
+  const nSculpt: Note = [0, 60, 4, 0.85, { vibrato: [0.6, 5, 0.35], trill: [2, 6, 0.2] }];
+  expect(sculptVibratoCrest(nSculpt, 100, 76, 24, 5, 20)).toEqual([1.2, 6, 0.35]);
+  expect(sculptVibratoCrest(nSculpt, 100, 100, 0, 5, 20)).toBeNull();
+  expect(sculptTrillTarget(nSculpt, 63, 36, 6)).toEqual([3, 8, 0.2]);
+  expect(sculptTrillTarget(nSculpt, 60, 0, 6)).toBeNull();
+  expect(sculptNoteGate(nSculpt, 0.42)).toEqual({ gate: 0.42, staccato: true });
+  expect(sculptNoteGate(nSculpt, 0.96)).toEqual({ gate: 1, staccato: false });
 });
 
 test("Ensemble engine modulates live note.Pitch for vibrato and trill and round-trips agent text", () => {
