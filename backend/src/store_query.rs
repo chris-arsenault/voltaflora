@@ -5,7 +5,7 @@ use crate::models::{
     CatalogFacets, CatalogItemSummary, CatalogListQuery, CatalogListResponse, FacetBucket,
     ModuleBadge, SampleBankBadge, SubComponentSummary,
 };
-use crate::module_flags::{control_slugs_vec, module_capabilities};
+use crate::module_flags::control_slugs_vec;
 use crate::store_modules;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
@@ -95,18 +95,14 @@ struct ResolvedFilters {
     has_control: Option<bool>,
     tutorial_filter: TutorialFilter,
     tutorial_workspace: Option<String>,
-    module_category_slugs: Option<Vec<String>>,
-    module_tag_slugs: Option<Vec<String>>,
+    module_category: Option<String>,
+    module_tag: Option<String>,
     bank_slug: Option<String>,
     author: Option<String>,
     scope: String,
 }
 
-async fn resolve_filters(
-    pool: &PgPool,
-    query: &CatalogListQuery,
-    viewer_sub: Option<&str>,
-) -> Result<ResolvedFilters> {
+fn resolve_filters(query: &CatalogListQuery, viewer_sub: Option<&str>) -> Result<ResolvedFilters> {
     let resolved_kind = match query
         .kind
         .as_deref()
@@ -138,24 +134,6 @@ async fn resolve_filters(
             required_modules.push(slug);
         }
     }
-    let module_category_slugs = match query
-        .module_category
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(cat) => Some(store_modules::module_slugs_for_category(pool, cat).await?),
-        None => None,
-    };
-    let module_tag_slugs = match query
-        .module_tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(tag) => Some(store_modules::module_slugs_for_tag(pool, tag).await?),
-        None => None,
-    };
     Ok(ResolvedFilters {
         q: query
             .q
@@ -188,8 +166,19 @@ async fn resolve_filters(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
-        module_category_slugs,
-        module_tag_slugs,
+        module_category: query
+            .module_category
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        module_tag: query
+            .module_tag
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(crate::store_tags::normalize_tag_slug)
+            .transpose()?,
         bank_slug: query
             .bank
             .as_deref()
@@ -254,35 +243,60 @@ fn push_visibility_and_scope(
     }
 }
 
-#[derive(Clone, Copy)]
-enum FacetSkip {
-    None,
-    Kind,
-    Category,
-    ModuleCategory,
-    ModuleTag,
-}
-
-fn push_facet_filters(
+// Keep the four self-excluding filters as flags. Each facet can then count
+// alternatives to its own selection without discarding the other filters.
+fn push_candidates(
     qb: &mut QueryBuilder<'_, Postgres>,
     filters: &ResolvedFilters,
-    skip: FacetSkip,
+    viewer_sub: Option<&str>,
 ) {
-    if !matches!(skip, FacetSkip::Kind)
-        && let Some(kc) = filters.kind_code
-    {
-        qb.push(" AND i.kind_code = ").push_bind(kc);
+    qb.push("WITH candidates AS (SELECT i.id, i.kind_code, i.category, c.module_slugs, ");
+    if let Some(kind) = filters.kind_code {
+        qb.push("i.kind_code = ").push_bind(kind);
+    } else {
+        qb.push("TRUE");
     }
+    qb.push(" AS kind_ok, ");
+    if let Some(cat) = &filters.category {
+        qb.push("lower(i.category) = lower(")
+            .push_bind(cat.clone())
+            .push(")");
+    } else {
+        qb.push("TRUE");
+    }
+    qb.push(" AS category_ok, ");
+    if let Some(category) = &filters.module_category {
+        qb.push("c.module_slugs && ARRAY(SELECT slug FROM catalog_modules WHERE lower(category) = lower(")
+            .push_bind(category.clone()).push("))");
+    } else {
+        qb.push("TRUE");
+    }
+    qb.push(" AS module_category_ok, ");
+    if let Some(tag) = &filters.module_tag {
+        qb.push("c.module_slugs && ARRAY(SELECT module_slug FROM catalog_module_tags WHERE tag = ")
+            .push_bind(tag.clone())
+            .push(")");
+    } else {
+        qb.push("TRUE");
+    }
+    qb.push(
+        " AS module_tag_ok FROM catalog_items i
+             JOIN components c ON c.sha256 = i.root_sha256
+             LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
+    );
+    push_visibility_and_scope(qb, filters, viewer_sub);
+    push_common_filters(qb, filters);
+    qb.push("), matched AS (
+        SELECT id FROM candidates WHERE kind_ok AND category_ok AND module_category_ok AND module_tag_ok
+    ), matched_tags AS (
+        SELECT ct.item_id, ct.tag FROM matched m JOIN catalog_item_tags ct ON ct.item_id = m.id
+    )");
+}
+
+fn push_common_filters(qb: &mut QueryBuilder<'_, Postgres>, filters: &ResolvedFilters) {
     if let Some(q) = &filters.q {
         qb.push(" AND i.search_tsv @@ websearch_to_tsquery('english', ")
             .push_bind(q.clone())
-            .push(")");
-    }
-    if !matches!(skip, FacetSkip::Category)
-        && let Some(cat) = &filters.category
-    {
-        qb.push(" AND lower(i.category) = lower(")
-            .push_bind(cat.clone())
             .push(")");
     }
     for tag in &filters.tags {
@@ -292,19 +306,20 @@ fn push_facet_filters(
         .push_bind(tag.clone())
         .push(")");
     }
-    push_bitmask_and_author_filters(qb, filters, skip);
-}
-
-fn push_bitmask_and_author_filters(
-    qb: &mut QueryBuilder<'_, Postgres>,
-    filters: &ResolvedFilters,
-    skip: FacetSkip,
-) {
     if !filters.module_slugs.is_empty() {
         qb.push(" AND c.module_slugs @> ")
             .push_bind(filters.module_slugs.clone());
     }
-    push_capability_and_module_meta_filters(qb, filters, skip);
+    if let Some(has_ctrl) = filters.has_control {
+        let ctrl_slugs = control_slugs_vec().to_vec();
+        if has_ctrl {
+            qb.push(" AND c.module_slugs && ").push_bind(ctrl_slugs);
+        } else {
+            qb.push(" AND NOT (c.module_slugs && ")
+                .push_bind(ctrl_slugs)
+                .push(")");
+        }
+    }
     if let Some(bank) = &filters.bank_slug {
         qb.push(" AND c.bank_slugs @> ARRAY[")
             .push_bind(bank.clone())
@@ -317,41 +332,6 @@ fn push_bitmask_and_author_filters(
             qb.push(" AND i.is_official = FALSE AND lower(u.handle) = lower(")
                 .push_bind(author.clone())
                 .push(")");
-        }
-    }
-}
-
-fn push_capability_and_module_meta_filters(
-    qb: &mut QueryBuilder<'_, Postgres>,
-    filters: &ResolvedFilters,
-    skip: FacetSkip,
-) {
-    if let Some(has_ctrl) = filters.has_control {
-        let ctrl_slugs = control_slugs_vec().to_vec();
-        if has_ctrl {
-            qb.push(" AND c.module_slugs && ").push_bind(ctrl_slugs);
-        } else {
-            qb.push(" AND NOT (c.module_slugs && ")
-                .push_bind(ctrl_slugs)
-                .push(")");
-        }
-    }
-    if !matches!(skip, FacetSkip::ModuleCategory)
-        && let Some(slugs) = &filters.module_category_slugs
-    {
-        if slugs.is_empty() {
-            qb.push(" AND FALSE");
-        } else {
-            qb.push(" AND c.module_slugs && ").push_bind(slugs.clone());
-        }
-    }
-    if !matches!(skip, FacetSkip::ModuleTag)
-        && let Some(slugs) = &filters.module_tag_slugs
-    {
-        if slugs.is_empty() {
-            qb.push(" AND FALSE");
-        } else {
-            qb.push(" AND c.module_slugs && ").push_bind(slugs.clone());
         }
     }
 }
@@ -379,6 +359,8 @@ fn push_sort_order(qb: &mut QueryBuilder<'_, Postgres>, sort: &str, fts_query: O
             }
         }
     }
+    // Identical ranks and timestamps are common for paired patches and projects.
+    qb.push(", i.slug ASC");
 }
 
 pub const ITEM_SUMMARY_SELECT: &str = "
@@ -400,7 +382,6 @@ SELECT
     i.owner_sub,
     CASE WHEN i.is_official THEN 'Voltaflora' ELSE COALESCE(u.handle, 'Community') END AS author_handle,
     (SELECT COUNT(*) FROM user_stars s WHERE s.item_id = i.id) AS star_count,
-    COALESCE((SELECT array_agg(t.tag ORDER BY t.tag) FROM catalog_item_tags t WHERE t.item_id = i.id), ARRAY[]::text[]) AS tags,
     c.module_slugs,
     c.bank_slugs,
     c.packed_size,
@@ -484,52 +465,63 @@ pub fn map_item_summary_row(
     }
 }
 
+#[derive(serde::Deserialize)]
+struct BrowseStats {
+    total: i64,
+    kinds: Vec<(i16, i64)>,
+    categories: Vec<FacetBucket>,
+    tags: Vec<FacetBucket>,
+    modules: Vec<(String, i64, Option<String>)>,
+    module_categories: Vec<FacetBucket>,
+    module_tags: Vec<FacetBucket>,
+}
+
 pub async fn query_catalog_list(
     pool: &PgPool,
     query: &CatalogListQuery,
     viewer: Option<Viewer<'_>>,
 ) -> Result<CatalogListResponse> {
     let viewer_sub = viewer.map(|v| v.sub);
-    let filters = resolve_filters(pool, query, viewer_sub).await?;
-    let limit = query.limit.clamp(1, 100);
-    let offset = query.offset.max(0);
-
-    let mut count_qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT COUNT(*) FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
-    );
-    push_visibility_and_scope(&mut count_qb, &filters, viewer_sub);
-    push_facet_filters(&mut count_qb, &filters, FacetSkip::None);
-    let total: i64 = count_qb.build_query_scalar().fetch_one(pool).await?;
-
-    let mut list_qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(ITEM_SUMMARY_SELECT);
+    let filters = resolve_filters(query, viewer_sub)?;
+    let mut qb = QueryBuilder::<Postgres>::new("");
+    push_candidates(&mut qb, &filters, viewer_sub);
+    qb.push(", page AS (")
+        .push(ITEM_SUMMARY_SELECT)
+        .push(" COALESCE(t.tags, ARRAY[]::text[]) AS tags,");
     if let Some(sub) = viewer_sub {
-        list_qb
-            .push(" EXISTS (SELECT 1 FROM user_stars s WHERE s.item_id = i.id AND s.user_sub = ")
+        qb.push(" EXISTS (SELECT 1 FROM user_stars s WHERE s.item_id = i.id AND s.user_sub = ")
             .push_bind(sub.to_owned())
             .push(") AS starred");
     } else {
-        list_qb.push(" FALSE AS starred");
+        qb.push(" FALSE AS starred");
     }
-    list_qb.push(
-        " FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
+    qb.push(
+        " FROM matched m JOIN catalog_items i ON i.id = m.id
+              JOIN components c ON c.sha256 = i.root_sha256
+              LEFT JOIN users u ON u.sub = i.owner_sub
+              LEFT JOIN (
+                  SELECT item_id, array_agg(tag ORDER BY tag) AS tags
+                  FROM matched_tags GROUP BY item_id
+              ) t ON t.item_id = i.id",
     );
-    push_visibility_and_scope(&mut list_qb, &filters, viewer_sub);
-    push_facet_filters(&mut list_qb, &filters, FacetSkip::None);
-    push_sort_order(&mut list_qb, &query.sort, filters.q.as_deref());
-    list_qb
-        .push(" LIMIT ")
-        .push_bind(limit)
+    push_sort_order(&mut qb, &query.sort, filters.q.as_deref());
+    qb.push(" LIMIT ")
+        .push_bind(query.limit.clamp(1, 100))
         .push(" OFFSET ")
-        .push_bind(offset);
+        .push_bind(query.offset.max(0))
+        .push(")")
+        .push(include_str!("catalog_facets.sql"));
 
-    let rows = list_qb.build().fetch_all(pool).await?;
-    let module_cat_map = store_modules::load_module_category_map(pool).await?;
+    let rows = qb.build().fetch_all(pool).await?;
+    // The outer join returns a single row of counts even for an empty page.
+    let sqlx::types::Json(stats) = rows[0].try_get::<sqlx::types::Json<BrowseStats>, _>("stats")?;
+    let total = stats.total;
+    let (facets, module_cat_map) = build_facets(stats);
     let items = rows
         .iter()
+        .filter(|row| row.get::<Option<Uuid>, _>("id").is_some())
         .map(|row| map_item_summary_row(row, viewer, &module_cat_map))
         .collect();
-    let facets = query_facets(pool, &filters, viewer_sub).await?;
-
     Ok(CatalogListResponse {
         items,
         total,
@@ -537,130 +529,31 @@ pub async fn query_catalog_list(
     })
 }
 
-async fn query_facets(
-    pool: &PgPool,
-    filters: &ResolvedFilters,
-    viewer_sub: Option<&str>,
-) -> Result<CatalogFacets> {
-    let mut kind_qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT i.kind_code, COUNT(*) AS cnt FROM catalog_items i JOIN components c ON c.sha256 = i.root_sha256 LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
-    );
-    push_visibility_and_scope(&mut kind_qb, filters, viewer_sub);
-    push_facet_filters(&mut kind_qb, filters, FacetSkip::Kind);
-    kind_qb.push(" GROUP BY i.kind_code ORDER BY i.kind_code ASC");
-    let kind_rows = kind_qb.build().fetch_all(pool).await?;
-    let kinds = kind_rows
+fn build_facets(stats: BrowseStats) -> (CatalogFacets, HashMap<String, String>) {
+    let mut module_cat_map = HashMap::new();
+    let kinds = stats
+        .kinds
         .into_iter()
-        .map(|r| {
-            let kc: i16 = r.get("kind_code");
-            let slug = kind_name(kc).to_owned();
+        .map(|(code, count)| {
+            let slug = kind_name(code).to_owned();
             FacetBucket {
                 label: kind_display_label(&slug).to_owned(),
                 value: slug,
-                count: r.get("cnt"),
+                count,
                 group: None,
                 description: None,
             }
         })
         .collect();
-
-    let categories = query_category_facets(pool, filters, viewer_sub).await?;
-    let (modules, generators, controls) = query_module_facets(pool, filters, viewer_sub).await?;
-    let tags = query_tag_facets(pool, filters, viewer_sub).await?;
-    let module_categories = query_module_category_facets(pool, filters, viewer_sub).await?;
-    let module_tags = query_module_tag_facets(pool, filters, viewer_sub).await?;
-
-    Ok(CatalogFacets {
-        kinds,
-        categories,
-        modules,
-        generators,
-        controls,
-        tags,
-        module_categories,
-        module_tags,
-    })
-}
-
-fn kind_display_label(slug: &str) -> &'static str {
-    match slug {
-        "project" => "Projects",
-        "patch" => "Patches",
-        "fx" => "Effects",
-        "kit" => "Kits",
-        "sketch" => "Sequences",
-        "notes" => "Notes",
-        "drums" => "Drums",
-        _ => "Items",
-    }
-}
-
-fn non_empty_opt(s: String) -> Option<String> {
-    let trimmed = s.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
-}
-
-async fn query_category_facets(
-    pool: &PgPool,
-    filters: &ResolvedFilters,
-    viewer_sub: Option<&str>,
-) -> Result<Vec<FacetBucket>> {
-    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT i.category, COALESCE(MAX(cc.description), '') AS description, COUNT(*) AS cnt
-         FROM catalog_items i
-         JOIN components c ON c.sha256 = i.root_sha256
-         LEFT JOIN catalog_categories cc ON cc.kind_code = i.kind_code AND cc.name = i.category
-         LEFT JOIN users u ON u.sub = i.owner_sub
-         WHERE TRUE",
-    );
-    push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, FacetSkip::Category);
-    qb.push(
-        " GROUP BY i.category ORDER BY MIN(COALESCE(cc.sort_order, 200)) ASC, cnt DESC, i.category ASC LIMIT 64",
-    );
-    let rows = qb.build().fetch_all(pool).await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| {
-            let cat: String = r.get("category");
-            let desc: String = r.get("description");
-            FacetBucket {
-                value: cat.clone(),
-                label: cat,
-                count: r.get("cnt"),
-                group: None,
-                description: non_empty_opt(desc),
-            }
-        })
-        .collect())
-}
-
-async fn query_module_facets(
-    pool: &PgPool,
-    filters: &ResolvedFilters,
-    viewer_sub: Option<&str>,
-) -> Result<(Vec<FacetBucket>, Vec<FacetBucket>, Vec<FacetBucket>)> {
-    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT mod_slug, COUNT(DISTINCT i.id) AS cnt
-         FROM catalog_items i
-         JOIN components c ON c.sha256 = i.root_sha256
-         CROSS JOIN LATERAL unnest(c.module_slugs) AS mod_slug
-         LEFT JOIN users u ON u.sub = i.owner_sub
-         WHERE TRUE",
-    );
-    push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, FacetSkip::None);
-    qb.push(" GROUP BY mod_slug ORDER BY cnt DESC, mod_slug ASC");
-    let rows = qb.build().fetch_all(pool).await?;
-
     let mut modules = Vec::new();
     let mut generators = Vec::new();
     let mut controls = Vec::new();
-    for r in rows {
-        let slug: String = r.get("mod_slug");
-        let count: i64 = r.get("cnt");
+    for (slug, count, category) in stats.modules {
+        if let Some(category) = category {
+            module_cat_map.insert(slug.clone(), category);
+        }
         let badge = module_badge(&slug);
-        let caps = module_capabilities(&slug);
+        let caps = badge.capabilities;
         let bucket = FacetBucket {
             value: slug,
             label: badge.name,
@@ -678,109 +571,31 @@ async fn query_module_facets(
             modules.push(bucket);
         }
     }
-    Ok((modules, generators, controls))
+
+    let facets = CatalogFacets {
+        kinds,
+        categories: stats.categories,
+        modules,
+        generators,
+        controls,
+        tags: stats.tags,
+        module_categories: stats.module_categories,
+        module_tags: stats.module_tags,
+    };
+    (facets, module_cat_map)
 }
 
-async fn query_tag_facets(
-    pool: &PgPool,
-    filters: &ResolvedFilters,
-    viewer_sub: Option<&str>,
-) -> Result<Vec<FacetBucket>> {
-    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT ct.tag, t.label, t.group_name, t.description, COUNT(*) AS cnt
-         FROM catalog_items i
-         JOIN components c ON c.sha256 = i.root_sha256
-         JOIN catalog_item_tags ct ON ct.item_id = i.id
-         JOIN catalog_tags t ON t.slug = ct.tag
-         LEFT JOIN users u ON u.sub = i.owner_sub
-         WHERE TRUE",
-    );
-    push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, FacetSkip::None);
-    qb.push(" GROUP BY ct.tag, t.label, t.group_name, t.description, t.sort_order ORDER BY t.group_name ASC, t.sort_order ASC, cnt DESC, t.label ASC LIMIT 64");
-    let rows = qb.build().fetch_all(pool).await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| {
-            let desc: String = r.get("description");
-            FacetBucket {
-                value: r.get("tag"),
-                label: r.get("label"),
-                count: r.get("cnt"),
-                group: Some(r.get("group_name")),
-                description: non_empty_opt(desc),
-            }
-        })
-        .collect())
-}
-
-async fn query_module_category_facets(
-    pool: &PgPool,
-    filters: &ResolvedFilters,
-    viewer_sub: Option<&str>,
-) -> Result<Vec<FacetBucket>> {
-    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT mc.name, mc.description, COUNT(DISTINCT i.id) AS cnt
-         FROM catalog_items i
-         JOIN components c ON c.sha256 = i.root_sha256
-         CROSS JOIN LATERAL unnest(c.module_slugs) AS mod_slug
-         JOIN catalog_modules cm ON cm.slug = mod_slug
-         JOIN module_categories mc ON mc.name = cm.category
-         LEFT JOIN users u ON u.sub = i.owner_sub
-         WHERE TRUE",
-    );
-    push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, FacetSkip::ModuleCategory);
-    qb.push(" GROUP BY mc.name, mc.description, mc.sort_order ORDER BY mc.sort_order ASC, cnt DESC, mc.name ASC LIMIT 32");
-    let rows = qb.build().fetch_all(pool).await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| {
-            let name: String = r.get("name");
-            let desc: String = r.get("description");
-            FacetBucket {
-                value: name.clone(),
-                label: name,
-                count: r.get("cnt"),
-                group: None,
-                description: non_empty_opt(desc),
-            }
-        })
-        .collect())
-}
-
-async fn query_module_tag_facets(
-    pool: &PgPool,
-    filters: &ResolvedFilters,
-    viewer_sub: Option<&str>,
-) -> Result<Vec<FacetBucket>> {
-    let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT mt.slug, mt.label, mt.description, COUNT(DISTINCT i.id) AS cnt
-         FROM catalog_items i
-         JOIN components c ON c.sha256 = i.root_sha256
-         CROSS JOIN LATERAL unnest(c.module_slugs) AS mod_slug
-         JOIN catalog_module_tags cmt ON cmt.module_slug = mod_slug
-         JOIN module_tags mt ON mt.slug = cmt.tag
-         LEFT JOIN users u ON u.sub = i.owner_sub
-         WHERE TRUE",
-    );
-    push_visibility_and_scope(&mut qb, filters, viewer_sub);
-    push_facet_filters(&mut qb, filters, FacetSkip::ModuleTag);
-    qb.push(" GROUP BY mt.slug, mt.label, mt.description, mt.sort_order ORDER BY mt.sort_order ASC, cnt DESC, mt.label ASC LIMIT 32");
-    let rows = qb.build().fetch_all(pool).await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| {
-            let desc: String = r.get("description");
-            FacetBucket {
-                value: r.get("slug"),
-                label: r.get("label"),
-                count: r.get("cnt"),
-                group: None,
-                description: non_empty_opt(desc),
-            }
-        })
-        .collect())
+fn kind_display_label(slug: &str) -> &'static str {
+    match slug {
+        "project" => "Projects",
+        "patch" => "Patches",
+        "fx" => "Effects",
+        "kit" => "Kits",
+        "sketch" => "Sequences",
+        "notes" => "Notes",
+        "drums" => "Drums",
+        _ => "Items",
+    }
 }
 
 pub async fn query_sub_components(
@@ -867,6 +682,7 @@ pub async fn query_single_item_summary(
     let viewer_sub = viewer.map(|v| v.sub);
     let parsed_uuid = Uuid::parse_str(slug_or_id).ok();
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(ITEM_SUMMARY_SELECT);
+    qb.push(" COALESCE((SELECT array_agg(t.tag ORDER BY t.tag) FROM catalog_item_tags t WHERE t.item_id = i.id), ARRAY[]::text[]) AS tags,");
     if let Some(sub) = viewer_sub {
         qb.push(" EXISTS (SELECT 1 FROM user_stars s WHERE s.item_id = i.id AND s.user_sub = ")
             .push_bind(sub.to_owned())

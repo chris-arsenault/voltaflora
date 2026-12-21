@@ -263,6 +263,19 @@ async fn verify_search_facets_lineage_and_og(pool: &PgPool, state: &ApiState) {
     assert_eq!(filtered.items[0].slug, "copper-bells-project");
     assert_eq!(filtered.facets.kinds.len(), 2);
 
+    // Pagination must not drop totals or the alternatives for a selected facet.
+    let (_, past_end) = send(
+        state,
+        Method::GET,
+        "/api/public/items?q=Copper+Bells&module=resonator,turing&kind=project&offset=1",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(past_end["items"], json!([]));
+    assert_eq!(past_end["total"], filtered.total);
+    assert_eq!(past_end["facets"], json!(filtered.facets));
+
     let (d_status, d_body) = send(
         state,
         Method::GET,

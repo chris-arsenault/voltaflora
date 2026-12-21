@@ -29,6 +29,7 @@ const EMPTY_FACETS: CatalogFacets = {
 
 interface BrowseEffectState {
   mode: "drawer" | "full";
+  isMyStudio: boolean;
   activeSlug: string | null;
   query: CatalogQuery;
   authenticated: boolean;
@@ -44,6 +45,7 @@ interface BrowseEffectState {
 function useBrowseListEffect(s: BrowseEffectState) {
   const {
     mode,
+    isMyStudio,
     activeSlug,
     query,
     authenticated,
@@ -57,7 +59,7 @@ function useBrowseListEffect(s: BrowseEffectState) {
   } = s;
 
   useEffect(() => {
-    if (activeSlug) return;
+    if (isMyStudio || activeSlug) return;
     let cancelled = false;
     if (mode === "full") syncCatalogBrowseUrl(query);
     setIsFetchingList(true);
@@ -85,6 +87,7 @@ function useBrowseListEffect(s: BrowseEffectState) {
   }, [
     activeSlug,
     authenticated,
+    isMyStudio,
     mode,
     query,
     reloadNonce,
@@ -339,7 +342,8 @@ export function useMarketCatalog(
   audio: MarketAudioController,
   mode: "drawer" | "full",
   drawerTarget: DrawerTargetContext | null,
-  targetVersion: number
+  targetVersion: number,
+  isMyStudio: boolean
 ) {
   const auth = useCatalogAuth();
   const isFull = mode === "full";
@@ -347,7 +351,7 @@ export function useMarketCatalog(
 
   usePopStateSync(mode, st.setActiveSlug, st.setDetail, st.setQuery);
   useDrawerTargetEffect(drawerTarget, targetVersion, st.setActiveSlug, st.setDetail, st.setQuery);
-  useBrowseListEffect({ mode, authenticated: auth.authenticated, ...st });
+  useBrowseListEffect({ mode, isMyStudio, authenticated: auth.authenticated, ...st });
   useDetailLoadEffect(
     st.activeSlug,
     auth.authenticated,

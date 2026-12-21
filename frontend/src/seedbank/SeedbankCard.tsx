@@ -1,17 +1,19 @@
 import { useCallback, type MouseEvent } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
-import type { CatalogItemSummary, CatalogTag, ModuleBadge } from "../catalog/types";
+import type { CatalogItemSummary, FacetBucket, ModuleBadge } from "../catalog/types";
 import { buildItemStatPills, kindSingularLabel } from "./format";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
+type CardTags = ReadonlyMap<string, Pick<FacetBucket, "label" | "description" | "group">>;
+
 export interface MarketCardProps {
   item: CatalogItemSummary;
   audio: MarketAudioController;
   variant?: "card" | "row";
-  tagMap?: Map<string, CatalogTag>;
+  tagMap?: CardTags;
   onOpenDetail: (slug: string) => void;
   onToggleStar: (item: CatalogItemSummary) => void;
   onFilterModule: (slug: string) => void;
@@ -124,7 +126,7 @@ function CardInlinePills({
   onFilterTag,
 }: {
   item: CatalogItemSummary;
-  tagMap?: Map<string, CatalogTag>;
+  tagMap?: CardTags;
   onFilterModule: (slug: string) => void;
   onFilterTag?: (slug: string) => void;
 }) {
@@ -282,11 +284,7 @@ function DrawerRowCard(p: BaseCardViewProps) {
 }
 
 function FullCompactCard(
-  p: BaseCardViewProps & {
-    tagMap?: Map<string, CatalogTag>;
-    onFilterModule: (slug: string) => void;
-    onFilterTag?: (slug: string) => void;
-  }
+  p: BaseCardViewProps & Pick<MarketCardProps, "tagMap" | "onFilterModule" | "onFilterTag">
 ) {
   const { item } = p;
   const summary =

@@ -10,6 +10,8 @@ import { invalidateCatalogTaxonomyCaches } from "./taxonomyClient";
 import type {
   CatalogCategory,
   CatalogItemDetail,
+  CatalogListResponse,
+  CatalogQuery,
   CreateCategoryInput,
   SaveCatalogInput,
   StarResponse,
@@ -42,6 +44,46 @@ function setCachedBundle(key: string, bundle: ComponentBundle): void {
   bundleCache.set(key, bundle);
 }
 
+function setIfPresent(params: URLSearchParams, key: string, value?: string | number): void {
+  if (value === undefined) return;
+  const str = String(value).trim();
+  if (str) params.set(key, str);
+}
+
+function appendList(params: URLSearchParams, key: string, values?: string[]): void {
+  for (const raw of values ?? []) {
+    const clean = raw.trim();
+    if (clean) params.append(key, clean);
+  }
+}
+
+function buildQueryString(query: CatalogQuery = {}): string {
+  const params = new URLSearchParams();
+  setIfPresent(params, "q", query.q);
+  if (query.kind && query.kind !== "all") params.set("kind", query.kind);
+  setIfPresent(params, "category", query.category);
+  setIfPresent(params, "bank", query.bank);
+  setIfPresent(params, "author", query.author);
+  setIfPresent(params, "scope", query.scope);
+  setIfPresent(params, "sort", query.sort);
+  setIfPresent(params, "limit", query.limit);
+  setIfPresent(params, "offset", query.offset);
+  setIfPresent(params, "moduleCategory", query.moduleCategory);
+  setIfPresent(params, "moduleTag", query.moduleTag);
+  if (query.hasControl !== undefined) params.set("hasControl", String(query.hasControl));
+  if (query.isTutorial !== undefined) params.set("isTutorial", String(query.isTutorial));
+  if (query.includeTutorials !== undefined) {
+    params.set("includeTutorials", String(query.includeTutorials));
+  }
+  setIfPresent(params, "tutorialWorkspace", query.tutorialWorkspace);
+  appendList(params, "tag", query.tags);
+  appendList(params, "module", query.modules);
+  appendList(params, "generator", query.generators);
+  appendList(params, "control", query.controls);
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
 export async function fetchCurrentUserProfile(): Promise<UserProfile | null> {
   const token = await readAccessToken();
   if (!token) return null;
@@ -53,7 +95,26 @@ export async function fetchCurrentUserProfile(): Promise<UserProfile | null> {
   }
 }
 
-export { listCatalogItems } from "./browse";
+export async function listCatalogItems(query: CatalogQuery = {}): Promise<CatalogListResponse> {
+  const qs = buildQueryString(query);
+  const token = await readAccessToken();
+  if (token) {
+    try {
+      return await apiGet<CatalogListResponse>(`/api/items${qs}`, "required");
+    } catch (err) {
+      if (
+        err instanceof CatalogApiError &&
+        err.status === 401 &&
+        query.scope !== "mine" &&
+        query.scope !== "starred"
+      ) {
+        return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none");
+      }
+      throw err;
+    }
+  }
+  return apiGet<CatalogListResponse>(`/api/public/items${qs}`, "none");
+}
 
 export async function getCatalogItemDetail(slugOrId: string): Promise<CatalogItemDetail> {
   const enc = encodeURIComponent(slugOrId);

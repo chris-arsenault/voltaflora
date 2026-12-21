@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listCatalogModules, listCatalogTags } from "../catalog/taxonomyClient";
-import type { CatalogModulesResponse, CatalogQuery, CatalogTag } from "../catalog/types";
+import type {
+  CatalogItemSummary,
+  CatalogModulesResponse,
+  CatalogQuery,
+  CatalogTag,
+  FacetBucket,
+} from "../catalog/types";
 import { defaultCatalogQuery } from "./format";
 
 interface TagsLoadState {
@@ -9,11 +15,12 @@ interface TagsLoadState {
   error: string;
 }
 
-export function useCatalogTags() {
+export function useCatalogTags(needed = true) {
   const [nonce, setNonce] = useState(0);
   const [state, setState] = useState<TagsLoadState>({ nonce: -1, rows: [], error: "" });
 
   useEffect(() => {
+    if (!needed) return;
     let cancelled = false;
     void listCatalogTags(nonce > 0)
       .then((rows) => {
@@ -31,7 +38,7 @@ export function useCatalogTags() {
     return () => {
       cancelled = true;
     };
-  }, [nonce]);
+  }, [nonce, needed]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -159,4 +166,16 @@ export function useBrowseFilterHandlers(
 export function useCatalogTagMap(): Map<string, CatalogTag> {
   const { tags } = useCatalogTags();
   return useMemo(() => new Map(tags.map((t) => [t.slug, t])), [tags]);
+}
+
+// Browse results already include tag labels. Only consult the full vocabulary
+// if the facet limit excluded a tag displayed on a card.
+export function useBrowseTagMap(facets: FacetBucket[], items: CatalogItemSummary[]) {
+  const labels = useMemo(() => new Map(facets.map((tag) => [tag.value, tag])), [facets]);
+  const missing = items.some((item) => item.tags.slice(0, 2).some((slug) => !labels.has(slug)));
+  const { tags } = useCatalogTags(missing);
+  return useMemo(() => {
+    if (!missing || !tags.length) return labels;
+    return new Map(tags.map((tag) => [tag.slug, tag]));
+  }, [labels, missing, tags]);
 }

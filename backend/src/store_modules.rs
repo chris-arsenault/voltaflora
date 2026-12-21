@@ -199,25 +199,6 @@ pub async fn list_modules_catalog(pool: &PgPool) -> Result<CatalogModulesRespons
     })
 }
 
-pub async fn module_slugs_for_category(pool: &PgPool, category: &str) -> Result<Vec<String>> {
-    let slugs: Vec<String> =
-        sqlx::query_scalar("SELECT slug FROM catalog_modules WHERE lower(category) = lower($1)")
-            .bind(category.trim())
-            .fetch_all(pool)
-            .await?;
-    Ok(slugs)
-}
-
-pub async fn module_slugs_for_tag(pool: &PgPool, tag: &str) -> Result<Vec<String>> {
-    let slug = normalize_tag_slug(tag)?;
-    let slugs: Vec<String> =
-        sqlx::query_scalar("SELECT module_slug FROM catalog_module_tags WHERE tag = $1")
-            .bind(slug)
-            .fetch_all(pool)
-            .await?;
-    Ok(slugs)
-}
-
 pub async fn create_module_category(
     pool: &PgPool,
     claims: &UserClaims,

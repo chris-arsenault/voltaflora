@@ -151,28 +151,30 @@ async function countVisibleCards(page: Page, selector: string): Promise<number> 
   }, selector);
 }
 
-test("Studio warms Seedbank once, reuses the list on click and opens FX directly", async () => {
+test("catalog requests start only when Seedbank is opened", async () => {
   const { context, page } = await createConfiguredContext();
-  const kinds: string[] = [];
+  const requests: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (/^\/api\/(public\/)?(items|tags)$/.test(url.pathname)) requests.push(url);
+  });
   try {
-    await page.route("**/api/public/items?*", async (route) => {
-      const url = new URL(route.request().url());
-      kinds.push(url.searchParams.get("kind") ?? "all");
-      await route.continue();
-    });
-    const list = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/public/items");
     await page.goto(appUrl);
-    const response = await list;
-    expect(response.headers()["content-encoding"]).toBe("gzip");
-    expect(await page.locator(".mkOverlay-drawer").count()).toBe(0);
-    await page.locator(".marketNavLink").click();
-    await page.locator(".mkCard .mkTitleLink").first().waitFor();
-    expect(kinds).toEqual(["all"]);
+    await page.locator(".marketNavLink").hover();
+    await page.locator(".marketNavLink").focus();
+    await page.click("[data-do=files]");
+    await page.locator(".mkStudioPanel").waitFor();
+    expect(requests).toEqual([]);
 
+    await page.getByRole("tab", { name: "Seedbank" }).click();
+    await page.locator(".mkCard .mkTitleLink").first().waitFor();
+    expect(requests.map((url) => url.pathname)).toEqual(["/api/public/items"]);
     await page.keyboard.press("Escape");
+    requests.length = 0;
     await page.click('[data-do="loadFx:A"]');
     await page.locator(".mkCard .mkTitleLink").first().waitFor();
-    expect(kinds).toEqual(["all", "fx"]);
+    expect(requests.every((url) => url.searchParams.get("kind") === "fx")).toBe(true);
+    expect(requests.length).toBeGreaterThan(0);
   } finally {
     await context.close();
   }

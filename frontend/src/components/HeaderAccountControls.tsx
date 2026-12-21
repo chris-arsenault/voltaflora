@@ -1,10 +1,6 @@
 import { useCallback, type MouseEvent } from "react";
 import { useCatalogAuth } from "../catalog/auth";
-import {
-  prepareSeedbankDrawer,
-  toggleMarketDrawer,
-  useMarketBridge,
-} from "../seedbank/seedbankBridge";
+import { toggleMarketDrawer, useMarketBridge } from "../seedbank/seedbankBridge";
 
 export function HeaderAccountControls() {
   const auth = useCatalogAuth();
@@ -23,8 +19,6 @@ export function HeaderAccountControls() {
         className={drawerOpen ? "marketNavLink active" : "marketNavLink"}
         href="/seedbank"
         aria-current={drawerOpen ? "page" : undefined}
-        onPointerEnter={prepareSeedbankDrawer}
-        onFocus={prepareSeedbankDrawer}
         onClick={handleMarketClick}
         title="Open Voltaflora Seedbank drawer (Ctrl/⌘+Click for full tab)"
       >

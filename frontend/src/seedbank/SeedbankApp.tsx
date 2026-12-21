@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { CatalogItemDetail, CatalogTag } from "../catalog/types";
+import type { CatalogItemDetail } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { openImportSheet, openPinVersionModal, useMarketBridge } from "./seedbankBridge";
 import { MyStudioPanel } from "./MyStudioPanel";
@@ -13,7 +13,7 @@ import { MarketHeader } from "./SeedbankHeader";
 import { MarketPlayerDock } from "./SeedbankPlayerDock";
 import { MarketPublishModal } from "./SeedbankPublishModal";
 import { useMarketAudio, type MarketAudioController } from "./useSeedbankAudio";
-import { useBrowseFilterHandlers, useCatalogTagMap } from "./useCatalogTaxonomy";
+import { useBrowseFilterHandlers, useBrowseTagMap } from "./useCatalogTaxonomy";
 import { useMarketCatalog } from "./useSeedbankCatalog";
 
 const SKELETON_KEYS = ["sk-1", "sk-2", "sk-3", "sk-4", "sk-5", "sk-6"];
@@ -26,7 +26,6 @@ interface BrowseContentProps {
   mode: "drawer" | "full";
   cat: ReturnType<typeof useMarketCatalog>;
   audio: MarketAudioController;
-  tagMap: Map<string, CatalogTag>;
   onToggleModule: (slug: string) => void;
 }
 
@@ -34,7 +33,6 @@ function BrowseResultsGrid({
   mode,
   cat,
   audio,
-  tagMap,
   onToggleModule,
   onSelectCategory,
   onToggleTag,
@@ -44,6 +42,7 @@ function BrowseResultsGrid({
   onToggleTag: (slug: string) => void;
   onClear: () => void;
 }) {
+  const tagMap = useBrowseTagMap(cat.facets.tags, mode === "full" ? cat.items : []);
   const variant = mode === "drawer" ? "row" : "card";
   const gridClass = mode === "drawer" ? "mkGrid mkGrid-rows" : "mkGrid";
   if (cat.isInitialLoading && cat.items.length === 0) {
@@ -103,7 +102,7 @@ function BrowseResultsGrid({
   );
 }
 
-function BrowseContent({ mode, cat, audio, tagMap, onToggleModule }: BrowseContentProps) {
+function BrowseContent({ mode, cat, audio, onToggleModule }: BrowseContentProps) {
   const { query, total, facets, updateQuery } = cat;
   const f = useBrowseFilterHandlers(query, updateQuery);
   const activeCatDesc = query.category
@@ -161,7 +160,6 @@ function BrowseContent({ mode, cat, audio, tagMap, onToggleModule }: BrowseConte
           mode={mode}
           cat={cat}
           audio={audio}
-          tagMap={tagMap}
           onToggleModule={onToggleModule}
           onSelectCategory={f.handleSelectCat}
           onToggleTag={f.handleToggleTag}
@@ -194,7 +192,6 @@ function MarketMainBody({
   mode,
   cat,
   audio,
-  tagMap,
   onToggleModule,
   onDetailStar,
   onDeleted,
@@ -202,7 +199,6 @@ function MarketMainBody({
   mode: "drawer" | "full";
   cat: ReturnType<typeof useMarketCatalog>;
   audio: MarketAudioController;
-  tagMap: Map<string, CatalogTag>;
   onToggleModule: (slug: string) => void;
   onDetailStar: () => void;
   onDeleted: () => void;
@@ -241,13 +237,7 @@ function MarketMainBody({
   }
   return (
     <main className="mkMain">
-      <BrowseContent
-        mode={mode}
-        cat={cat}
-        audio={audio}
-        tagMap={tagMap}
-        onToggleModule={onToggleModule}
-      />
+      <BrowseContent mode={mode} cat={cat} audio={audio} onToggleModule={onToggleModule} />
     </main>
   );
 }
@@ -257,7 +247,6 @@ function DrawerOrMarketContent({
   isMyStudio,
   cat,
   audio,
-  tagMap,
   drawerTarget,
   onToggleModule,
   onDetailStar,
@@ -267,7 +256,6 @@ function DrawerOrMarketContent({
   isMyStudio: boolean;
   cat: ReturnType<typeof useMarketCatalog>;
   audio: MarketAudioController;
-  tagMap: Map<string, CatalogTag>;
   drawerTarget: ReturnType<typeof useMarketBridge>["drawerTarget"];
   onToggleModule: (slug: string) => void;
   onDetailStar: () => void;
@@ -300,7 +288,6 @@ function DrawerOrMarketContent({
         mode={mode}
         cat={cat}
         audio={audio}
-        tagMap={tagMap}
         onToggleModule={onToggleModule}
         onDetailStar={onDetailStar}
         onDeleted={onDeleted}
@@ -357,10 +344,9 @@ function useMarketAppCallbacks(cat: ReturnType<typeof useMarketCatalog>) {
 export function MarketApp({ mode = "full" }: MarketAppProps) {
   const bridge = useMarketBridge();
   const audio = useMarketAudio();
-  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion);
-  const tagMap = useCatalogTagMap();
-  const cb = useMarketAppCallbacks(cat);
   const isMyStudio = mode === "drawer" && bridge.drawerTab === "studio";
+  const cat = useMarketCatalog(audio, mode, bridge.drawerTarget, bridge.targetVersion, isMyStudio);
+  const cb = useMarketAppCallbacks(cat);
   const adminInitialKind: ShareDocumentKind =
     cat.query.kind && cat.query.kind !== "all" ? cat.query.kind : "patch";
 
@@ -384,7 +370,6 @@ export function MarketApp({ mode = "full" }: MarketAppProps) {
         isMyStudio={isMyStudio}
         cat={cat}
         audio={audio}
-        tagMap={tagMap}
         drawerTarget={bridge.drawerTarget}
         onToggleModule={cb.handleToggleModule}
         onDetailStar={cb.handleDetailStar}
