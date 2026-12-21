@@ -222,7 +222,7 @@ async function startApiServer(
   }
 
   const apiBaseUrl = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; attempt < 80; attempt++) {
+  for (let attempt = 0; attempt < 250; attempt++) {
     if (proc.exitCode !== null) {
       throw Error(`voltaflora-dev exited early (${proc.exitCode}): ${log}`);
     }
