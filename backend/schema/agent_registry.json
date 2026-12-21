@@ -219,6 +219,15 @@
       "family": "Analysis",
       "builtin": false,
       "inputs": {
+        "In": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
         "Bins": [
           "spectrum"
         ]
@@ -342,7 +351,13 @@
       "builtin": false,
       "inputs": {
         "In": [
-          "audio"
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
         ]
       },
       "outputs": {
@@ -3982,6 +3997,7 @@
       "inputs": {
         "In": [
           "audio",
+          "stereo",
           "cv",
           "pitch",
           "gate",
@@ -4263,6 +4279,15 @@
       "family": "Analysis",
       "builtin": false,
       "inputs": {
+        "In": [
+          "audio",
+          "stereo",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
         "Frame": [
           "buffer"
         ]

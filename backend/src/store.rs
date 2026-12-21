@@ -401,6 +401,8 @@ impl CatalogStore {
         };
         let search_text = build_search_text(root_comp, &fields.tags, author_handle);
 
+        let tutorial_workspace = normalize_tutorial_workspace(req.tutorial_workspace.as_deref());
+        let is_tutorial = req.is_tutorial || tutorial_workspace.is_some();
         let mut tx = self.pool.begin().await?;
         let item_id = insert_catalog_item(
             &mut tx,
@@ -411,7 +413,8 @@ impl CatalogStore {
                 owner_sub: &user.sub,
                 category: &category,
                 is_official: req.is_official,
-                is_tutorial: req.is_tutorial,
+                is_tutorial,
+                tutorial_workspace: tutorial_workspace.as_deref(),
                 search_text: &search_text,
             },
         )
@@ -572,7 +575,35 @@ struct NewItemRow<'a> {
     category: &'a str,
     is_official: bool,
     is_tutorial: bool,
+    tutorial_workspace: Option<&'a str>,
     search_text: &'a str,
+}
+
+fn normalize_tutorial_workspace(raw: Option<&str>) -> Option<String> {
+    let clean = raw?.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    Some(clean.chars().take(128).collect())
+}
+
+async fn clear_owner_tutorial_workspace(
+    tx: &mut Transaction<'_, Postgres>,
+    owner_sub: &str,
+    workspace: &str,
+    except_id: Option<Uuid>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE catalog_items
+         SET tutorial_workspace = NULL, updated_at = now()
+         WHERE owner_sub = $1 AND tutorial_workspace = $2 AND ($3::uuid IS NULL OR id <> $3)",
+    )
+    .bind(owner_sub)
+    .bind(workspace)
+    .bind(except_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn insert_catalog_item(
@@ -582,13 +613,17 @@ async fn insert_catalog_item(
     fields: &ValidatedCreateFields,
     meta: NewItemRow<'_>,
 ) -> Result<Uuid> {
+    if let Some(ws) = meta.tutorial_workspace {
+        clear_owner_tutorial_workspace(tx, meta.owner_sub, ws, None).await?;
+    }
     persist_components(tx, components).await?;
     let slug = allocate_unique_slug(tx, &fields.title, root_comp.kind_code).await?;
     let item_id: Uuid = sqlx::query_scalar(
         "INSERT INTO catalog_items (
             slug, owner_sub, kind_code, root_sha256, title, summary, category,
-            audition_notes, play_hint, visibility, is_official, is_tutorial, search_text
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            audition_notes, play_hint, visibility, is_official, is_tutorial,
+            tutorial_workspace, search_text
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING id",
     )
     .bind(&slug)
@@ -603,6 +638,7 @@ async fn insert_catalog_item(
     .bind(&fields.visibility)
     .bind(meta.is_official)
     .bind(meta.is_tutorial)
+    .bind(meta.tutorial_workspace)
     .bind(meta.search_text)
     .fetch_one(&mut **tx)
     .await?;
@@ -924,6 +960,7 @@ struct UpdatedItemFields {
     visibility: String,
     is_official: bool,
     is_tutorial: bool,
+    tutorial_workspace: Option<String>,
     sort_rank: i16,
     audition_notes: String,
     play_hint: String,
@@ -970,6 +1007,10 @@ fn resolve_updated_item_fields(
         .as_deref()
         .map_or_else(|| Ok(existing.visibility.clone()), validate_visibility)?;
     let is_official = req.is_official.unwrap_or(existing.is_official);
+    let tutorial_workspace = match req.tutorial_workspace.as_deref() {
+        Some(raw) => normalize_tutorial_workspace(Some(raw)),
+        None => existing.tutorial_workspace.clone(),
+    };
     let is_tutorial = req.is_tutorial.unwrap_or(existing.is_tutorial);
     if is_official && visibility != "public" {
         return Err(Error::BadRequest(
@@ -992,6 +1033,7 @@ fn resolve_updated_item_fields(
         visibility,
         is_official,
         is_tutorial,
+        tutorial_workspace,
         sort_rank,
         audition_notes,
         play_hint,
@@ -1012,13 +1054,16 @@ async fn persist_item_update(
     fields: &UpdatedItemFields,
     owner_sub: Option<&str>,
 ) -> Result<()> {
+    if let (Some(sub), Some(ws)) = (owner_sub, fields.tutorial_workspace.as_deref()) {
+        clear_owner_tutorial_workspace(tx, sub, ws, Some(item_id)).await?;
+    }
     sqlx::query(
         "UPDATE catalog_items
          SET kind_code = $1, root_sha256 = $2, title = $3, summary = $4, category = $5,
              audition_notes = $6, play_hint = $7, visibility = $8, is_official = $9,
-             is_tutorial = $10, sort_rank = $11, owner_sub = $12, search_text = $13,
-             updated_at = now()
-         WHERE id = $14",
+             is_tutorial = $10, tutorial_workspace = $11, sort_rank = $12, owner_sub = $13,
+             search_text = $14, updated_at = now()
+         WHERE id = $15",
     )
     .bind(bundle.kind_code)
     .bind(&bundle.root_bytes)
@@ -1030,6 +1075,7 @@ async fn persist_item_update(
     .bind(&fields.visibility)
     .bind(fields.is_official)
     .bind(fields.is_tutorial)
+    .bind(fields.tutorial_workspace.as_deref())
     .bind(fields.sort_rank)
     .bind(owner_sub)
     .bind(&bundle.search_text)

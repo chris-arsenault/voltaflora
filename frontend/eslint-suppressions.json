@@ -1157,9 +1157,6 @@
     },
     "sonarjs/no-nested-conditional": {
       "count": 1
-    },
-    "sonarjs/unused-import": {
-      "count": 1
     }
   },
   "src/views/sequencingUi.ts": {

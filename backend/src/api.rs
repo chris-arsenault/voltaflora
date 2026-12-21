@@ -226,6 +226,7 @@ fn apply_query_param(q: &mut CatalogListQuery, key: &str, val: &str) {
         "hasControl" => q.has_control = parse_opt_bool(val),
         "isTutorial" => q.is_tutorial = parse_opt_bool(val),
         "includeTutorials" => q.include_tutorials = parse_opt_bool(val),
+        "tutorialWorkspace" => q.tutorial_workspace = Some(val.to_owned()),
         "moduleCategory" => q.module_category = Some(val.to_owned()),
         "moduleTag" => q.module_tag = Some(val.to_owned()),
         "bank" => q.bank = Some(val.to_owned()),

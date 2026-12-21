@@ -1,6 +1,7 @@
 export interface LessonCompanionState {
   id: string;
   title?: string;
+  workspace?: string;
   topic?: string;
   section?: string;
   path?: string;
@@ -35,15 +36,20 @@ export function readInitialLesson(): LessonCompanionState | null {
   return readLessonFromUrl() ?? readLessonFromSession();
 }
 
+function readParam(params: URLSearchParams, key: string): string | undefined {
+  return params.get(key)?.trim() || undefined;
+}
+
 function readLessonFromUrl(): LessonCompanionState | null {
   const params = new URLSearchParams(window.location.search);
-  const id = params.get("lesson")?.trim();
+  const id = readParam(params, "lesson");
   if (!id) return null;
   return {
     id,
-    topic: params.get("topic")?.trim() || undefined,
-    section: params.get("section")?.trim() || undefined,
-    path: params.get("path")?.trim() || undefined,
+    workspace: readParam(params, "workspace"),
+    topic: readParam(params, "topic"),
+    section: readParam(params, "section"),
+    path: readParam(params, "path"),
     origin: resolvePathielOrigin(params.get("pathielOrigin")),
   };
 }
@@ -57,6 +63,7 @@ function readLessonFromSession(): LessonCompanionState | null {
     return {
       id: parsed.id.trim(),
       title: typeof parsed.title === "string" ? parsed.title : undefined,
+      workspace: typeof parsed.workspace === "string" ? parsed.workspace : undefined,
       topic: typeof parsed.topic === "string" ? parsed.topic : undefined,
       section: typeof parsed.section === "string" ? parsed.section : undefined,
       path: typeof parsed.path === "string" ? parsed.path : undefined,

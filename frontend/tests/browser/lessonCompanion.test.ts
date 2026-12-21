@@ -28,6 +28,10 @@ const STUB_IFRAME_HTML = `<!doctype html>
     <button id="cue-ab-copy" type="button">A/B copy</button>
     <button id="cue-mixer-sends" type="button">Mixer sends</button>
     <button id="cue-voices" type="button">Voices</button>
+    <button id="cue-mod-type" type="button">Filter by type</button>
+    <button id="cue-knob-type" type="button">Cutoff by type</button>
+    <button id="cue-missing-type" type="button">Missing module fallback</button>
+    <button id="plain-studio-link" type="button">Continue song</button>
     <button id="next-lesson" type="button">Next lesson</button>
     <script>
       window.parent.postMessage({
@@ -53,6 +57,12 @@ const STUB_IFRAME_HTML = `<!doctype html>
       wire("cue-ab-copy", "ab-copy", "A/B copy cue");
       wire("cue-mixer-sends", "mixer-sends", "Mixer sends cue");
       wire("cue-voices", "voices", "Voices cue");
+      wire("cue-mod-type", "module-type:env", "Envelope type cue");
+      wire("cue-knob-type", "knob-type:env.Release", "Release type cue");
+      wire("cue-missing-type", "module-type:filter", "Missing filter fallback cue");
+      document.getElementById("plain-studio-link").addEventListener("click", () => {
+        window.parent.postMessage({ type: "pathiel:vf-workspace", workspace: "synth:intro-path" }, "*");
+      });
       document.getElementById("next-lesson").addEventListener("click", () => {
         window.parent.postMessage({
           type: "pathiel:lesson-changed",
@@ -106,6 +116,13 @@ const STUDIO_TARGET_CHECKS: [string, string, string][] = [
   ["#cue-ab-copy", "A/B copy cue", '[data-do="cloneBank"]'],
   ["#cue-mixer-sends", "Mixer sends cue", '[data-zone="mix"] .sendBank'],
   ["#cue-pad-load", "Pad load patch cue", ".padLine.current .padLoad"],
+  ["#cue-mod-type", "Envelope type cue", '[data-zone="main"] article[data-type="env"]'],
+  [
+    "#cue-knob-type",
+    "Release type cue",
+    '[data-zone="main"] article[data-type="env"] [data-knob$=".Release"]',
+  ],
+  ["#cue-missing-type", "Missing filter fallback cue", '[data-do="add:main"]'],
 ];
 
 async function assertStudioTargets(page: Page, frame: FrameLocator): Promise<void> {
@@ -127,6 +144,16 @@ async function assertStudioTargets(page: Page, frame: FrameLocator): Promise<voi
     await page.keyboard.press("Escape");
     await expect.poll(() => spotlight.count()).toBe(0);
   }
+}
+
+async function assertTutorialLinkControls(page: Page, frame: FrameLocator): Promise<void> {
+  await frame.locator("#plain-studio-link").click();
+  await page.locator(".projMenuBtn").click();
+  await page.locator('[data-help-id="pin-version"]').click();
+  const retainCheckbox = page.getByLabel(/Retain as Pathiel tutorial target/i);
+  await retainCheckbox.waitFor();
+  await expect.poll(() => retainCheckbox.isChecked()).toBe(true);
+  await page.getByRole("button", { name: "Cancel" }).click();
 }
 
 test("docks Pathiel lesson companion without reparenting main and drives on-demand spotlights", async () => {
@@ -175,6 +202,7 @@ test("docks Pathiel lesson companion without reparenting main and drives on-dema
   await expect.poll(() => page.locator(".piano").isVisible()).toBe(true);
 
   await assertStudioTargets(page, frame);
+  await assertTutorialLinkControls(page, frame);
 
   // Navigating to the next lesson inside the iframe syncs title and ?lesson= query param.
   await frame.locator("#next-lesson").click();

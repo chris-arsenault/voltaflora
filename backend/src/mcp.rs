@@ -780,6 +780,7 @@ async fn call_list_items(
         has_control: opt_bool(args, "has_control")?,
         is_tutorial: opt_bool(args, "is_tutorial")?,
         include_tutorials: opt_bool(args, "include_tutorials")?,
+        tutorial_workspace: opt_str(args, "tutorial_workspace")?.map(str::to_owned),
         module_category: opt_str(args, "module_category")?.map(str::to_owned),
         module_tag: opt_str(args, "module_tag")?.map(str::to_owned),
         bank: opt_str(args, "bank")?.map(str::to_owned),
@@ -886,6 +887,7 @@ async fn call_create_item(
             .to_owned(),
         is_official,
         is_tutorial: opt_bool(args, "is_tutorial")?.unwrap_or(false),
+        tutorial_workspace: opt_str(args, "tutorial_workspace")?.map(str::to_owned),
         tags: opt_string_vec(args, "tags")?.unwrap_or_default(),
         bundle: built.bundle,
     };
@@ -912,6 +914,7 @@ async fn call_update_item(
         visibility: opt_str(args, "visibility")?.map(str::to_owned),
         is_official: opt_bool(args, "is_official")?,
         is_tutorial: opt_bool(args, "is_tutorial")?,
+        tutorial_workspace: opt_str(args, "tutorial_workspace")?.map(str::to_owned),
         sort_rank: opt_i16(args, "sort_rank")?,
         tags: opt_string_vec(args, "tags")?,
         bundle,

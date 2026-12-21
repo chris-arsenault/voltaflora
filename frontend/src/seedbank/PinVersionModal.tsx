@@ -5,14 +5,39 @@ export interface PinVersionModalProps {
   onClose: () => void;
 }
 
-export function PinVersionModal({ onClose }: PinVersionModalProps) {
-  const store = useStudioStore();
-  const active = getStudioItem(store.activeProjectId);
-  const nextDefault = `v${(active?.pinnedVersions.length ?? 0) + 1}`;
-  const [tag, setTag] = useState("");
-  const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+function RetainTutorialField({
+  workspace,
+  checked,
+  onChange,
+}: {
+  workspace?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  if (!workspace) return null;
+  return (
+    <label className="mkFullField mkCheckField">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>Retain as Pathiel tutorial target ({workspace})</span>
+    </label>
+  );
+}
 
+async function commitPinVersion(opts: {
+  tag: string;
+  activeId: string | null;
+  tutorialWorkspace?: string;
+  retainTutorial: boolean;
+}): Promise<void> {
+  const { pinCurrentProjectVersion } = await import("../storage/studioSessionBridge");
+  await pinCurrentProjectVersion(opts.tag);
+  if (opts.activeId && opts.tutorialWorkspace && !opts.retainTutorial) {
+    const { detachTutorialWorkspace } = await import("../storage/tutorialWorkspace");
+    await detachTutorialWorkspace(opts.activeId, true);
+  }
+}
+
+function useEscapeClose(onClose: () => void, inputRef: React.RefObject<HTMLInputElement | null>) {
   useEffect(() => {
     inputRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -20,22 +45,52 @@ export function PinVersionModal({ onClose }: PinVersionModalProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [inputRef, onClose]);
+}
 
+function PinVersionActions({ busy, onClose }: { busy: boolean; onClose: () => void }) {
+  return (
+    <div className="mkDetailActions">
+      <button type="submit" className="mkBtn mkBtnPrimary" disabled={busy}>
+        {busy ? "Pinning…" : "Pin Version"}
+      </button>
+      <button type="button" className="mkBtn mkBtnGhost" onClick={onClose}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+export function PinVersionModal({ onClose }: PinVersionModalProps) {
+  const store = useStudioStore();
+  const active = getStudioItem(store.activeProjectId);
+  const nextDefault = `v${(active?.pinnedVersions.length ?? 0) + 1}`;
+  const [tag, setTag] = useState("");
+  const [retainTutorial, setRetainTutorial] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEscapeClose(onClose, inputRef);
+
+  const activeId = active?.id ?? null;
+  const activeTutorialWorkspace = active?.tutorialWorkspace;
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
       if (busy) return;
       setBusy(true);
       try {
-        const { pinCurrentProjectVersion } = await import("../storage/studioSessionBridge");
-        await pinCurrentProjectVersion(tag.trim() || nextDefault);
+        await commitPinVersion({
+          tag: tag.trim() || nextDefault,
+          activeId,
+          tutorialWorkspace: activeTutorialWorkspace,
+          retainTutorial,
+        });
         onClose();
       } finally {
         setBusy(false);
       }
     },
-    [busy, nextDefault, onClose, tag]
+    [activeId, activeTutorialWorkspace, busy, nextDefault, onClose, retainTutorial, tag]
   );
 
   return (
@@ -68,14 +123,12 @@ export function PinVersionModal({ onClose }: PinVersionModalProps) {
               maxLength={80}
             />
           </label>
-          <div className="mkDetailActions">
-            <button type="submit" className="mkBtn mkBtnPrimary" disabled={busy}>
-              {busy ? "Pinning…" : "Pin Version"}
-            </button>
-            <button type="button" className="mkBtn mkBtnGhost" onClick={onClose}>
-              Cancel
-            </button>
-          </div>
+          <RetainTutorialField
+            workspace={activeTutorialWorkspace}
+            checked={retainTutorial}
+            onChange={setRetainTutorial}
+          />
+          <PinVersionActions busy={busy} onClose={onClose} />
         </form>
       </div>
     </div>

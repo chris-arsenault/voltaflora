@@ -34,6 +34,7 @@ export interface CatalogItemSummary {
   visibility: "private" | "public";
   isOfficial: boolean;
   isTutorial: boolean;
+  tutorialWorkspace?: string | null;
   sortRank: number;
   ownerSub: string | null;
   authorHandle: string;
@@ -120,6 +121,7 @@ export interface CatalogQuery {
   hasControl?: boolean;
   isTutorial?: boolean;
   includeTutorials?: boolean;
+  tutorialWorkspace?: string;
   moduleCategory?: string;
   moduleTag?: string;
   bank?: string;
@@ -139,6 +141,7 @@ export interface SaveCatalogInput {
   visibility: "private" | "public";
   isOfficial?: boolean;
   isTutorial?: boolean;
+  tutorialWorkspace?: string;
   tags: string[];
   doc: Record<string, unknown>;
 }
@@ -152,6 +155,7 @@ export interface UpdateCatalogInput {
   visibility?: "private" | "public";
   isOfficial?: boolean;
   isTutorial?: boolean;
+  tutorialWorkspace?: string | null;
   sortRank?: number;
   tags?: string[];
   doc?: Record<string, unknown>;

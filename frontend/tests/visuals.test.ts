@@ -209,10 +209,14 @@ test("sample-for-sample agreement between monitored and unmonitored Daybreak pla
     assert.equal(d.scope.data.length, 32);
     assert.equal(d.scope.binHz, 48000 / 256);
     assert.match(formatSignal(d.scope), /Hz/);
-    assert.deepEqual(
-      d.panels.buffer.ports.Frame.data,
-      d.panels.complex.ports.Out.history.slice(-256)
-    );
+    const frame = d.panels.buffer.ports.Frame.data;
+    const expected = d.panels.complex.ports.Out.history.slice(-256);
+    assert.equal(frame.length, 256);
+    // Buffer auto-sums all active polyphonic voices (equal-power); verify chronological waveform shape.
+    const gain = Math.sqrt(g.settings.voices);
+    for (let i = 0; i < 256; i++) {
+      assert(Math.abs(frame[i] - expected[i] * gain) < 1e-4);
+    }
     const pair = d.panels.stereo.ports.Pair;
     assert.equal(pair.peak, 0);
     assert(pair.peakR > 0);

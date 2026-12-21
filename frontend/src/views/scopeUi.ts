@@ -1,6 +1,5 @@
-import type { Patch, ModuleNode, Lane } from "../engine/model";
-import { isBoundary, reductions, domains, owner } from "../engine/voices";
-import { help as hint } from "../components/hints";
+import type { ModuleDefinition, Patch, ModuleNode } from "../engine/model";
+import { isAutoSumAnalysis, isBoundary, reductions, domains, owner } from "../engine/voices";
 import { select, safe } from "./studio";
 import { types } from "../modules/modules";
 import { isAnalogFilter, resolveAnalog, supportsAnalog } from "../modules/analog";
@@ -41,6 +40,7 @@ function analogBoxMarkup(n: ModuleNode): string {
 
 export function summary(n: ModuleNode, g: Patch, poly: any, count: number) {
   if (types[n.t].global) return "Global ×1";
+  if (isAutoSumAnalysis(n.t)) return "Shared ×1 · auto-sums voices";
   if (isBoundary(n)) {
     const src = g.wires.find((e) => e[1] === n.id + ".In")?.[0];
     return (
@@ -56,11 +56,38 @@ export function summary(n: ModuleNode, g: Patch, poly: any, count: number) {
     (n.scope === "voice" || n.scope === "shared" ? " · fixed" : "")
   );
 }
+function voiceGuidance(
+  n: ModuleNode,
+  d: ModuleDefinition,
+  poly: Set<string>,
+  btn: (cmd: string, label: string, icon?: string, cls?: string, title?: string) => string
+): string {
+  if (isAutoSumAnalysis(n.t)) {
+    return `<p class="scopeHelp">Runs once (Shared) and automatically sums stereo and polyphonic voices—patch any output directly into In.</p>`;
+  }
+  if (isBoundary(n)) {
+    return `<p class="scopeHelp">Collapses polyphonic voice lanes into 1 shared signal so downstream Shared effects or modulation can read it. Voice Sum includes release tails.</p>`;
+  }
+  if (n.t === "clip") {
+    return `<p class="scopeHelp">Clip supplies per-voice notes and triggers from the active editor.</p>`;
+  }
+  const canMux = poly.has(n.id) && !d.global && !d.perVoice && n.t !== "scope";
+  const muxBtn = canMux
+    ? `<div class="muxRow">${btn("muxToShared:" + n.id, "Combine voices → Shared", "layers", "soft", "Insert Voice Sum / Stereo Sum on polyphonic inputs and switch this module to Shared")}</div>`
+    : "";
+  const unisonTip = ["osc", "osc3", "complex", "terrain"].includes(n.t)
+    ? " Local unison mixes inside the oscillator; instrument unison creates separate voice lanes."
+    : "";
+  return (
+    `<p class="scopeHelp"><strong>Auto</strong> follows cables (per-voice if fed by Note/oscillators). ` +
+    `<strong>Shared</strong> runs once—combine polyphonic voices first with <em>Voice Sum</em> (mono), <em>Stereo Sum</em> (stereo), <em>Voice Reduce</em> (CV), or <em>Voice Select</em> (pitch).${unisonTip}</p>` +
+    muxBtn
+  );
+}
 export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn: any) {
   const d = types[n.t],
     method = n.method ?? 0;
-  let inputs = "",
-    help = "";
+  let inputs = "";
   if (isBoundary(n)) {
     const opts = reductions[n.t][3];
     if (n.t === "voiceselect")
@@ -84,8 +111,6 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
         [false, "Held notes"],
         [true, "All lanes"],
       ]);
-    help =
-      "A shared input passes through once. Voice Sum includes release tails. Lane counts include instrument unison.";
   } else {
     if (n.t === "env")
       inputs += select("Contour", "scope.contour", n.contour ?? 1, [
@@ -94,16 +119,12 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
         [2, "Exponential"],
         [4, "Steep"],
       ]);
-    if (n.t !== "clip" && !d.global && !d.perVoice)
+    if (n.t !== "clip" && !d.global && !d.perVoice && !isAutoSumAnalysis(n.t))
       inputs += select("Execution", "scope.scope", n.scope ?? "auto", [
         ["auto", "Auto"],
         ["voice", "Per voice"],
         ["shared", "Shared"],
       ]);
-    help =
-      n.t === "clip"
-        ? "Clip reads the written notes for each voice."
-        : "Auto follows cables, modulation and depth sources. Shared runs once per instrument. Use a reducer before feeding voices into a shared module.";
     if (["osc", "osc3", "complex", "terrain"].includes(n.t)) {
       inputs += select(
         "Oscillator unison",
@@ -113,13 +134,12 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
       );
       if ((n.local?.count ?? 1) > 1)
         inputs += `<label>Detune ± ct<input data-setting="scope.cents" type="number" min="0" max="100" value="${n.local.cents}"></label>`;
-      help +=
-        " Local unison mixes inside the oscillator. Instrument unison creates independent voice lanes.";
     }
   }
-  const voice = inputs
-    ? `<div class="scopeSummary" ${hint({ title: "Voicing", body: help })}>${safe(summary(n, g, poly, count))}</div>
- <div class="formGrid scopeSettings">${inputs}</div>`
+  const showVoice = Boolean(inputs) || isAutoSumAnalysis(n.t) || isBoundary(n);
+  const settingsGrid = inputs ? `<div class="formGrid scopeSettings">${inputs}</div>` : "";
+  const voice = showVoice
+    ? `<div class="scopeSummary">${safe(summary(n, g, poly, count))}</div>${settingsGrid}${voiceGuidance(n, d, poly, btn)}`
     : "";
   const descInput = `<label class="modDescField">Description / label <small>(max 40 chars)</small><input type="text" maxlength="40" data-setting="scope.desc" placeholder="e.g. pre filter sum" value="${safe(n.desc ?? "")}"></label>`;
   return `<p class="scopeDescription">${safe(d.description)}</p>${descInput}${analogBoxMarkup(n)}${voice}<div id="scopeError" role="alert"></div>

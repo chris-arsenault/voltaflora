@@ -87,6 +87,8 @@ export interface PublishMetaFieldsProps {
   handle: string | null;
   isOfficial: boolean;
   isTutorial: boolean;
+  tutorialWorkspace?: string;
+  retainTutorialTarget?: boolean;
   onTitle: (v: string) => void;
   onSummary: (v: string) => void;
   onCategory: (v: string) => void;
@@ -96,6 +98,7 @@ export interface PublishMetaFieldsProps {
   onVis: (v: "public" | "private") => void;
   onOfficial: (v: boolean) => void;
   onTutorial: (v: boolean) => void;
+  onRetainTutorialTarget?: (v: boolean) => void;
 }
 
 function PublishLongTextFields({
@@ -137,6 +140,33 @@ function PublishLongTextFields({
           onChange={hHint}
         />
       </label>
+    </>
+  );
+}
+
+function TutorialCheckFields({
+  p,
+  onTutorial,
+}: {
+  p: PublishMetaFieldsProps;
+  onTutorial: (e: ChangeEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <>
+      <label className="mkFullField mkCheckField">
+        <input type="checkbox" checked={p.isTutorial} onChange={onTutorial} />
+        <span>Tutorial item (excluded from default Seedbank browse)</span>
+      </label>
+      {p.tutorialWorkspace && p.onRetainTutorialTarget && (
+        <label className="mkFullField mkCheckField">
+          <input
+            type="checkbox"
+            checked={Boolean(p.retainTutorialTarget)}
+            onChange={(e) => p.onRetainTutorialTarget?.(e.target.checked)}
+          />
+          <span>Retain as Pathiel tutorial target ({p.tutorialWorkspace})</span>
+        </label>
+      )}
     </>
   );
 }
@@ -209,10 +239,7 @@ export function PublishMetaFields(p: PublishMetaFieldsProps) {
         value={p.auditionNotes}
         onChange={p.onAuditionNotes}
       />
-      <label className="mkFullField mkCheckField">
-        <input type="checkbox" checked={p.isTutorial} onChange={hTutorial} />
-        <span>Tutorial item (excluded from default Seedbank browse)</span>
-      </label>
+      <TutorialCheckFields p={p} onTutorial={hTutorial} />
     </>
   );
 }

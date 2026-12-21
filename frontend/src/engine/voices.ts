@@ -45,40 +45,42 @@ export const reductions: Record<string, [string, string, string, string[], strin
     "stereo",
     "stereo",
     ["Equal power", "Average", "Sum"],
-    "Combine parallel stereo lanes, preserving both channels.",
+    "Combine (mux) all polyphonic stereo voice lanes down to 1 shared stereo stream.",
   ],
   voicesum: [
     "Voice Sum",
     "audio",
     "audio",
     ["Equal power", "Average", "Sum"],
-    "Mix all lanes including release tails. Equal power divides by √N.",
+    "Mix (mux) all polyphonic mono voice lanes (including release tails) down to 1 shared audio stream. Equal power divides by √N.",
   ],
   voiceselect: [
     "Voice Select",
     "pitch",
     "pitch",
     ["Highest", "Lowest", "Newest", "Oldest", "Index"],
-    "Pick a held voice by note pitch or age. Index reads a fixed lane. Output retains the input type.",
+    "Mux a single held voice by pitch, age, or fixed lane # into 1 shared output (retains input signal type).",
   ],
   voicereduce: [
     "Voice Reduce",
     "cv",
     "cv",
     ["Mean", "Maximum", "Minimum", "Sum", "RMS"],
-    "Combine control values from held notes or all allocated lanes.",
+    "Combine per-voice CV or velocity across voices into 1 shared control stream.",
   ],
   gatereduce: [
     "Gate Reduce",
     "gate",
     "gate",
     ["Any", "All", "Threshold"],
-    "Open when any, all, or at least the requested number of lanes are high.",
+    "Combine per-voice gates into 1 shared gate (Any, All, or at least N voices held).",
   ],
 };
 
 export const domains = ["pitch", "velocity", "gate", "trigger", "cv", "audio"];
 export const isBoundary = (n: ModuleNode) => Object.hasOwn(reductions, n.t);
+export const AUTO_SUM_ANALYSIS = new Set(["buffer", "spectrum", "band"]);
+export const isAutoSumAnalysis = (t: string) => AUTO_SUM_ANALYSIS.has(t);
 
 function traceNonPolyPacket(ctx: ModuleTraceContext, scalar: Expr): void {
   const hasSource = Boolean(ctx.connected.In || ctx.wireSource?.("In"));
@@ -283,6 +285,8 @@ function validateScopeNode(n: ModuleNode, poly: Set<string> & { single: Set<stri
     if (n.scope === "voice" || !methodOk || !domains.includes(n.domain ?? "pitch") || !idxOk) {
       throw Error("Invalid reduction settings");
     }
+  } else if (AUTO_SUM_ANALYSIS.has(n.t)) {
+    // Analysis modules always run once (shared) and auto-sum polyphonic inputs.
   } else if (n.t === "clip" || n.scope === "voice") {
     poly.add(n.id);
   }
@@ -312,6 +316,11 @@ function assertSharedInputAllowed(g: Patch, n: ModuleNode, src: string, dest: st
   return true;
 }
 
+function isAutoSumWire(g: Patch, n: ModuleNode, src: string, dest: string): boolean {
+  const autoSum = AUTO_SUM_ANALYSIS.has(n.t) || (n.t === "scope" && n.scope === "shared");
+  return autoSum && g.wires.some(([a, b]) => a === src && b === dest);
+}
+
 function propagatePolyEdge(
   g: Patch,
   poly: Set<string> & { single: Set<string> },
@@ -321,10 +330,13 @@ function propagatePolyEdge(
 ): boolean {
   const id = owner(dest);
   const n = nodes.get(id);
-  if (!n || !polyPort(poly, src) || isBoundary(n)) return false;
+  if (!n || !polyPort(poly, src) || isBoundary(n) || isAutoSumWire(g, n, src, dest)) return false;
   if (!assertSharedInputAllowed(g, n, src, dest) || poly.has(id)) return false;
   if (n.scope === "shared") {
-    throw Error(dest + " needs a shared signal. Insert a voice reducer or select Auto.");
+    throw Error(
+      dest +
+        " needs a shared signal. Insert Voice Sum / Stereo Sum (under Voices), click “Combine voices → Shared” in module options, or select Auto."
+    );
   }
   poly.add(id);
   return true;

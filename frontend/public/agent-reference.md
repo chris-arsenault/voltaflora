@@ -1624,7 +1624,7 @@ Collect held pitches with velocity and start order. Unison copies share one entr
 
 ### stereosum (Stereo Sum)
 
-Combine parallel stereo lanes, preserving both channels.
+Combine (mux) all polyphonic stereo voice lanes down to 1 shared stereo stream.
 
 - Inputs: In (stereo)
 - Outputs: Out (stereo)
@@ -1636,7 +1636,7 @@ Combine parallel stereo lanes, preserving both channels.
 
 ### voicesum (Voice Sum)
 
-Mix all lanes including release tails. Equal power divides by sqrt(N).
+Mix (mux) all polyphonic mono voice lanes (including release tails) down to 1 shared audio stream. Equal power divides by sqrt(N).
 
 - Inputs: In (audio)
 - Outputs: Out (audio)
@@ -1648,7 +1648,7 @@ Mix all lanes including release tails. Equal power divides by sqrt(N).
 
 ### voiceselect (Voice Select)
 
-Pick a held voice by note pitch or age. Index reads a fixed lane. Output retains the input type.
+Mux a single held voice by pitch, age, or fixed lane # into 1 shared output (retains input signal type).
 
 - Inputs: In (pitch)
 - Outputs: Out (pitch)
@@ -1662,7 +1662,7 @@ Pick a held voice by note pitch or age. Index reads a fixed lane. Output retains
 
 ### voicereduce (Voice Reduce)
 
-Combine control values from held notes or all allocated lanes.
+Combine per-voice CV or velocity across voices into 1 shared control stream.
 
 - Inputs: In (cv|velocity)
 - Outputs: Out (cv)
@@ -1675,7 +1675,7 @@ Combine control values from held notes or all allocated lanes.
 
 ### gatereduce (Gate Reduce)
 
-Open when any, all, or at least the requested number of lanes are high.
+Combine per-voice gates into 1 shared gate (Any, All, or at least N voices held).
 
 - Inputs: In (gate)
 - Outputs: Out (gate)
@@ -1817,9 +1817,9 @@ Document a patch with Markdown notes. Edit plain ASCII text, render formatted he
 
 ### scope (Oscilloscope)
 
-Monitor a live stream without affecting its level. Zoom is display-only.
+Monitor any audio, stereo, or CV stream without affecting its level. Auto-sums polyphonic voices on screen while passing Thru cleanly.
 
-- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
+- Inputs: In (audio|stereo|cv|pitch|gate|trigger|velocity)
 - Outputs: Thru (audio)
 
 | Control | Range | Default | Values |
@@ -1828,25 +1828,25 @@ Monitor a live stream without affecting its level. Zoom is display-only.
 
 ### buffer (Frame)
 
-Continuously capture 256 samples into a typed frame.
+Capture 256 samples into a frame (auto-sums stereo and polyphonic voices). Optional - Spectrum and Bin Level also accept audio directly.
 
-- Inputs: In (audio)
+- Inputs: In (audio|stereo|cv|pitch|gate|trigger|velocity)
 - Outputs: Frame (buffer)
 - Controls: none
 
 ### spectrum (Spectrum)
 
-Analyze a windowed frame into 32 spectral bins.
+Live 32-bin FFT analyzer. Patch audio, stereo, or CV directly to In (auto-sums polyphonic voices), or feed an external Frame.
 
-- Inputs: Frame (buffer)
+- Inputs: In (audio|stereo|cv|pitch|gate|trigger|velocity), Frame (buffer)
 - Outputs: Bins (spectrum)
 - Controls: none
 
 ### band (Bin Level)
 
-Extract one amplitude from a spectral frame.
+Extract one frequency band as CV. Patch audio, stereo, or CV directly to In (auto-sums voices), or tap Bins from a Spectrum.
 
-- Inputs: Bins (spectrum)
+- Inputs: In (audio|stereo|cv|pitch|gate|trigger|velocity), Bins (spectrum)
 - Outputs: Level (cv)
 
 | Control | Range | Default | Values |

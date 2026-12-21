@@ -42,6 +42,15 @@ export interface StudioItemRecord {
   summary: string;
   pinnedVersions: VersionSnapshot[];
   autoCheckpoints: VersionSnapshot[];
+  tutorialWorkspace?: string;
+  tutorialSeedSlug?: string;
+  cloudItemId?: string;
+}
+
+export interface TutorialRecordMeta {
+  tutorialWorkspace?: string;
+  tutorialSeedSlug?: string;
+  cloudItemId?: string;
 }
 
 export interface StudioProjectPart {
@@ -217,6 +226,10 @@ export function getStudioItem(id: string | null | undefined): StudioItemRecord |
   return state.items.find((i) => i.id === id);
 }
 
+function cleanOpt(val: string | null | undefined): string | undefined {
+  return val?.trim() || undefined;
+}
+
 export async function saveActiveProjectDraft(
   doc: Record<string, unknown>,
   name: string
@@ -258,29 +271,35 @@ export async function saveActiveProjectDraft(
   return created;
 }
 
+function initialPinList(
+  encoded: { sha256: string; gzB64: string; summary: string },
+  initialPinTag: string | undefined,
+  now: number
+): VersionSnapshot[] {
+  if (!initialPinTag) return [];
+  return [
+    {
+      id: makeStudioId("ver"),
+      sha256: encoded.sha256,
+      tag: initialPinTag,
+      createdAt: now,
+      gzB64: encoded.gzB64,
+      summary: encoded.summary,
+      pinned: true,
+    },
+  ];
+}
+
 export async function forkProjectFromDocument(
   doc: Record<string, unknown>,
   baseName: string,
-  initialPinTag?: string
+  initialPinTag?: string,
+  tutorialMeta?: TutorialRecordMeta
 ): Promise<StudioItemRecord> {
   await initStudioStore();
   const now = Date.now();
   const name = dedupeName("project", baseName);
   const encoded = await encodeStudioDoc("project", doc, name);
-  const pinnedVersions: VersionSnapshot[] = initialPinTag
-    ? [
-        {
-          id: makeStudioId("ver"),
-          sha256: encoded.sha256,
-          tag: initialPinTag,
-          createdAt: now,
-          gzB64: encoded.gzB64,
-          summary: encoded.summary,
-          pinned: true,
-        },
-      ]
-    : [];
-
   const created: StudioItemRecord = {
     id: makeStudioId("proj"),
     kind: "project",
@@ -290,8 +309,11 @@ export async function forkProjectFromDocument(
     activeSha256: encoded.sha256,
     draftGzB64: encoded.gzB64,
     summary: encoded.summary,
-    pinnedVersions,
+    pinnedVersions: initialPinList(encoded, initialPinTag, now),
     autoCheckpoints: [],
+    tutorialWorkspace: cleanOpt(tutorialMeta?.tutorialWorkspace),
+    tutorialSeedSlug: cleanOpt(tutorialMeta?.tutorialSeedSlug),
+    cloudItemId: cleanOpt(tutorialMeta?.cloudItemId),
   };
   await persistStudioRecord(created);
   await setActiveProjectId(created.id);

@@ -1,14 +1,15 @@
-import { make } from "../modules/modules";
+import { make, types } from "../modules/modules";
 import { uid, insert, subset } from "./files";
 import { studioState } from "./state";
 import { update } from "./history";
 import { insertEffect, bridgeEffect } from "../library/sketch";
 import { active, consoleRack, graphForId, cname, node, nice } from "./selection";
 import { lockDefaults } from "../documents/validation";
-import { $, pad, modal, icon, esc, btn, dlg } from "./dom";
+import { $, pad, modal, icon, esc, btn, dlg, toast } from "./dom";
 import { openScope } from "./moduleCard";
 import { rackCardCommands } from "./rackCards";
 import { compCommands, compMembers, findCompOut } from "./compCard";
+import { muxNodeToShared } from "./voiceMux";
 import type { Mapping, Lane, ModuleNode, Patch } from "../engine/model";
 import type { Command } from "./installActions";
 
@@ -167,6 +168,31 @@ function handleDeleteModule({ key, action }: Command) {
     if (action === "deleteModule") detachDeletedReferences(rack, left, key, targetNode, dropIds);
   });
 }
+function handleMuxToShared({ key }: Command) {
+  const rack = graphForId(key);
+  try {
+    const { inserted, nextGraph } = muxNodeToShared(rack, key, uid);
+    update(() => {
+      rack.nodes = nextGraph.nodes;
+      rack.wires = nextGraph.wires;
+      rack.mods = nextGraph.mods;
+      for (const red of inserted) lockDefaults(rack, red);
+    });
+    openScope(key);
+    const names = inserted.map((r) => types[r.t]?.name || r.t).join(", ");
+    toast(
+      names
+        ? `Inserted ${names} and switched ${cname(key)} to Shared.`
+        : `Switched ${cname(key)} to Shared.`
+    );
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const errEl = $("#scopeError");
+    if (errEl) errEl.textContent = msg;
+    else toast(msg);
+  }
+}
+
 export const moduleCommands = {
   new: handleNew,
   edit: handleEdit,
@@ -176,6 +202,7 @@ export const moduleCommands = {
   remove: handleRemove,
   deleteModule: handleDeleteModule,
   unplug: handleDeleteModule,
+  muxToShared: handleMuxToShared,
   ...rackCardCommands,
   ...compCommands,
 };

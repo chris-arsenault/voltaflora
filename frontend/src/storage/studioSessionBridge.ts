@@ -33,6 +33,7 @@ import {
   saveCutItem,
   setActiveProjectId,
   type StudioItemRecord,
+  type TutorialRecordMeta,
 } from "./studioStore";
 import { pinItemVersion, recordAutoCheckpoint, restoreItemVersion } from "./studioVersions";
 
@@ -67,7 +68,13 @@ export async function flushProjectAutosave(): Promise<StudioItemRecord | null> {
   }
   if (suspendAutosave) return null;
   const { doc, name } = currentProjectDoc();
-  return saveActiveProjectDraft(doc, name);
+  const saved = await saveActiveProjectDraft(doc, name);
+  if (saved.tutorialWorkspace) {
+    void import("./tutorialWorkspace").then(({ scheduleTutorialCloudSync }) => {
+      scheduleTutorialCloudSync(saved, doc);
+    });
+  }
+  return saved;
 }
 
 export async function initStudioWorkspace(): Promise<void> {
@@ -88,6 +95,7 @@ export interface LosslessLoadOptions {
   titleOverride?: string;
   initialPinTag?: string;
   existingProjectId?: string;
+  tutorialMeta?: TutorialRecordMeta;
 }
 
 export interface StudioSlotSnapshot {
@@ -184,7 +192,12 @@ async function loadProjectLossless(
         getStudioItem(options.existingProjectId) ??
         (await forkProjectFromDocument(rawDoc, displayName));
     } else {
-      record = await forkProjectFromDocument(rawDoc, displayName, options.initialPinTag);
+      record = await forkProjectFromDocument(
+        rawDoc,
+        displayName,
+        options.initialPinTag,
+        options.tutorialMeta
+      );
     }
     const staged = prepare(
       studioState.g,

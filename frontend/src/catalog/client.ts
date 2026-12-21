@@ -75,6 +75,7 @@ function buildQueryString(query: CatalogQuery = {}): string {
   if (query.includeTutorials !== undefined) {
     params.set("includeTutorials", String(query.includeTutorials));
   }
+  setIfPresent(params, "tutorialWorkspace", query.tutorialWorkspace);
   appendList(params, "tag", query.tags);
   appendList(params, "module", query.modules);
   appendList(params, "generator", query.generators);
@@ -263,6 +264,7 @@ export async function saveCatalogItem(input: SaveCatalogInput): Promise<CatalogI
     visibility: input.visibility,
     isOfficial: Boolean(input.isOfficial),
     isTutorial: Boolean(input.isTutorial),
+    tutorialWorkspace: input.tutorialWorkspace?.trim() || undefined,
     tags: input.tags,
     bundle,
   });
@@ -281,6 +283,7 @@ function buildUpdatePayload(input: UpdateCatalogInput): Record<string, unknown> 
     ["visibility", input.visibility],
     ["isOfficial", input.isOfficial],
     ["isTutorial", input.isTutorial],
+    ["tutorialWorkspace", input.tutorialWorkspace === null ? "" : input.tutorialWorkspace?.trim()],
     ["sortRank", input.sortRank],
     ["tags", input.tags],
   ];

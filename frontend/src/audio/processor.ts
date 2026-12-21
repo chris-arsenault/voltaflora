@@ -56,6 +56,7 @@ class Rack extends AudioWorkletProcessor {
   display: RackCommand["display"];
   request: RackCommand["display"];
   observed: any;
+  observedRev = -1;
   watched: any;
   load = new RenderLoad();
   loadDetail: LoadDetail | null = null;
@@ -234,9 +235,15 @@ class Rack extends AudioWorkletProcessor {
     const target = preview ? this.audition! : e;
     const p = selectFocusedPart(target, focus, Boolean(this.mode));
     const live = !!p && (e.running || !!preview);
-    if (this.observed !== (live ? p : null) || this.request !== this.display) {
+    const rev = live ? (p.dsp?.runtime.retraceCount ?? 0) : -1;
+    if (
+      this.observed !== (live ? p : null) ||
+      this.observedRev !== rev ||
+      this.request !== this.display
+    ) {
       if (this.observed) this.observed.visuals = null;
       this.observed = live ? p : null;
+      this.observedRev = rev;
       this.request = this.display;
       if (live) p.visuals = visualFeed(p, this.display);
     }

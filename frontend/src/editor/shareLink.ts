@@ -15,6 +15,12 @@ import { documentOf } from "../documents/documents";
 import { defaultEffectTarget, type EffectTarget } from "../library/effectRack";
 import { parseAuditionNotes } from "../library/listenDocument";
 import { loadDocumentLossless } from "../storage/studioSessionBridge";
+import { getStudioItem, getStudioStoreState } from "../storage/studioStore";
+import {
+  detachTutorialWorkspace,
+  openOrCreateTutorialWorkspace,
+  resolveTutorialWorkspaceKey,
+} from "../storage/tutorialWorkspace";
 import { closeMarket, isSlottedKind, openLoadSlotModal } from "../seedbank/seedbankBridge";
 import { safe } from "../views/studio";
 import { modal, toast } from "./dom";
@@ -63,7 +69,17 @@ function marketActionMarkup(canPublish: boolean, configured: boolean): string {
   return `<p class="fileWarn">Sign-in is not configured in this environment. Use offline gzipped agent text below.</p>`;
 }
 
-function shareDialogMarkup(defaultTitle: string, canPublish: boolean, configured: boolean): string {
+function retainTutorialMarkup(tutorialWorkspace?: string): string {
+  if (!tutorialWorkspace) return "";
+  return `<label class="cloudCheckField"><input type="checkbox" id="shareRetainTutorial"><span>Retain as Pathiel tutorial target (${safe(tutorialWorkspace)})</span></label>`;
+}
+
+function shareDialogMarkup(
+  defaultTitle: string,
+  canPublish: boolean,
+  configured: boolean,
+  tutorialWorkspace?: string
+): string {
   const marketAction = marketActionMarkup(canPublish, configured);
   return `
     <div class="cloudSaveCard">
@@ -71,54 +87,32 @@ function shareDialogMarkup(defaultTitle: string, canPublish: boolean, configured
       <div class="cloudSaveGrid">
         <label>What to share
           <select id="shareKind">
-            <option value="project">Full Project</option>
-            <option value="patch">Current Patch</option>
-            <option value="fx">Effect Rack</option>
-            <option value="kit">Drum Kit</option>
-            <option value="sketch">Sequence</option>
-            <option value="notes">Notes</option>
-            <option value="drums">Drums</option>
+            <option value="project">Full Project</option><option value="patch">Current Patch</option>
+            <option value="fx">Effect Rack</option><option value="kit">Drum Kit</option>
+            <option value="sketch">Sequence</option><option value="notes">Notes</option><option value="drums">Drums</option>
           </select>
         </label>
         <label>Title<input id="shareTitle" maxlength="96" value="${safe(defaultTitle)}"></label>
         <label>Visibility
           <select id="shareVisibility">
-            <option value="public">Shared (public Seedbank)</option>
-            <option value="private">Private (only me)</option>
+            <option value="public">Shared (public Seedbank)</option><option value="private">Private (only me)</option>
           </select>
         </label>
       </div>
-      <label class="cloudSummaryField">Category
-        <select id="shareCategory"><option value="">Loading…</option></select>
-        <small id="shareCategoryHint" class="cloudHint"></small>
-      </label>
-      <label class="cloudSummaryField">Summary (optional)
-        <input id="shareSummary" maxlength="240" placeholder="Musical notes, macro tips, or inspiration…">
-      </label>
-      <label class="cloudSummaryField">Playing hint (optional)
-        <input id="sharePlayHint" maxlength="120" placeholder="e.g. Hold a chord or sweep Filter Cutoff">
-      </label>
-      <div class="cloudSummaryField">
-        <span>Tags (managed)</span>
-        <div id="shareTagsHost" class="cloudTagChips">Loading managed tags…</div>
-      </div>
-      <label id="shareAuditionWrap" class="cloudSummaryField" hidden>1-bar audition notes (optional)
-        <textarea id="shareAuditionNotes" class="cloudAuditionArea" rows="3" maxlength="2048" placeholder="Leave blank for the default 1-bar C minor scale, or write Play C4 at 0 for 2 lines…"></textarea>
-      </label>
-      <label class="cloudCheckField">
-        <input type="checkbox" id="shareIsTutorial">
-        <span>Tutorial item (excluded from default Seedbank browse)</span>
-      </label>
+      <label class="cloudSummaryField">Category<select id="shareCategory"><option value="">Loading…</option></select><small id="shareCategoryHint" class="cloudHint"></small></label>
+      <label class="cloudSummaryField">Summary (optional)<input id="shareSummary" maxlength="240" placeholder="Musical notes, macro tips, or inspiration…"></label>
+      <label class="cloudSummaryField">Playing hint (optional)<input id="sharePlayHint" maxlength="120" placeholder="e.g. Hold a chord or sweep Filter Cutoff"></label>
+      <div class="cloudSummaryField"><span>Tags (managed)</span><div id="shareTagsHost" class="cloudTagChips">Loading managed tags…</div></div>
+      <label id="shareAuditionWrap" class="cloudSummaryField" hidden>1-bar audition notes (optional)<textarea id="shareAuditionNotes" class="cloudAuditionArea" rows="3" maxlength="2048" placeholder="Leave blank for the default 1-bar C minor scale, or write Play C4 at 0 for 2 lines…"></textarea></label>
+      <label class="cloudCheckField"><input type="checkbox" id="shareIsTutorial"><span>Tutorial item (excluded from default Seedbank browse)</span></label>
+      ${retainTutorialMarkup(tutorialWorkspace)}
       <div class="fileActions">${marketAction}</div>
       <div id="shareStatus" class="fileStatus" role="status"></div>
     </div>
     <div class="cloudSaveCard">
       <div class="cloudSaveHead"><strong>Send Offline Without Signing In</strong></div>
       <p class="fileWarn">Copy or download compact gzipped agent text to paste into chat, email, or text messages.</p>
-      <div class="fileActions">
-        <button type="button" id="shareCopyGzBtn">Copy gzipped agent text</button>
-        <button type="button" id="shareDownloadGzBtn">Download .vf.gz</button>
-      </div>
+      <div class="fileActions"><button type="button" id="shareCopyGzBtn">Copy gzipped agent text</button><button type="button" id="shareDownloadGzBtn">Download .vf.gz</button></div>
     </div>
   `;
 }
@@ -202,6 +196,15 @@ interface ShareFormEls {
   tagsHost: HTMLElement;
   auditionEl: HTMLTextAreaElement;
   tutorialEl: HTMLInputElement;
+  retainTutorialEl: HTMLInputElement | null;
+  activeProjectId: string | null;
+}
+
+async function maybeDetachTutorialAfterShare(kind: DocumentKind, els: ShareFormEls): Promise<void> {
+  if (kind !== "project" || !els.activeProjectId) return;
+  if (els.retainTutorialEl && !els.retainTutorialEl.checked) {
+    await detachTutorialWorkspace(els.activeProjectId, true);
+  }
 }
 
 async function submitSharePublish(
@@ -225,6 +228,7 @@ async function submitSharePublish(
     tags: readSelectedShareTags(els.tagsHost),
     doc,
   });
+  await maybeDetachTutorialAfterShare(kind, els);
   const url = buildMarketplaceItemUrl(created.item.slug);
   await navigator.clipboard.writeText(url).catch(() => undefined);
   setStatus(
@@ -276,7 +280,11 @@ export async function shareCurrentProject(): Promise<void> {
   const auth = getCatalogAuthSnapshot();
   const canPublish = hasCatalogApi() && auth.authenticated;
   const defaultTitle = studioState.g.projectName || studioState.g.name || "Untitled";
-  modal("Share", shareDialogMarkup(defaultTitle, canPublish, auth.configured));
+  const activeProject = getStudioItem(getStudioStoreState().activeProjectId);
+  modal(
+    "Share",
+    shareDialogMarkup(defaultTitle, canPublish, auth.configured, activeProject?.tutorialWorkspace)
+  );
 
   const els: ShareFormEls = {
     kindEl: document.querySelector<HTMLSelectElement>("#shareKind")!,
@@ -288,6 +296,8 @@ export async function shareCurrentProject(): Promise<void> {
     tagsHost: document.querySelector<HTMLElement>("#shareTagsHost")!,
     auditionEl: document.querySelector<HTMLTextAreaElement>("#shareAuditionNotes")!,
     tutorialEl: document.querySelector<HTMLInputElement>("#shareIsTutorial")!,
+    retainTutorialEl: document.querySelector<HTMLInputElement>("#shareRetainTutorial"),
+    activeProjectId: activeProject?.id ?? null,
   };
   const catHintEl = document.querySelector<HTMLElement>("#shareCategoryHint")!;
   const auditionWrap = document.querySelector<HTMLElement>("#shareAuditionWrap")!;
@@ -364,15 +374,39 @@ export async function openCatalogRequestInStudio(req: CatalogOpenReq): Promise<v
   }
 }
 
+function paramStr(params: URLSearchParams, key: string): string | undefined {
+  return params.get(key)?.trim() || undefined;
+}
+
 export async function openCatalogParamFromLocation(): Promise<void> {
   if (isOidcCallbackUrl()) return;
   const params = new URLSearchParams(window.location.search);
-  const openSlug = params.get("open")?.trim();
+  const openSlug = paramStr(params, "open");
+  const componentSha256 = paramStr(params, "component");
+  const targetKind = paramStr(params, "target");
+  const workspace = resolveTutorialWorkspaceKey({
+    workspace: params.get("workspace"),
+    path: params.get("path"),
+    lesson: params.get("lesson"),
+  });
+  if (workspace) {
+    try {
+      await openOrCreateTutorialWorkspace({
+        workspace,
+        seedSlug: openSlug,
+        componentSha256,
+        targetKind,
+      });
+    } finally {
+      if (openSlug) clearOpenQueryParams();
+    }
+    return;
+  }
   if (!openSlug) return;
   await openCatalogRequestInStudio({
     slug: openSlug,
-    componentSha256: params.get("component")?.trim() || undefined,
-    targetKind: params.get("target")?.trim() || undefined,
+    componentSha256,
+    targetKind,
     clearQueryOpen: true,
   });
 }

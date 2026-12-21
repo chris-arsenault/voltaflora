@@ -228,10 +228,10 @@ const definitions: Record<string, any> = {
   scope: define(
     "Oscilloscope",
     4,
-    { In: sig },
+    { In: ["audio", "stereo", "cv", "pitch", "gate", "trigger", "velocity"] },
     { Thru: "audio" },
     { Zoom: [0.1, 8, 1, "×"] },
-    "Monitor a live stream without affecting its level. Zoom is display-only."
+    "Monitor any audio, stereo, or CV stream without affecting its level. Auto-sums polyphonic voices on screen while passing Thru cleanly."
   ),
   map: define(
     "Scale & Bias",

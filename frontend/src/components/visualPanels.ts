@@ -354,13 +354,20 @@ export function drawPanel(chart: any, selected = -1, large = false) {
       break;
     case "scan":
       return contour(chart, p, signals[n.id + ".Xpos"], signals[n.id + ".Ypos"], live);
-    case "scope":
+    case "scope": {
+      let peak = 0;
+      if (trace?.trace) {
+        for (let i = 0; i < 512; i++) peak = Math.max(peak, Math.abs(trace.trace[i]));
+      }
       line(
         (x: number) =>
           0.5 - 0.43 * clamp(trace ? trace.trace[(trace.a + Math.floor(x * 511)) % 512] : 0, -1, 1),
         col
       );
+      if (trace) text(db(peak / Math.max(0.01, p.Zoom || 1)) + " dBFS")(chart, col);
+      if (p.Zoom && Math.abs(p.Zoom - 1) > 0.05) text(p.Zoom.toFixed(1) + "×", true)(chart, col);
       break;
+    }
     case "rhythm":
       return euclidean(chart);
     case "xy": {
@@ -441,6 +448,12 @@ export function drawPanel(chart: any, selected = -1, large = false) {
     case "reducer":
       return reducer(chart);
     case "level":
+      plotSignal(chart, s, col);
+      if (n.t === "band" && p.Bin) {
+        const hz = Math.round((p.Bin * 48000) / 256);
+        text("Bin " + Math.round(p.Bin) + " · ~" + hz + " Hz", true)(chart, col, 14);
+      }
+      return;
     case "frame":
     case "bins":
       return plotSignal(chart, s, col);

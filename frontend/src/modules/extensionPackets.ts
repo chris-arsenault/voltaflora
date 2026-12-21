@@ -1,3 +1,4 @@
+import { REDUCE_COUNT_POS, REDUCE_SUM } from "../audio/wasmAbi";
 import {
   OP_STATE_INDEX_READ_S1,
   OP_STATE_INDEX_READ_V4,
@@ -11,11 +12,23 @@ import {
 import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
 import { portScalar } from "./dspHelpers";
 
-const audio = ["audio"];
+const analysisInput = ["audio", "stereo", "cv", "pitch", "gate", "trigger", "velocity"];
 const gate = ["trigger", "gate"];
 
 export function asSharedExpr(ctx: ModuleTraceContext, expr: Expr): Expr {
   return expr.poly ? ctx.builder.emitExtractLane(expr, 0) : expr;
+}
+
+function analysisMonoInput(ctx: ModuleTraceContext, port: string): Expr {
+  const scalar = portScalar(ctx.r[port]);
+  if (!scalar.poly) return scalar;
+  const sum = ctx.reduceVoices(scalar, REDUCE_SUM);
+  const activeCount = ctx.reduceVoices(ctx.extVoice("note.__active"), REDUCE_COUNT_POS);
+  let out!: Expr;
+  ctx.builder.beginSampleSegment(false, () => {
+    out = ctx.dsp`${sum} / sqrt(max(1, ${activeCount}))`;
+  });
+  return out;
 }
 
 export function readSharedSlotScalar(ctx: ModuleTraceContext, slot: number, offset: number): Expr {
@@ -134,14 +147,14 @@ function traceEventUnpack(ctx: ModuleTraceContext): void {
 export const packetExtensions: Record<string, Record<string, unknown>> = {
   buffer: addPacket(
     "Frame",
-    "Continuously capture 256 samples into a typed frame.",
-    { In: audio },
+    "Capture 256 samples into a frame (auto-sums stereo and polyphonic voices). Optional—Spectrum and Bin Level also accept audio directly.",
+    { In: analysisInput },
     { Frame: "buffer" },
     {},
     (ctx) => {
       const frameBuf = ctx.stateBuffer("frmPkt", 258, undefined, true);
       ctx.bindState("a", frameBuf, ["cell", 0]);
-      const inS1 = asSharedExpr(ctx, portScalar(ctx.r.In));
+      const inS1 = analysisMonoInput(ctx, "In");
       let out!: Expr;
       ctx.builder.beginSampleSegment(false, () => {
         out = emitFramePushShared(ctx, frameBuf, inS1);
@@ -152,12 +165,23 @@ export const packetExtensions: Record<string, Record<string, unknown>> = {
   spectrum: {
     ...addPacket(
       "Spectrum",
-      "Analyze a windowed frame into 32 spectral bins.",
-      { Frame: ["buffer"] },
+      "Live 32-bin FFT analyzer. Patch audio, stereo, or CV directly to In (auto-sums polyphonic voices), or feed an external Frame.",
+      { In: analysisInput, Frame: ["buffer"] },
       { Bins: "spectrum" },
       {},
       (ctx) => {
-        const inSlot = ctx.inputPacketSlot("Frame", 258);
+        const useExternalFrame = Boolean(ctx.connected.Frame);
+        let inSlot: number;
+        if (useExternalFrame) {
+          inSlot = ctx.inputPacketSlot("Frame", 258);
+        } else {
+          const frameBuf = ctx.stateBuffer("intFrm", 258, undefined, true);
+          const inS1 = analysisMonoInput(ctx, "In");
+          ctx.builder.beginSampleSegment(false, () => {
+            emitFramePushShared(ctx, frameBuf, inS1);
+          });
+          inSlot = frameBuf.slot;
+        }
         const specBuf = ctx.stateBuffer("specPkt", 33, undefined, true);
         let v0!: Expr;
         ctx.builder.beginSampleSegment(false, () => {
@@ -171,12 +195,25 @@ export const packetExtensions: Record<string, Record<string, unknown>> = {
   band: {
     ...addPacket(
       "Bin Level",
-      "Extract one amplitude from a spectral frame.",
-      { Bins: ["spectrum"] },
+      "Extract one frequency band as CV. Patch audio, stereo, or CV directly to In (auto-sums voices), or tap Bins from a Spectrum.",
+      { In: analysisInput, Bins: ["spectrum"] },
       { Level: "cv" },
       { Bin: [1, 32, 3, "", 1] },
       (ctx) => {
-        const inSlot = ctx.inputPacketSlot("Bins", 33);
+        const useExternalBins = Boolean(ctx.connected.Bins);
+        let inSlot: number;
+        if (useExternalBins) {
+          inSlot = ctx.inputPacketSlot("Bins", 33);
+        } else {
+          const frameBuf = ctx.stateBuffer("intFrm", 258, undefined, true);
+          const specBuf = ctx.stateBuffer("intSpec", 33, undefined, true);
+          const inS1 = analysisMonoInput(ctx, "In");
+          ctx.builder.beginSampleSegment(false, () => {
+            emitFramePushShared(ctx, frameBuf, inS1);
+            emitHannDft32Shared(ctx, frameBuf.slot, specBuf);
+          });
+          inSlot = specBuf.slot;
+        }
         ctx.setOutput("Level", readSharedSlotAt(ctx, inSlot, ctx.dsp`${ctx.p.Bin} - 1`, 0, 32));
       }
     ),

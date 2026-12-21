@@ -149,6 +149,17 @@ export function spotlightStudioTarget(rawTarget: string, label?: string): boolea
     }
   }
 
+  const hasPrimary = Boolean(document.querySelector(spec.selector));
+  if (!hasPrimary && spec.fallbackSelector) {
+    const fallbackEl = resolveVisibleTarget(spec.fallbackSelector);
+    showSpotlightOn(
+      fallbackEl,
+      { ...spec, text: spec.fallbackText ?? spec.text, side: "bottom" },
+      label
+    );
+    return true;
+  }
+
   const element = resolveVisibleTarget(spec.selector);
   showSpotlightOn(element, spec, label);
   return true;

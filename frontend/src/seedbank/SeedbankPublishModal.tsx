@@ -5,6 +5,7 @@ import type { CatalogItemDetail } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { parseUploadedInputToDocument } from "./format";
 import { readLiveStudioDocument } from "./seedbankBridge";
+import { getStudioItem, useStudioStore } from "../storage/studioStore";
 import { PlayIcon } from "./SeedbankIcons";
 import { PublishMetaFields, type PublishMetaFieldsProps } from "./SeedbankPublishFields";
 import { useCatalogCategories } from "./useCatalogCategories";
@@ -253,17 +254,37 @@ function usePublishMetaState(
   };
 }
 
+async function readAuditionDraftDoc(
+  sourceMode: "studio" | "import",
+  studioKind: ShareDocumentKind,
+  rawSource: string
+): Promise<Record<string, unknown>> {
+  if (sourceMode === "studio") {
+    const snap = await readLiveStudioDocument(studioKind);
+    if (!snap) throw Error("Studio session is not open.");
+    return snap.doc;
+  }
+  return parseUploadedInputToDocument(rawSource);
+}
+
 function usePublishModalForm(
   audio: MarketAudioController,
   studioBooted: boolean,
   onPublished: (created: CatalogItemDetail) => void
 ) {
   const auth = useCatalogAuth();
+  const activeProject = getStudioItem(useStudioStore().activeProjectId);
+  const activeProjectId = activeProject?.id ?? null;
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [titleSeed, setTitleSeed] = useState("");
+  const [retainTutorial, setRetainTutorial] = useState(false);
   const src = usePublishSourceState(studioBooted, setTitleSeed, setErrorMsg);
   const m = usePublishMetaState(src.activeKind, auth.isAdmin, auth.handle);
+  const activeTutorialWorkspace =
+    src.sourceMode === "studio" && src.studioKind === "project"
+      ? activeProject?.tutorialWorkspace
+      : undefined;
 
   useEffect(() => {
     if (titleSeed) m.setTitle((prev) => prev || titleSeed);
@@ -273,14 +294,7 @@ function usePublishModalForm(
     audio.toggle(
       "draft:upload",
       m.title || "Draft",
-      async () => {
-        if (src.sourceMode === "studio") {
-          const snap = await readLiveStudioDocument(src.studioKind);
-          if (!snap) throw Error("Studio session is not open.");
-          return snap.doc;
-        }
-        return parseUploadedInputToDocument(src.rawSource);
-      },
+      () => readAuditionDraftDoc(src.sourceMode, src.studioKind, src.rawSource),
       m.auditionNotes
     );
   }, [audio, m.auditionNotes, m.title, src.rawSource, src.sourceMode, src.studioKind]);
@@ -291,46 +305,43 @@ function usePublishModalForm(
       setBusy(true);
       setErrorMsg("");
       try {
-        onPublished(
-          await submitPublishedDraft({
-            sourceMode: src.sourceMode,
-            studioKind: src.studioKind,
-            rawSource: src.rawSource,
-            title: m.title,
-            summary: m.summary,
-            category: m.category,
-            auditionNotes: m.auditionNotes,
-            playHint: m.playHint,
-            tags: m.selectedTags,
-            visibility: m.visibility,
-            isOfficial: m.isOfficial,
-            isTutorial: m.isTutorial,
-          })
-        );
+        const created = await submitPublishedDraft({
+          sourceMode: src.sourceMode,
+          studioKind: src.studioKind,
+          rawSource: src.rawSource,
+          title: m.title,
+          summary: m.summary,
+          category: m.category,
+          auditionNotes: m.auditionNotes,
+          playHint: m.playHint,
+          tags: m.selectedTags,
+          visibility: m.visibility,
+          isOfficial: m.isOfficial,
+          isTutorial: m.isTutorial,
+        });
+        if (activeProjectId && activeTutorialWorkspace && !retainTutorial) {
+          void (await import("../storage/tutorialWorkspace")).detachTutorialWorkspace(
+            activeProjectId,
+            true
+          );
+        }
+        onPublished(created);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Could not save catalog item.");
       } finally {
         setBusy(false);
       }
     },
-    [
-      m.auditionNotes,
-      m.category,
-      m.isOfficial,
-      m.isTutorial,
-      m.playHint,
-      m.selectedTags,
-      m.summary,
-      m.title,
-      m.visibility,
-      onPublished,
-      src.rawSource,
-      src.sourceMode,
-      src.studioKind,
-    ]
+    [activeProjectId, activeTutorialWorkspace, m, onPublished, retainTutorial, src]
   );
 
-  return { ...src, meta: m.meta, busy, errorMsg, handleAudition, handleSubmit };
+  const meta: PublishMetaFieldsProps = {
+    ...m.meta,
+    tutorialWorkspace: activeTutorialWorkspace,
+    retainTutorialTarget: retainTutorial,
+    onRetainTutorialTarget: setRetainTutorial,
+  };
+  return { ...src, meta, busy, errorMsg, handleAudition, handleSubmit };
 }
 
 export function MarketPublishModal({

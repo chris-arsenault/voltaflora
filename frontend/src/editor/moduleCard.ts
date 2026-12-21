@@ -344,7 +344,7 @@ export function moduleCard(n: ModuleNode) {
   if (n.t === "mix") return renderMixCard(n, d, helpers, subtitleStrip(n));
   if (n.t === "compin") return renderCompCard(n, d, helpers, subtitleStrip(n));
   if (n.mini)
-    return `<article data-id="${n.id}" class="module narrow ${n.bypass ? "bypassed" : ""}" style="--c:${d.color}">${mini}<div class="jacks">${j("inputs")}${j("outputs")}</div></article>`;
+    return `<article data-id="${n.id}" data-type="${n.t}" class="module narrow ${n.bypass ? "bypassed" : ""}" style="--c:${d.color}">${mini}<div class="jacks">${j("inputs")}${j("outputs")}</div></article>`;
   const bodyCls = [
     "string",
     "cavity",
@@ -360,7 +360,7 @@ export function moduleCard(n: ModuleNode) {
     stereoFx[n.t] || (!n.seq && types[n.t].outputs?.Out === "stereo") ? "stereoFx " : "";
   const modCls = `${n.seq ? "sequencer " + n.t + " " : ""}${bodyCls}${n.t === "sampler" ? "sampler " : ""}${comboClass(n.t)}${fxCls}${expanded ? "feature " : ""}${studioState.sel.includes(n.id) ? "selected" : ""}`;
   return (
-    `<article data-id="${n.id}" class="module ${modCls}" style="--c:${d.color}"><div class="title" data-move-module>` +
+    `<article data-id="${n.id}" data-type="${n.t}" class="module ${modCls}" style="--c:${d.color}"><div class="title" data-move-module>` +
     icon(n.t) +
     `<span class="modName" data-hint="${esc(d.name)}">${esc(d.name)}</span>` +
     analogHeaderButton(n) +

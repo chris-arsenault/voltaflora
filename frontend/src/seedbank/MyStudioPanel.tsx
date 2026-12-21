@@ -58,6 +58,20 @@ function LocalProjectActions({
           Open
         </button>
       )}
+      {item.tutorialWorkspace && (
+        <button
+          type="button"
+          className="mkBtn mkBtnSm mkBtnGhost"
+          title={`Detach from Pathiel tutorial (${item.tutorialWorkspace})`}
+          onClick={() =>
+            void import("../storage/tutorialWorkspace").then((m) =>
+              m.detachTutorialWorkspace(item.id, true)
+            )
+          }
+        >
+          Detach
+        </button>
+      )}
       <button
         type="button"
         className="mkBtn mkBtnSm mkBtnGhost"
@@ -136,6 +150,14 @@ function LocalProjectRow({
           <div className="mkLocalTitleLine">
             <strong>{item.name}</strong>
             {isActive && <span className="mkActivePill">Active</span>}
+            {item.tutorialWorkspace && (
+              <span
+                className="mkTutorialPill"
+                title={`Linked Pathiel tutorial target: ${item.tutorialWorkspace}`}
+              >
+                Tutorial
+              </span>
+            )}
             {item.pinnedVersions.length > 0 && (
               <span className="mkPinCount">{item.pinnedVersions.length} pinned</span>
             )}

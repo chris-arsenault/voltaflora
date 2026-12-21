@@ -1,4 +1,4 @@
-import { REDUCE_MAX } from "../audio/wasmAbi";
+import { REDUCE_COUNT_POS, REDUCE_MAX, REDUCE_SUM } from "../audio/wasmAbi";
 import { emitDelayWrite } from "../engine/dsp/solvers";
 import type { Expr, ModuleTraceContext, TracedModuleFn } from "../engine/dsp/types";
 import { scales } from "../engine/values";
@@ -227,11 +227,26 @@ export const kernelTraces: Readonly<Record<string, TracedModuleFn>> = {
   scope(ctx) {
     const { dsp, p, r } = ctx;
     const x = portScalar(r.In);
-    const ring = { buf: ctx.stateBuffer("trace", 513), cap: 512 };
-    emitDelayWrite(ctx, ring, dsp`${x} * ${p.Zoom}`);
+    const domain = ctx.upstreamDomains.In;
+    const isAudioLike = domain === "audio" || domain === "stereo";
+    let rawShared: Expr = x;
+    if (x.poly) {
+      const act = ctx.extVoice("note.__active");
+      const src = ctx.poly && isAudioLike ? dsp`${x} * ${act}` : x;
+      const sum = ctx.reduceVoices(src, REDUCE_SUM);
+      const activeCount = ctx.reduceVoices(act, REDUCE_COUNT_POS);
+      ctx.builder.beginSampleSegment(false, () => {
+        rawShared = dsp`${sum} / sqrt(max(1, ${activeCount}))`;
+      });
+    }
+    const zoomShared = p.Zoom.poly ? ctx.builder.emitExtractLane(p.Zoom, 0) : p.Zoom;
+    const ring = { buf: ctx.stateBuffer("trace", 513, undefined, true), cap: 512 };
+    ctx.builder.beginSampleSegment(false, () => {
+      emitDelayWrite(ctx, ring, dsp`${rawShared} * ${zoomShared}`);
+    });
     ctx.bindState("a", ring.buf, ["scopeHead"]);
     ctx.bindState("trace", ring.buf, ["snapshot", 1, 513]);
-    ctx.setOutput("Thru", x);
+    ctx.setOutput("Thru", ctx.poly ? x : rawShared);
   },
   map(ctx) {
     const { dsp, p, r } = ctx;

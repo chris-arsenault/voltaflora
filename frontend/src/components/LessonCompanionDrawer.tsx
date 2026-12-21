@@ -18,45 +18,62 @@ function dismissSpotlightAsync(): void {
   });
 }
 
-function handleCompanionMessage(
+function resolveWorkspace(data: Record<string, unknown>, lesson: LessonCompanionState): string {
+  return asOptionalString(data.workspace) ?? lesson.workspace ?? lesson.path ?? lesson.id;
+}
+
+function handleStudioActionMessage(
+  type: string,
   data: Record<string, unknown>,
-  onLessonChanged: (next: Partial<LessonCompanionState> & { id: string }) => void
-): void {
-  if (data.type === "pathiel:vf-spotlight") {
+  lesson: LessonCompanionState
+): boolean {
+  if (type === "pathiel:vf-spotlight") {
     const target = asOptionalString(data.target);
-    if (!target) return;
-    void import("../help/lessonSpotlight").then(({ spotlightStudioTarget }) => {
-      spotlightStudioTarget(target, asOptionalString(data.label));
-    });
-    return;
+    if (target) {
+      void import("../help/lessonSpotlight").then(({ spotlightStudioTarget }) => {
+        spotlightStudioTarget(target, asOptionalString(data.label));
+      });
+    }
+    return true;
   }
-  if (data.type === "pathiel:vf-dismiss-spotlight") {
+  if (type === "pathiel:vf-dismiss-spotlight") {
     dismissSpotlightAsync();
-    return;
+    return true;
   }
-  if (data.type === "pathiel:vf-open") {
-    const slug = asOptionalString(data.slug);
-    if (!slug) return;
-    void import("../editor/shareLink").then(({ openCatalogRequestInStudio }) => {
-      void openCatalogRequestInStudio({
-        slug,
+  if (type === "pathiel:vf-open" || type === "pathiel:vf-workspace") {
+    const slug = type === "pathiel:vf-open" ? asOptionalString(data.slug) : undefined;
+    if (type === "pathiel:vf-open" && !slug) return true;
+    const workspace = resolveWorkspace(data, lesson);
+    void import("../storage/tutorialWorkspace").then(({ openOrCreateTutorialWorkspace }) => {
+      void openOrCreateTutorialWorkspace({
+        workspace,
+        seedSlug: slug,
         componentSha256: asOptionalString(data.component),
         targetKind: asOptionalString(data.target),
       });
     });
-    return;
+    return true;
   }
-  if (data.type === "pathiel:lesson-changed") {
-    const id = asOptionalString(data.id);
-    if (!id) return;
-    onLessonChanged({
-      id,
-      title: asOptionalString(data.title),
-      topic: asOptionalString(data.topic),
-      section: asOptionalString(data.section),
-      path: asOptionalString(data.path),
-    });
-  }
+  return false;
+}
+
+function handleCompanionMessage(
+  data: Record<string, unknown>,
+  lesson: LessonCompanionState,
+  onLessonChanged: (next: Partial<LessonCompanionState> & { id: string }) => void
+): void {
+  const type = typeof data.type === "string" ? data.type : "";
+  if (handleStudioActionMessage(type, data, lesson)) return;
+  if (type !== "pathiel:lesson-changed") return;
+  const id = asOptionalString(data.id);
+  if (!id) return;
+  onLessonChanged({
+    id,
+    title: asOptionalString(data.title),
+    topic: asOptionalString(data.topic),
+    section: asOptionalString(data.section),
+    path: asOptionalString(data.path),
+  });
 }
 
 function useCompanionBridge(
@@ -73,7 +90,7 @@ function useCompanionBridge(
         return;
       }
       if (!event.data || typeof event.data !== "object") return;
-      handleCompanionMessage(event.data as Record<string, unknown>, (changed) => {
+      handleCompanionMessage(event.data as Record<string, unknown>, lesson, (changed) => {
         setLesson((prev) => {
           if (!prev) return prev;
           const merged: LessonCompanionState = { ...prev, ...changed };

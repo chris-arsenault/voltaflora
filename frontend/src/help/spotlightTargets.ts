@@ -11,6 +11,9 @@ export interface SpotlightSpec {
   scratchpad?: boolean;
   /** Optional trigger button selector to click if `selector` is inside a closed popover menu. */
   openBeforeSelector?: string;
+  /** Optional fallback selector & guidance when a learner-added module isn't in the rack yet. */
+  fallbackSelector?: string;
+  fallbackText?: string;
 }
 
 const CUSTOM_SPECS: Record<string, SpotlightSpec> = {
@@ -162,9 +165,48 @@ const ALIAS_MAP: Record<string, string> = {
 
 const SAFE_MODULE_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const SAFE_KNOB_KEY = /^[a-zA-Z0-9_.-]{1,96}$/;
+const SAFE_PARAM_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const SAFE_PAD_NUM = /^([1-9]|1[0-6])$/;
 
+function resolveTypeDynamicSpec(key: string): SpotlightSpec | null {
+  if (key.startsWith("module-type:")) {
+    const modType = key.slice("module-type:".length);
+    if (!SAFE_MODULE_ID.test(modType)) return null;
+    return {
+      selector: `[data-zone="main"] article[data-type="${modType}"]`,
+      title: `Module (${modType})`,
+      text: `Inspect or tweak your ${modType} module in the rack.`,
+      side: "top",
+      view: "rack-main",
+      unfold: "main",
+      fallbackSelector: '[data-do="add:main"]',
+      fallbackText: `No ${modType} module in this instrument yet — add one with + Module first.`,
+    };
+  }
+  if (key.startsWith("knob-type:")) {
+    const rest = key.slice("knob-type:".length);
+    const dot = rest.indexOf(".");
+    if (dot <= 0) return null;
+    const modType = rest.slice(0, dot);
+    const param = rest.slice(dot + 1);
+    if (!SAFE_MODULE_ID.test(modType) || !SAFE_PARAM_NAME.test(param)) return null;
+    return {
+      selector: `[data-zone="main"] article[data-type="${modType}"] [data-knob$=".${param}"]`,
+      title: `${modType} · ${param}`,
+      text: `Drag vertically on ${param} to adjust it.`,
+      side: "top",
+      view: "rack-main",
+      unfold: "main",
+      fallbackSelector: '[data-do="add:main"]',
+      fallbackText: `No ${modType} module in this instrument yet — add one with + Module first.`,
+    };
+  }
+  return null;
+}
+
 function resolveDynamicSpec(key: string): SpotlightSpec | null {
+  const typed = resolveTypeDynamicSpec(key);
+  if (typed) return typed;
   if (key.startsWith("module:")) {
     const id = key.slice("module:".length);
     if (!SAFE_MODULE_ID.test(id)) return null;

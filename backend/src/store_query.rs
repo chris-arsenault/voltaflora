@@ -94,6 +94,7 @@ struct ResolvedFilters {
     module_slugs: Vec<String>,
     has_control: Option<bool>,
     tutorial_filter: TutorialFilter,
+    tutorial_workspace: Option<String>,
     module_category_slugs: Option<Vec<String>>,
     module_tag_slugs: Option<Vec<String>>,
     bank_slug: Option<String>,
@@ -172,7 +173,21 @@ async fn resolve_filters(
         tags: normalize_slug_list(&query.tags),
         module_slugs: required_modules,
         has_control: query.has_control,
-        tutorial_filter: TutorialFilter::from_query(query.is_tutorial, query.include_tutorials),
+        tutorial_filter: if query
+            .tutorial_workspace
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            TutorialFilter::IncludeAll
+        } else {
+            TutorialFilter::from_query(query.is_tutorial, query.include_tutorials)
+        },
+        tutorial_workspace: query
+            .tutorial_workspace
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
         module_category_slugs,
         module_tag_slugs,
         bank_slug: query
@@ -232,6 +247,10 @@ fn push_visibility_and_scope(
             qb.push(" AND i.is_tutorial = TRUE");
         }
         TutorialFilter::IncludeAll => {}
+    }
+    if let Some(ws) = &filters.tutorial_workspace {
+        qb.push(" AND i.tutorial_workspace = ")
+            .push_bind(ws.clone());
     }
 }
 
@@ -376,6 +395,7 @@ SELECT
     i.visibility,
     i.is_official,
     i.is_tutorial,
+    i.tutorial_workspace,
     i.sort_rank,
     i.owner_sub,
     CASE WHEN i.is_official THEN 'Voltaflora' ELSE COALESCE(u.handle, 'Community') END AS author_handle,
@@ -435,6 +455,7 @@ pub fn map_item_summary_row(
         visibility: row.get("visibility"),
         is_official,
         is_tutorial: row.get("is_tutorial"),
+        tutorial_workspace: row.get("tutorial_workspace"),
         sort_rank: row.get("sort_rank"),
         owner_sub,
         author_handle: row.get("author_handle"),

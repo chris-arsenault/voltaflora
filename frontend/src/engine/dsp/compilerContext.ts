@@ -14,7 +14,17 @@ import { createDspTag } from "./expr";
 import type { ProgramBuilder } from "./program";
 import type { Expr, ModuleTraceContext, ParamExpr, PortExpr, TracedModuleFn } from "./types";
 
-const POLY_FOLD_MODULES = new Set(["summer", "strips", "sendin", "sendout", "instout"]);
+const POLY_FOLD_MODULES = new Set([
+  "summer",
+  "strips",
+  "sendin",
+  "sendout",
+  "instout",
+  "scope",
+  "buffer",
+  "spectrum",
+  "band",
+]);
 
 function splatSharedPortToPoly(b: ProgramBuilder, raw: PortExpr): PortExpr {
   if (raw.kind === "stereo") {

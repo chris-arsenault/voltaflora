@@ -680,6 +680,10 @@ main{min-height:calc(100vh - 246px)}
 .modDescField small{font-weight:400;color:#8fa19e}
 .modDescField input{width:100%;padding:6px 9px;background:#13181a;border:1px solid #3c484a;border-radius:6px;color:#edf5f2;font-size:13px}
 .modDescField input:focus{outline:none;border-color:var(--mint)}
+.scopeHelp{margin:6px 0 0;font:400 11px/1.45 var(--ui);color:#9eb3ad}
+.scopeHelp strong{color:#d9ece6;font-weight:600}
+.scopeHelp em{color:#f5d58c;font-style:normal;font-weight:500}
+.muxRow{margin-top:8px;display:flex;align-items:center;gap:8px}
 /* 2D Component collapsed card & expanded sub-rack workspace */
 .compCard{flex:1 1 280px;min-width:264px;max-width:440px}
 .compBody{display:grid;grid-template-columns:minmax(72px,auto) minmax(110px,1fr) minmax(72px,auto);gap:6px;padding:7px;flex:1;align-items:stretch}

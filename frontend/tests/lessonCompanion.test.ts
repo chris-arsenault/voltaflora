@@ -37,6 +37,24 @@ const TARGET_CASES: [string, Record<string, unknown>][] = [
     "knob:strips.MainSendA",
     { selector: '[data-knob="strips.MainSendA"]', view: "rack-main", unfold: "mix" },
   ],
+  [
+    "module-type:filter",
+    {
+      selector: '[data-zone="main"] article[data-type="filter"]',
+      fallbackSelector: '[data-do="add:main"]',
+      view: "rack-main",
+      unfold: "main",
+    },
+  ],
+  [
+    "knob-type:filter.Cutoff",
+    {
+      selector: '[data-zone="main"] article[data-type="filter"] [data-knob$=".Cutoff"]',
+      fallbackSelector: '[data-do="add:main"]',
+      view: "rack-main",
+      unfold: "main",
+    },
+  ],
 ];
 
 describe("lessonSpotlight target resolution", () => {
@@ -53,6 +71,8 @@ describe("lessonSpotlight target resolution", () => {
     expect(resolveStudioTarget("knob:bad selector!")).toBeNull();
     expect(resolveStudioTarget("pad-load-patch:0")).toBeNull();
     expect(resolveStudioTarget("pad-load-patch:17")).toBeNull();
+    expect(resolveStudioTarget("module-type:bad selector")).toBeNull();
+    expect(resolveStudioTarget("knob-type:filter")).toBeNull();
   });
 });
 
