@@ -14,7 +14,9 @@ export function timeline(notes: any, length: any, frames: number, source: any, c
   const byId = new Map(),
     starts = new Map();
   const scheduled = rows.map(([t, p, d, v, m = {}], i) => {
-    const start = frame(t),
+    const strum =
+      typeof m.strum === "number" && m.strum > 0 ? Math.min(m.strum, Math.max(0, d - 1 / 240)) : 0;
+    const start = frame(Math.min(length, t + strum)),
       end = Math.max(start + 1, frame(Math.min(length, t + d)));
     const note: Record<string, any> = {
       source,

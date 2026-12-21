@@ -47,14 +47,20 @@ export function phrase(notes: any) {
       (!previous[4]?.to || previous[4]?.to === marks.id) &&
       !previous[4].staccato
     );
-    const span = gateLength(length, marks, connected);
+    const strum =
+      typeof marks.strum === "number" && marks.strum > 0
+        ? Math.min(marks.strum, Math.max(0, length - 1 / 240))
+        : 0;
+    const effStart = start + strum;
+    const effLen = Math.max(1 / 240, length - strum);
+    const span = gateLength(effLen, marks, connected);
     return {
       n,
-      start,
+      start: effStart,
       pitch,
       velocity,
       end: start + length,
-      off: start + span,
+      off: effStart + span,
       connected,
       slur: incoming || connected,
       accent: !!marks.accent,

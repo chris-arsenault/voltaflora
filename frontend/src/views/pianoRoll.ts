@@ -11,14 +11,16 @@ import {
   type VibratoSpec,
 } from "../sequencing/slides";
 import {
-  findStrumChord,
+  chordStrumLinesSvg,
+  findSlurTarget,
   formatTrillLabel,
   formatVibratoLabel,
   hasPitchContour,
   nextScalePitchOffset,
   noteContourSvg,
+  noteHandlesMarkup,
   slurArcsSvg,
-  strumGuideSvg,
+  slurPreviewArcSvg,
 } from "./pianoContours";
 import {
   grids,
@@ -45,7 +47,7 @@ import { VOICE_COUNTS, formatVoiceOption, maxSimultaneousNotes } from "../librar
 
 const pitch = (p: number) => formatPitch(p);
 const black = (p: number) => Number.isInteger(p) && [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
-const tools = ["Draw", "Select", "Slide", "Vibrato", "Trill", "Strum", "Erase"];
+const tools = ["Draw", "Select", "Slide", "Erase"];
 const paths: Record<string, string> = {
   Pan: "M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4",
   Automation: "M3 18L10 7l5 7 6-10 M1 16h4v4H1z M8 5h4v4H8z M13 12h4v4h-4z",
@@ -54,9 +56,6 @@ const paths: Record<string, string> = {
   Draw: "M4 15 16 3l5 5L9 20l-6 1zM13 6l5 5",
   Select: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M4 12h.2M12 4h.2M20 12h.2M12 20h.2",
   Slide: "M3 17h6l6-10h6M3 14v6M21 4v6",
-  Vibrato: "M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0",
-  Trill: "M2 16h3V8h4v8h4V8h4v8h5",
-  Strum: "M4 18h5M8 12h7M13 6h7M4 20 18 4",
   Erase: "m3 14 11-11 8 8-10 10H9zM7 10l8 8M12 21h10",
   Listen: "M3 10v5h4l5 4V5l-5 5zM16 9q3 3 0 6M19 6q6 6 0 12",
   Plus: "M5 12h14M12 5v14",
@@ -346,11 +345,12 @@ function articulations(sel: Note[]) {
 }
 const toolShortcuts: Record<string, Array<[string, string]>> = {
   Draw: [
-    ["Click", "Add or select a note"],
-    ["Drag", "Move a note or resize its edge"],
-    ["Shift + click", "Erase a note"],
-    ["Shift + drag", "Extend the selection"],
-    ["Right-drag", "Adjust velocity"],
+    ["Click / drag", "Add, move or resize notes"],
+    ["Drag right edge vertically", "Draw a pitch slide"],
+    ["Drag note handles (~ tr ⌒)", "Vibrato, Trill & Slur right on the roll"],
+    ["Hover chord & drag dashed line", "Strum chord (notes stay grid-aligned)"],
+    ["Alt + drag note", "Draw Vibrato from any point"],
+    ["Right-drag note", "Adjust velocity"],
   ],
   Select: [
     ["Drag", "Select notes in a box"],
@@ -362,25 +362,12 @@ const toolShortcuts: Record<string, Array<[string, string]>> = {
     ["Drag from note", "Draw a pitch slide"],
     ["Click note", "Clear its slide"],
   ],
-  Vibrato: [
-    ["Drag on note", "Up/down depth · left/right rate"],
-    ["Start mid-note", "Delay vibrato bloom"],
-    ["Click note", "Clear vibrato"],
-  ],
-  Trill: [
-    ["Drag on note", "Up/down target pitch · left/right speed"],
-    ["Click note", "Clear trill"],
-  ],
-  Strum: [
-    ["Drag across chord", "Fan notes down or up along the line"],
-    ["Wider angle", "Slower harp-like strum"],
-  ],
   Erase: [
     ["Click or drag", "Remove notes"],
     ["Ctrl/⌘ + Z", "Undo the last edit"],
   ],
 };
-const toolShortcutKeys = ["D", "S", "G", "V", "T", "R", "E"];
+const toolShortcutKeys = ["D", "S", "G", "E"];
 export function rollMarkup({ g, config, snap, sel, mode, voice, visible }: any) {
   view.root = clamp(Math.round(config.root) || 0, 0, 11);
   view.scale = Object.hasOwn(scales, config.scale) ? config.scale : "Minor";
@@ -411,7 +398,7 @@ export function rollMarkup({ g, config, snap, sel, mode, voice, visible }: any) 
    <div class="prCorner">${button("Up", "Up an octave") + button("Down", "Down an octave")}</div>
    <div class="prRuler"><div></div></div>
    <div class="prKeys"><div></div></div>
-   <div class="prScroll"><div class="prSheet"><div class="prRows"></div><div class="prLines"></div><div class="prNotes"></div><div class="prArcLayer"></div><div class="prStrumLayer" hidden></div><div class="prGhost" hidden></div><div class="prBox" hidden></div></div></div>
+   <div class="prScroll"><div class="prSheet"><div class="prRows"></div><div class="prLines"></div><div class="prNotes"></div><div class="prArcLayer"></div><div class="prStrumLayer" hidden></div><div class="prHandles"></div><div class="prGhost" hidden></div><div class="prBox" hidden></div></div></div>
    <div class="prLaneLabel">${control("Expression", "", view.attr, Object.keys(attrs))}<output></output></div>
    <div class="prLane"><div><div class="prLines"></div><div class="prStems"></div></div></div>
    <div class="prHead" hidden></div>
@@ -456,36 +443,70 @@ const toolKeys: Record<string, string> = {
   d: "Draw",
   s: "Select",
   g: "Slide",
-  v: "Vibrato",
-  t: "Trill",
-  r: "Strum",
   e: "Erase",
 };
-function pickNoteKind(tool: string, hasStem: boolean, rightButton: boolean): string {
+function pickNoteKind(
+  tool: string,
+  hasStem: boolean,
+  rightButton: boolean,
+  altKey: boolean,
+  onSlideDot: boolean
+): string {
   if (hasStem) return "lane";
   if (rightButton) return "velocity";
-  if (tool === "Slide") return "slide";
-  if (tool === "Vibrato") return "vibrato";
-  if (tool === "Trill") return "trill";
+  if (altKey) return "vibrato";
+  if (onSlideDot || tool === "Slide") return "slide";
   return "existing";
 }
-function clearContourOnClick(d: Record<string, any>): boolean {
-  if (d.kind === "slide") {
-    if (!d.note[4].slides) return false;
-    delete d.note[4].slides;
+function applySlurLink(source: Note, target: Note): void {
+  const m = (source[4] ??= {});
+  m.slur = true;
+  m.tie = false;
+  m.staccato = false;
+  m.to = target[4]?.id;
+  source[2] = q(target[0] - source[0]);
+}
+function toggleSlurClick(note: Note, list: Note[]): boolean {
+  const m = (note[4] ??= {});
+  if (m.slur) {
+    m.slur = false;
+    delete m.to;
     return true;
   }
-  if (d.kind === "vibrato") {
-    if (!d.note[4].vibrato) return false;
-    delete d.note[4].vibrato;
-    return true;
-  }
-  if (d.kind === "trill") {
-    if (!d.note[4].trill) return false;
-    delete d.note[4].trill;
-    return true;
-  }
+  const next = list.find(
+    (b) => b !== note && b[0] > note[0] && (b[4]?.voice || 1) === (m.voice || 1)
+  );
+  if (!next) return false;
+  applySlurLink(note, next);
   return true;
+}
+function toggleOptionalField(m: Record<string, unknown>, key: string, fallback: unknown): boolean {
+  if (m[key]) {
+    delete m[key];
+    return true;
+  }
+  if (fallback === undefined) return false;
+  m[key] = fallback;
+  return true;
+}
+function toggleDefaultContourOnClick(
+  d: Record<string, unknown>,
+  rows: number[],
+  list: Note[]
+): boolean {
+  const note = d.note as Note;
+  const m = (note[4] ??= {});
+  const fromHandle = Boolean(d.fromHandle);
+  if (d.kind === "slide") return toggleOptionalField(m, "slides", undefined);
+  if (d.kind === "vibrato")
+    return toggleOptionalField(m, "vibrato", fromHandle ? [0.4, 5.5, 0.15] : undefined);
+  if (d.kind === "trill")
+    return toggleOptionalField(
+      m,
+      "trill",
+      fromHandle ? [nextScalePitchOffset(rows, note[1], -1), 6, 0] : undefined
+    );
+  return d.kind === "slur" ? toggleSlurClick(note, list) : true;
 }
 function notePitchBounds(notes: Note[]): [number, number] {
   let min = notes.length ? 127 : 48;
@@ -552,6 +573,7 @@ export function mountRoll(api: any, state: any) {
   };
   const arcLayer = ensureLayer("prArcLayer", false);
   const strumLayer = ensureLayer("prStrumLayer", true);
+  const handleLayer = ensureLayer("prHandles", false);
   const details = $(".noteDetails");
   function toggleDetails(open: any) {
     if (!details) return;
@@ -772,15 +794,18 @@ export function mountRoll(api: any, state: any) {
         '%"><i></i></div>';
     }
     $(".prNotes").innerHTML = blocks;
-    arcLayer.innerHTML = slurArcsSvg(
-      list,
-      rows,
-      H,
-      step,
-      start,
-      Math.round(total * step),
-      rows.length * H
-    );
+    const sheetW = Math.round(total * step);
+    const sheetH = rows.length * H;
+    arcLayer.innerHTML = slurArcsSvg(list, rows, H, step, start, sheetW, sheetH);
+    const isStrum = gesture?.kind === "strum";
+    handleLayer.hidden = Boolean(gesture && !isStrum);
+    if (isStrum) {
+      handleLayer.innerHTML = chordStrumLinesSvg(list, ids, rows, H, step, start, sheetW, sheetH);
+    } else {
+      handleLayer.innerHTML = gesture
+        ? ""
+        : noteHandlesMarkup(list, ids, rows, H, step, start, sheetW, sheetH);
+    }
     $(".prStems").innerHTML = stems;
     const origins = new Map();
     combineTies(g.notes[0], origins);
@@ -888,56 +913,52 @@ export function mountRoll(api: any, state: any) {
       limit = e.pointerType === "touch" ? Math.min(13, r.width * 0.3) : Math.min(8, r.width * 0.23);
     return r.right - e.clientX < limit ? "right" : e.clientX - r.left < limit ? "left" : "";
   }
-  function applyStrumGesture(d: Record<string, any>, pos: any): void {
+  function applySlurGesture(d: Record<string, unknown>, pos: { x: number; y: number }): void {
+    if (!d.dragged) return;
+    const src = d.note as Note;
+    const x1 = (src[0] + Math.min(src[2] * 0.5, 0.5) - start) * step;
+    const y1 = rowIndex(rows, src[1]) * H + 2;
+    const target = findSlurTarget(d.list as Note[], src, pos.x, pos.y, rows, H, start, step);
+    d.slurTarget = target;
+    const x2 = target ? (target[0] + Math.min(target[2] * 0.35, 0.5) - start) * step : pos.x;
+    const y2 = target ? rowIndex(rows, target[1]) * H + 2 : pos.y;
     strumLayer.hidden = false;
-    strumLayer.innerHTML = strumGuideSvg(
-      d.start.x,
-      d.start.y,
-      pos.x,
-      pos.y,
+    strumLayer.innerHTML = slurPreviewArcSvg(
+      x1,
+      y1,
+      x2,
+      y2,
+      Boolean(target),
       Math.round(total * step),
       rows.length * H
     );
-    for (let i = 0; i < d.list.length; i++) {
-      d.list[i][0] = notes[i][0];
-      d.list[i][2] = notes[i][2];
-    }
-    const indices = findStrumChord(
-      notes,
-      selected,
-      d.start.t,
-      d.start.y,
-      pos.y,
-      rows,
-      H,
-      Math.max(grid * 2, 1)
-    );
-    if (indices.length < 2) {
-      d.strummed = false;
-      info.textContent = "Drag across 2+ chord notes to strum";
-      drawNotes(d.list, d.ids);
-      return;
-    }
+    info.textContent = target
+      ? "Slur " + pitch(src[1]) + " ⌒ " + pitch(target[1])
+      : "Drag onto a later note to slur";
+  }
+  function applyStrumGesture(d: Record<string, any>, dx: number, dy: number): void {
+    const indices: number[] = d.strumIndices || [];
+    if (indices.length < 2) return;
     const group = indices.map((idx) => d.list[idx]);
-    const before = indices.map((idx) => notes[idx].slice(0, 3) as [number, number, number]);
-    const spanT = Math.abs(pos.x - d.start.x) / step;
-    const downDir = pos.y >= d.start.y;
-    applyStrum(group, before, downDir, spanT, end);
-    d.ids = new Set(group.map((a) => a[4].id));
+    const spanT = dx > 3 ? clamp(dx / step, 0, 2) : 0;
+    const downDir = Math.abs(dy) > 10 ? dy >= 0 : Boolean(d.strumDown);
+    applyStrum(group, downDir, spanT);
+    d.ids = new Set(group.map((a: Note) => a[4]?.id));
     d.strummed = true;
+    const dir = downDir ? "↓" : "↑";
     info.textContent =
-      "Strum " +
-      (downDir ? "↓" : "↑") +
-      " · " +
-      group.length +
-      " notes · " +
-      Math.round(spanT * unit) +
-      " ticks";
+      spanT > 0
+        ? `Strum ${dir} · ${group.length} notes · ${Math.round(spanT * unit)} ticks`
+        : "Strum cleared (unison)";
     drawNotes(d.list, d.ids);
   }
   function applyDrawnExpressive(d: Record<string, any>, pos: any, dx: number, dy: number): boolean {
     if (d.kind === "strum") {
-      applyStrumGesture(d, pos);
+      if (d.dragged) applyStrumGesture(d, dx, dy);
+      return true;
+    }
+    if (d.kind === "slur") {
+      applySlurGesture(d, pos);
       return true;
     }
     if (d.kind === "vibrato") {
@@ -971,7 +992,8 @@ export function mountRoll(api: any, state: any) {
       }
       const sheetHover = sheet.contains(e.target);
       const target = el || e.target.closest("[data-stem]");
-      ghost.hidden = !sheetHover || !!el || view.tool !== "Draw" || e.shiftKey;
+      const onHandle = Boolean(e.target.closest("[data-handle]"));
+      ghost.hidden = !sheetHover || !!el || onHandle || view.tool !== "Draw" || e.shiftKey;
       if (!ghost.hidden) {
         geometry(
           ghost,
@@ -986,11 +1008,18 @@ export function mountRoll(api: any, state: any) {
         el.style.cursor =
           view.tool === "Erase"
             ? "not-allowed"
-            : ["Slide", "Vibrato", "Trill", "Strum"].includes(view.tool)
+            : view.tool === "Slide" || e.altKey
               ? "crosshair"
               : edge(el, e)
                 ? "ew-resize"
                 : "grab";
+      const chordTarget = e.target.closest("[data-chord-t]") as HTMLElement | null;
+      let hoverChordT = "";
+      if (chordTarget) hoverChordT = chordTarget.dataset.chordT ?? "";
+      else if (el) hoverChordT = String(q(notes[+el.dataset.midi][0]));
+      for (const lineEl of handleLayer.querySelectorAll(".prChordLine")) {
+        lineEl.classList.toggle("chordHot", lineEl.getAttribute("data-chord-t") === hoverChordT);
+      }
       if (target) {
         const n = notes[+(target.dataset.midi ?? target.dataset.stem)];
         showKey(n[1]);
@@ -1104,8 +1133,72 @@ export function mountRoll(api: any, state: any) {
     drawNotes(d.list, d.ids);
   }
   panel.classList.toggle("panning", !!view.pan);
+  function startStrumHandle(handleEl: HTMLElement, e: PointerEvent, listCopy: Note[]): void {
+    const chordT = Number(handleEl.dataset.chordT);
+    const chordMid = Number(handleEl.dataset.chordMid);
+    const pos = point(e);
+    const indices = (notes as Note[])
+      .map((n, i) => (q(n[0]) === chordT ? i : -1))
+      .filter((i) => i >= 0);
+    gesture = {
+      pointer: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      start: pos,
+      kind: "strum",
+      fromHandle: true,
+      strumDown: pos.y >= chordMid,
+      list: listCopy,
+      ids: new Set(indices.map((i) => String(listCopy[i][4]?.id ?? ""))),
+      strumIndices: indices,
+    };
+  }
+  function startNoteHandle(
+    kind: string,
+    handleEl: HTMLElement,
+    e: PointerEvent,
+    listCopy: Note[]
+  ): void {
+    const idx = Number(handleEl.dataset.noteIdx);
+    const noteCopy = listCopy[idx];
+    if (!noteCopy) return;
+    const noteId = noteCopy[4] ? String(noteCopy[4].id) : "";
+    gesture = {
+      pointer: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      start: point(e),
+      kind,
+      fromHandle: true,
+      index: idx,
+      note: noteCopy,
+      list: listCopy,
+      ids: new Set([noteId]),
+      startU: kind === "vibrato" ? 0.15 : 0,
+    };
+  }
+  function startHandleGesture(handleEl: HTMLElement, e: PointerEvent): boolean {
+    const kind = handleEl.dataset.handle;
+    if (!kind || e.button !== 0) return false;
+    e.preventDefault();
+    if (kind === "accent" || kind === "staccato") {
+      const label = kind[0].toUpperCase() + kind.slice(1);
+      (panel.querySelector(`[data-cmd="art:${label}"]`) as HTMLElement | null)?.click();
+      return true;
+    }
+    panel.setPointerCapture(e.pointerId);
+    const listCopy = structuredClone(notes) as Note[];
+    if (kind === "strum") startStrumHandle(handleEl, e, listCopy);
+    else {
+      handleLayer.hidden = true;
+      startNoteHandle(kind, handleEl, e, listCopy);
+    }
+    return true;
+  }
   function down(e: any) {
     if (view.pan && $(".panTool").offsetWidth && sheet.contains(e.target)) return;
+    const handleEl = e.target.closest("[data-handle]") as HTMLElement | null;
+    if (handleEl && !gesture && startHandleGesture(handleEl, e)) return;
     const key = e.target.closest("[data-pitch]"),
       el = e.target.closest("[data-midi]"),
       stem = e.target.closest("[data-stem]");
@@ -1130,8 +1223,8 @@ export function mountRoll(api: any, state: any) {
       index = +(el?.dataset.midi ?? stem?.dataset.stem),
       n = notes[index],
       id = n?.[4].id;
-    const noteOnlyTool = ["Slide", "Vibrato", "Trill"].includes(view.tool);
-    if ((e.button === 2 && !el) || (!key && !stem && !el && noteOnlyTool && !e.shiftKey)) return;
+    if ((e.button === 2 && !el) || (!key && !stem && !el && view.tool === "Slide" && !e.shiftKey))
+      return;
     if (el && e.shiftKey && !e.button) {
       anchorSurviving(n[1]);
       edit(() => {
@@ -1168,13 +1261,6 @@ export function mountRoll(api: any, state: any) {
       move(e);
       return;
     }
-    if (!stem && !e.button && view.tool === "Strum") {
-      d.kind = "strum";
-      d.list = structuredClone(notes);
-      d.ids = new Set(selected);
-      move(e);
-      return;
-    }
     if (!n && (e.shiftKey || view.tool === "Select")) {
       d.kind = "box";
       if (e.shiftKey) d.ids = new Set(selected);
@@ -1190,7 +1276,14 @@ export function mountRoll(api: any, state: any) {
       d.ids.add(d.note[4].id);
       audition(pos.p);
     } else {
-      d.kind = pickNoteKind(view.tool, Boolean(stem), e.button === 2);
+      const onSlideDot = Boolean(e.target.closest(".prCurve circle"));
+      d.kind = pickNoteKind(
+        view.tool,
+        Boolean(stem),
+        e.button === 2,
+        Boolean(e.altKey),
+        onSlideDot
+      );
       d.index = index;
       d.note = d.list[index];
       d.ids = selected.has(id) ? new Set(selected) : new Set([id]);
@@ -1198,7 +1291,7 @@ export function mountRoll(api: any, state: any) {
       d.before = d.group.map((a: any) => a.slice(0, 3));
       d.edge = el ? edge(el, e) : "";
       d.vel = d.group.map((a: any) => a[3]);
-      d.from = d.kind === "slide" ? q(pos.t - n[0]) : q(Math.max(0, n[2] - grid));
+      d.from = d.kind === "slide" && !onSlideDot ? q(pos.t - n[0]) : q(Math.max(0, n[2] - grid));
       d.startU = clamp((start + pos.x / step - n[0]) / Math.max(1 / unit, n[2]), 0, 0.85);
       if (d.kind === "existing" && !api.isPlaying()) audition(n[1], n[3]);
     }
@@ -1220,13 +1313,32 @@ export function mountRoll(api: any, state: any) {
       return;
     }
     if (d.kind === "key") return;
-    if (d.kind === "strum" && !d.strummed) return;
+    if (d.kind === "strum" && !d.dragged && d.fromHandle && d.strumIndices?.length >= 2) {
+      const group = d.strumIndices.map((idx: number) => d.list[idx]);
+      const hadStrum = group.some((n: Note) => typeof n[4]?.strum === "number" && n[4].strum > 0);
+      applyStrum(group, Boolean(d.strumDown), hadStrum ? 0 : 28 / unit);
+      d.strummed = true;
+    }
+    if (d.kind === "strum" && !d.strummed) {
+      drawNotes(notes, selected);
+      return;
+    }
+    if (d.kind === "slur" && d.dragged) {
+      if (!d.slurTarget) {
+        drawNotes(notes, selected);
+        return;
+      }
+      applySlurLink(d.note, d.slurTarget);
+    }
     if (d.kind === "velocity") {
       $(".prLaneLabel output").textContent = "";
       if (!d.dragged) return;
     }
-    if (!d.dragged && ["slide", "vibrato", "trill"].includes(d.kind)) {
-      if (!clearContourOnClick(d)) return;
+    if (!d.dragged && ["slide", "vibrato", "trill", "slur"].includes(d.kind)) {
+      if (!toggleDefaultContourOnClick(d, rows, d.list)) {
+        drawNotes(notes, selected);
+        return;
+      }
     }
     if (d.kind === "box") {
       pick(notes.filter((n: any) => d.ids.has(n[4].id)));

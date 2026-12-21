@@ -582,8 +582,8 @@ Play <pitch> at <time> for <length> <modifiers> with {<JSON>}
 - Modifiers follow in any order:
   - `velocity <0..1>`, default 0.8
   - the flags `accent`, `staccato`, `slur`, `tie`
-  - `pressure`, `pressureEnd`, `timbre`, `timbreEnd`, `bend`, `gate`, `strength`, `voice`, each
-    followed by a number
+  - `pressure`, `pressureEnd`, `timbre`, `timbreEnd`, `bend`, `gate`, `strength`, `strum`, `voice`,
+    each followed by a number
 - `with` ends the line. Its JSON keys support:
   - `slides`: `[[<position>,<semitones>], ...]` where each pair gives the pitch offset reached at
     that position along the note (positions rise from above 0 to 1).

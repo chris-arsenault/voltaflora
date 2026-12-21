@@ -49,6 +49,7 @@ const expression = [
   "bend",
   "gate",
   "strength",
+  "strum",
   "voice",
 ];
 const hitKeys: Record<string, string> = {

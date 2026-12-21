@@ -63,6 +63,11 @@ type MidiInput = Pick<Session, "bpm" | "meter" | "notes"> & {
   solo?: boolean;
 };
 
+function noteStrumOffset(m: Record<string, unknown> | undefined, d: number): number {
+  const s = m?.strum;
+  if (typeof s !== "number" || s <= 0) return 0;
+  return Math.min(s, Math.max(0, d - 1 / unit));
+}
 function encodeMidiTrackChunk(
   noteList: Session["notes"][number],
   at: (x: number) => number,
@@ -72,7 +77,7 @@ function encodeMidiTrackChunk(
   const events: number[][] = [];
   const free = Array(16).fill(0);
   for (const [x, p, d, v, m] of noteList.slice().sort((a: any, b: any) => a[0] - b[0])) {
-    const t = at(x),
+    const t = at(x + noteStrumOffset(m, d)),
       len = Math.max(1, at(x + d) - t),
       end = t + len,
       base = Math.max(0, Math.min(127, Math.round(p))),

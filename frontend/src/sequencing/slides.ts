@@ -146,28 +146,21 @@ export function drawTrill(
 
 export function applyStrum(
   group: Array<[number, number, number, number, Record<string, unknown>]>,
-  before: Array<[number, number, number]>,
   downward: boolean,
-  spanSixteenths: number,
-  maxEnd: number
+  spanSixteenths: number
 ): void {
   if (group.length < 2) return;
   const order = group
     .map((_, i) => i)
-    .sort((a, b) => (downward ? before[b][1] - before[a][1] : before[a][1] - before[b][1]));
-  const anchor = Math.min(...before.map((b) => b[0]));
-  const span = Math.max(0, spanSixteenths);
+    .sort((a, b) => (downward ? group[b][1] - group[a][1] : group[a][1] - group[b][1]));
+  const span = Math.max(0, Math.min(4, spanSixteenths));
   const denom = Math.max(1, order.length - 1);
   for (let rank = 0; rank < order.length; rank++) {
-    const idx = order[rank];
-    const [origStart, , origDur] = before[idx];
-    const origEnd = origStart + origDur;
-    const offset = (rank / denom) * span;
-    const nextStart = q(
-      Math.min(anchor + offset, Math.max(origStart, origEnd - 1 / 240), maxEnd - 1 / 240)
-    );
-    group[idx][0] = nextStart;
-    group[idx][2] = Math.max(1 / 240, q(origEnd - nextStart));
+    const note = group[order[rank]];
+    const maxOffset = Math.max(0, note[2] - 1 / 240);
+    const offset = q(Math.min((rank / denom) * span, maxOffset));
+    if (offset > 0) note[4].strum = offset;
+    else delete note[4].strum;
   }
 }
 

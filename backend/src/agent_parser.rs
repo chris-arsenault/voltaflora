@@ -43,6 +43,7 @@ const NOTE_EXPRESSION: &[&str] = &[
     "bend",
     "gate",
     "strength",
+    "strum",
     "voice",
 ];
 
@@ -2586,7 +2587,7 @@ Bars 1
 Meter 4/4
 
 Playback clip
-Play C4 at 0 for 8 velocity 0.85 accent with {\"vibrato\":[1.2,6,0.1]}
+Play C4 at 0 for 8 velocity 0.85 accent strum 0.08 with {\"vibrato\":[1.2,6,0.1]}
 Play E4 at 8 for 8 velocity 0.85 staccato with {\"trill\":[2,8,0]}
 ";
         assert!(parse_and_validate_agent_text(notes).is_ok());

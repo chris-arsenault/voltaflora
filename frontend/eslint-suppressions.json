@@ -1081,7 +1081,7 @@
   },
   "src/views/pianoRoll.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 108
+      "count": 106
     },
     "complexity": {
       "count": 9

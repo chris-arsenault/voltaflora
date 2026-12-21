@@ -91,6 +91,7 @@ function checkPatch(doc: any) {
         "pressureEnd",
         "gate",
         "strength",
+        "strum",
       ].includes(k) && range(v, -1, 4)
     );
   };

@@ -14,11 +14,14 @@ import {
   vibratoOffset,
 } from "../src/sequencing/slides";
 import {
-  findStrumChord,
+  chordStrumLinesSvg,
+  findSlurTarget,
   noteContourSvg,
+  noteHandlesMarkup,
   slurArcsSvg,
-  strumGuideSvg,
+  slurPreviewArcSvg,
 } from "../src/views/pianoContours";
+import { timeline } from "../src/engine/events";
 import { rollMarkup, rollPitches } from "../src/views/pianoRoll";
 import { bloom } from "./fixtures/presets";
 import type { Note } from "../src/engine/model";
@@ -67,23 +70,30 @@ test("drawn Vibrato, Trill, and Strum helpers produce exact note data and aligne
   expect(tri).toEqual([2, 8, 0.25]);
   expect(note[4].trill).toEqual([2, 8, 0.25]);
 
-  // Strum fans a C-E-G triad downward and upward while preserving chord end at t = 4
+  // Non-destructive Strum keeps chord notes lined up at t = 0 while storing micro-timing offsets in n[4].strum
   const chord: Array<[number, number, number, number, Record<string, unknown>]> = [
     [0, 60, 4, 0.8, { id: "a" }],
     [0, 64, 4, 0.8, { id: "b" }],
     [0, 67, 4, 0.8, { id: "c" }],
   ];
-  const before: Array<[number, number, number]> = chord.map((n) => [n[0], n[1], n[2]]);
-  applyStrum(chord, before, false, 0.5, 16); // Upward: C first, E middle, G last
-  expect(chord[0][0]).toBe(0);
-  expect(chord[1][0]).toBeCloseTo(0.25, 4);
-  expect(chord[2][0]).toBeCloseTo(0.5, 4);
-  expect(chord[2][0] + chord[2][2]).toBeCloseTo(4, 4);
+  applyStrum(chord, false, 0.5); // Upward: C at 0, E at +0.25, G at +0.5
+  expect(chord.map((n) => n[0])).toEqual([0, 0, 0]);
+  expect(chord[0][4].strum).toBeUndefined();
+  expect(chord[1][4].strum).toBeCloseTo(0.25, 4);
+  expect(chord[2][4].strum).toBeCloseTo(0.5, 4);
 
-  applyStrum(chord, before, true, 0.5, 16); // Downward: G first, E middle, C last
-  expect(chord[2][0]).toBe(0);
-  expect(chord[1][0]).toBeCloseTo(0.25, 4);
-  expect(chord[0][0]).toBeCloseTo(0.5, 4);
+  // Events timeline honors n[4].strum while keeping chord release aligned
+  const scheduled = timeline(chord, 16, 4800, "score", null);
+  expect(scheduled[0].start).toBe(0);
+  expect(scheduled[1].start).toBeGreaterThan(scheduled[0].start);
+  expect(scheduled[2].start).toBeGreaterThan(scheduled[1].start);
+  expect(scheduled[0].end).toBe(scheduled[2].end);
+
+  applyStrum(chord, true, 0.5); // Downward: G at 0, E at +0.25, C at +0.5
+  expect(chord.map((n) => n[0])).toEqual([0, 0, 0]);
+  expect(chord[2][4].strum).toBeUndefined();
+  expect(chord[1][4].strum).toBeCloseTo(0.25, 4);
+  expect(chord[0][4].strum).toBeCloseTo(0.5, 4);
 });
 
 test("drawn-on-canvas SVG contours, slur arcs, strum overlay, and piano roll markup render cleanly", () => {
@@ -103,16 +113,48 @@ test("drawn-on-canvas SVG contours, slur arcs, strum overlay, and piano roll mar
   const arcs = slurArcsSvg([n1, n2, n3], rows, 20, 40, 0, 640, rows.length * 20);
   expect(arcs).toContain("prSlurArc");
 
-  const guide = strumGuideSvg(10, 20, 40, 120, 640, 400);
-  expect(guide).toContain("prStrumOverlay");
+  const previewArc = slurPreviewArcSvg(20, 40, 180, 60, true, 640, 400);
+  expect(previewArc).toContain("prSlurPreview snapped");
+
+  const target = findSlurTarget(
+    [n1, n2, n3],
+    n1,
+    170,
+    (rows.indexOf(64) + 0.5) * 20,
+    rows,
+    20,
+    0,
+    40
+  );
+  expect(target).toBe(n2);
 
   const chord: Note[] = identity([
-    [0, 60, 4, 0.8],
-    [0, 64, 4, 0.8],
+    [0, 60, 4, 0.8, { strum: 0.2 }],
+    [0, 64, 4, 0.8, { strum: 0.1 }],
     [0, 67, 4, 0.8],
   ]);
-  const hitIdx = findStrumChord(chord, new Set(), 0, 0, rows.length * 20, rows, 20, 1);
-  expect(hitIdx).toHaveLength(3);
+  // Dashed nearly-vertical chord strum line renders slanted across grid-aligned chord notes
+  const strumSvg = chordStrumLinesSvg(chord, new Set(), rows, 20, 40, 0, 640, rows.length * 20);
+  expect(strumSvg).toContain("prChordLine strummed");
+  expect(strumSvg).toContain("prStrumDash");
+  expect(strumSvg).toContain('data-handle="strum"');
+
+  // Floating direct-manipulation handles appear directly on selected notes (no tool switching)
+  const singleHandles = noteHandlesMarkup(
+    [n1, n2],
+    new Set(["n1"]),
+    rows,
+    20,
+    40,
+    0,
+    640,
+    rows.length * 20
+  );
+  expect(singleHandles).toContain("prNoteBar");
+  expect(singleHandles).toContain('data-handle="vibrato"');
+  expect(singleHandles).toContain('data-handle="trill"');
+  expect(singleHandles).toContain('data-handle="slur"');
+  expect(singleHandles).not.toContain("prChordLine");
 
   const html = rollMarkup({
     g: song,
@@ -123,9 +165,11 @@ test("drawn-on-canvas SVG contours, slur arcs, strum overlay, and piano roll mar
     voice: 1,
     visible: [n1, n2, n3],
   });
-  expect(html).toContain('data-pr="Vibrato"');
-  expect(html).toContain('data-pr="Trill"');
-  expect(html).toContain('data-pr="Strum"');
+  // Toolbar stays clean with only the 4 essential tools — Vibrato/Trill/Strum live directly on the roll
+  expect(html).not.toContain('data-pr="Vibrato"');
+  expect(html).not.toContain('data-pr="Trill"');
+  expect(html).not.toContain('data-pr="Strum"');
+  expect(html).toContain('class="prHandles"');
   expect(html).toContain('class="prMarks"');
   expect(html).not.toContain("scoreDesk");
 });

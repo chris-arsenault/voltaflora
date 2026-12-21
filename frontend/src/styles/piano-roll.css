@@ -1064,6 +1064,94 @@ main:has(.sketchDesk),
   stroke: #172122;
   stroke-width: 1.5;
 }
+.prSlurPreview {
+  fill: none;
+  stroke: #ffe1a8;
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+.prSlurPreview.snapped {
+  stroke-dasharray: none;
+  opacity: 1;
+  filter: drop-shadow(0 0 4px #ffd18699);
+}
+.prHandles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.prNoteBar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 999px;
+  background: #172122ee;
+  border: 1px solid #485b5b;
+  box-shadow: 0 4px 14px #0009;
+  pointer-events: auto;
+  touch-action: none;
+}
+.prNoteBar button {
+  min-width: 22px;
+  height: 18px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #bed0cf;
+  font: 600 11px/1 monospace;
+  cursor: crosshair;
+  display: inline-grid;
+  place-items: center;
+}
+.prNoteBar button[data-handle="accent"],
+.prNoteBar button[data-handle="staccato"] {
+  cursor: pointer;
+}
+.prNoteBar button:hover {
+  background: #2c3c3e;
+  color: #fff;
+}
+.prNoteBar button[aria-pressed="true"] {
+  background: #554328;
+  color: #ffe3a8;
+  box-shadow: inset 0 0 0 1px #9a7d48;
+}
+.prChordStrums {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+.prChordLine {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.prChordLine.strummed {
+  opacity: 0.28;
+}
+.prChordLine:hover,
+.prChordLine.chordHot,
+.prChordLine.active {
+  opacity: 0.92;
+}
+.prStrumDash {
+  stroke: #ffd186;
+  stroke-width: 1.6;
+  stroke-dasharray: 3 3;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.prStrumHit {
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: ew-resize;
+}
 .prMarks {
   display: flex;
   gap: 3px;
