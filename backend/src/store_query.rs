@@ -4,11 +4,12 @@ use crate::document::{Part, sound_of};
 use crate::error::{Error, Result};
 use crate::models::{
     CatalogFacets, CatalogItemSummary, CatalogListQuery, CatalogListResponse, FacetBucket,
-    ModuleBadge, PartSummary, SampleBankBadge,
+    ItemLink, ModuleBadge, PartSummary, SampleBankBadge,
 };
 use crate::module_flags::control_slugs_vec;
-use crate::store_documents::Document;
+use crate::store_documents::StoredDocument;
 use crate::store_modules;
+use crate::variation::{apply, take_original};
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row, postgres::PgRow};
 use std::collections::HashMap;
@@ -197,6 +198,16 @@ fn resolve_filters(query: &CatalogListQuery, viewer_sub: Option<&str>) -> Result
     })
 }
 
+impl ResolvedFilters {
+    /// Browsing shows a patch and its variations as one entry. A person's own
+    /// items and starred items are always listed one by one.
+    fn groups_variations(&self) -> bool {
+        !matches!(self.scope.as_str(), "mine" | "starred")
+    }
+}
+
+/// Which items a list is about, before any search. An entry only ever shows an
+/// item that passes this.
 fn push_visibility_and_scope(
     qb: &mut QueryBuilder<'_, Postgres>,
     filters: &ResolvedFilters,
@@ -243,6 +254,15 @@ fn push_visibility_and_scope(
         qb.push(" AND i.tutorial_workspace = ")
             .push_bind(ws.clone());
     }
+    if let Some(author) = &filters.author {
+        if author.eq_ignore_ascii_case("voltaflora") {
+            qb.push(" AND i.is_official = TRUE");
+        } else {
+            qb.push(" AND i.is_official = FALSE AND lower(u.handle) = lower(")
+                .push_bind(author.clone())
+                .push(")");
+        }
+    }
 }
 
 // Keep the four self-excluding filters as flags. Each facet can then count
@@ -253,6 +273,19 @@ fn push_candidates(
     viewer_sub: Option<&str>,
 ) {
     qb.push("WITH candidates AS (SELECT i.id, i.kind_code, i.category, d.module_slugs, ");
+    qb.push(if filters.groups_variations() {
+        "COALESCE(d.original_id, d.id) AS family, "
+    } else {
+        "d.id AS family, "
+    });
+    if let Some(q) = &filters.q {
+        qb.push("ts_rank_cd(i.search_tsv, websearch_to_tsquery('english', ")
+            .push_bind(q.clone())
+            .push("))");
+    } else {
+        qb.push("0::real");
+    }
+    qb.push(" AS rank, ");
     if let Some(kind) = filters.kind_code {
         qb.push("i.kind_code = ").push_bind(kind);
     } else {
@@ -288,11 +321,31 @@ fn push_candidates(
     );
     push_visibility_and_scope(qb, filters, viewer_sub);
     push_common_filters(qb, filters);
-    qb.push("), matched AS (
-        SELECT id FROM candidates WHERE kind_ok AND category_ok AND module_category_ok AND module_tag_ok
-    ), matched_tags AS (
-        SELECT ct.item_id, ct.tag FROM matched m JOIN catalog_item_tags ct ON ct.item_id = m.id
-    )");
+    qb.push(
+        "), matched AS (
+            SELECT id, family, rank FROM candidates
+            WHERE kind_ok AND category_ok AND module_category_ok AND module_tag_ok
+        ), entries AS (
+            SELECT DISTINCT ON (f.family) i.id, f.rank,
+                CASE WHEN NOT i.id = ANY(f.ids) THEN f.ids[1] END AS hit_id
+            FROM (
+                SELECT family, max(rank) AS rank, array_agg(id ORDER BY rank DESC, id) AS ids
+                FROM matched GROUP BY family
+            ) f ",
+    );
+    // An entry shows the original, or its oldest variation if the original is
+    // outside this list.
+    qb.push(if filters.groups_variations() {
+        "JOIN documents d ON d.id = f.family OR d.original_id = f.family"
+    } else {
+        "JOIN documents d ON d.id = f.family"
+    });
+    qb.push(
+        " JOIN catalog_items i ON i.id = d.item_id
+          LEFT JOIN users u ON u.sub = i.owner_sub WHERE TRUE",
+    );
+    push_visibility_and_scope(qb, filters, viewer_sub);
+    qb.push(" ORDER BY f.family, d.original_id NULLS FIRST, i.created_at, i.id)");
 }
 
 fn push_common_filters(qb: &mut QueryBuilder<'_, Postgres>, filters: &ResolvedFilters) {
@@ -327,18 +380,9 @@ fn push_common_filters(qb: &mut QueryBuilder<'_, Postgres>, filters: &ResolvedFi
             .push_bind(bank.clone())
             .push("]::text[]");
     }
-    if let Some(author) = &filters.author {
-        if author.eq_ignore_ascii_case("voltaflora") {
-            qb.push(" AND i.is_official = TRUE");
-        } else {
-            qb.push(" AND i.is_official = FALSE AND lower(u.handle) = lower(")
-                .push_bind(author.clone())
-                .push(")");
-        }
-    }
 }
 
-fn push_sort_order(qb: &mut QueryBuilder<'_, Postgres>, sort: &str, fts_query: Option<&str>) {
+fn push_sort_order(qb: &mut QueryBuilder<'_, Postgres>, sort: &str, searching: bool) {
     match sort {
         "newest" => {
             qb.push(" ORDER BY i.created_at DESC, i.title ASC");
@@ -352,10 +396,10 @@ fn push_sort_order(qb: &mut QueryBuilder<'_, Postgres>, sort: &str, fts_query: O
             );
         }
         _ => {
-            if let Some(q) = fts_query {
-                qb.push(" ORDER BY ts_rank_cd(i.search_tsv, websearch_to_tsquery('english', ")
-                    .push_bind(q.to_owned())
-                    .push(")) DESC, i.is_official DESC, i.sort_rank ASC, i.created_at DESC");
+            if searching {
+                qb.push(
+                    " ORDER BY e.rank DESC, i.is_official DESC, i.sort_rank ASC, i.created_at DESC",
+                );
             } else {
                 qb.push(" ORDER BY i.is_official DESC, i.sort_rank ASC, star_count DESC, i.created_at DESC");
             }
@@ -399,6 +443,34 @@ SELECT
     i.created_at,
     i.updated_at,
 ";
+
+const ITEM_TAGS: &str = " COALESCE((SELECT array_agg(t.tag ORDER BY t.tag) FROM catalog_item_tags t WHERE t.item_id = i.id), ARRAY[]::text[]) AS tags,";
+
+/// Columns that depend on who is looking.
+fn push_viewer_columns(qb: &mut QueryBuilder<'_, Postgres>, viewer_sub: Option<&str>) {
+    let viewer = viewer_sub.map(str::to_owned);
+    qb.push(" EXISTS (SELECT 1 FROM user_stars s WHERE s.item_id = i.id AND s.user_sub = ")
+        .push_bind(viewer.clone())
+        .push(
+            ") AS starred,
+            (SELECT count(*) FROM documents v JOIN catalog_items vi ON vi.id = v.item_id
+             WHERE v.original_id = COALESCE(d.original_id, d.id) AND v.id <> d.id
+               AND (vi.visibility = 'public' OR vi.owner_sub = ",
+        )
+        .push_bind(viewer.clone())
+        .push(
+            ")) AS variation_count,
+            (SELECT ARRAY[oi.slug, oi.title] FROM documents o JOIN catalog_items oi ON oi.id = o.item_id
+             WHERE o.id = d.original_id AND (oi.visibility = 'public' OR oi.owner_sub = ",
+        )
+        .push_bind(viewer)
+        .push(")) AS original");
+}
+
+fn item_link(pair: Option<Vec<String>>) -> Option<ItemLink> {
+    let [slug, title]: [String; 2] = pair?.try_into().ok()?;
+    Some(ItemLink { slug, title })
+}
 
 pub fn map_item_summary_row(
     row: &PgRow,
@@ -455,6 +527,9 @@ pub fn map_item_summary_row(
         bpm: f64::from(bpm_x100) / 100.0,
         meter: unpack_meter(meter_packed),
         note_count: row.get("note_count"),
+        original: item_link(row.get("original")),
+        variation_count: row.get("variation_count"),
+        matched_variation: row.try_get("matched_variation").unwrap_or_default(),
         created_at,
         updated_at,
     }
@@ -482,24 +557,15 @@ pub async fn query_catalog_list(
     push_candidates(&mut qb, &filters, viewer_sub);
     qb.push(", page AS (")
         .push(ITEM_SUMMARY_SELECT)
-        .push(" COALESCE(t.tags, ARRAY[]::text[]) AS tags,");
-    if let Some(sub) = viewer_sub {
-        qb.push(" EXISTS (SELECT 1 FROM user_stars s WHERE s.item_id = i.id AND s.user_sub = ")
-            .push_bind(sub.to_owned())
-            .push(") AS starred");
-    } else {
-        qb.push(" FALSE AS starred");
-    }
+        .push(ITEM_TAGS);
+    push_viewer_columns(&mut qb, viewer_sub);
     qb.push(
-        " FROM matched m JOIN catalog_items i ON i.id = m.id
+        ", (SELECT hit.title FROM catalog_items hit WHERE hit.id = e.hit_id) AS matched_variation
+              FROM entries e JOIN catalog_items i ON i.id = e.id
               JOIN documents d ON d.item_id = i.id
-              LEFT JOIN users u ON u.sub = i.owner_sub
-              LEFT JOIN (
-                  SELECT item_id, array_agg(tag ORDER BY tag) AS tags
-                  FROM matched_tags GROUP BY item_id
-              ) t ON t.item_id = i.id",
+              LEFT JOIN users u ON u.sub = i.owner_sub",
     );
-    push_sort_order(&mut qb, &query.sort, filters.q.as_deref());
+    push_sort_order(&mut qb, &query.sort, filters.q.is_some());
     qb.push(" LIMIT ")
         .push_bind(query.limit.clamp(1, 100))
         .push(" OFFSET ")
@@ -606,13 +672,14 @@ async fn find_listed_twins(pool: &PgPool, parts: &[Part]) -> Result<Vec<Option<(
     // SQL narrows the listed items to those that could match. A listed patch may
     // also carry up to three send effects.
     let rows = sqlx::query(
-        "SELECT p.n, d.body, i.slug, i.title
+        "SELECT p.n, d.body, o.body AS original_body, i.slug, i.title
          FROM jsonb_to_recordset($1) AS p(n int, kind smallint, modules text[], body text)
          JOIN documents d ON d.kind_code = p.kind
             AND d.module_slugs @> p.modules
             AND cardinality(d.module_slugs) <= cardinality(p.modules) + 3
             AND (cardinality(p.modules) > 0 OR d.body = p.body)
          JOIN catalog_items i ON i.id = d.item_id AND i.visibility = 'public'
+         LEFT JOIN documents o ON o.id = d.original_id
          ORDER BY i.is_official DESC, i.sort_rank, i.created_at",
     )
     .bind(sqlx::types::Json(wanted))
@@ -622,7 +689,14 @@ async fn find_listed_twins(pool: &PgPool, parts: &[Part]) -> Result<Vec<Option<(
     let mut links = vec![None; parts.len()];
     for row in rows {
         let n = usize::try_from(row.get::<i32, _>("n")).unwrap_or(0);
-        if links[n].is_none() && sound_of(parts[n].kind, row.get("body")) == sounds[n] {
+        if links[n].is_some() {
+            continue;
+        }
+        let mut body: String = row.get("body");
+        if let Some(original) = row.get::<Option<String>, _>("original_body") {
+            body = apply(&original, &body)?;
+        }
+        if sound_of(parts[n].kind, &body) == sounds[n] {
             links[n] = Some((row.get("slug"), row.get("title")));
         }
     }
@@ -631,8 +705,8 @@ async fn find_listed_twins(pool: &PgPool, parts: &[Part]) -> Result<Vec<Option<(
 
 /// Describes the parts of a document that can be opened on their own, with a
 /// link to the listed item that holds exactly the same text, if there is one.
-pub async fn describe_parts(pool: &PgPool, doc: &Document) -> Result<Vec<PartSummary>> {
-    let parts = doc.parts();
+pub async fn describe_parts(pool: &PgPool, stored: &StoredDocument) -> Result<Vec<PartSummary>> {
+    let parts = stored.doc.parts();
     if parts.is_empty() {
         return Ok(Vec::new());
     }
@@ -644,6 +718,11 @@ pub async fn describe_parts(pool: &PgPool, doc: &Document) -> Result<Vec<PartSum
         .map(|(part, link)| {
             let metrics = TextMetrics::measure(part.kind, &part.body);
             let slugs: Vec<String> = metrics.modules.into_iter().collect();
+            let original = take_original(&part.body)
+                .1
+                .and_then(|slug| Some((stored.originals.get(&slug)?.clone(), slug)))
+                .filter(|(_, slug)| link.as_ref().is_none_or(|(twin, _)| twin != slug))
+                .map(|(title, slug)| ItemLink { slug, title });
             let (linked_item_slug, linked_item_title) = link.unzip();
             PartSummary {
                 part: part.part,
@@ -658,6 +737,7 @@ pub async fn describe_parts(pool: &PgPool, doc: &Document) -> Result<Vec<PartSum
                 modules: decode_module_badges_with_categories(&slugs, &categories),
                 linked_item_slug,
                 linked_item_title,
+                original,
             }
         })
         .collect())
@@ -671,14 +751,8 @@ pub async fn query_single_item_summary(
     let viewer_sub = viewer.map(|v| v.sub);
     let parsed_uuid = Uuid::parse_str(slug_or_id).ok();
     let mut qb: QueryBuilder<'_, Postgres> = QueryBuilder::new(ITEM_SUMMARY_SELECT);
-    qb.push(" COALESCE((SELECT array_agg(t.tag ORDER BY t.tag) FROM catalog_item_tags t WHERE t.item_id = i.id), ARRAY[]::text[]) AS tags,");
-    if let Some(sub) = viewer_sub {
-        qb.push(" EXISTS (SELECT 1 FROM user_stars s WHERE s.item_id = i.id AND s.user_sub = ")
-            .push_bind(sub.to_owned())
-            .push(") AS starred");
-    } else {
-        qb.push(" FALSE AS starred");
-    }
+    qb.push(ITEM_TAGS);
+    push_viewer_columns(&mut qb, viewer_sub);
     qb.push(
         " FROM catalog_items i JOIN documents d ON d.item_id = i.id LEFT JOIN users u ON u.sub = i.owner_sub WHERE ",
     );

@@ -29,6 +29,7 @@ const MIG_007: &str = include_str!("../../db/migrations/007_item_is_tutorial.sql
 const MIG_008: &str = include_str!("../../db/migrations/008_tutorial_workspace.sql");
 const MIG_009: &str = include_str!("../../db/migrations/009_link_sharing.sql");
 const MIG_010: &str = include_str!("../../db/migrations/010_documents.sql");
+const MIG_011: &str = include_str!("../../db/migrations/011_patch_variations.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
@@ -39,6 +40,7 @@ const ROLL_007: &str = include_str!("../../db/migrations/rollback/007_item_is_tu
 const ROLL_008: &str = include_str!("../../db/migrations/rollback/008_tutorial_workspace.sql");
 const ROLL_009: &str = include_str!("../../db/migrations/rollback/009_link_sharing.sql");
 const ROLL_010: &str = include_str!("../../db/migrations/rollback/010_documents.sql");
+const ROLL_011: &str = include_str!("../../db/migrations/rollback/011_patch_variations.sql");
 
 fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -108,6 +110,11 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_008).execute(pool).await.expect("008 up");
     sqlx::raw_sql(MIG_009).execute(pool).await.expect("009 up");
     sqlx::raw_sql(MIG_010).execute(pool).await.expect("010 up");
+    sqlx::raw_sql(MIG_011).execute(pool).await.expect("011 up");
+    sqlx::raw_sql(ROLL_011)
+        .execute(pool)
+        .await
+        .expect("011 down");
     sqlx::raw_sql(ROLL_010)
         .execute(pool)
         .await
@@ -153,12 +160,13 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
         .expect("ensure_local_schema up");
 }
 
+/// Commands in any order, without the line that says which item they came from.
 fn sorted_lines(text: &str) -> Vec<&str> {
     let mut lines: Vec<&str> = text
         .lines()
         .skip(1)
         .map(str::trim)
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() && !l.starts_with("From "))
         .collect();
     lines.sort_unstable();
     lines
@@ -567,6 +575,9 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_tags_audition_modules_and_search(&state).await;
     verify_tutorial_flag_and_default_exclusion(&state).await;
     verify_link_sharing_is_openable_but_unlisted(&pool, &state).await;
+    verify_variations_share_one_entry(&pool, &state).await;
+    verify_variations_outlive_their_original(&pool, &state).await;
+    verify_hidden_originals_stay_hidden(&state).await;
 }
 
 async fn send_raw(
@@ -1979,4 +1990,386 @@ async fn verify_link_sharing_is_openable_but_unlisted(pool: &PgPool, state: &Api
     let shared = mcp_tool(state, &owner, "update_item", args).await;
     let new = shared["structuredContent"]["result"]["item"]["slug"].as_str();
     assert!(new.expect("slug").len() >= "quiet-draft-".len() + 32);
+}
+
+fn bass(from: Option<&str>, cutoff: u32, extra: &str) -> String {
+    let from = from.map_or(String::new(), |slug| format!("From \"{slug}\"\n"));
+    format!(
+        "Voltaflora patch 1 \"Bass\"\n{from}Voices 2\nAdd osc\nAdd filter\nSet filter.Cutoff to {cutoff}\n{extra}\n\
+         Connect note.Pitch to osc.Pitch\nConnect osc.Out to filter.In\nConnect filter.Out to instrument\n"
+    )
+}
+
+async fn create(
+    state: &ApiState,
+    token: &str,
+    title: &str,
+    visibility: &str,
+    text: &str,
+) -> String {
+    let category = if text.contains("\nSketch ") {
+        "Experimental"
+    } else {
+        "Bass"
+    };
+    let body = json!({
+        "title": title, "category": category, "visibility": visibility, "agentText": text,
+    });
+    let (status, made) = send(state, Method::POST, "/api/items", Some(token), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    made["item"]["slug"].as_str().expect("slug").to_owned()
+}
+
+async fn change_text(state: &ApiState, token: &str, slug: &str, text: &str) {
+    let path = format!("/api/items/{slug}");
+    let body = Some(json!({ "agentText": text }));
+    let (status, saved) = send(state, Method::PUT, &path, Some(token), body).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+}
+
+async fn detail(state: &ApiState, token: Option<&str>, slug: &str) -> Value {
+    let base = if token.is_some() {
+        "/api/items"
+    } else {
+        "/api/public/items"
+    };
+    let (status, body) = send(state, Method::GET, &format!("{base}/{slug}"), token, None).await;
+    assert_eq!(status, StatusCode::OK, "{slug}: {body}");
+    body
+}
+
+async fn text_of(state: &ApiState, token: Option<&str>, address: &str) -> String {
+    let base = if token.is_some() {
+        "/api/items"
+    } else {
+        "/api/public/items"
+    };
+    let (slug, query) = address.split_once('?').unwrap_or((address, ""));
+    let path = format!("{base}/{slug}/document?{query}");
+    let (status, body) = send(state, Method::GET, &path, token, None).await;
+    assert_eq!(status, StatusCode::OK, "{address}: {body}");
+    body["agentText"].as_str().expect("text").to_owned()
+}
+
+async fn stored(pool: &PgPool, slug: &str) -> (Option<String>, String) {
+    sqlx::query_as(
+        "SELECT oi.slug, d.body FROM catalog_items i JOIN documents d ON d.item_id = i.id
+         LEFT JOIN documents o ON o.id = d.original_id
+         LEFT JOIN catalog_items oi ON oi.id = o.item_id WHERE i.slug = $1",
+    )
+    .bind(slug)
+    .fetch_one(pool)
+    .await
+    .expect("stored document")
+}
+
+async fn listed_total(state: &ApiState) -> i64 {
+    let (_, body) = send(state, Method::GET, "/api/public/items", None, None).await;
+    body["total"].as_i64().expect("total")
+}
+
+async fn verify_variations_share_one_entry(pool: &PgPool, state: &ApiState) {
+    let owner = make_jwt("vary-owner", "vary_owner", "vary-owner@voltaflora.test");
+    let other = make_jwt("vary-other", "vary_other", "vary-other@voltaflora.test");
+    let before = listed_total(state).await;
+    let root = create(state, &owner, "Quokka Bass", "public", &bass(None, 900, "")).await;
+    let mut last = root.clone();
+    for n in 1..=100 {
+        // Each one starts from the one before, and still points at the root.
+        let text = bass(Some(&last), 900 + n, "");
+        last = create(state, &other, &format!("Quokka Tweak {n}"), "public", &text).await;
+    }
+    assert_eq!(listed_total(state).await, before + 1);
+    assert_eq!(
+        stored(pool, &last).await,
+        (
+            Some(root.clone()),
+            "@4\n-Set filter.Cutoff to 900\n+Set filter.Cutoff to 1000\n".to_owned()
+        )
+    );
+
+    // Counts in the filters follow the entries.
+    let (_, kinds) = send(state, Method::GET, "/api/public/items?q=quokka", None, None).await;
+    assert_eq!(kinds["total"], 1);
+    assert_eq!(kinds["facets"]["kinds"][0]["count"], 1);
+    assert_eq!(kinds["facets"]["modules"][0]["count"], 1);
+    assert_eq!(kinds["items"][0]["slug"], root.as_str());
+    assert_eq!(kinds["items"][0]["variationCount"], 100);
+
+    // Searching for one variation leads to the original and says why.
+    let (_, hit) = send(
+        state,
+        Method::GET,
+        "/api/public/items?q=%22tweak%2042%22",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(hit["items"][0]["slug"], root.as_str(), "{hit}");
+    assert_eq!(hit["items"][0]["matchedVariation"], "Quokka Tweak 42");
+    // An author's own list starts from what they made.
+    let (_, by) = send(
+        state,
+        Method::GET,
+        "/api/public/items?author=vary_other",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(by["total"], 1);
+    assert_eq!(by["items"][0]["title"], "Quokka Tweak 1");
+    let (_, mine) = send(
+        state,
+        Method::GET,
+        "/api/items?scope=mine",
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(mine["total"], 100);
+    assert_eq!(mine["items"][0]["original"]["slug"], root.as_str());
+
+    let page = detail(state, None, &root).await;
+    let listed = page["variations"].as_array().expect("variations");
+    assert_eq!(listed.len(), 100);
+    assert_eq!(listed[0]["title"], "Quokka Tweak 1");
+    assert_eq!(
+        listed[0]["changes"],
+        json!(["filter Cutoff: 900 Hz → 901 Hz"])
+    );
+    let page = detail(state, None, &last).await;
+    assert_eq!(page["item"]["original"]["title"], "Quokka Bass");
+    assert_eq!(page["changes"], json!(["filter Cutoff: 900 Hz → 1000 Hz"]));
+    assert_eq!(page["variations"], json!([]));
+
+    // Loading any of them names it, so the next save knows where it came from.
+    assert_eq!(
+        text_of(state, None, &last).await,
+        bass(Some(&last), 1000, "").replace("\"Bass\"", "\"Quokka Tweak 100\"")
+    );
+    // Older embeds do not know that line.
+    let (_, bundle) = send(
+        state,
+        Method::GET,
+        &format!("/api/public/items/{last}/bundle"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        bundle["components"][0]["rawSize"],
+        bass(None, 1000, "").len() + "Quokka Tweak 100".len() - "Bass".len()
+    );
+
+    // Another module makes it a patch of its own, and taking it out again does not.
+    let grown = bass(Some(&root), 900, "Add vca");
+    let new = create(state, &other, "Quokka Grown", "public", &grown).await;
+    assert_eq!(listed_total(state).await, before + 2);
+    assert_eq!(stored(pool, &new).await.0, None);
+    // Saving an original over itself keeps it an original.
+    change_text(state, &owner, &root, &bass(Some(&root), 900, "")).await;
+    assert_eq!(stored(pool, &root).await.0, None);
+    // A hand-written update that names nothing stays where it was.
+    change_text(state, &other, &last, &bass(None, 1500, "")).await;
+    assert_eq!(stored(pool, &last).await.0, Some(root.clone()));
+
+    let checked = mcp_tool(state, &owner, "get_item", json!({ "id_or_slug": root })).await;
+    let result = &checked["structuredContent"]["result"];
+    assert_eq!(result["variations"].as_array().map(Vec::len), Some(100));
+}
+
+async fn verify_variations_outlive_their_original(pool: &PgPool, state: &ApiState) {
+    let owner = make_jwt("heir-owner", "heir_owner", "heir-owner@voltaflora.test");
+    let root = create(state, &owner, "Numbat Bass", "public", &bass(None, 500, "")).await;
+    let first = create(
+        state,
+        &owner,
+        "Numbat One",
+        "public",
+        &bass(Some(&root), 600, ""),
+    )
+    .await;
+    let second = create(
+        state,
+        &owner,
+        "Numbat Two",
+        "public",
+        &bass(Some(&root), 700, "Set filter.Res to 0.1"),
+    )
+    .await;
+    let section = |cutoff: u32, from: &str| {
+        let text = bass(Some(from), cutoff, "");
+        text.split_once('\n').expect("header").1.to_owned()
+    };
+    let project = format!(
+        "Voltaflora project 1 \"Song\"\nMaster volume 0.6\n\nPatch \"Low\"\n{}\nInstrument 2 \"High\"\n{}\n\
+         Sketch \"Verse\"\nTempo 120\nBars 1\nMeter 4/4\nPlay C4 at 1\n",
+        section(800, &root),
+        section(500, &root),
+    );
+    let song = create(state, &owner, "Numbat Song", "link", &project).await;
+
+    let page = detail(state, None, &song).await;
+    let parts = page["parts"].as_array().expect("parts");
+    assert_eq!(parts[0]["part"], "instrument-1");
+    assert_eq!(parts[0]["original"]["slug"], root.as_str());
+    // An unchanged instrument is the listed patch itself.
+    assert_eq!(parts[1]["linkedItemSlug"], root.as_str());
+    assert!(parts[1].get("original").is_none());
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM documents d JOIN documents p ON p.id = d.project_id
+         JOIN catalog_items i ON i.id = p.item_id WHERE i.slug = $1 AND d.original_id IS NOT NULL",
+    )
+    .bind(&song)
+    .fetch_one(pool)
+    .await
+    .expect("parts kept as variations");
+    assert_eq!(kept, 2);
+
+    // Lines as a person would compare them: without the address of the original.
+    let sounds = async || {
+        let part = format!("{song}?part=instrument-1");
+        let mut all = Vec::new();
+        for address in [first.as_str(), &second, &song, &part] {
+            let text = text_of(state, None, address).await;
+            all.push(
+                text.lines()
+                    .filter(|l| !l.starts_with("From "))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
+        all
+    };
+    let before = sounds().await;
+
+    // New settings on the original.
+    change_text(
+        state,
+        &owner,
+        &root,
+        &bass(None, 5000, "Set filter.Drive to 0.4"),
+    )
+    .await;
+    assert_eq!(sounds().await, before);
+    assert_eq!(stored(pool, &first).await.0, Some(root.clone()));
+    let page = detail(state, None, &root).await;
+    assert_eq!(
+        page["variations"][0]["changes"],
+        json!(["filter Cutoff: 5000 Hz → 600 Hz", "filter Drive: 40% → 0%"])
+    );
+
+    // Different modules: the oldest variation takes over.
+    change_text(state, &owner, &root, &bass(None, 5000, "Add vca")).await;
+    assert_eq!(sounds().await, before);
+    assert_eq!(stored(pool, &first).await.0, None);
+    assert_eq!(stored(pool, &second).await.0, Some(first.clone()));
+    let page = detail(state, None, &song).await;
+    assert_eq!(page["parts"][0]["original"]["slug"], first.as_str());
+
+    // Deleting originals one after another, until only the project is left.
+    for (gone, left) in [(&first, vec![&second, &song]), (&second, vec![&song])] {
+        let path = format!("/api/items/{gone}");
+        let (status, _) = send(state, Method::DELETE, &path, Some(&owner), None).await;
+        assert!(status.is_success(), "{status}");
+        for slug in left {
+            let text = text_of(state, None, slug).await;
+            let plain: Vec<&str> = text.lines().filter(|l| !l.starts_with("From ")).collect();
+            assert!(before.contains(&plain.join("\n")), "{slug} changed");
+        }
+    }
+    let loose: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM documents d JOIN documents p ON p.id = d.project_id
+         JOIN catalog_items i ON i.id = p.item_id WHERE i.slug = $1 AND d.original_id IS NOT NULL",
+    )
+    .bind(&song)
+    .fetch_one(pool)
+    .await
+    .expect("whole parts");
+    assert_eq!(loose, 0);
+}
+
+async fn verify_hidden_originals_stay_hidden(state: &ApiState) {
+    let owner = make_jwt("hide-owner", "hide_owner", "hide-owner@voltaflora.test");
+    let other = make_jwt("hide-other", "hide_other", "hide-other@voltaflora.test");
+    let before = listed_total(state).await;
+    let private = create(
+        state,
+        &owner,
+        "Bilby Private",
+        "private",
+        &bass(None, 500, ""),
+    )
+    .await;
+    let linked = create(state, &owner, "Bilby Linked", "link", &bass(None, 510, "")).await;
+
+    // Naming someone else's private patch does nothing and says nothing.
+    let guess = create(
+        state,
+        &other,
+        "Bilby Guess",
+        "private",
+        &bass(Some(&private), 520, ""),
+    )
+    .await;
+    assert!(
+        detail(state, Some(&other), &guess).await["item"]
+            .get("original")
+            .is_none()
+    );
+
+    // Two public variations of a hidden patch still make one entry.
+    for hidden in [&private, &linked] {
+        let one = create(
+            state,
+            &owner,
+            "Bilby One",
+            "public",
+            &bass(Some(hidden), 600, ""),
+        )
+        .await;
+        let two = create(
+            state,
+            &owner,
+            "Bilby Two",
+            "public",
+            &bass(Some(hidden), 700, ""),
+        )
+        .await;
+        let (_, list) = send(state, Method::GET, "/api/public/items?q=bilby", None, None).await;
+        let found = list["items"].as_array().expect("items");
+        let entry = found
+            .iter()
+            .find(|i| i["slug"] == one.as_str())
+            .expect("oldest is shown");
+        assert_eq!(entry["variationCount"], 1);
+        let page = detail(state, None, &one).await;
+        assert_eq!(page["variations"][0]["slug"], two.as_str());
+        assert_eq!(
+            page["variations"][0]["changes"],
+            json!(["filter Cutoff: 600 Hz → 700 Hz"])
+        );
+        let seen = format!("{page}{list}{}", text_of(state, None, &two).await);
+        assert!(!seen.contains(hidden.as_str()), "{hidden} leaked");
+        // Its owner still sees where it came from.
+        let page = detail(state, Some(&owner), &one).await;
+        assert_eq!(page["item"]["original"]["slug"], hidden.as_str());
+    }
+    assert_eq!(listed_total(state).await, before + 2);
+
+    // A project must not hand out the address of a link-only patch either.
+    let body = bass(Some(&linked), 900, "");
+    let project = format!(
+        "Voltaflora project 1 \"Song\"\n\nPatch \"Low\"\n{}\nSketch \"Verse\"\nTempo 120\nBars 1\nMeter 4/4\nPlay C4 at 1\n",
+        body.split_once('\n').expect("header").1
+    );
+    let song = create(state, &owner, "Bilby Song", "link", &project).await;
+    assert!(!text_of(state, None, &song).await.contains(&linked));
+    assert!(
+        !detail(state, None, &song)
+            .await
+            .to_string()
+            .contains(&linked)
+    );
+    assert!(text_of(state, Some(&owner), &song).await.contains(&linked));
 }

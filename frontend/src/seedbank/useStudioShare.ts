@@ -5,6 +5,7 @@ import { getCatalogItemDetail, saveCatalogItem, updateCatalogItem } from "../cat
 import { buildMarketplaceItemUrl } from "../catalog/config";
 import type { CatalogItemSummary } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
+import type { Patch } from "../engine/model";
 import { parseAuditionNotes } from "../library/listenDocument";
 import {
   findStudioShare,
@@ -104,6 +105,14 @@ function readAuditionNotes(kind: ShareDocumentKind, draft: ShareDraft): string {
   return notes;
 }
 
+/** Sharing a patch again as a separate item makes a variation of the first one. */
+async function readSubject({ item, partKey, name }: ShareSubject, separate: boolean) {
+  const doc = await readShareDocument(item.id, partKey);
+  const earlier = separate && findStudioShare(item.id, partKey, name)?.slug;
+  if (!earlier || doc.kind !== "patch") return doc;
+  return { ...doc, patch: { from: earlier, ...(doc.patch as Patch) } };
+}
+
 async function publishSubject(
   subject: ShareSubject,
   draft: ShareDraft,
@@ -114,7 +123,7 @@ async function publishSubject(
   const { item, partKey, kind, name } = subject;
   const auditionNotes = readAuditionNotes(kind, draft);
   const title = draft.title.trim() || name;
-  const doc = { ...(await readShareDocument(item.id, partKey)), name: title };
+  const doc = { ...(await readSubject(subject, !linked)), name: title };
   const input = {
     title,
     category,

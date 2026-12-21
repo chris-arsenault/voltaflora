@@ -54,8 +54,10 @@ export function loadTargetForFx(g: Session, fxTarget: EffectTarget) {
   };
 }
 
+const visibilityLabels = { public: "Shared", link: "Link only", private: "Private" };
+
 function pushOwnerBadge(parts: string[], item: CatalogItemSummary): void {
-  if (item.isOwner) parts.push(item.visibility === "public" ? "Shared" : "Private");
+  if (item.isOwner) parts.push(visibilityLabels[item.visibility]);
   else if (!item.isOfficial) parts.push("@" + item.authorHandle);
 }
 
@@ -80,8 +82,15 @@ export async function fetchCloudEntriesForKind(
   onError: (msg: string) => void
 ): Promise<{ entries: DeskEntry[]; owned: CatalogItemSummary[] }> {
   if (!hasCatalogApi()) return { entries: [], owned: [] };
-  const res = await listCatalogItems({ kind, limit: 100, sort: "featured" });
-  const owned = res.items.filter((i) => i.isOwner);
+  // Browsing folds variations into their original, so a person's own items are
+  // listed separately.
+  const [res, mine] = await Promise.all([
+    listCatalogItems({ kind, limit: 100, sort: "featured" }),
+    getCatalogAuthSnapshot().authenticated
+      ? listCatalogItems({ kind, limit: 100, scope: "mine" })
+      : null,
+  ]);
+  const owned = mine?.items ?? [];
   const entries: DeskEntry[] = res.items.map((item) => ({
     id: item.slug,
     cloudItemId: item.id,
@@ -126,11 +135,12 @@ export function syncCloudStar(item: Sound, starred: boolean, onError: (msg: stri
 function renderOwnedRow(item: CatalogItemSummary): string {
   const isPub = item.visibility === "public";
   const nextVis = isPub ? "private" : "public";
-  const visLabel = isPub ? "Shared" : "Private";
+  const visLabel = visibilityLabels[item.visibility];
   const toggleBtn = `<button data-f="cloudVis:${safe(item.id)}:${nextVis}" class="ghost">${isPub ? "Make private" : "Share"}</button>`;
-  const linkBtn = isPub
-    ? `<button data-f="cloudLink:${safe(item.slug)}" class="ghost">Copy market link</button>`
-    : "";
+  const linkBtn =
+    item.visibility !== "private"
+      ? `<button data-f="cloudLink:${safe(item.slug)}" class="ghost">Copy market link</button>`
+      : "";
   const delBtn = `<button data-f="cloudDel:${safe(item.id)}" class="ghost">Delete</button>`;
   return `<div class="cloudOwnedRow">
     <div class="cloudOwnedMeta">

@@ -166,6 +166,13 @@ impl RackValidator {
     }
 
     fn read_line(&mut self, line: &str) -> Result<bool> {
+        if let Some(rest) = strip_ci_prefix(line, "From ") {
+            if matches!(self.mode, RackMode::Fx | RackMode::KitBus) {
+                return Err(Error::BadRequest("Only a patch can use From".into()));
+            }
+            let _ = parse_literal(rest)?;
+            return Ok(true);
+        }
         if let Some(rest) = strip_ci_prefix(line, "Label ") {
             let _ = parse_literal(rest)?;
             return Ok(true);

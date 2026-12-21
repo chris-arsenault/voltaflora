@@ -80,8 +80,34 @@ pub struct CatalogItemSummary {
     pub bpm: f64,
     pub meter: [u8; 2],
     pub note_count: i32,
+    /// The patch this one is a variation of, when the viewer can open it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<ItemLink>,
+    /// Other variations of the same patch that the viewer can open.
+    pub variation_count: i64,
+    /// Title of the variation that matched, when a list shows its original.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_variation: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemLink {
+    pub slug: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariationSummary {
+    pub slug: String,
+    pub title: String,
+    pub author_handle: String,
+    pub is_official: bool,
+    pub visibility: String,
+    /// How it differs from the patch whose page lists it.
+    pub changes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +126,9 @@ pub struct PartSummary {
     pub modules: Vec<ModuleBadge>,
     pub linked_item_slug: Option<String>,
     pub linked_item_title: Option<String>,
+    /// The listed patch this part is a variation of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<ItemLink>,
 }
 
 /// Whole agent text of an item or of one of its parts.
@@ -116,6 +145,9 @@ pub struct DocumentText {
 pub struct CatalogItemDetail {
     pub item: CatalogItemSummary,
     pub parts: Vec<PartSummary>,
+    pub variations: Vec<VariationSummary>,
+    /// How this patch differs from `item.original`.
+    pub changes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

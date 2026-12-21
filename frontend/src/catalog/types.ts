@@ -48,6 +48,11 @@ export interface CatalogItemSummary {
   modules: ModuleBadge[];
   sampleBanks: SampleBankBadge[];
   textSize: number;
+  /** The patch this one is a variation of. */
+  original?: ItemLink;
+  variationCount: number;
+  /** Title of the variation a search matched, when its original is shown. */
+  matchedVariation?: string;
   instrumentCount: number;
   voiceCount: number;
   moduleCount: number;
@@ -60,6 +65,19 @@ export interface CatalogItemSummary {
   noteCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ItemLink {
+  slug: string;
+  title: string;
+}
+
+/** A version of a patch with the same modules and other settings or cables. */
+export interface VariationSummary extends ItemLink {
+  authorHandle: string;
+  isOfficial: boolean;
+  visibility: ItemVisibility;
+  changes: string[];
 }
 
 export interface PartSummary {
@@ -76,6 +94,8 @@ export interface PartSummary {
   modules: ModuleBadge[];
   linkedItemSlug: string | null;
   linkedItemTitle: string | null;
+  /** The listed patch this part is a variation of. */
+  original?: ItemLink;
 }
 
 /** Whole agent text of an item or of one of its parts. */
@@ -88,6 +108,9 @@ export interface DocumentText {
 export interface CatalogItemDetail {
   item: CatalogItemSummary;
   parts: PartSummary[];
+  variations: VariationSummary[];
+  /** How this patch differs from `item.original`. */
+  changes: string[];
 }
 
 export interface FacetBucket {

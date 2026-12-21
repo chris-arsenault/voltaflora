@@ -186,7 +186,7 @@ fn read_tools() -> Vec<Value> {
         ),
         tool(
             "list_items",
-            "Search and browse Seedbank catalog items visible to the signed-in user (public items plus the user's private items). Advance offset until fewer than limit items return.",
+            "Search and browse Seedbank catalog items visible to the signed-in user (public items plus the user's private items). A patch and its variations count as one item, except in scopes 'mine' and 'starred': variationCount says how many there are, matchedVariation names the one a search found, and get_item on the original lists them. Advance offset until fewer than limit items return.",
             schema(
                 json!({
                     "scope": {
@@ -257,7 +257,7 @@ fn read_tools() -> Vec<Value> {
         ),
         tool(
             "get_item",
-            "Fetch a Seedbank item by slug or UUID, including metadata, its loadable parts, clickable URLs, and plain agent text.",
+            "Fetch a Seedbank item by slug or UUID, including metadata, its loadable parts, the variations of a patch and what each one changes, clickable URLs, and plain agent text.",
             schema(
                 json!({
                     "id_or_slug": { "type": "string", "description": "Item slug or UUID." },
@@ -287,7 +287,7 @@ fn write_tools() -> Vec<Value> {
     vec![
         tool(
             "create_item",
-            "Create a new Seedbank catalog item from Voltaflora 1 plain agent text. Validates syntax and wiring, then saves under the signed-in user (or as Official Voltaflora content when is_official is true for admin accounts).",
+            "Create a new Seedbank catalog item from Voltaflora 1 plain agent text. To save a tweaked version of an existing patch, start from its get_item text and keep the From line: with the same modules it is stored as a variation and shares one listing with the original. Validates syntax and wiring, then saves under the signed-in user (or as Official Voltaflora content when is_official is true for admin accounts).",
             schema(
                 json!({
                     "title": { "type": "string", "minLength": 1, "maxLength": 96, "description": "Display title (1-96 characters)." },
@@ -1141,6 +1141,8 @@ fn item_detail_with_urls(detail: &CatalogItemDetail, app_base_url: &str) -> Valu
         "seedbankUrl": seedbank_url,
         "studioUrl": studio_url,
         "parts": detail.parts,
+        "variations": detail.variations,
+        "changes": detail.changes,
     })
 }
 

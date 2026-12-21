@@ -6,8 +6,10 @@
 //! Pathiel builds that carry an older copy of the embedded rack.
 
 use crate::api::gzip_text;
+use crate::document::compose_text;
 use crate::error::{Error, Result};
 use crate::store_documents::{Document, save_document};
+use crate::variation::take_original;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use flate2::read::GzDecoder;
 use serde_json::{Value, json};
@@ -48,7 +50,9 @@ fn single_component_bundle(name: &str, kind: &str, text: &str, gz: &[u8]) -> Val
 
 /// The bundle format older embeds expect, made from the current document.
 pub fn bundle_of(doc: &Document) -> Result<Value> {
-    let text = doc.text();
+    // Older embeds do not know the From command.
+    let body = take_original(&doc.body).0;
+    let text = compose_text(doc.kind, &doc.name, &body);
     Ok(single_component_bundle(
         &doc.name,
         doc.kind,
@@ -117,7 +121,7 @@ pub async fn copy_components_to_documents(pool: &PgPool) -> Result<usize> {
         let read = gunzip(&gz).and_then(|text| Document::unchecked(&readable_names(&text)));
         match read {
             Ok(doc) => {
-                save_document(&mut tx, id, &doc).await?;
+                save_document(&mut tx, id, &doc, None).await?;
                 copied += 1;
             }
             Err(err) => tracing::error!(item = %id, %err, "item could not be copied"),

@@ -22,6 +22,7 @@ export const FIXED_TYPES = new Set([
 
 const PATCH_META_KEYS = [
   "name",
+  "from",
   "label",
   "groups",
   "settings",

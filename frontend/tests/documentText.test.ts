@@ -51,6 +51,29 @@ describe("agent text documents", () => {
     expect(instrumentAt(staged, 2).name).toBe("Glass Lead");
   });
 
+  test("remembers which Seedbank patch each instrument came from", () => {
+    const seeds = buildOfficialCatalogSeeds();
+    const bells = seeds.find((s) => s.slug === "copper-bells")!;
+    const text = documentToAgentText(bells.doc, "Bells").replace("\n", '\nFrom "copper-bells"\n');
+    const patch = agentTextToDocument(text);
+    expect(documentToAgentText(patch)).toBe(text);
+
+    // It follows the sound into the main instrument, an added one, and out again.
+    let g = bloom();
+    addInstrument(g);
+    for (const slot of [0, 1]) g = prepare(g, patch, null, "A", null, slot).g;
+    const project = documentOf(g, "project", "Two") as Record<string, unknown>;
+    const again = documentToAgentText(agentTextToDocument(documentToAgentText(project)));
+    expect(again.match(/^From "copper-bells"$/gm)).toHaveLength(2);
+
+    // Loading a sound that came from nowhere clears it.
+    const plain = agentTextToDocument(documentToAgentText(bells.doc));
+    g = prepare(g, plain, null, "A", null, 0).g;
+    expect(g.from).toBeUndefined();
+    expect(instrumentAt(g, 1).from).toBe("copper-bells");
+    expect(() => agentTextToDocument('Voltaflora fx 1 "X"\nFrom "a"\n')).toThrow(/Only a patch/);
+  });
+
   test("encodes and decodes offline vfgz: gzipped agent text", async () => {
     const seeds = buildOfficialCatalogSeeds();
     const bells = seeds.find((s) => s.slug === "copper-bells")!;

@@ -15,6 +15,7 @@ const MIGRATION_007: &str = include_str!("../../db/migrations/007_item_is_tutori
 const MIGRATION_008: &str = include_str!("../../db/migrations/008_tutorial_workspace.sql");
 const MIGRATION_009: &str = include_str!("../../db/migrations/009_link_sharing.sql");
 const MIGRATION_010: &str = include_str!("../../db/migrations/010_documents.sql");
+const MIGRATION_011: &str = include_str!("../../db/migrations/011_patch_variations.sql");
 
 pub fn install_rustls_provider() {
     #[allow(deprecated)]
@@ -105,8 +106,12 @@ async fn ensure_taxonomy_tables(pool: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
-    // The newest table marks a database that is already up to date.
+    // The newest column marks a database that is already up to date.
+    if column_exists(pool, "documents", "original_id").await? {
+        return Ok(());
+    }
     if table_exists(pool, "documents").await? {
+        sqlx::raw_sql(MIGRATION_011).execute(pool).await?;
         return Ok(());
     }
     ensure_base_tables(pool).await?;
@@ -120,5 +125,6 @@ pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     }
     sqlx::raw_sql(MIGRATION_009).execute(pool).await?;
     sqlx::raw_sql(MIGRATION_010).execute(pool).await?;
+    sqlx::raw_sql(MIGRATION_011).execute(pool).await?;
     Ok(())
 }

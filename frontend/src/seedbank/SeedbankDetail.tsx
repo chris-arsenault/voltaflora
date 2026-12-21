@@ -4,7 +4,12 @@ import { buildMarketplaceItemUrl, buildUseInVoltafloraUrl } from "../catalog/con
 import type { CatalogItemDetail, CatalogItemSummary, CatalogTag } from "../catalog/types";
 import type { ShareDocumentKind } from "../documents/documentKinds";
 import { DEPARTMENTS } from "./artworkData";
-import { exportDocumentJson, exportDocumentRecipeText, kindSingularLabel } from "./format";
+import {
+  hasInternalControl,
+  exportDocumentJson,
+  exportDocumentRecipeText,
+  kindSingularLabel,
+} from "./format";
 import { MarketArtwork } from "./SeedbankArtwork";
 import {
   DetailCategoryBadge,
@@ -18,6 +23,7 @@ import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
 import { MarketOwnerPanel } from "./SeedbankOwnerPanel";
 import { useCatalogTagMap } from "./useCatalogTaxonomy";
 import { UseStudioLink } from "./UseStudioLink";
+import { DetailVariations } from "./SeedbankVariations";
 import { UnlistedPill } from "./UnlistedPill";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
@@ -173,16 +179,13 @@ function DetailHeadBar({
 }) {
   const authorClass = item.isOfficial ? "mkAuthorBadge official" : "mkAuthorBadge";
   const authorText = item.isOfficial ? "Voltaflora Studio" : `@${item.authorHandle}`;
-  const hasControl =
-    (item.kind === "patch" || item.kind === "project") &&
-    item.modules.some((m) => m.capabilities?.isControl);
 
   return (
     <div className="mkDetailHead">
       <div className="mkBadgeRow">
         <span className={`mkKindBadge kind-${item.kind}`}>{kindSingularLabel(item.kind)}</span>
         <DetailCategoryBadge category={item.category} onClick={onFilterCategory} />
-        {hasControl && (
+        {hasInternalControl(item) && (
           <span
             className="mkCapBadge cap-ctrl"
             title="Includes internal control or sequencing modules"
@@ -379,6 +382,8 @@ export function MarketDetail(props: MarketDetailProps) {
         loadRootDoc={loadRootDoc}
       />
 
+      <DetailVariations detail={detail} audio={audio} onOpenDetail={onOpenDetail} />
+
       <DetailModulesSection
         item={item}
         onFilterModule={onFilterModule}
@@ -405,22 +410,6 @@ export function MarketDetail(props: MarketDetailProps) {
       {item.canEdit && (
         <MarketOwnerPanel detail={detail} onUpdated={onUpdated} onDeleted={onDeleted} />
       )}
-    </div>
-  );
-}
-
-export function MarketDetailSkeleton() {
-  return (
-    <div className="mkDetail" aria-hidden="true">
-      <div className="mkSkelBtn wide" />
-      <div className="mkDetailHero">
-        <div className="mkSkelMedia hero" />
-        <div className="mkDetailInfoCol">
-          <div className="mkSkelLine w55" />
-          <div className="mkSkelLine w95 tall" />
-          <div className="mkSkelLine w70" />
-        </div>
-      </div>
     </div>
   );
 }

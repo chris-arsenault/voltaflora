@@ -46,6 +46,7 @@ const extras = fields.patch.filter(
   (k) =>
     ![
       "name",
+      "from",
       "label",
       "nodes",
       "wires",
@@ -215,6 +216,12 @@ export function rackReader(g: Patch) {
     return k;
   };
   return (line: string) => {
+    const original = /^From (.+)$/i.exec(line);
+    if (original) {
+      if (isFx) throw Error("Only a patch can use From");
+      g.from = literal(original[1]);
+      return true;
+    }
     let m;
     if ((m = /^Label (.+)$/i.exec(line))) g.label = literal(m[1]);
     else if ((m = /^(Voices|Unison) (\d+)$/i.exec(line))) g.settings[m[1].toLowerCase()] = +m[2];

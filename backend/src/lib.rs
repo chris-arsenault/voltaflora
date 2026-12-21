@@ -16,3 +16,5 @@ pub mod store_documents;
 pub mod store_modules;
 pub mod store_query;
 pub mod store_tags;
+pub mod store_variations;
+pub mod variation;

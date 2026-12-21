@@ -32,6 +32,8 @@ export interface Lane {
 }
 export interface Patch {
   name: string;
+  /** Seedbank address of the patch this one was loaded from. */
+  from?: string;
   nodes: ModuleNode[];
   wires: Wire[];
   mods: Mapping[];

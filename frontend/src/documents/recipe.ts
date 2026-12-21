@@ -28,17 +28,26 @@ function emptyPureInstrument(name: string): Patch {
   };
 }
 
+/** An instrument, with the Seedbank patch it came from. */
+function writeInstrument(g: Patch): string[] {
+  return [...(g.from ? ["From " + JSON.stringify(g.from)] : []), ...writeRack(g)];
+}
+
 function writeExtraProjectInstruments(lines: string[], g: Session): void {
   if (!Array.isArray(g.layers) || !g.layers.length) return;
   g.layers.forEach((layer, idx) => {
     const num = idx + 2;
     if (layer.compareBank === "B") lines.push("", "Instrument " + num + " bank B");
-    lines.push("", "Instrument " + num + " " + JSON.stringify(layer.name), ...writeRack(layer));
+    lines.push(
+      "",
+      "Instrument " + num + " " + JSON.stringify(layer.name),
+      ...writeInstrument(layer)
+    );
     if (layer.comparison) {
       lines.push(
         "",
         "Alternate instrument " + num + " " + JSON.stringify(layer.comparison.name),
-        ...writeRack(layer.comparison)
+        ...writeInstrument(layer.comparison)
       );
     }
   });
@@ -95,12 +104,16 @@ export function describe(
   if (kind === "project") {
     lines.push("Master volume " + g.volume, "Active bank " + bank);
     if (instrumentCount(g) > 1) lines.push("Instruments " + instrumentCount(g));
-    lines.push("", "Patch " + JSON.stringify(g.name), ...writeRack(g));
+    lines.push("", "Patch " + JSON.stringify(g.name), ...writeInstrument(g));
     if (alternate)
-      lines.push("", "Alternate patch " + JSON.stringify(alternate.name), ...writeRack(alternate));
+      lines.push(
+        "",
+        "Alternate patch " + JSON.stringify(alternate.name),
+        ...writeInstrument(alternate)
+      );
     writeExtraProjectInstruments(lines, g);
     lines.push("", "Sketch " + JSON.stringify(nameOf(g, "sketch")), ...writeMusic(g, kind));
-  } else if (kind === "patch") lines.push(...writeRack(targetSource));
+  } else if (kind === "patch") lines.push(...writeInstrument(targetSource));
   else if (kind !== "kit") lines.push(...writeMusic(targetSource, kind));
   writeKitRecipeLines(lines, g, kind);
   return lines.join("\n") + "\n";

@@ -5,6 +5,7 @@ import type { CatalogItemSummary, CatalogTag, PartSummary } from "../catalog/typ
 import { formatBytes, formatPartPlace, kindSingularLabel } from "./format";
 import { ModuleCapabilityBadges } from "./SeedbankCapabilityFacets";
 import { PlayIcon, StopIcon } from "./SeedbankIcons";
+import { OriginalLink } from "./SeedbankVariations";
 import { UseStudioLink } from "./UseStudioLink";
 import type { MarketAudioController } from "./useSeedbankAudio";
 
@@ -67,6 +68,7 @@ export function PartRow({ item, part, audio, onOpenDetail }: PartRowProps) {
             In Seedbank: {part.linkedItemTitle}
           </button>
         )}
+        {part.original && <OriginalLink original={part.original} onOpenDetail={onOpenDetail} />}
       </div>
       <div className="mkDetailActions">
         <UseStudioLink
@@ -255,5 +257,21 @@ export function DetailModulesSection({
         ))}
       </div>
     </section>
+  );
+}
+
+export function MarketDetailSkeleton() {
+  return (
+    <div className="mkDetail" aria-hidden="true">
+      <div className="mkSkelBtn wide" />
+      <div className="mkDetailHero">
+        <div className="mkSkelMedia hero" />
+        <div className="mkDetailInfoCol">
+          <div className="mkSkelLine w55" />
+          <div className="mkSkelLine w95 tall" />
+          <div className="mkSkelLine w70" />
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,30 +1,13 @@
 import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import {
-  chromium,
-  firefox,
-  webkit,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from "playwright";
-import { createServer, preview, type PreviewServer, type ViteDevServer } from "vite";
+import { expect, test } from "vitest";
+import type { Page } from "playwright";
 import { agentTextToDocument, documentToAgentText } from "../../src/documents/agentGzip";
 import { buildOfficialCatalogSeeds } from "../fixtures/officialCatalog";
-import { startCatalogTestServer, type CatalogTestServer } from "./catalogTestServer";
+import { appUrl, catalog, createConfiguredContext, marketUrl } from "./seedbankApp";
 
-let catalog: CatalogTestServer;
-let appServer: ViteDevServer | PreviewServer;
-let browser: Browser;
-let appUrl: string;
-let marketUrl: string;
-
-const engines = { chromium, firefox, webkit };
-const engine = process.env.BROWSER || "chromium";
 const here = fileURLToPath(new URL(".", import.meta.url));
-const errors: string[] = [];
 
 const FX_RECIPE = [
   'Voltaflora fx 1 "Velvet Echo"',
@@ -34,48 +17,6 @@ const FX_RECIPE = [
   "Connect fxin.Stereo to dly.In",
   "Connect dly.Out to fxout.In",
 ].join("\n");
-
-async function startViteApp(): Promise<ViteDevServer | PreviewServer> {
-  const options = { host: "127.0.0.1", port: 0, strictPort: false };
-  if (process.env.VF_STAGE === "release") return preview({ preview: options });
-  const dev = await createServer({ server: { ...options, watch: null } });
-  return dev.listen();
-}
-
-beforeAll(async () => {
-  catalog = await startCatalogTestServer();
-  appServer = await startViteApp();
-  appUrl = appServer.resolvedUrls!.local[0].replace(/\/$/, "");
-  marketUrl = `${appUrl}/seedbank`;
-  browser = await engines[engine as keyof typeof engines].launch();
-});
-
-afterAll(async () => {
-  await browser?.close();
-  await appServer?.close();
-  await catalog?.stop();
-});
-
-afterEach(() => {
-  expect(errors.splice(0)).toEqual([]);
-});
-
-async function createConfiguredContext(
-  viewport = { width: 1920, height: 1080 }
-): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ viewport });
-  await context.addInitScript(
-    (cfg) => {
-      window.__APP_CONFIG__ = cfg;
-      localStorage.setItem("voltaflora-orientation-1", "done");
-    },
-    catalog.runtimeConfig(appUrl, marketUrl)
-  );
-  const page = await context.newPage();
-  page.setDefaultTimeout(20000);
-  page.on("pageerror", (err) => errors.push(err.message));
-  return { context, page };
-}
 
 async function assertFullScreenLayoutAligned(page: Page): Promise<void> {
   const metrics = await page.evaluate(() => {
@@ -404,7 +345,11 @@ test("every built-in item comes back from the API as the same document", async (
     const response = await fetch(`${catalog.apiBaseUrl}/api/public/items/${seed.slug}/document`);
     const { agentText } = (await response.json()) as { agentText: string };
     // The database lists some cables in another order, which changes nothing.
-    const lines = (text: string) => text.split("\n").sort();
+    const lines = (text: string) =>
+      text
+        .split("\n")
+        .filter((l) => !l.startsWith("From "))
+        .sort();
     const loaded = documentToAgentText(agentTextToDocument(agentText));
     expect(lines(loaded), seed.slug).toEqual(lines(documentToAgentText(seed.doc, seed.title)));
   }

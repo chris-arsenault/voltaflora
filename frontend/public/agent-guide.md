@@ -274,6 +274,7 @@ Voice phase <0..1>
 Voice steal <"Oldest"|"Lowest"|"Quietest">
 Voice sleep <true|false>
 Label "<text>"
+From "<slug>"
 ```
 
 | Line | Meaning | Default |
@@ -288,8 +289,15 @@ Label "<text>"
 | `Voice steal` | the voice a new note takes: `"Oldest"`, `"Lowest"` pitch or `"Quietest"` | `"Oldest"` |
 | `Voice sleep` | `true` pauses silent voices after release; `false` keeps drones and self-playing patches running | unset |
 | `Label` | display label | the patch name |
+| `From` | the Seedbank patch this one is based on | none |
 
 Write the value after `Voice <setting>` as JSON: a number, `true` or `false`, or a quoted string.
+
+`From` works in a patch and in each instrument of a project, but not in an effect or a kit. Text
+read from Seedbank already has it. Keep the line when you change controls, voices, cables or
+modulation. Seedbank then stores your patch as a variation, and lists the original and all its
+variations as one entry. If you add, remove or replace a module, the patch becomes a new original
+and `From` has no effect.
 
 ### Configure
 

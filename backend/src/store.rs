@@ -10,8 +10,9 @@ use crate::models::{
     UpdateItemRequest, UpdateModuleCategoryRequest, UpdateModuleMetaRequest,
     UpdateModuleTagRequest, UpdateTagRequest, UserProfile,
 };
-use crate::store_documents::{Document, load_document, save_document};
+use crate::store_documents::{Document, load_document, release_document, save_document};
 use crate::store_query::{Viewer, describe_parts, query_catalog_list, query_single_item_summary};
+use crate::store_variations::describe_family;
 use crate::{store_categories, store_modules, store_tags};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -226,9 +227,17 @@ impl CatalogStore {
         viewer: Option<Viewer<'_>>,
     ) -> Result<CatalogItemDetail> {
         let item = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
-        let doc = load_document(&self.pool, item.id).await?;
-        let parts = describe_parts(&self.pool, &doc).await?;
-        Ok(CatalogItemDetail { item, parts })
+        let viewer_sub = viewer.map(|v| v.sub);
+        let stored = load_document(&self.pool, item.id, viewer_sub).await?;
+        let parts = describe_parts(&self.pool, &stored).await?;
+        let (variations, changes) =
+            describe_family(&self.pool, &item, &stored.doc, viewer_sub).await?;
+        Ok(CatalogItemDetail {
+            item,
+            parts,
+            variations,
+            changes,
+        })
     }
 
     pub async fn get_document(
@@ -237,7 +246,8 @@ impl CatalogStore {
         viewer: Option<Viewer<'_>>,
     ) -> Result<Document> {
         let item = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
-        load_document(&self.pool, item.id).await
+        let stored = load_document(&self.pool, item.id, viewer.map(|v| v.sub)).await?;
+        Ok(stored.doc)
     }
 
     /// Text of an item, or of one part of it. A part is only reachable through
@@ -345,7 +355,7 @@ impl CatalogStore {
         )
         .await?;
         if let Some(doc) = &doc {
-            replace_document(&mut tx, existing.id, doc).await?;
+            replace_document(&mut tx, existing.id, doc, &user.sub).await?;
         }
         tx.commit().await?;
 
@@ -366,6 +376,7 @@ impl CatalogStore {
         }
 
         let mut tx = self.pool.begin().await?;
+        release_document(&mut tx, existing.id).await?;
         sqlx::query("DELETE FROM catalog_items WHERE id = $1")
             .bind(existing.id)
             .execute(&mut *tx)
@@ -527,7 +538,7 @@ async fn insert_catalog_item(
     .fetch_one(&mut **tx)
     .await?;
     replace_item_tags(tx, item_id, &fields.tags).await?;
-    save_document(tx, item_id, doc).await?;
+    save_document(tx, item_id, doc, Some(meta.owner_sub)).await?;
     Ok(item_id)
 }
 
@@ -900,8 +911,9 @@ async fn replace_document(
     tx: &mut Transaction<'_, Postgres>,
     item_id: Uuid,
     doc: &Document,
+    saver: &str,
 ) -> Result<()> {
-    save_document(tx, item_id, doc).await?;
+    save_document(tx, item_id, doc, Some(saver)).await?;
     // The old component no longer matches this item.
     sqlx::query("UPDATE catalog_items SET root_sha256 = NULL WHERE id = $1")
         .bind(item_id)

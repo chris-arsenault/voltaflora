@@ -204,7 +204,7 @@ fn scan_references(line: &str, mut visit: impl FnMut(usize, usize)) {
     }
 }
 
-fn rename_references(line: &str, rename: impl Fn(&str) -> Option<String>) -> String {
+pub(crate) fn rename_references(line: &str, rename: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(line.len());
     let mut last = 0;
     scan_references(line, |start, end| {
@@ -218,7 +218,7 @@ fn rename_references(line: &str, rename: impl Fn(&str) -> Option<String>) -> Str
     out
 }
 
-fn added_module(line: &str) -> Option<(&str, &str, Option<char>)> {
+pub(crate) fn added_module(line: &str) -> Option<(&str, &str, Option<char>)> {
     let words: Vec<&str> = strip_ci_prefix(line, "Add ")?.split_whitespace().collect();
     let slug = *words.first()?;
     let after = |key: &str| {
@@ -566,6 +566,7 @@ pub fn sound_of(kind: &str, body: &str) -> Vec<String> {
         lines
     };
     let aside = [
+        "From ",
         "Label ",
         "Rack locks ",
         "Rack lockInit ",

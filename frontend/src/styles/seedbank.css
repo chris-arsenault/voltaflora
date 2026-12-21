@@ -1918,6 +1918,39 @@ a.mkBtnLg {
   flex-wrap: wrap;
 }
 
+.mkVariationRow .mkTitleLink {
+  font-size: 14px;
+}
+
+.mkChanges,
+.mkSubTitleRow small {
+  color: var(--mk-muted);
+  font-size: 12px;
+}
+
+.mkDetailSection > .mkLinkedChip {
+  justify-self: start;
+  align-self: flex-start;
+}
+
+.mkChangeList {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--mk-muted);
+  font-size: 13px;
+}
+
+.mkVariationPill {
+  padding: 1px 7px;
+  border: 1px solid var(--mk-border-hi);
+  border-radius: 999px;
+  color: var(--mk-mint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 /* ============================================================================
    Owner Form, Modal & Skeletons
    ============================================================================ */

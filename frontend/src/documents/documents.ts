@@ -43,6 +43,7 @@ export const labels: Record<string, string> = {
 export const fields: Record<string, string[]> = {
   patch: [
     "name",
+    "from",
     "label",
     "track",
     "nodes",
@@ -361,6 +362,7 @@ export function prepare(
     if (k !== "patch" || !Number.isInteger(padIndex) || !g.kit?.pads?.[padIndex])
       throw Error("The selected pad is unavailable.");
     g.kit.pads[padIndex].patch = { ...d.patch, name: d.name };
+    delete g.kit.pads[padIndex].patch.from;
     preflight(g);
     return { g, bank, alternate, padIndex };
   }

@@ -199,6 +199,28 @@ export function buildItemStatPills(item: CatalogItemSummary): string[] {
   return pills;
 }
 
+export function hasInternalControl(item: CatalogItemSummary): boolean {
+  return (
+    (item.kind === "patch" || item.kind === "project") &&
+    item.modules.some((m) => m.capabilities?.isControl)
+  );
+}
+
+/** Says why an original came up when only one of its variations matched. */
+export function describeMatch(item: CatalogItemSummary): string {
+  return item.matchedVariation ? `Matches its variation “${item.matchedVariation}”` : "";
+}
+
+const SHOWN_CHANGES = 4;
+
+/** One line saying how a variation differs, short enough for a list. */
+export function formatChanges(changes: string[]): string {
+  if (changes.length === 0) return "Same sound";
+  const shown = changes.slice(0, SHOWN_CHANGES).join(" · ");
+  const more = changes.length - SHOWN_CHANGES;
+  return more > 0 ? `${shown} · ${more} more` : shown;
+}
+
 const PART_PLACES: Record<string, string> = {
   kit: "Drum kit",
   "kit-bus": "Kit bus",

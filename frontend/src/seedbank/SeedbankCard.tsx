@@ -2,8 +2,9 @@ import { useCallback, type MouseEvent } from "react";
 import { fetchCatalogItemDocument } from "../catalog/client";
 import { buildUseInVoltafloraUrl } from "../catalog/config";
 import type { CatalogItemSummary, FacetBucket, ModuleBadge } from "../catalog/types";
-import { buildItemStatPills, kindSingularLabel } from "./format";
+import { buildItemStatPills, describeMatch, hasInternalControl, kindSingularLabel } from "./format";
 import { PlayIcon, StarIcon, StopIcon, VerifiedIcon } from "./SeedbankIcons";
+import { VariationBadge } from "./SeedbankVariations";
 import { UseStudioLink } from "./UseStudioLink";
 import { UnlistedPill } from "./UnlistedPill";
 import type { MarketAudioController } from "./useSeedbankAudio";
@@ -26,13 +27,6 @@ function moduleToneClass(mod: ModuleBadge): string {
   if (mod.capabilities?.isControl) return "mkModuleMini is-ctrl";
   if (mod.capabilities?.isGenerator) return "mkModuleMini is-gen";
   return "mkModuleMini";
-}
-
-function hasInternalControl(item: CatalogItemSummary): boolean {
-  return (
-    (item.kind === "patch" || item.kind === "project") &&
-    item.modules.some((m) => m.capabilities?.isControl)
-  );
 }
 
 function useCardPlayCallback(
@@ -204,6 +198,7 @@ function CardStatusBadges({
           CTRL
         </span>
       )}
+      <VariationBadge item={item} />
       {item.isTutorial && <span className="mkTutorialPill">Tutorial</span>}
       <UnlistedPill visibility={item.visibility} />
     </>
@@ -244,6 +239,7 @@ interface BaseCardViewProps {
 function DrawerRowCard(p: BaseCardViewProps) {
   const { item } = p;
   const subText =
+    describeMatch(item) ||
     item.summary ||
     item.playHint ||
     item.modules
@@ -289,6 +285,7 @@ function FullCompactCard(
 ) {
   const { item } = p;
   const summary =
+    describeMatch(item) ||
     item.summary ||
     item.playHint ||
     buildItemStatPills(item).slice(0, 2).join(" · ") ||
