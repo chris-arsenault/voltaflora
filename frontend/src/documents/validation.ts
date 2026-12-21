@@ -5,6 +5,7 @@ import { pcm } from "../modules/percussion";
 import { checkDrumPatterns } from "../sequencing/drumPatterns";
 import { checkSwing } from "../sequencing/groove";
 import { validSlide, validTrill, validVibrato } from "../sequencing/slides";
+import { validDynamics } from "../sequencing/dynamics";
 import { checkPatterns } from "../sequencing/patterns";
 import { effects } from "../engine/returns";
 import { migrateRoutes } from "./migration";
@@ -78,6 +79,7 @@ function checkPatch(doc: any) {
     if (k === "slides") return validSlide(v);
     if (k === "vibrato") return validVibrato(v);
     if (k === "trill") return validTrill(v);
+    if (k === "dynamics") return validDynamics(v);
     if (["slur", "tie", "accent", "staccato"].includes(k)) return typeof v === "boolean";
     if (["id", "to", "dynamic"].includes(k))
       return typeof v === "string" && /^[a-z0-9–-]{1,40}$/i.test(v);

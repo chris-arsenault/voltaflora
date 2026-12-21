@@ -303,7 +303,7 @@ export function defaultInstrumentPatch(name: string): Patch {
   env.p.Decay = 0.22;
   env.p.Sustain = 0.42;
   env.p.Release = 0.18;
-  vca.p.Level = 0.82;
+  vca.p.Level = 0.48;
   return {
     name,
     label: name,
@@ -317,7 +317,10 @@ export function defaultInstrumentPatch(name: string): Patch {
       ["env.Env", "filter.CV"],
       ["vca.Out", "instout.In"],
     ],
-    mods: [{ src: "note.Velocity", dest: "filter.Cutoff", depth: 0.35, curve: 1 }],
+    mods: [
+      { src: "note.Velocity", dest: "filter.Cutoff", depth: 0.35, curve: 1 },
+      { src: "note.Volume", dest: "vca.Level", depth: 0.52, curve: 1 },
+    ],
     lanes: [[], []],
     groups: [],
     settings: { ...voiceDefaults, voices: 4 },

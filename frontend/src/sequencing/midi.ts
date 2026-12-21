@@ -1,6 +1,7 @@
 import type { Session } from "../engine/model";
 import { groove } from "./groove";
 import { PPQ, unit, q, qp } from "./music";
+import { hasDynamicsContour, noteVelocityAt } from "./dynamics";
 function vlq(n: any) {
   const a = [n & 127];
   while ((n >>>= 7)) a.unshift(128 | (n & 127));
@@ -68,6 +69,25 @@ function noteStrumOffset(m: Record<string, unknown> | undefined, d: number): num
   if (typeof s !== "number" || s <= 0) return 0;
   return Math.min(s, Math.max(0, d - 1 / unit));
 }
+function emitExpressionEvents(
+  events: number[][],
+  ch: number,
+  t: number,
+  len: number,
+  baseVel: number,
+  m: Record<string, unknown> | undefined
+): void {
+  if (!hasDynamicsContour(m)) return;
+  const steps = Math.max(2, Math.min(24, Math.ceil(len / 30)));
+  let lastCc = -1;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const cc = Math.max(1, Math.min(127, Math.round(noteVelocityAt(baseVel, m, u) * 127)));
+    if (cc === lastCc && i > 0 && i < steps) continue;
+    lastCc = cc;
+    events.push([Math.round(t + u * len), 176 + ch, 11, cc]);
+  }
+}
 function encodeMidiTrackChunk(
   noteList: Session["notes"][number],
   at: (x: number) => number,
@@ -89,6 +109,7 @@ function encodeMidiTrackChunk(
       free[ch] = end;
       emitBendEvents(events, ch, t, len, base, detune, m?.slides);
     }
+    emitExpressionEvents(events, ch, t, len, v, m);
     events.push([t, 144 + ch, base, Math.max(1, Math.round(v * 127))], [end, 128 + ch, base, 0]);
     if (ch) events.push([end, 224 + ch, 0, 64]);
   }

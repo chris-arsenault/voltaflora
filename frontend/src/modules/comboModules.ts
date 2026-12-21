@@ -128,15 +128,14 @@ function traceEnvVca(ctx: ModuleTraceContext): void {
   const gate = portScalar(r.Gate);
   const env = traceAdsr(ctx, "ev", gate, p.Attack, p.Decay, p.Sustain, p.Release);
   const velSt = ctx.state("vel", 1);
-  const prevG = ctx.state("evPrevG", 0);
   const high = dsp`${gate} > 0 ? 1 : 0`;
-  const retrig = dsp`${high} > 0.5 ? ((${prevG.read()} < 0.5 ? 1 : 0) + (${ctx.inputAttack("Gate")} > 0.5 ? 1 : 0) > 0.5 ? 1 : 0) : 0`;
   const velIn = ctx.connected.Vel
     ? dsp`clamp(${portScalar(r.Vel)}, 0, 1)`
     : ctx.builder.constExpr(1);
-  const velHeld = dsp`${retrig} > 0.5 ? ${velIn} : ${velSt.read()}`;
+  // Track continuous velocity/volume contours while the note is held,
+  // and hold the last sounded value cleanly through the release tail.
+  const velHeld = dsp`${high} > 0.5 ? ${velIn} : ${velSt.read()}`;
   velSt.write(velHeld);
-  prevG.write(high);
 
   const velScale = dsp`lerp(1, ${velHeld}, ${p.VelAmt})`;
   const gain = dsp`${env} * ${p.Level} * ${velScale}`;

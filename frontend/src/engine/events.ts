@@ -1,6 +1,7 @@
 import type { Session } from "./model";
 import { groove } from "../sequencing/groove";
 import { notePitchAt } from "../sequencing/slides";
+import { noteVelocityAt } from "../sequencing/dynamics";
 import { combineTies, q } from "../sequencing/music";
 import { gateLength } from "./expression";
 
@@ -158,6 +159,7 @@ export class Events {
     v.start = this.frame - age;
     v.pitch = e.pitch;
     v.velocity = e.velocity;
+    v.liveVelocity = e.velocity;
     v.mark = e.mark;
     v.link = e.link;
     v.slur = linked || e.slur;
@@ -275,8 +277,16 @@ export class Events {
       mark?.slides || mark?.vibrato || mark?.trill
         ? notePitchAt(v.pitch, mark, (this.frame - v.start) / v.duration, v.duration / this.sr)
         : v.pitch;
+    let velocity = v.liveVelocity ?? v.velocity;
+    if (gate) {
+      velocity = mark?.dynamics
+        ? noteVelocityAt(v.velocity, mark, Math.max(0, Math.min(1, u)))
+        : v.velocity;
+      v.liveVelocity = velocity;
+    }
     b.Pitch.v = pitch;
-    b.Velocity.v = v.velocity;
+    b.Velocity.v = velocity;
+    b.Volume.v = velocity;
     b.Gate.v = +gate;
     b.Slur.v = +(gate && !!v.slur);
     b.Staccato.v = +(gate && !!mark?.staccato);
@@ -290,7 +300,7 @@ export class Events {
     b.Bend.v = gate ? (mark?.bend ?? 0) * u : 0;
     if (this.edit) {
       h.note = pitch;
-      h.vel = v.velocity;
+      h.vel = velocity;
       h.gate = +gate;
     } else {
       h.note = f.pitch;

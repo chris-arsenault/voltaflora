@@ -1040,7 +1040,7 @@ fn builtin_source_output(node: &str, port: &str) -> Option<&'static str> {
             "Velocity" => Some("velocity"),
             "Gate" | "Slur" | "Staccato" | "Accent" => Some("gate"),
             "Trigger" => Some("trigger"),
-            "Pressure" | "Timbre" | "Bend" => Some("cv"),
+            "Pressure" | "Timbre" | "Bend" | "Volume" => Some("cv"),
             _ => None,
         };
     }
@@ -2354,7 +2354,9 @@ fn validate_note_modifiers(raw: &str) -> Result<()> {
     if let Some(json_str) = opts {
         let mut allowed: Vec<&str> = NOTE_MARKS.to_vec();
         allowed.extend_from_slice(NOTE_EXPRESSION);
-        allowed.extend_from_slice(&["dynamic", "slides", "vibrato", "trill", "id", "to"]);
+        allowed.extend_from_slice(&[
+            "dynamic", "dynamics", "slides", "vibrato", "trill", "id", "to",
+        ]);
         let _ = parse_json_object(json_str, &allowed)?;
     }
     let mut words = left.split_whitespace();

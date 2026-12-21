@@ -69,7 +69,7 @@ function modifiers(text: string, hit = false) {
     more,
     hit
       ? Object.values<any>(hitKeys)
-      : [...marks, ...expression, "dynamic", "slides", "vibrato", "trill", "id", "to"]
+      : [...marks, ...expression, "dynamic", "dynamics", "slides", "vibrato", "trill", "id", "to"]
   );
   const words = left.trim() ? left.trim().split(/\s+/) : [];
   while (words.length) {

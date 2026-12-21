@@ -641,23 +641,65 @@ main:has(.sketchDesk),
 }
 .prLaneLabel {
   border-right: 1px solid #394343;
-  padding: 7px 4px;
+  padding: 5px 4px;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 .prLaneLabel select {
   font-size: 11px;
-  min-height: 25px;
+  min-height: 22px;
   width: 100%;
   padding: 1px;
   border: 0;
   background: #242c30;
   color: #b7c9c8;
 }
+.prVolControls {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.prVolSlider {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.5px;
+  color: #8ea3a2;
+  padding: 0 2px;
+}
+.prVolSlider input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--mint);
+  height: 10px;
+}
+.prVolControls button[data-pr="velvol"] {
+  min-height: 18px;
+  padding: 1px 4px;
+  font: 600 9.5px/1.1 monospace;
+  border-radius: 3px;
+  border: 1px solid #394647;
+  background: #20272a;
+  color: #8ea3a2;
+  cursor: pointer;
+}
+.prVolControls button[data-pr="velvol"].on {
+  background: #223e33;
+  border-color: #4c8c72;
+  color: #9df7cb;
+}
 .prLaneLabel output {
   display: block;
-  font: 13px monospace;
+  font: 11px/1.1 monospace;
   color: var(--mint);
-  margin-top: 6px;
+  min-height: 12px;
+  margin-top: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .prLane > div {
   background: linear-gradient(180deg, #10141652, transparent);
@@ -724,6 +766,119 @@ main:has(.sketchDesk),
 }
 .prStem:hover {
   filter: brightness(1.25);
+}
+.prLane > div.shapedVel .prStems {
+  inset: 0;
+  cursor: crosshair;
+}
+.prLane > div.shapedVel .prStems:before,
+.prLane > div.shapedVel .prStems:after {
+  display: none;
+}
+.prDynSvg,
+.prDynRampSvg {
+  display: block;
+  overflow: visible;
+}
+.prDynRamp {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.prDynBead {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #ffd186;
+  border: 1.5px solid #162122;
+  box-shadow: 0 0 6px #ffd186aa;
+  pointer-events: none;
+  z-index: 4;
+}
+.prDynFill {
+  fill: var(--tone);
+  fill-opacity: 0.24;
+  cursor: ns-resize;
+  transition: fill-opacity 0.1s ease;
+}
+.prDynNote.shaped .prDynFill {
+  fill-opacity: 0.32;
+}
+.prDynNote.picked .prDynFill,
+.prDynNote.hot .prDynFill {
+  fill-opacity: 0.42;
+}
+.prDynCurve {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.prDynNote.picked .prDynCurve,
+.prDynNote.hot .prDynCurve {
+  stroke-width: 2.4;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--tone) 65%, transparent));
+}
+.prDynRim {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 11;
+  pointer-events: stroke;
+  cursor: crosshair;
+}
+.prDynPins {
+  opacity: 0.32;
+  transition: opacity 0.1s ease;
+}
+.prDynNote.shaped .prDynPins {
+  opacity: 0.65;
+}
+.prDynNote.picked .prDynPins,
+.prDynNote.hot .prDynPins,
+.prDynNote:hover .prDynPins {
+  opacity: 1;
+}
+.prDynPin {
+  fill: #151c1e;
+  stroke: var(--tone);
+  stroke-width: 1.8;
+  cursor: ns-resize;
+}
+.prDynPin.mid {
+  fill: #ffd186;
+  stroke: #151c1e;
+  stroke-width: 1.3;
+  cursor: move;
+}
+.prDynPin:hover {
+  fill: var(--tone);
+}
+.prDynPin.mid:hover {
+  fill: #fff1c2;
+}
+.prDynBadge {
+  fill: var(--tone);
+  font: 700 10px/1 monospace;
+  opacity: 0.85;
+  pointer-events: none;
+  user-select: none;
+}
+.prDynRampLine {
+  stroke: #ffd186;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+}
+.prDynRampDot {
+  fill: #ffd186;
+  stroke: #151c1e;
+  stroke-width: 1.5;
 }
 .prStatus {
   min-height: 29px;

@@ -1,19 +1,11 @@
 import type { Session } from "../engine/model";
 import { editNotes, resizeSong } from "../sequencing/patterns";
-import {
-  leaveRoll,
-  rollBusy,
-  rollFrame,
-  rollKeys,
-  mountRoll,
-  rollMarkup,
-  pianoNav,
-  resetRoll,
-} from "./pianoRoll";
+import * as pr from "./pianoRoll";
 import { rollRange, sequence, patternStrip, bindSequence } from "./patternStrip";
 import { importMidiToRoll } from "./patternActions";
 import { drumMarkup, mountDrums, resetDrums } from "./drumEditor";
 import { identity, duplicate, defaults, grids, q, qp, unit } from "../sequencing/music";
+import { toggleShapedAccent } from "../sequencing/dynamics";
 import { midi } from "../sequencing/midi";
 import { count } from "../sequencing/rhythm";
 import { safe } from "./studio";
@@ -65,7 +57,7 @@ let autoView: any,
   notePage = "Roll";
 let docInst: Session | null = null;
 export function leaveDesk() {
-  leaveRoll();
+  pr.leaveRoll();
   autoView?.disconnect();
   autoView = null;
   drumView?.disconnect();
@@ -79,18 +71,18 @@ export function deskFrame(pos: any, playing: boolean, absolute: any, pads: any, 
   autoView?.frame();
   const time = pos * doc.bars;
   if (dock.frame(time, playing) || autoView) return;
-  rollFrame(pos, playing && Boolean((docInst ?? doc).clip), voices);
+  pr.rollFrame(pos, playing && Boolean((docInst ?? doc).clip), voices);
   drumView?.frame(time, playing, absolute, pads);
 }
 export function deskKeys(e: any) {
-  return autoView ? autoView.key(e) : dock?.key(e) || rollKeys(e);
+  return autoView ? autoView.key(e) : dock?.key(e) || pr.rollKeys(e);
 }
 export function openPiano(reset = false, next = "Roll") {
   page = next === "Drums" ? "Drums" : "Roll";
   if (reset) {
     selection.clear();
     current = 0;
-    resetRoll(true);
+    pr.resetRoll(true);
     resetDrums();
   }
 }
@@ -100,7 +92,7 @@ export function desk(api: any) {
     leaveDesk();
     doc = g;
     sequence.bar = Math.min(sequence.bar, g.bars - 1);
-    root.innerHTML = `<div class="desk sketchDesk automationDesk">${pianoNav(g, "", page)}<div class="auBody"></div>${api.mode ? "" : patternStrip(g, page, page, api.activeInstrument ?? 0)}</div>`;
+    root.innerHTML = `<div class="desk sketchDesk automationDesk">${pr.pianoNav(g, "", page)}<div class="auBody"></div>${api.mode ? "" : patternStrip(g, page, page, api.activeInstrument ?? 0)}</div>`;
     const nav = root.querySelector(".prNav");
     if (api.mode)
       nav
@@ -154,13 +146,14 @@ export function desk(api: any) {
   const config = { ...defaults, ...inst.gen };
   current = clamp(current, start, end);
   const pitched = page === "Roll";
-  const toolbar = pianoNav(g, api.source, page, inst);
+  const toolbar = pr.pianoNav(g, api.source, page, inst);
   const fields = () => {
     const m = first?.[4] || {};
     return `${first ? `<div class="rail">${num("value", "Velocity", Math.round(first[3] * 127), 1, 127)}${num("dur", "Ticks", Math.round(first[2] * unit), 1, unit * total)}${opt("dynamic", "Dynamic", m.dynamic || "–", ["–", "pp", "p", "mp", "mf", "f", "ff"])}${noteKeys.map((k) => num("note." + k, { pressureEnd: "End pressure", timbreEnd: "End timbre" }[k] || k[0].toUpperCase() + k.slice(1), m[k] ?? (k === "gate" ? (m.staccato ? 0.45 : Math.max(0.8, 1 - 0.09 / first[2])) : k === "strength" ? 1 : 0), k === "bend" ? -1 : 0, 1, 0.01)).join("")}</div>` : ""}`;
   };
+  const rollOpts = { g: inst, rootSession: g, instIndex: api.activeInstrument ?? 0 };
   const editor = () =>
-    rollMarkup({ g: inst, config, snap, sel, mode: api.mode, voice, visible }) +
+    pr.rollMarkup({ ...rollOpts, config, snap, sel, mode: api.mode, voice, visible }) +
     (first
       ? '<div class="noteDetails" hidden>' +
         fields() +
@@ -181,7 +174,7 @@ export function desk(api: any) {
   if (previous) {
     const next = document.createElement("template");
     next.innerHTML = html;
-    for (const k of [".prNav", ".prTools", ".prStatus", ".prPatterns"]) {
+    for (const k of [".prNav", ".prTools", ".prLaneLabel", ".prStatus", ".prPatterns"]) {
       previous.querySelector(k).replaceWith(next.content.querySelector(k));
     }
     previous.querySelector(".noteDetails")?.remove();
@@ -199,7 +192,7 @@ export function desk(api: any) {
     choose(ns);
     desk(api);
   };
-  const fit = () => resetRoll(true);
+  const fit = () => pr.resetRoll(true);
   const cursor = (x: number) => {
     const off = Math.floor(x / bar) * bar;
     return q(off + Math.min(bar, Math.round((x - off) / grid) * grid));
@@ -230,6 +223,10 @@ export function desk(api: any) {
       });
     } else
       edit(() => {
+        if (k === "accent") {
+          for (const note of sel) toggleShapedAccent(note);
+          return;
+        }
         const enable = !m[k];
         for (const note of sel) {
           const meta = note[4];
@@ -242,8 +239,8 @@ export function desk(api: any) {
       });
   }
   if (pitched)
-    mountRoll(
-      { ...api, g: inst },
+    pr.mountRoll(
+      { ...api, g: inst, rootSession: g },
       {
         notes: visible,
         sel,
@@ -278,7 +275,7 @@ export function desk(api: any) {
       },
       () =>
         !!document.querySelector("dialog:modal") ||
-        rollBusy() ||
+        pr.rollBusy() ||
         drumView?.busy() ||
         (panel.contains(document.activeElement) && document.activeElement?.matches("input,select"))
     );

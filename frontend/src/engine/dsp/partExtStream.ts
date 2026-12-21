@@ -48,7 +48,7 @@ type ExtColumnWriter = (
   ctx: ExtEvalContext
 ) => void;
 
-export const VOICE_SNAP_FIELDS = 14;
+export const VOICE_SNAP_FIELDS = 15;
 export const VOICE_KEY_INDEX: Readonly<Record<string, number>> = {
   "note.Pitch": 0,
   "note.Velocity": 1,
@@ -64,6 +64,7 @@ export const VOICE_KEY_INDEX: Readonly<Record<string, number>> = {
   "note.__started": 11,
   "note.__sampleLockPlus1": 12,
   "note.__active": 13,
+  "note.Volume": 14,
 };
 
 export function captureVoiceFrame(
@@ -88,6 +89,7 @@ export function captureVoiceFrame(
   dst[off + 11] = host.started ?? 0;
   dst[off + 12] = resolveSampleLockPlus1(host.sampleLock);
   dst[off + 13] = host.idle ? 0 : 1;
+  dst[off + 14] = b.Volume.v;
 }
 
 function fillConstColumn(

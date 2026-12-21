@@ -24,6 +24,25 @@ import {
   slurPreviewArcSvg,
 } from "../src/views/pianoSculpt";
 import { timeline } from "../src/engine/events";
+import { midi } from "../src/sequencing/midi";
+import {
+  applyPhraseRamp,
+  classifyDynamicsShape,
+  insertDynamicsPin,
+  noteVelocityAt,
+  sculptDynamicsEnd,
+  toggleShapedAccent,
+  validDynamics,
+} from "../src/sequencing/dynamics";
+import {
+  dynamicsLaneSvg,
+  hasVelocityVolumePatch,
+  phraseRampSvg,
+  readInstrumentVolume,
+  toggleVelocityVolumePatch,
+  writeInstrumentVolume,
+} from "../src/views/pianoDynamics";
+import { expressionBar } from "../src/views/views";
 import { rollMarkup, rollPitches } from "../src/views/pianoRoll";
 import { bloom } from "./fixtures/presets";
 import type { Note } from "../src/engine/model";
@@ -228,4 +247,115 @@ test("Ensemble engine modulates live note.Pitch for vibrato and trill and round-
   const minP = Math.min(...pitches);
   const maxP = Math.max(...pitches);
   expect(maxP - minP).toBeGreaterThan(1.5);
+});
+
+test("shaped velocity contours support crescendo, decrescendo, swell, shaped accent, and phrase ramps", () => {
+  expect(validDynamics([[1, 0.9]])).toBe(true);
+  expect(
+    validDynamics([
+      [0.45, 0.95],
+      [1, 0.3],
+    ])
+  ).toBe(true);
+  expect(validDynamics([])).toBe(false);
+  expect(validDynamics([[0, 0.5]])).toBe(false);
+
+  const note: Note = [0, 60, 4, 0.35, { id: "d1" }];
+  sculptDynamicsEnd(note, 0.95);
+  expect(noteVelocityAt(note[3], note[4], 0)).toBeCloseTo(0.35, 3);
+  expect(noteVelocityAt(note[3], note[4], 0.5)).toBeCloseTo(0.65, 3);
+  expect(noteVelocityAt(note[3], note[4], 1)).toBeCloseTo(0.95, 3);
+  expect(classifyDynamicsShape(note[3], note[4]?.dynamics as [number, number][]).label).toBe(
+    "Crescendo"
+  );
+
+  sculptDynamicsEnd(note, 0.15);
+  expect(classifyDynamicsShape(note[3], note[4]?.dynamics as [number, number][]).label).toBe(
+    "Decrescendo"
+  );
+
+  insertDynamicsPin(note, 0.5, 0.96);
+  expect(classifyDynamicsShape(note[3], note[4]?.dynamics as [number, number][]).label).toBe(
+    "Swell"
+  );
+
+  const accNote: Note = [4, 64, 4, 0.6, { id: "d2" }];
+  expect(toggleShapedAccent(accNote)).toBe(true);
+  expect(accNote[4]?.accent).toBe(true);
+  expect(noteVelocityAt(accNote[3], accNote[4], 0)).toBeGreaterThan(0.85);
+  expect(noteVelocityAt(accNote[3], accNote[4], 0.5)).toBeLessThan(0.7);
+  expect(
+    classifyDynamicsShape(accNote[3], accNote[4]?.dynamics as [number, number][], true).label
+  ).toBe("Accent");
+  expect(toggleShapedAccent(accNote)).toBe(false);
+  expect(accNote[4]?.dynamics).toBeUndefined();
+
+  const phrase: Note[] = identity([
+    [0, 60, 4, 0.5],
+    [4, 62, 4, 0.5],
+    [8, 64, 4, 0.5],
+  ]);
+  expect(applyPhraseRamp(phrase, 0, 0.2, 12, 0.95)).toBe(3);
+  expect(phrase[0][3]).toBeCloseTo(0.2, 2);
+  expect(phrase[2][4]?.dynamics).toEqual([[1, 0.95]]);
+});
+
+test("continuous note.Velocity and note.Volume stream live, patch cleanly, and render shaped velocity SVG", () => {
+  const song = bloom();
+  song.bpm = 120;
+  song.bars = 1;
+  song.clip = true;
+  song.notes = [identity([[0, 60, 8, 0.2, { dynamics: [[1, 0.95]] }]]), []];
+
+  // Shaped velocity bar SVG + volume controls + Vel->Vol patch toggle
+  const svg = dynamicsLaneSvg(song.notes[0], new Set(), ["#8eebbb"], 0, 16, 40, 640, 84);
+  expect(svg).toContain('class="prDynSvg"');
+  expect(svg).toContain('data-dyn="start"');
+  expect(svg).toContain('data-dyn="end"');
+  expect(svg).toContain('data-dyn="rim"');
+  expect(phraseRampSvg(0, 70, 200, 12, 640, 84)).toContain("prDynRampLine");
+
+  const bar = expressionBar(song, false, null, "pad1", "");
+  expect(bar).toContain('data-port="note.Volume"');
+
+  expect(writeInstrumentVolume(song, 0, 0.65)).toBeTruthy();
+  expect(readInstrumentVolume(song, 0)).toBeCloseTo(0.65, 3);
+  const patchedBefore = hasVelocityVolumePatch(song);
+  expect(toggleVelocityVolumePatch(song)).toBe(!patchedBefore);
+  expect(hasVelocityVolumePatch(song)).toBe(!patchedBefore);
+
+  const markup = rollMarkup({
+    g: song,
+    config: defaults,
+    snap: "1/16",
+    sel: [],
+    mode: 0,
+    voice: 1,
+    visible: song.notes[0],
+  });
+  expect(markup).toContain("data-prvol");
+  expect(markup).toContain('data-pr="velvol"');
+
+  // Agent text round-trip + MIDI CC 11 export
+  const text = describeDoc(song, "notes");
+  expect(text).toContain('"dynamics":[[1,0.95]]');
+  const parsed = prepare(bloom(), readDocument(text)).g;
+  expect(parsed.notes[0][0][4].dynamics).toEqual([[1, 0.95]]);
+  const bytes = midi(song);
+  expect(bytes.length).toBeGreaterThan(40);
+
+  // Live Ensemble streams rising note.Velocity and note.Volume across the crescendo
+  const engine = new Ensemble(24000);
+  engine.set(song);
+  engine.running = true;
+  const vols: number[] = [];
+  const l = new Float32Array(256);
+  const r = new Float32Array(256);
+  for (let i = 0; i < 75; i++) {
+    engine.render(l, r);
+    const bus = engine.parts[0].stacks[0].performance.bus;
+    expect(bus.Volume.v).toBeCloseTo(bus.Velocity.v, 5);
+    vols.push(bus.Volume.v);
+  }
+  expect(vols[vols.length - 1] - vols[0]).toBeGreaterThan(0.5);
 });

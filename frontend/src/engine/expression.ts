@@ -1,5 +1,6 @@
 import type { Session, Signal } from "./model";
 import { notePitchAt } from "../sequencing/slides";
+import { noteVelocityAt } from "../sequencing/dynamics";
 import { q } from "../sequencing/music";
 import { register } from "./bindings";
 import { count } from "../sequencing/rhythm";
@@ -8,6 +9,7 @@ import { count } from "../sequencing/rhythm";
 export const sources: Record<string, string> = {
   Pitch: "pitch",
   Velocity: "velocity",
+  Volume: "cv",
   Gate: "gate",
   Trigger: "trigger",
   Slur: "gate",
@@ -119,13 +121,9 @@ export class Performance {
     // The clip module always has access to the written notes.
     if (note) {
       const noteLen = note.end - note.start;
-      this.pitch = notePitchAt(
-        note.pitch,
-        note.n[4],
-        (t - note.start) / noteLen,
-        (noteLen * 15) / (this.bpm || 120)
-      );
-      this.velocity = note.velocity;
+      const frac = (t - note.start) / noteLen;
+      this.pitch = notePitchAt(note.pitch, note.n[4], frac, (noteLen * 15) / (this.bpm || 120));
+      this.velocity = noteVelocityAt(note.velocity, note.n[4], frac);
     }
     this.gate = +(!!note && t < note.off);
     return note;
@@ -141,7 +139,9 @@ export class Performance {
     bus.Trigger.v = +(this.pulse > 0);
     if (this.pulse > 0) this.pulse--;
     bus.Pitch.v = active ? this.pitch : (this.pitchTap?.v ?? 48);
-    bus.Velocity.v = active ? this.velocity : Math.max(0, Math.min(1, this.velTap?.v ?? 1));
+    const velVal = active ? this.velocity : Math.max(0, Math.min(1, this.velTap?.v ?? 1));
+    bus.Velocity.v = velVal;
+    bus.Volume.v = velVal;
     bus.Gate.v = gate;
     bus.Accent.v = active && gate && note?.accent ? (note.n[4].strength ?? 1) : 0;
     const mark = note?.n[4],

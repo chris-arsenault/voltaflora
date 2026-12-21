@@ -13,9 +13,13 @@ import { type CompiledWatchPlan, type ExtEvalContext, VOICE_SNAP_FIELDS } from "
 
 const EMPTY_F64 = new Float64Array(0);
 
+function hasDynamicContourMark(mark: Record<string, unknown>): boolean {
+  return Boolean(mark.slides || mark.bend || mark.vibrato || mark.trill || mark.dynamics);
+}
+
 function hasDynamicExpressionMark(mark: Record<string, unknown> | undefined): boolean {
   if (!mark) return false;
-  if (mark.slides || mark.bend) return true;
+  if (hasDynamicContourMark(mark)) return true;
   if (mark.pressureEnd !== undefined && mark.pressureEnd !== (mark.pressure ?? 0)) return true;
   if (mark.timbreEnd !== undefined && mark.timbreEnd !== (mark.timbre ?? 0)) return true;
   return false;

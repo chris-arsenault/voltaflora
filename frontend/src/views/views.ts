@@ -11,6 +11,7 @@ export const expressionColor = (k: any) =>
       Bend: "#b4bbff",
       Pitch: "#ffda78",
       Velocity: "#8ce4b4",
+      Volume: "#76f0c4",
       Gate: "#83d7ed",
       Trigger: "#ffae78",
       Slur: "#c3a1ff",
@@ -40,7 +41,10 @@ const signalInfo: Record<string, any> = {
     "Sends a 2 ms pulse at the start of each note, even when the gate stays high. Use it to restart a sample or reset an oscillator.",
   Gate: "Stays high while the note is held. Connect it to an envelope to sustain the sound until release.",
   Pitch: "Tracks the note in MIDI semitones, including pitch slides. Middle C is 60.",
-  Velocity: "How hard the note was played. Map it to volume, brightness or any other control.",
+  Velocity:
+    "Continuous shaped velocity from the velocity bar (including crescendos, decrescendos, swells and accents). Map to volume, brightness or any control.",
+  Volume:
+    "Continuous per-voice volume contour drawn in the velocity bar. Patch to a VCA or Env VCA to shape crescendos, decrescendos, swells and accents.",
   Slur: "Stays high on notes joined by a slur.",
   Staccato: "Goes high for the shortened gate of a staccato note.",
   Accent: "Goes high on accented notes. Map it to add emphasis.",
@@ -150,7 +154,7 @@ export function expressionBar(g: Patch, detailed: any, focus: any, source: any, 
   if (focus !== "sum") {
     html += bank("note", "Articulation", ["Slur", "Staccato", "Accent"], true);
     html += bank("note", "Expression", ["Pressure", "Timbre", "Bend"], true);
-    html += bank("note", "Per voice", ["Pitch", "Velocity", "Gate", "Trigger"]);
+    html += bank("note", "Per voice", ["Pitch", "Velocity", "Volume", "Gate", "Trigger"]);
   }
   return '<div class="expression signalBanks">' + html + "</div>";
 }
