@@ -7,10 +7,12 @@ import {
   gunzipText,
 } from "../src/documents/agentGzip";
 import { composeDocument, decomposeDocument } from "../src/documents/componentGraph";
-import { prepare } from "../src/documents/documents";
+import { documentOf, prepare } from "../src/documents/documents";
 import { starterSession } from "../src/editor/starter";
 import type { EffectTarget } from "../src/library/effectRack";
+import { addInstrument, instrumentAt } from "../src/library/multiInstrument";
 import { buildOfficialCatalogSeeds } from "./fixtures/officialCatalog";
+import { bloom } from "./fixtures/presets";
 
 describe("gzipped agent-text DAG decompose and compose", () => {
   test("round-trips all 41 official catalog items across all 7 kinds", async () => {
@@ -50,6 +52,38 @@ describe("gzipped agent-text DAG decompose and compose", () => {
     const busRef = kitRoot.refs.find((r) => r.role === "kit_bus");
     expect(busRef).toBeDefined();
     expect(busRef?.childSha256).toBe(chorusBundle.rootSha256);
+  });
+
+  test("decomposes every instrument, note row and drum row of a multi-instrument project", async () => {
+    const g = bloom();
+    g.drums[0].hits = [0];
+    for (const [slot, name] of [
+      [1, "Sub Bass"],
+      [2, "Glass Lead"],
+    ] as const) {
+      expect(addInstrument(g)).toBe(slot);
+      const layer = instrumentAt(g, slot);
+      layer.name = name;
+      layer.notes[0] = structuredClone(g.notes[0]);
+      delete layer.patterns;
+    }
+    const doc = documentOf(g, "project", "Trio") as Record<string, unknown>;
+    const bundle = await decomposeDocument(doc);
+    const bySha = new Map(bundle.components.map((c) => [c.sha256, c]));
+    const slots = (sha: string, role: string) =>
+      bySha
+        .get(sha)!
+        .refs.filter((r) => r.role === role)
+        .map((r) => r.slot);
+    expect(slots(bundle.rootSha256, "inst_a")).toEqual([0, 1, 2]);
+    const sketch = bySha.get(bundle.rootSha256)!.refs.find((r) => r.role === "sketch")!;
+    expect(slots(sketch.childSha256, "notes_track")).toEqual([0, 1, 2]);
+    expect(slots(sketch.childSha256, "drums_track")).toEqual([0]);
+
+    const composed = await composeDocument(bundle);
+    const staged = prepare(starterSession(), composed, null, "A").g;
+    expect(instrumentAt(staged, 1).name).toBe("Sub Bass");
+    expect(instrumentAt(staged, 2).name).toBe("Glass Lead");
   });
 
   test("encodes and decodes offline vfgz: gzipped agent text", async () => {

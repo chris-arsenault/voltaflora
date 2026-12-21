@@ -60,6 +60,11 @@ function assertNoEmbeddedPcm(doc: Record<string, unknown>): void {
   }
 }
 
+interface ProjectInstrument {
+  patch?: Patch;
+  alternate?: Patch;
+}
+
 interface DecomposeContext {
   bySha: Map<string, ComponentRecord>;
 }
@@ -125,62 +130,59 @@ async function decomposeKitChildren(
   return refs;
 }
 
-async function decomposeSketchNoteSlot(
-  ctx: DecomposeContext,
-  sketch: Record<string, unknown>,
-  row: unknown[],
-  track: Record<string, unknown> | undefined,
-  slot: number
-): Promise<ComponentRef | null> {
-  if (row.length === 0 && !track) return null;
-  const notesPayload: Record<string, unknown> = {
-    bars: sketch.bars,
-    meter: sketch.meter,
-    notes: [row],
-  };
-  if (track) notesPayload.patterns = track.patterns;
-  const sha = await addComponentFromDoc(ctx, "notes", {
-    kind: "notes",
-    name: `Track ${slot + 1}`,
-    notes: notesPayload,
-  });
-  return { role: "notes_track", slot, childSha256: sha };
+type Row = Record<string, unknown>;
+
+function hasMelody(track: Row): boolean {
+  return Boolean(track.patterns) || (Array.isArray(track.notes) && track.notes.length > 0);
 }
 
+function hasDrumHits(drums: Row): boolean {
+  if (drums.drumPatterns) return true;
+  const rows = Array.isArray(drums.drums) ? (drums.drums as Row[]) : [];
+  return rows.some((row) => Array.isArray(row.hits) && row.hits.length > 0);
+}
+
+// Note rows are the main instrument followed by one track per extra instrument.
+// Each row document carries the sequence length and meter it plays against.
 async function decomposeSketchChildren(
   ctx: DecomposeContext,
-  sketch: Record<string, unknown>
+  sketch: Row
 ): Promise<ComponentRef[]> {
   const refs: ComponentRef[] = [];
-  const notesRows = Array.isArray(sketch.notes) ? sketch.notes : [];
-  const tracks = Array.isArray(sketch.tracks) ? sketch.tracks : [];
-  const count = Math.max(1, tracks.length, notesRows.length);
-  for (let slot = 0; slot < count; slot++) {
-    const row = Array.isArray(notesRows[slot]) ? notesRows[slot] : [];
-    const ref = await decomposeSketchNoteSlot(
-      ctx,
-      sketch,
-      row,
-      tracks[slot] as Record<string, unknown> | undefined,
-      slot
-    );
-    if (ref) refs.push(ref);
+  const time = { bars: sketch.bars, meter: sketch.meter };
+  const extras = Array.isArray(sketch.tracks) ? (sketch.tracks as Row[]) : [];
+  const tracks = [sketch.notes as Row | undefined, ...extras];
+  for (let slot = 0; slot < tracks.length; slot++) {
+    const track = tracks[slot];
+    if (!track || !hasMelody(track)) continue;
+    const name = `Track ${slot + 1}`;
+    const sha = await addComponentFromDoc(ctx, "notes", {
+      kind: "notes",
+      name,
+      ...time,
+      notes: { ...track, notesName: name },
+    });
+    refs.push({ role: "notes_track", slot, childSha256: sha });
   }
-  if (Array.isArray(sketch.drums) && sketch.drums.length > 0) {
-    const drumsPayload: Record<string, unknown> = {
-      bars: sketch.bars,
-      meter: sketch.meter,
-      drums: sketch.drums,
-    };
-    if (sketch.drumPatterns) drumsPayload.drumPatterns = sketch.drumPatterns;
+  const drums = sketch.drums as Row | undefined;
+  if (drums && hasDrumHits(drums)) {
     const sha = await addComponentFromDoc(ctx, "drums", {
       kind: "drums",
       name: "Drums",
-      drums: drumsPayload,
+      ...time,
+      drums: { ...drums, drumsName: "Drums" },
     });
     refs.push({ role: "drums_track", slot: 0, childSha256: sha });
   }
   return refs;
+}
+
+async function addPatchComponent(ctx: DecomposeContext, patch: Patch, name: string) {
+  return addComponentFromDoc(ctx, "patch", {
+    kind: "patch",
+    name: patch.name || name,
+    patch: normalizePureInstrument(patch),
+  });
 }
 
 async function decomposeProjectPatches(
@@ -188,33 +190,21 @@ async function decomposeProjectPatches(
   doc: Record<string, unknown>,
   refs: ComponentRef[]
 ): Promise<void> {
-  const mainPatch = doc.patch as Patch | undefined;
-  if (mainPatch) {
-    const sha = await addComponentFromDoc(ctx, "patch", {
-      kind: "patch",
-      name: mainPatch.name || "Instrument 1",
-      patch: normalizePureInstrument(mainPatch),
-    });
-    refs.push({ role: "inst_a", slot: 0, childSha256: sha });
-  }
-  if (doc.alternate) {
-    const alt = doc.alternate as Patch;
-    const sha = await addComponentFromDoc(ctx, "patch", {
-      kind: "patch",
-      name: alt.name || "Instrument 1 B",
-      patch: normalizePureInstrument(alt),
-    });
-    refs.push({ role: "inst_b", slot: 0, childSha256: sha });
-  }
-  const layers = Array.isArray(doc.layers) ? (doc.layers as Array<Record<string, unknown>>) : [];
-  for (let i = 0; i < layers.length; i++) {
-    const layer = layers[i];
-    const sha = await addComponentFromDoc(ctx, "patch", {
-      kind: "patch",
-      name: String(layer.name || `Instrument ${i + 2}`),
-      patch: normalizePureInstrument(layer as unknown as Patch),
-    });
-    refs.push({ role: "inst_a", slot: i + 1, childSha256: sha });
+  const extras = Array.isArray(doc.instruments) ? (doc.instruments as ProjectInstrument[]) : [];
+  const instruments: ProjectInstrument[] = [
+    { patch: doc.patch as Patch | undefined, alternate: doc.alternate as Patch | undefined },
+    ...extras,
+  ];
+  for (let slot = 0; slot < instruments.length; slot++) {
+    const { patch, alternate } = instruments[slot];
+    const label = `Instrument ${slot + 1}`;
+    if (patch) {
+      refs.push({ role: "inst_a", slot, childSha256: await addPatchComponent(ctx, patch, label) });
+    }
+    if (alternate) {
+      const childSha256 = await addPatchComponent(ctx, alternate, `${label} B`);
+      refs.push({ role: "inst_b", slot, childSha256 });
+    }
   }
 }
 
