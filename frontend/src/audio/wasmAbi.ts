@@ -7,6 +7,7 @@ export const TAPER_LINEAR = 0;
 export const TAPER_LOG = 1;
 export const TAPER_SEND_GAIN = 2;
 export const TAPER_FADER = 3;
+export const TAPER_QUAD = 4;
 
 export const MOD_SRC_BIPOLAR = 0;
 export const MOD_SRC_UNIPOLAR = 1;

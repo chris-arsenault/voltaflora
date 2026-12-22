@@ -81,6 +81,7 @@ function traceSampler(ctx: ModuleTraceContext): void {
       p.Blend,
       p.Crossfade,
       p.Damper,
+      p.Drive,
     ],
   });
   const mono = dsp`(${res.l} + ${res.r}) * 0.5`;
@@ -102,7 +103,7 @@ const sampler = {
   name: "Sampler",
   color: "#81ded2",
   description:
-    "Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain independently from layer selection.",
+    "Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain independently from layer selection; Drive adds soft-clipped punch.",
   pitched: true,
   inputs: { ...inputs, Start: ["cv"], Rate: ["cv"], Select: ["integer", "cv"] },
   defaults: { ...defaults, Rate: 1 },
@@ -114,12 +115,13 @@ const sampler = {
     Fine: [-100, 100, 0, "ct"],
     Attack: [0, 500, 0, "ms"],
     Release: [1, 2000, 45, "ms"],
-    Gain: [0, 2, 1, "×"],
+    Gain: [0, 4, 1, "×", 0, "quad"],
     Pan: [-1, 1, 0, "pan"],
     Mode: [0, 2, 0, "playback", 1],
     Reverse: [0, 1, 0, "switch", 1],
     Tracking: unit(1),
     Dynamics: unit(1),
+    Drive: [1, 8, 1, "×"],
     Blend: unit(),
     Crossfade: [0, 200, 0, "ms"],
     Damper: unit(0.25),

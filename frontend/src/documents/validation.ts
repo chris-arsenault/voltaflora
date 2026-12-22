@@ -167,7 +167,7 @@ export function initLocks(track: any) {
 }
 // Extend older patches without silently filling unrelated missing fields.
 const TONE_EXTRA_KEYS: Record<string, string[]> = {
-  sampler: ["Tracking", "Dynamics", "Blend", "Crossfade", "Damper"],
+  sampler: ["Tracking", "Dynamics", "Drive", "Blend", "Crossfade", "Damper"],
   filter: ["Mode", "Bias", "Drive"],
   mix: ["D", "E", "F", "G", "H"],
   delay: ["Type", "Age"],

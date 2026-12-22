@@ -91,7 +91,7 @@ pub struct SamplePlayOp {
     pub rate_cv: usize,
     pub select_cv: usize,
     pub lock_slab: usize,
-    pub params: [usize; 15],
+    pub params: [usize; 16],
     pub dst_l: usize,
     pub dst_r: usize,
     pub dst_pos: usize,
@@ -749,7 +749,7 @@ fn decode_sample_play_op(
     let rate_cv = check_reg(b, poly, cur.next_usize()?)?;
     let select_cv = check_reg(b, poly, cur.next_usize()?)?;
     let lock_slab = check_reg(b, poly, cur.next_usize()?)?;
-    let mut params = [0_usize; 15];
+    let mut params = [0_usize; 16];
     for slot in &mut params {
         *slot = check_reg(b, poly, cur.next_usize()?)?;
     }
@@ -1401,6 +1401,7 @@ fn run_sample_play(
             p_blend: regs.read(d.params[12], sub),
             p_crossfade: regs.read(d.params[13], sub),
             p_damper: regs.read(d.params[14], sub),
+            p_drive: regs.read(d.params[15], sub),
         };
         let off = base + sub * SAMPLER_STATE_STRIDE;
         let (l, r, pos, end) = sampler::step_sample_play_lane(

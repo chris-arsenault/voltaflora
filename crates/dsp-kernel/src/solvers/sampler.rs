@@ -15,6 +15,14 @@ fn sqrt_s(x: f64) -> f64 {
 }
 
 #[inline(always)]
+fn soft_drive(x: f64, drive: f64) -> f64 {
+    if drive <= 1.0001 {
+        return x;
+    }
+    (drive * x) / sqrt_s(1.0 + (drive * drive - 1.0) * x * x)
+}
+
+#[inline(always)]
 fn cubic_slab_sample(slab: &SampleSlab, ch: usize, t: f64, lo: usize, hi: usize) -> f64 {
     if slab.frames == 0 || hi == 0 {
         return 0.0;
@@ -96,6 +104,7 @@ pub struct SamplePlayInputs {
     pub p_blend: f64,
     pub p_crossfade: f64,
     pub p_damper: f64,
+    pub p_drive: f64,
 }
 
 fn trigger_sample_voice(
@@ -238,7 +247,7 @@ fn render_active_sample_voice(
     };
     st[10] = env;
 
-    let gain = env * st[11] * inp.p_gain;
+    let pre_gain = env * st[11];
     let rev = inp.p_reverse > 0.5;
     let dir = if rev { -1.0 } else { 1.0 };
     let speed = (dir * inp.rate_cv.max(0.001) / sr) * math::exp2_s(inp.p_fine / 1200.0);
@@ -284,8 +293,8 @@ fn render_active_sample_voice(
                     * math::exp2_s(((inp.pitch - st[15]) * inp.p_tracking) / 12.0);
         }
     }
-    l *= gain;
-    r *= gain;
+    l = soft_drive(l * pre_gain, inp.p_drive) * inp.p_gain;
+    r = soft_drive(r * pre_gain, inp.p_drive) * inp.p_gain;
     let pos_out = cursor / len_f;
     st[19] = pos_out;
     let next_cur = cursor + delta;

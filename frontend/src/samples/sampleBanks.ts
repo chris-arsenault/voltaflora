@@ -41,10 +41,101 @@ export function releaseUnused(keep: string[]) {
   }
 }
 
+const PERCUSSION_TARGET_RMS = 0.36;
+const PERCUSSION_MAX_GAIN = 5.5;
+const PERCUSSION_KNEE = 0.7;
+const PERCUSSION_CEIL = 0.96;
+const PERCUSSION_SPAN = PERCUSSION_CEIL - PERCUSSION_KNEE;
+
+function peakWindowRms(
+  left: Float32Array,
+  right: Float32Array,
+  start: number,
+  end: number,
+  winSamples: number
+): { stereo: number; mono: number } {
+  const len = end - start;
+  if (len <= 0) return { stereo: 0, mono: 0 };
+  const w = Math.min(len, Math.max(1, winSamples));
+  let sumSt = 0;
+  let sumMo = 0;
+  for (let k = start; k < start + w; k++) {
+    const l = left[k];
+    const r = right[k];
+    sumSt += 0.5 * (l * l + r * r);
+    const m = 0.5 * (l + r);
+    sumMo += m * m;
+  }
+  let bestSt = sumSt;
+  let bestMo = sumMo;
+  for (let k = start + w; k < end; k++) {
+    const o = k - w;
+    const lNew = left[k];
+    const rNew = right[k];
+    const lOld = left[o];
+    const rOld = right[o];
+    sumSt += 0.5 * (lNew * lNew + rNew * rNew - lOld * lOld - rOld * rOld);
+    const mNew = 0.5 * (lNew + rNew);
+    const mOld = 0.5 * (lOld + rOld);
+    sumMo += mNew * mNew - mOld * mOld;
+    if (sumSt > bestSt) {
+      bestSt = sumSt;
+      bestMo = sumMo;
+    }
+  }
+  return {
+    stereo: Math.sqrt(Math.max(0, bestSt) / w),
+    mono: Math.sqrt(Math.max(0, bestMo) / w),
+  };
+}
+
+function softCeiling(x: number): number {
+  const ax = Math.abs(x);
+  if (ax <= PERCUSSION_KNEE) return x;
+  const y = PERCUSSION_KNEE + PERCUSSION_SPAN * Math.tanh((ax - PERCUSSION_KNEE) / PERCUSSION_SPAN);
+  return x < 0 ? -y : y;
+}
+
+function conditionChannel(
+  src: Float32Array,
+  start: number,
+  end: number,
+  gain: number
+): Float32Array {
+  const out = new Float32Array(end - start);
+  for (let k = 0; k < out.length; k++) {
+    out[k] = softCeiling(src[start + k] * gain);
+  }
+  return out;
+}
+
+function conditionPercussionZone(data: Recording, start: number, end: number): Recording {
+  const clampedEnd = Math.min(data.left.length, data.right.length, end);
+  const clampedStart = Math.min(clampedEnd, Math.max(0, start));
+  const win = Math.round(data.rate * 0.03);
+  const { stereo, mono } = peakWindowRms(data.left, data.right, clampedStart, clampedEnd, win);
+  const effRms = Math.sqrt(0.65 * stereo * stereo + 0.35 * mono * mono);
+  if (effRms < 1e-6) {
+    return {
+      left: data.left.subarray(clampedStart, clampedEnd),
+      right: data.right.subarray(clampedStart, clampedEnd),
+      rate: data.rate,
+    };
+  }
+  const gain = Math.min(PERCUSSION_MAX_GAIN, Math.max(1, PERCUSSION_TARGET_RMS / effRms));
+  const left = conditionChannel(data.left, clampedStart, clampedEnd, gain);
+  const right =
+    data.right === data.left ? left : conditionChannel(data.right, clampedStart, clampedEnd, gain);
+  return { left, right, rate: data.rate };
+}
+
 export function installBank(key: string, data: Recording) {
-  const zones = banks[key].zones.map((z) => {
+  const bank = banks[key];
+  const isPercussion = bank.group !== "Keys" && bank.group !== "Release";
+  const zones = bank.zones.map((z) => {
     const i = Math.round(z.start * data.rate),
       j = i + Math.floor(z.duration * data.rate);
+    if (isPercussion) return conditionPercussionZone(data, i, j);
     return { left: data.left.subarray(i, j), right: data.right.subarray(i, j), rate: data.rate };
   });
   cache.set(key, { data, zones });
