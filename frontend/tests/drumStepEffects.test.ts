@@ -12,6 +12,19 @@ import {
 import { describe as describeDoc, readDocument } from "../src/documents/recipe";
 import { prepare } from "../src/documents/documents";
 import { drumMarkup, resetDrums } from "../src/views/drumEditor";
+import {
+  clearDrumSculptField,
+  cycleStepEvery,
+  cycleStepFlam,
+  expressionStemMarkup,
+  humanizeBadgeMarkup,
+  sculptPadHumanize,
+  sculptStepFlam,
+  sculptStepNudge,
+  sculptStepRatchet,
+  stepTileMarkup,
+  strikeProfile,
+} from "../src/views/drumSculpt";
 import { bloom } from "./fixtures/presets";
 import type { DrumRow, ModuleNode, Session } from "../src/engine/model";
 
@@ -256,21 +269,67 @@ test("agent text round-trips flam, roll, every, and pad humanize and rejects inv
   expect(() => readDocument(text.replace("every 4:4", "every 5:4"))).toThrow(/every/i);
 });
 
-test("drum editor markup stays minimal while exposing Flam toggle, Roll/Every quick pickers, and Humanize", () => {
+test("drum editor renders direct on-tile rhythm geometry, inline humanize, and zero Roll/Every dropdowns", () => {
   resetDrums();
   const song = bloom();
+  song.drums[0].human = 22;
   song.drums[0].hits = [0, 24];
   song.drums[0].steps = {
-    0: { flam: 2, repeat: 4, roll: "rush", every: "4:4" },
+    0: { flam: 2, repeat: 4, roll: "rush", every: "4:4", shift: 36 },
   };
   const html = drumMarkup(song, 0);
-  // Still exactly 4 expression plot tabs + 1 Flam toggle
   expect(html).toContain('data-dm="Velocity"');
   expect(html).toContain('data-dm="Ratchets"');
   expect(html).toContain('data-dm="flam"');
-  // Step tile shows flam class and roll escalation arrow
+  // Zero Roll/Every dropdown menus in readout
+  expect(html).not.toContain('data-quick="roll"');
+  expect(html).not.toContain('data-quick="every"');
+  // Visual rhythm geometry directly on customized step tile + inline pad humanize
   expect(html).toContain("dmStep down flam chosen");
-  expect(html).toContain("×4↗");
+  expect(html).toContain('class="dmStrikes" data-roll="rush"');
+  expect(html).toContain('class="dmFlamPip" data-flam="2"');
+  expect(html).toContain('class="dmEveryTag">4:4</span>');
+  expect(html).toContain('data-dsculpt="ratchet"');
+  expect(html).toContain('data-dsculpt="flam"');
+  expect(html).toContain('data-dsculpt="nudge"');
+  expect(html).toContain('data-dsculpt="human"');
+  expect(html).toContain("~22");
+
+  // Uncustomized hit stays clean (no mini-strike bars, no flam pip, no every tag)
+  const plainTile = stepTileMarkup(true, { vel: 0.8 });
+  expect(plainTile).not.toContain("dmStrikes");
+  expect(plainTile).not.toContain("dmFlamPip");
+  expect(plainTile).not.toContain("dmEveryTag");
+
+  // Expression lanes render lollipop velocity stems, ratchet bar clusters, and clickable Every chips
+  expect(expressionStemMarkup("Velocity", true, { vel: 0.75 }, 0)).toContain("dmVelDot");
+  expect(expressionStemMarkup("Ratchets", true, { repeat: 5, roll: "build" }, 0)).toContain(
+    'data-roll="build"'
+  );
+  expect(expressionStemMarkup("Chance", true, { chance: 60, every: "2:2" }, 12)).toContain(
+    'data-dsculpt="every"'
+  );
+  expect(humanizeBadgeMarkup(0, 0)).toContain(">~<");
+
+  // Direct sculpting math helpers
+  const rushBars = strikeProfile(4, "rush");
+  expect(rushBars).toHaveLength(4);
+  expect(rushBars[3].h).toBeGreaterThan(rushBars[0].h);
+
+  const hit: Record<string, unknown> = {};
+  expect(sculptStepRatchet(hit, 1, "even", -54, 52)).toEqual({ repeat: 4, roll: "rush" });
+  expect(hit).toEqual({ repeat: 4, roll: "rush" });
+  expect(sculptStepFlam(hit, -28)).toBe(2);
+  expect(cycleStepFlam(hit)).toBe(3);
+  expect(cycleStepFlam(hit)).toBe(0);
+  expect(hit.flam).toBeUndefined();
+  expect(sculptStepNudge(hit, 0, 20)).toBe(70);
+  expect(sculptStepNudge(hit, 0, 1)).toBe(0);
+  expect(cycleStepEvery(hit)).toBe("1:2");
+  expect(cycleStepEvery(hit)).toBe("2:2");
+  expect(clearDrumSculptField(hit, "ratchet")).toBe(true);
+  expect(hit.repeat).toBeUndefined();
+  expect(sculptPadHumanize(10, -28, 0)).toBe(30);
 });
 
 test("burst fires Count accelerating pulses, sweeps Ramp CV, and triggers End into Crash", () => {

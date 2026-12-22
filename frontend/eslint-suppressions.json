@@ -1004,7 +1004,7 @@
   },
   "src/views/drumEditor.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 92
+      "count": 89
     },
     "complexity": {
       "count": 8
@@ -1025,7 +1025,7 @@
       "count": 1
     },
     "sonarjs/no-nested-conditional": {
-      "count": 5
+      "count": 4
     }
   },
   "src/views/mappingUi.ts": {
