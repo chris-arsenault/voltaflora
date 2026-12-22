@@ -29,7 +29,6 @@ import {
 } from "./pianoSculpt";
 import {
   applyDynDrag,
-  dynLevelToY,
   dynYToLevel,
   dynamicsLaneSvg,
   formatDynSummary,
@@ -37,8 +36,8 @@ import {
   type DynDragContext,
 } from "./pianoDynamics";
 import {
+  clearDynamicsShape,
   dynamicsPinsOf,
-  noteVelocityAt,
   removeDynamicsPin,
   toggleShapedAccent,
 } from "../sequencing/dynamics";
@@ -371,7 +370,7 @@ const toolShortcuts: Record<string, Array<[string, string]>> = {
     ["Drag wave pins (◆ / ○ / □)", "Adjust onset, depth/pitch & rate/speed"],
     ["Bottom gate tick · top-right dot", "Trim Gate/Staccato · Pull Slur arc"],
     ["Hover chord & drag dashed line", "Strum chord (notes stay grid-aligned)"],
-    ["Velocity bar: edges / top / sweep", "Shape crescendo, decrescendo, swell & phrase ramp"],
+    ["Velocity bar: pull stem → · click › · sweep", "Crescendo/decrescendo · Accent · Phrase ramp"],
     ["Double-click note · Right-click pin", "Toggle shaped Accent · Clear that effect"],
   ],
   Select: [
@@ -422,7 +421,7 @@ export function rollMarkup({ g, config, snap, sel, mode, voice, visible }: any) 
    <div class="prKeys"><div></div></div>
    <div class="prScroll"><div class="prSheet"><div class="prRows"></div><div class="prLines"></div><div class="prNotes"></div><div class="prArcLayer"></div><div class="prStrumLayer" hidden></div><div class="prHandles"></div><div class="prGhost" hidden></div><div class="prBox" hidden></div></div></div>
    <div class="prLaneLabel">${control("Expression", "", view.attr, Object.keys(attrs))}<output></output></div>
-   <div class="prLane"><div><div class="prLines"></div><div class="prStems"></div><div class="prDynRamp" hidden></div><div class="prDynBead" hidden></div></div></div>
+   <div class="prLane"><div><div class="prLines"></div><div class="prStems"></div><div class="prDynRamp" hidden></div></div></div>
    <div class="prHead" hidden></div>
  </div>
  <div class="prStatus">${articulations(sel)}<span class="prInfo"></span><div class="grow"></div>
@@ -467,7 +466,7 @@ const toolKeys: Record<string, string> = {
   g: "Slide",
   e: "Erase",
 };
-const CLICK_TOGGLE_KINDS = new Set(["slide", "slur-dot", "trill-start", "vib-start"]);
+const CLICK_TOGGLE_KINDS = new Set(["slide", "slur-dot", "trill-start", "vib-start", "dyn-accent"]);
 const WAVE_SCULPT_KINDS = new Set([
   "vib-onset",
   "vib-crest",
@@ -476,11 +475,13 @@ const WAVE_SCULPT_KINDS = new Set([
   "gate-tick",
 ]);
 const DYN_GESTURE_KINDS = new Set([
+  "dyn-stem",
+  "dyn-pull",
+  "dyn-accent",
+  "dyn-bend",
   "dyn-start",
   "dyn-end",
   "dyn-pin",
-  "dyn-rim",
-  "dyn-ramp-note",
   "dyn-body",
   "dyn-phrase",
 ]);
@@ -617,6 +618,10 @@ function toggleDefaultContourOnClick(
   if (d.kind === "trill-start") {
     return toggleOptionalField(m, "trill", [nextScalePitchOffset(rows, note[1], -1), 6, 0]);
   }
+  if (d.kind === "dyn-accent") {
+    toggleShapedAccent(note);
+    return true;
+  }
   return d.kind === "slur-dot" ? toggleSlurClick(note, list) : false;
 }
 function notePitchBounds(notes: Note[]): [number, number] {
@@ -697,7 +702,6 @@ export function mountRoll(api: any, state: any) {
     return el;
   };
   const dynRampLayer = ensureLaneEl("prDynRamp");
-  const dynBead = ensureLaneEl("prDynBead");
   const details = $(".noteDetails");
   function toggleDetails(open: any) {
     if (!details) return;
@@ -800,7 +804,6 @@ export function mountRoll(api: any, state: any) {
     if (!gesture) {
       ghost.hidden = true;
       topBead.hidden = true;
-      dynBead.hidden = true;
       showKey(null);
     }
     if (lastPlay != null) playhead(lastPlay);
@@ -1213,10 +1216,7 @@ export function mountRoll(api: any, state: any) {
     return { x, y, lvl: dynYToLevel(y, h), h, t: start + x / step };
   }
   function syncDynHover(e: PointerEvent): boolean {
-    if (view.attr !== "Velocity") {
-      dynBead.hidden = true;
-      return false;
-    }
+    if (view.attr !== "Velocity") return false;
     const stemsEl = $(".prStems") as HTMLElement;
     const inside = stemsEl.contains(e.target as Node);
     const dynEl = inside
@@ -1227,25 +1227,15 @@ export function mountRoll(api: any, state: any) {
       node.classList.toggle("hot", node.getAttribute("data-dyn-idx") === hoverIdx);
     }
     if (!dynEl) {
-      dynBead.hidden = true;
-      if (inside)
-        info.textContent = "Drag across velocity bar to sweep phrase crescendo / decrescendo";
+      if (inside) {
+        info.textContent =
+          "Drag across open lane to sweep phrase crescendo / decrescendo (Shift for stepped onsets)";
+      }
       return inside;
     }
     const n = notes[+hoverIdx] as Note | undefined;
     if (!n) return false;
-    const onRim = dynEl.dataset.dyn === "rim";
-    dynBead.hidden = !onRim;
-    if (onRim) {
-      const lp = lanePoint(e);
-      const u = clamp((lp.t - n[0]) / Math.max(1 / unit, n[2]), 0, 1);
-      const lvl = noteVelocityAt(n[3], n[4], u);
-      dynBead.style.left = lp.x + "px";
-      dynBead.style.top = dynLevelToY(lvl, lp.h) + "px";
-      info.textContent = `${pitch(n[1])} · ${Math.round(lvl * 100)}% · drag to shape swell · right-drag crescendo/decrescendo`;
-    } else {
-      info.textContent = formatDynSummary(n, pitch(n[1])).status;
-    }
+    info.textContent = formatDynSummary(n, pitch(n[1])).status;
     showKey(n[1]);
     return true;
   }
@@ -1259,7 +1249,7 @@ export function mountRoll(api: any, state: any) {
       const target = (g.notes[0] as Note[]).find((n) => n[4]?.id === orig[4]?.id);
       if (!target) return;
       if (kind === "pin") removeDynamicsPin(target, pinIdx);
-      else if (target[4]) delete target[4].dynamics;
+      else clearDynamicsShape(target);
       choose([target]);
     });
   }
@@ -1275,14 +1265,13 @@ export function mountRoll(api: any, state: any) {
     const noteId = String(noteCopy[4]?.id ?? "");
     const ids = selected.has(noteId) ? new Set(selected) : new Set([noteId]);
     const group = listCopy.filter((a) => ids.has(String(a[4]?.id ?? "")));
-    const rawKind = dynEl.dataset.dyn || "body";
-    const kind = e.button === 2 && rawKind === "rim" ? "dyn-ramp-note" : `dyn-${rawKind}`;
+    const rawKind = dynEl.dataset.dyn || "stem";
     gesture = {
       pointer: e.pointerId,
       x: e.clientX,
       y: e.clientY,
       start: point(e),
-      kind,
+      kind: `dyn-${rawKind}`,
       index: idx,
       note: noteCopy,
       list: listCopy,
@@ -1294,6 +1283,7 @@ export function mountRoll(api: any, state: any) {
         return pins.length ? pins : null;
       }),
       pinIdx: Number(dynEl.dataset.pinIdx ?? 0),
+      noteX: (noteCopy[0] - start) * step + 4,
       startT: lp.t,
       startLvl: lp.lvl,
       startX: lp.x,
@@ -1308,18 +1298,11 @@ export function mountRoll(api: any, state: any) {
     if (e.button === 2) {
       if (!dynEl) return false;
       e.preventDefault();
-      dynBead.hidden = true;
-      if (dynEl.dataset.dyn !== "rim") {
-        clearDynSculpt(dynEl);
-        return true;
-      }
-      panel.setPointerCapture(e.pointerId);
-      beginDynNoteGesture(dynEl, e, lanePoint(e));
+      clearDynSculpt(dynEl);
       return true;
     }
     if (e.button !== 0) return false;
     e.preventDefault();
-    dynBead.hidden = true;
     panel.setPointerCapture(e.pointerId);
     const lp = lanePoint(e);
     if (e.shiftKey || !dynEl) {
@@ -1331,6 +1314,7 @@ export function mountRoll(api: any, state: any) {
         kind: "dyn-phrase",
         list: structuredClone(notes) as Note[],
         ids: new Set(selected),
+        steppedOnly: e.shiftKey,
         startT: lp.t,
         startLvl: lp.lvl,
         startX: lp.x,
@@ -1787,6 +1771,13 @@ export function mountRoll(api: any, state: any) {
       toggleChordStrumClick(d);
       return false;
     }
+    if (CLICK_TOGGLE_KINDS.has(kind)) {
+      if (!toggleDefaultContourOnClick(d, d.list as Note[], rows)) {
+        drawNotes(notes, selected);
+        return true;
+      }
+      return false;
+    }
     if (WAVE_SCULPT_KINDS.has(kind) || DYN_GESTURE_KINDS.has(kind) || kind === "trill") {
       drawNotes(notes, selected);
       return true;
@@ -1796,12 +1787,6 @@ export function mountRoll(api: any, state: any) {
       setCursor(note[0]);
       pick([note]);
       return true;
-    }
-    if (CLICK_TOGGLE_KINDS.has(kind)) {
-      if (!toggleDefaultContourOnClick(d, d.list as Note[], rows)) {
-        drawNotes(notes, selected);
-        return true;
-      }
     }
     return false;
   }
@@ -1815,7 +1800,6 @@ export function mountRoll(api: any, state: any) {
     strumLayer.innerHTML = "";
     dynRampLayer.hidden = true;
     dynRampLayer.innerHTML = "";
-    dynBead.hidden = true;
     showKey(null);
     clearHint();
     $(".prLaneLabel output").textContent = "";
@@ -1982,13 +1966,12 @@ export function mountRoll(api: any, state: any) {
       clearHint();
       ghost.hidden = true;
       topBead.hidden = true;
-      dynBead.hidden = true;
     }
   };
   panel.ondblclick = (e: MouseEvent) => {
     const target = e.target as Element | null;
     if (!target) return;
-    const dynHit = target.closest('[data-dyn="body"], [data-dyn="rim"]') as HTMLElement | null;
+    const dynHit = target.closest('[data-dyn="stem"], [data-dyn="body"]') as HTMLElement | null;
     if (dynHit) {
       toggleNoteShapedAccent(Number(dynHit.dataset.noteIdx));
       return;

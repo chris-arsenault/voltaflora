@@ -308,12 +308,25 @@ test("continuous note.Velocity and note.Volume stream live, patch cleanly, and r
   song.clip = true;
   song.notes = [identity([[0, 60, 8, 0.2, { dynamics: [[1, 0.95]] }]]), []];
 
-  // Shaped velocity bar SVG + volume controls + Vel->Vol patch toggle
-  const svg = dynamicsLaneSvg(song.notes[0], new Set(), ["#8eebbb"], 0, 16, 40, 640, 84);
+  // Standard uncustomized notes render clean onset stems (no shaded curtain); shaped notes unfold into ribbons
+  const flatNote: Note = [8, 64, 4, 0.72, { id: "flat1" }];
+  const svg = dynamicsLaneSvg(
+    [...song.notes[0], flatNote],
+    new Set(),
+    ["#8eebbb"],
+    0,
+    16,
+    40,
+    640,
+    84
+  );
   expect(svg).toContain('class="prDynSvg"');
+  expect(svg).toContain('data-dyn="stem"');
+  expect(svg).toContain('data-dyn="pull"');
+  expect(svg).toContain('data-dyn="accent"');
   expect(svg).toContain('data-dyn="start"');
   expect(svg).toContain('data-dyn="end"');
-  expect(svg).toContain('data-dyn="rim"');
+  expect(svg).toContain('data-dyn="bend"');
   expect(phraseRampSvg(0, 70, 200, 12, 640, 84)).toContain("prDynRampLine");
 
   const bar = expressionBar(song, false, null, "pad1", "");

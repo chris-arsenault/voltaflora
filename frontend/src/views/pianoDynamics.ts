@@ -1,29 +1,23 @@
 import type { Note } from "../engine/model";
 import { clamp } from "../engine/values";
 import {
-  applyPhraseRamp,
   classifyDynamicsShape,
   dynamicsEndLevel,
   dynamicsPinsOf,
   hasDynamicsContour,
-  insertDynamicsPin,
   noteVelocityAt,
-  sculptDynamicsEnd,
-  sculptDynamicsPin,
-  sculptDynamicsStart,
-  shiftDynamicsBody,
-  type DynamicsPin,
 } from "../sequencing/dynamics";
+export { applyDynDrag, formatDynSummary, type DynDragContext } from "../sequencing/dynamics";
 
-export const DYN_PAD_Y = 6;
+export const DYN_PAD_Y = 8;
 
 export function dynLevelToY(level: number, laneH: number): number {
-  const usable = Math.max(8, laneH - DYN_PAD_Y * 2);
+  const usable = Math.max(12, laneH - DYN_PAD_Y * 2);
   return DYN_PAD_Y + usable * (1 - clamp(level, 0, 1));
 }
 
 export function dynYToLevel(y: number, laneH: number): number {
-  const usable = Math.max(8, laneH - DYN_PAD_Y * 2);
+  const usable = Math.max(12, laneH - DYN_PAD_Y * 2);
   return clamp(1 - (y - DYN_PAD_Y) / usable, 0.02, 1);
 }
 
@@ -31,72 +25,163 @@ function diamondPoints(cx: number, cy: number, r: number): string {
   return `${cx.toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy.toFixed(1)}`;
 }
 
+function dynHitCircle(
+  kind: string,
+  idx: number,
+  cx: number,
+  cy: number,
+  cls: string,
+  title: string,
+  extra = ""
+): string {
+  return (
+    `<circle class="prDynHit ${cls}" data-dyn="${kind}" data-note-idx="${idx}"${extra} ` +
+    `cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="10"><title>${title}</title></circle>`
+  );
+}
+
+function ribbonSpan(
+  t: number,
+  d: number,
+  start: number,
+  end: number,
+  step: number
+): [number, number] {
+  const x0 = (t - start) * step + 4;
+  const rawW = Math.min(end - t, d) * step;
+  const w = Math.max(14, rawW - 11);
+  return [x0, w];
+}
+
 function sampleCurvePoints(n: Note, x0: number, w: number, laneH: number): Array<[number, number]> {
   const [, , , v, m] = n;
-  const shaped = hasDynamicsContour(m);
-  const steps = shaped ? Math.max(10, Math.min(36, Math.round(w / 6))) : 1;
+  const steps = Math.max(12, Math.min(36, Math.round(w / 5)));
   const pts: Array<[number, number]> = [];
   for (let s = 0; s <= steps; s++) {
     const u = s / steps;
-    const lvl = noteVelocityAt(v, m, u);
-    pts.push([x0 + u * w, dynLevelToY(lvl, laneH)]);
+    pts.push([x0 + u * w, dynLevelToY(noteVelocityAt(v, m, u), laneH)]);
   }
   return pts;
 }
 
-function ribbonPathsMarkup(
+function standardStemMarkup(
   idx: number,
-  pts: ReadonlyArray<[number, number]>,
-  laneH: number
+  n: Note,
+  col: string,
+  picked: boolean,
+  stemX: number,
+  endX: number,
+  h: number
 ): string {
-  const first = pts[0];
-  const last = pts[pts.length - 1];
-  const lineD = pts
-    .map(([x, y], k) => `${k === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
+  const y0 = dynLevelToY(n[3], h);
+  const accY = Math.max(10, y0 - 13);
+  const canPull = endX - stemX >= 14;
+  const pullX = Math.min(endX, stemX + 18);
+  const cls = ["prDynNote", "onset", n[4]?.accent && "accent", picked && "picked"]
+    .filter(Boolean)
     .join(" ");
-  const fillD = `${lineD} L${last[0].toFixed(1)},${laneH.toFixed(1)} L${first[0].toFixed(1)},${laneH.toFixed(1)} Z`;
+  const pullCue = canPull
+    ? `<line class="prStemHorizon" x1="${stemX.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${endX.toFixed(1)}" y2="${y0.toFixed(1)}"/>` +
+      `<polygon class="prStemPullArrow" points="${(pullX - 3).toFixed(1)},${(y0 - 4).toFixed(1)} ${(pullX + 4).toFixed(1)},${y0.toFixed(1)} ${(pullX - 3).toFixed(1)},${(y0 + 4).toFixed(1)}"/>` +
+      dynHitCircle(
+        "pull",
+        idx,
+        pullX,
+        y0,
+        "ew",
+        "Drag right + up/down to shape Crescendo (<) or Decrescendo (>)"
+      )
+    : "";
+  const ax = stemX;
+  const ay = accY - 3;
   return (
-    `<path class="prDynFill" data-dyn="body" data-note-idx="${idx}" d="${fillD}"/>` +
-    `<line class="prDynStemBar" x1="${first[0].toFixed(1)}" y1="${first[1].toFixed(1)}" x2="${first[0].toFixed(1)}" y2="${laneH.toFixed(1)}"/>` +
-    `<path class="prDynCurve" d="${lineD}"/>` +
-    `<path class="prDynRim" data-dyn="rim" data-note-idx="${idx}" d="${lineD}">` +
-    `<title>Drag top edge to shape swell or dip · right-drag for crescendo/decrescendo</title></path>`
-  );
-}
-
-function noteDynPinsMarkup(idx: number, n: Note, x0: number, w: number, laneH: number): string {
-  const startY = dynLevelToY(n[3], laneH);
-  const endY = dynLevelToY(dynamicsEndLevel(n), laneH);
-  const pins = dynamicsPinsOf(n);
-  const midPins = pins
-    .map(([u, lvl], pinIdx) => {
-      if (u >= 0.96) return "";
-      const px = x0 + u * w;
-      const py = dynLevelToY(lvl, laneH);
-      return (
-        `<polygon class="prDynPin mid" data-dyn="pin" data-note-idx="${idx}" data-pin-idx="${pinIdx}" ` +
-        `points="${diamondPoints(px, py, 4.6)}">` +
-        `<title>Drag to shape swell/accent · right-click to remove pin</title></polygon>`
-      );
-    })
-    .join("");
-  const endX = x0 + w;
-  const endPin =
-    w >= 14
-      ? `<circle class="prDynPin end" data-dyn="end" data-note-idx="${idx}" cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="4.1">` +
-        `<title>End level: drag up for crescendo, down for decrescendo · right-click to flatten</title></circle>`
-      : "";
-  return (
-    `<g class="prDynPins">` +
-    `<circle class="prDynPin start" data-dyn="start" data-note-idx="${idx}" cx="${x0.toFixed(1)}" cy="${startY.toFixed(1)}" r="4.1">` +
-    `<title>Start velocity: drag up/down · double-click ribbon for shaped accent</title></circle>` +
-    midPins +
-    endPin +
+    `<g class="${cls}" data-stem="${idx}" data-dyn-idx="${idx}" style="--tone:${col}">` +
+    `<line class="prDynStemBar" x1="${stemX.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${stemX.toFixed(1)}" y2="${h.toFixed(1)}"/>` +
+    `<circle class="prStemHead" cx="${stemX.toFixed(1)}" cy="${y0.toFixed(1)}" r="4.5"/>` +
+    `<g class="prStemCues">` +
+    pullCue +
+    `<path class="prStemAccentMark" d="M${(ax - 3.5).toFixed(1)},${(ay - 3).toFixed(1)} L${(ax + 3.5).toFixed(1)},${ay.toFixed(1)} L${(ax - 3.5).toFixed(1)},${(ay + 3).toFixed(1)}"/>` +
+    dynHitCircle(
+      "accent",
+      idx,
+      ax,
+      ay,
+      "ns",
+      "Accent: click to toggle · drag up/right to shape punch & decay"
+    ) +
+    `</g>` +
+    dynHitCircle(
+      "stem",
+      idx,
+      stemX,
+      y0,
+      "ns",
+      "Drag up/down for onset velocity · drag right to shape crescendo/decrescendo"
+    ) +
     "</g>"
   );
 }
 
-function dynNoteMarkup(
+function shapedPinsMarkup(idx: number, n: Note, x0: number, w: number, h: number): string {
+  const startY = dynLevelToY(n[3], h);
+  const endY = dynLevelToY(dynamicsEndLevel(n), h);
+  const pins = dynamicsPinsOf(n);
+  const interior = pins.filter(([u]) => u < 0.96);
+  let midMarkup = "";
+  if (interior.length) {
+    midMarkup = pins
+      .map(([u, lvl], pinIdx) => {
+        if (u >= 0.96) return "";
+        const px = x0 + u * w;
+        const py = dynLevelToY(lvl, h);
+        return (
+          `<polygon class="prDynPin mid" points="${diamondPoints(px, py, 4.6)}"/>` +
+          dynHitCircle(
+            "pin",
+            idx,
+            px,
+            py,
+            "move",
+            "Drag to shape swell / dip / accent knee · right-click to remove",
+            ` data-pin-idx="${pinIdx}"`
+          )
+        );
+      })
+      .join("");
+  } else if (w >= 26) {
+    const midX = x0 + w * 0.5;
+    const midY = dynLevelToY(noteVelocityAt(n[3], n[4], 0.5), h);
+    midMarkup =
+      `<polygon class="prDynPin mid ghost" points="${diamondPoints(midX, midY, 4.2)}"/>` +
+      dynHitCircle(
+        "bend",
+        idx,
+        midX,
+        midY,
+        "move",
+        "Drag up/down to bend curve into a Swell (‹›) or Dip"
+      );
+  }
+  const endX = x0 + w;
+  return (
+    `<g class="prDynPins">` +
+    `<circle class="prDynPin start" cx="${x0.toFixed(1)}" cy="${startY.toFixed(1)}" r="4.2"/>` +
+    dynHitCircle("start", idx, x0, startY, "ns", "Start level · right-click to reset to onset") +
+    midMarkup +
+    `<circle class="prDynPin end" cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="4.2"/>` +
+    dynHitCircle(
+      "end",
+      idx,
+      endX,
+      endY,
+      "move",
+      "End level: drag up/down · drag back left or right-click to reset to onset"
+    ) +
+    "</g>"
+  );
+}
+
+function shapedRibbonMarkup(
   idx: number,
   n: Note,
   col: string,
@@ -107,25 +192,63 @@ function dynNoteMarkup(
   h: number
 ): string {
   const [t, , d, v, m = {}] = n;
-  const x0 = (t - start) * step + 1;
-  const w = Math.max(8, Math.min(end - t, d) * step - 2);
-  const shaped = hasDynamicsContour(m);
-  const shapeInfo = classifyDynamicsShape(v, dynamicsPinsOf(n), Boolean(m.accent));
+  const [x0, w] = ribbonSpan(t, d, start, end, step);
   const pts = sampleCurvePoints(n, x0, w, h);
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const lineD = pts
+    .map(([x, y], k) => `${k === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(" ");
+  const fillD = `${lineD} L${last[0].toFixed(1)},${h.toFixed(1)} L${first[0].toFixed(1)},${h.toFixed(1)} Z`;
+  const shapeInfo = classifyDynamicsShape(v, dynamicsPinsOf(n), Boolean(m.accent));
   const badge =
     shapeInfo.badge && w >= 22
       ? `<text class="prDynBadge" x="${(x0 + 5).toFixed(1)}" y="${(h - 5).toFixed(1)}">${shapeInfo.badge}</text>`
       : "";
-  const cls = ["prDynNote", shaped && "shaped", m.accent && "accent", picked && "picked"]
+  const cls = ["prDynNote", "shaped", m.accent && "accent", picked && "picked"]
     .filter(Boolean)
     .join(" ");
   return (
     `<g class="${cls}" data-stem="${idx}" data-dyn-idx="${idx}" style="--tone:${col}">` +
-    ribbonPathsMarkup(idx, pts, h) +
+    `<path class="prDynFill" data-dyn="body" data-note-idx="${idx}" d="${fillD}"/>` +
+    `<line class="prDynStemBar" x1="${first[0].toFixed(1)}" y1="${first[1].toFixed(1)}" x2="${first[0].toFixed(1)}" y2="${h.toFixed(1)}"/>` +
+    `<path class="prDynCurve" d="${lineD}"/>` +
     badge +
-    noteDynPinsMarkup(idx, n, x0, w, h) +
+    shapedPinsMarkup(idx, n, x0, w, h) +
     "</g>"
   );
+}
+
+function noteVoiceColor(
+  m: Record<string, unknown>,
+  picked: boolean,
+  colors: readonly string[]
+): string {
+  if (picked) return "#ffd186";
+  return colors[(Number(m.voice) || 1) - 1] || colors[0];
+}
+
+function renderDynNote(
+  i: number,
+  n: Note,
+  col: string,
+  picked: boolean,
+  offIdx: number,
+  stack: number,
+  start: number,
+  end: number,
+  step: number,
+  sheetW: number,
+  h: number
+): string {
+  const [t, , d, , m = {}] = n;
+  if (hasDynamicsContour(m)) {
+    return shapedRibbonMarkup(i, n, col, picked, start, end, step, h);
+  }
+  const spread = Math.max(4, Math.min(10, (Math.min(end - t, d) * step - 12) / Math.max(1, stack)));
+  const stemX = Math.min(sheetW - 6, (t - start) * step + 6 + offIdx * spread);
+  const endX = Math.max(stemX, (Math.min(end, t + d) - start) * step - 7);
+  return standardStemMarkup(i, n, col, picked, stemX, endX, h);
 }
 
 export function dynamicsLaneSvg(
@@ -139,15 +262,27 @@ export function dynamicsLaneSvg(
   laneH: number
 ): string {
   const h = Math.max(44, Math.round(laneH));
+  const stacks = new Map<number, number>();
+  for (const n of list) stacks.set(n[0], (stacks.get(n[0]) || 0) + 1);
+  const seen = new Map<number, number>();
   const groups: string[] = [];
   for (let i = 0; i < list.length; i++) {
     const n = list[i];
     const m = n[4] || {};
     const picked = selectedIds.has(String(m.id ?? ""));
-    const col = picked ? "#ffd186" : colors[(Number(m.voice) || 1) - 1] || colors[0];
-    groups.push(dynNoteMarkup(i, n, col, picked, start, end, step, h));
+    const col = noteVoiceColor(m, picked, colors);
+    const offIdx = seen.get(n[0]) || 0;
+    seen.set(n[0], offIdx + 1);
+    groups.push(
+      renderDynNote(i, n, col, picked, offIdx, stacks.get(n[0]) || 1, start, end, step, sheetW, h)
+    );
   }
   return `<svg class="prDynSvg" width="${sheetW}" height="${h}" viewBox="0 0 ${sheetW} ${h}" aria-hidden="true">${groups.join("")}</svg>`;
+}
+
+function rampDirGlyph(y0: number, y1: number): string {
+  if (y1 < y0 - 4) return "<";
+  return y1 > y0 + 4 ? ">" : "—";
 }
 
 export function phraseRampSvg(
@@ -159,94 +294,15 @@ export function phraseRampSvg(
   laneH: number
 ): string {
   const h = Math.max(44, Math.round(laneH));
+  const mx = (x0 + x1) * 0.5;
+  const my = Math.max(14, Math.min(y0, y1) - 6);
+  const dir = rampDirGlyph(y0, y1);
   return (
     `<svg class="prDynRampSvg" width="${sheetW}" height="${h}" viewBox="0 0 ${sheetW} ${h}" aria-hidden="true">` +
     `<line class="prDynRampLine" x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}"/>` +
     `<circle class="prDynRampDot" cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="4"/>` +
     `<circle class="prDynRampDot" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="4"/>` +
+    `<text class="prDynRampGlyph" x="${mx.toFixed(1)}" y="${my.toFixed(1)}">${dir}</text>` +
     "</svg>"
   );
-}
-
-export function formatDynSummary(
-  note: Note,
-  pitchLabel: string
-): { status: string; short: string } {
-  const startPct = Math.round(note[3] * 100);
-  const endPct = Math.round(dynamicsEndLevel(note) * 100);
-  const info = classifyDynamicsShape(note[3], dynamicsPinsOf(note), Boolean(note[4]?.accent));
-  if (!info.label) {
-    return { status: `${pitchLabel} · Vel ${startPct}%`, short: `${startPct}%` };
-  }
-  const span = startPct === endPct ? `${startPct}%` : `${startPct}%→${endPct}%`;
-  return {
-    status: `${pitchLabel} · ${info.label} ${info.badge} · ${span}`,
-    short: `${info.badge} ${endPct}%`,
-  };
-}
-
-export interface DynDragContext {
-  kind: string;
-  list: Note[];
-  note?: Note;
-  group?: Note[];
-  baseBefore?: number[];
-  pinsBefore?: Array<DynamicsPin[] | null>;
-  pinIdx?: number;
-  startT?: number;
-  startLvl?: number;
-  startX?: number;
-  startY?: number;
-}
-
-function shiftDynGroup(ctx: DynDragContext, curY: number, laneH: number): void {
-  if (!ctx.group || !ctx.baseBefore || !ctx.pinsBefore) return;
-  const delta = ((ctx.startY ?? curY) - curY) / Math.max(36, laneH - DYN_PAD_Y * 2);
-  ctx.group.forEach((n, i) => shiftDynamicsBody(n, ctx.baseBefore![i], ctx.pinsBefore![i], delta));
-}
-
-function applyNoteDynDrag(
-  ctx: DynDragContext,
-  note: Note,
-  u: number,
-  lvl: number,
-  curY: number,
-  laneH: number
-): void {
-  if (ctx.kind === "dyn-start") sculptDynamicsStart(note, lvl);
-  else if (ctx.kind === "dyn-end" || ctx.kind === "dyn-ramp-note") sculptDynamicsEnd(note, lvl);
-  else if (ctx.kind === "dyn-rim") {
-    const res = insertDynamicsPin(note, u, lvl);
-    ctx.kind = "dyn-pin";
-    ctx.pinIdx = res.pinIndex;
-  } else if (ctx.kind === "dyn-pin") sculptDynamicsPin(note, ctx.pinIdx ?? 0, u, lvl);
-  else if (ctx.kind === "dyn-body") shiftDynGroup(ctx, curY, laneH);
-}
-
-export function applyDynDrag(
-  ctx: DynDragContext,
-  noteTime: number,
-  lvl: number,
-  curX: number,
-  curY: number,
-  laneH: number,
-  pitchLabel: string
-): { status: string; short: string; phraseLine?: [number, number, number, number] } {
-  if (ctx.kind === "dyn-phrase") {
-    const t0 = ctx.startT ?? noteTime;
-    const v0 = ctx.startLvl ?? lvl;
-    const count = applyPhraseRamp(ctx.list, t0, v0, noteTime, lvl);
-    const dir = lvl >= v0 ? "Crescendo <" : "Decrescendo >";
-    const span = `${Math.round(v0 * 100)}%→${Math.round(lvl * 100)}%`;
-    return {
-      status: `Phrase ${dir} · ${count} notes · ${span}`,
-      short: span,
-      phraseLine: [ctx.startX ?? curX, ctx.startY ?? curY, curX, curY],
-    };
-  }
-  const note = ctx.note;
-  if (!note) return { status: "", short: "" };
-  const u = clamp((noteTime - note[0]) / Math.max(1 / 240, note[2]), 0.04, 0.96);
-  applyNoteDynDrag(ctx, note, u, lvl, curY, laneH);
-  return formatDynSummary(note, pitchLabel);
 }
