@@ -162,3 +162,63 @@ export function nextScalePitchOffset(rows: number[], basePitch: number, deltaRow
   const diff = Math.round((rows[nextIdx] - basePitch) * 100) / 100;
   return Math.abs(diff) >= 0.05 ? diff : 2;
 }
+
+export function toggleOrnamentMarks(sel: Note[], kind: "vibrato" | "trill"): void {
+  const enable = !sel[0]?.[4]?.[kind];
+  for (const note of sel) {
+    const m = (note[4] ??= {});
+    if (!enable) delete m[kind];
+    else m[kind] = kind === "vibrato" ? [0.5, 5.5, 0] : [2, 6, 0];
+  }
+}
+
+export function slurPreviewArcSvg(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  snapped: boolean,
+  sheetW: number,
+  sheetH: number
+): string {
+  const lift = clamp(Math.abs(x2 - x1) * 0.16, 12, 26);
+  const cy = Math.max(2, Math.min(y1, y2) - lift);
+  const mx = (x1 + x2) * 0.5;
+  const cls = snapped ? "prSlurPreview snapped" : "prSlurPreview";
+  return (
+    `<svg class="prStrumOverlay" width="${sheetW}" height="${sheetH}" aria-hidden="true">` +
+    `<path class="${cls}" d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}"/>` +
+    `<circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="${snapped ? 5 : 3.5}"/>` +
+    "</svg>"
+  );
+}
+
+export function findSlurTarget(
+  list: Note[],
+  source: Note,
+  posX: number,
+  posY: number,
+  rows: number[],
+  rowH: number,
+  start: number,
+  step: number
+): Note | undefined {
+  let best: Note | undefined;
+  let bestDist = Infinity;
+  for (const b of list) {
+    if (b === source || b[0] <= source[0]) continue;
+    const bx = (b[0] - start) * step;
+    const bw = Math.max(8, b[2] * step);
+    const by = (rowIndex(rows, b[1]) + 0.5) * rowH;
+    const dx = Math.max(0, bx - posX, posX - (bx + bw));
+    const dy = Math.abs(posY - by);
+    if (dx <= 18 && dy <= rowH * 0.85) {
+      const dist = dx + dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = b;
+      }
+    }
+  }
+  return best;
+}

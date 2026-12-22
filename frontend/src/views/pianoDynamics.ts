@@ -1,6 +1,5 @@
-import type { Mapping, ModuleNode, Note, Patch, Session } from "../engine/model";
-import { clamp, faderLabel } from "../engine/values";
-import { strips } from "../library/sketch";
+import type { Note } from "../engine/model";
+import { clamp } from "../engine/values";
 import {
   applyPhraseRamp,
   classifyDynamicsShape,
@@ -58,6 +57,7 @@ function ribbonPathsMarkup(
   const fillD = `${lineD} L${last[0].toFixed(1)},${laneH.toFixed(1)} L${first[0].toFixed(1)},${laneH.toFixed(1)} Z`;
   return (
     `<path class="prDynFill" data-dyn="body" data-note-idx="${idx}" d="${fillD}"/>` +
+    `<line class="prDynStemBar" x1="${first[0].toFixed(1)}" y1="${first[1].toFixed(1)}" x2="${first[0].toFixed(1)}" y2="${laneH.toFixed(1)}"/>` +
     `<path class="prDynCurve" d="${lineD}"/>` +
     `<path class="prDynRim" data-dyn="rim" data-note-idx="${idx}" d="${lineD}">` +
     `<title>Drag top edge to shape swell or dip · right-drag for crescendo/decrescendo</title></path>`
@@ -166,83 +166,6 @@ export function phraseRampSvg(
     `<circle class="prDynRampDot" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="4"/>` +
     "</svg>"
   );
-}
-
-const VEL_VOL_SOURCES = new Set(["note.Velocity", "note.Volume"]);
-
-function isVolumeDest(dest: string, nodes: readonly ModuleNode[]): boolean {
-  const [id, param] = dest.split(".");
-  const node = nodes.find((n) => n.id === id);
-  if (!node) return false;
-  if (node.t === "vca") return param === "Level" || param === "CV";
-  if (node.t === "envvca") return param === "Level" || param === "Vel";
-  if (node.t === "out") return param === "Level" || param === "Gain";
-  return false;
-}
-
-export function hasVelocityVolumePatch(inst: Patch | undefined): boolean {
-  if (!inst) return false;
-  const nodes = inst.nodes || [];
-  const hasMod = (inst.mods || []).some(
-    (m: Mapping) => VEL_VOL_SOURCES.has(m.src) && isVolumeDest(m.dest, nodes)
-  );
-  if (hasMod) return true;
-  return (inst.wires || []).some(
-    ([src, dst]) => VEL_VOL_SOURCES.has(src) && isVolumeDest(dst, nodes)
-  );
-}
-
-function findVolumeTargetNode(nodes: readonly ModuleNode[]): ModuleNode | undefined {
-  return (
-    nodes.find((n) => n.t === "envvca") ||
-    nodes.find((n) => n.t === "vca") ||
-    nodes.find((n) => n.t === "out")
-  );
-}
-
-export function toggleVelocityVolumePatch(inst: Patch): boolean {
-  const nodes = inst.nodes || [];
-  if (hasVelocityVolumePatch(inst)) {
-    inst.mods = (inst.mods || []).filter(
-      (m: Mapping) => !(VEL_VOL_SOURCES.has(m.src) && isVolumeDest(m.dest, nodes))
-    );
-    inst.wires = (inst.wires || []).filter(
-      ([src, dst]) => !(VEL_VOL_SOURCES.has(src) && isVolumeDest(dst, nodes))
-    );
-    return false;
-  }
-  const target = findVolumeTargetNode(nodes);
-  if (!target) return false;
-  if (target.t === "envvca") {
-    inst.wires.push(["note.Volume", `${target.id}.Vel`]);
-    if (Number(target.p.VelAmt) < 0.35) target.p.VelAmt = 0.7;
-    return true;
-  }
-  const dest = `${target.id}.Level`;
-  if (Number(target.p.Level) > 0.65) target.p.Level = 0.45;
-  inst.mods.push({ src: "note.Volume", dest, depth: 0.55, curve: 1 });
-  return true;
-}
-
-export function stripVolKey(instIndex: number): string {
-  return instIndex > 0 ? `Inst${instIndex + 1}Vol` : "MainVol";
-}
-
-export function readInstrumentVolume(rootSession: Session | undefined, instIndex: number): number {
-  const strip = rootSession ? strips(rootSession) : undefined;
-  const val = strip?.p?.[stripVolKey(instIndex)];
-  return typeof val === "number" && Number.isFinite(val) ? clamp(val, 0, 1) : 0.78;
-}
-
-export function writeInstrumentVolume(
-  rootSession: Session | undefined,
-  instIndex: number,
-  val: number
-): string {
-  const clamped = clamp(val, 0, 1);
-  const strip = rootSession ? strips(rootSession) : undefined;
-  if (strip) strip.p[stripVolKey(instIndex)] = clamped;
-  return faderLabel(clamped);
 }
 
 export function formatDynSummary(

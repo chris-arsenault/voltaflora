@@ -6,6 +6,7 @@ import { importMidiToRoll } from "./patternActions";
 import { drumMarkup, mountDrums, resetDrums } from "./drumEditor";
 import { identity, duplicate, defaults, grids, q, qp, unit } from "../sequencing/music";
 import { toggleShapedAccent } from "../sequencing/dynamics";
+import { toggleOrnamentMarks } from "./pianoContours";
 import { midi } from "../sequencing/midi";
 import { count } from "../sequencing/rhythm";
 import { safe } from "./studio";
@@ -151,9 +152,8 @@ export function desk(api: any) {
     const m = first?.[4] || {};
     return `${first ? `<div class="rail">${num("value", "Velocity", Math.round(first[3] * 127), 1, 127)}${num("dur", "Ticks", Math.round(first[2] * unit), 1, unit * total)}${opt("dynamic", "Dynamic", m.dynamic || "–", ["–", "pp", "p", "mp", "mf", "f", "ff"])}${noteKeys.map((k) => num("note." + k, { pressureEnd: "End pressure", timbreEnd: "End timbre" }[k] || k[0].toUpperCase() + k.slice(1), m[k] ?? (k === "gate" ? (m.staccato ? 0.45 : Math.max(0.8, 1 - 0.09 / first[2])) : k === "strength" ? 1 : 0), k === "bend" ? -1 : 0, 1, 0.01)).join("")}</div>` : ""}`;
   };
-  const rollOpts = { g: inst, rootSession: g, instIndex: api.activeInstrument ?? 0 };
   const editor = () =>
-    pr.rollMarkup({ ...rollOpts, config, snap, sel, mode: api.mode, voice, visible }) +
+    pr.rollMarkup({ g: inst, config, snap, sel, mode: api.mode, voice, visible }) +
     (first
       ? '<div class="noteDetails" hidden>' +
         fields() +
@@ -174,7 +174,7 @@ export function desk(api: any) {
   if (previous) {
     const next = document.createElement("template");
     next.innerHTML = html;
-    for (const k of [".prNav", ".prTools", ".prLaneLabel", ".prStatus", ".prPatterns"]) {
+    for (const k of [".prNav", ".prTools", ".prStatus", ".prPatterns"]) {
       previous.querySelector(k).replaceWith(next.content.querySelector(k));
     }
     previous.querySelector(".noteDetails")?.remove();
@@ -227,6 +227,7 @@ export function desk(api: any) {
           for (const note of sel) toggleShapedAccent(note);
           return;
         }
+        if (k === "vibrato" || k === "trill") return toggleOrnamentMarks(sel, k);
         const enable = !m[k];
         for (const note of sel) {
           const meta = note[4];
@@ -240,7 +241,7 @@ export function desk(api: any) {
   }
   if (pitched)
     pr.mountRoll(
-      { ...api, g: inst, rootSession: g },
+      { ...api, g: inst },
       {
         notes: visible,
         sel,

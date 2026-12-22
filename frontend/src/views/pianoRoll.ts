@@ -11,21 +11,21 @@ import {
   type VibratoSpec,
 } from "../sequencing/slides";
 import {
+  findSlurTarget,
   formatTrillLabel,
   formatVibratoLabel,
   hasPitchContour,
   nextScalePitchOffset,
   noteContourSvg,
   slurArcsSvg,
+  slurPreviewArcSvg,
 } from "./pianoContours";
 import {
   chordStrumLinesSvg,
-  findSlurTarget,
   sculptNoteGate,
   sculptOverlaySvg,
   sculptTrillTarget,
   sculptVibratoCrest,
-  slurPreviewArcSvg,
 } from "./pianoSculpt";
 import {
   applyDynDrag,
@@ -33,11 +33,7 @@ import {
   dynYToLevel,
   dynamicsLaneSvg,
   formatDynSummary,
-  hasVelocityVolumePatch,
   phraseRampSvg,
-  readInstrumentVolume,
-  toggleVelocityVolumePatch,
-  writeInstrumentVolume,
   type DynDragContext,
 } from "./pianoDynamics";
 import {
@@ -358,7 +354,7 @@ function articulations(sel: Note[]) {
   const m = sel[0]?.[4] || {};
   return (
     '<div class="prMarks">' +
-    ["Slur", "Tie", "Accent", "Staccato"]
+    ["Slur", "Tie", "Accent", "Staccato", "Vibrato", "Trill"]
       .map(
         (k) =>
           `<button data-cmd="art:${k}" aria-pressed="${!!m[k.toLowerCase()]}" ${sel.length ? "" : "disabled"}>${k}</button>`
@@ -371,7 +367,7 @@ const toolShortcuts: Record<string, Array<[string, string]>> = {
   Draw: [
     ["Click / drag", "Add, move or resize notes"],
     ["Drag right edge vertically", "Draw a pitch slide"],
-    ["Top rim: left-drag / right-drag", "Sculpt Vibrato / Trill from cursor onset"],
+    ["Top edge glyphs (tr · ~ · ⌒)", "Click or drag Trill, Vibrato, and Slur right on the note"],
     ["Drag wave pins (◆ / ○ / □)", "Adjust onset, depth/pitch & rate/speed"],
     ["Bottom gate tick · top-right dot", "Trim Gate/Staccato · Pull Slur arc"],
     ["Hover chord & drag dashed line", "Strum chord (notes stay grid-aligned)"],
@@ -394,21 +390,9 @@ const toolShortcuts: Record<string, Array<[string, string]>> = {
   ],
 };
 const toolShortcutKeys = ["D", "S", "G", "E"];
-export function rollMarkup({
-  g,
-  rootSession,
-  instIndex = 0,
-  config,
-  snap,
-  sel,
-  mode,
-  voice,
-  visible,
-}: any) {
+export function rollMarkup({ g, config, snap, sel, mode, voice, visible }: any) {
   view.root = clamp(Math.round(config.root) || 0, 0, 11);
   view.scale = Object.hasOwn(scales, config.scale) ? config.scale : "Minor";
-  const volPct = Math.round(readInstrumentVolume(rootSession ?? g, instIndex) * 100);
-  const velVolOn = hasVelocityVolumePatch(g);
   const entries = tools
     .map((t, i) =>
       button(t, t + " (" + toolShortcutKeys[i] + ")", view.tool === t, "", false, {
@@ -437,7 +421,7 @@ export function rollMarkup({
    <div class="prRuler"><div></div></div>
    <div class="prKeys"><div></div></div>
    <div class="prScroll"><div class="prSheet"><div class="prRows"></div><div class="prLines"></div><div class="prNotes"></div><div class="prArcLayer"></div><div class="prStrumLayer" hidden></div><div class="prHandles"></div><div class="prGhost" hidden></div><div class="prBox" hidden></div></div></div>
-   <div class="prLaneLabel">${control("Expression", "", view.attr, Object.keys(attrs))}<div class="prVolControls"><label class="prVolSlider" title="Instrument channel volume"><span>Vol</span><input type="range" data-prvol min="0" max="100" step="1" aria-label="Instrument volume" value="${volPct}"></label><button type="button" data-pr="velvol" class="${velVolOn ? "on" : ""}" aria-pressed="${velVolOn}" title="Patch continuous velocity &amp; volume contour to this instrument's VCA">Vel→Vol</button></div><output></output></div>
+   <div class="prLaneLabel">${control("Expression", "", view.attr, Object.keys(attrs))}<output></output></div>
    <div class="prLane"><div><div class="prLines"></div><div class="prStems"></div><div class="prDynRamp" hidden></div><div class="prDynBead" hidden></div></div></div>
    <div class="prHead" hidden></div>
  </div>
@@ -483,6 +467,7 @@ const toolKeys: Record<string, string> = {
   g: "Slide",
   e: "Erase",
 };
+const CLICK_TOGGLE_KINDS = new Set(["slide", "slur-dot", "trill-start", "vib-start"]);
 const WAVE_SCULPT_KINDS = new Set([
   "vib-onset",
   "vib-crest",
@@ -502,8 +487,10 @@ const DYN_GESTURE_KINDS = new Set([
 const SCULPT_FIELD: Record<string, string> = {
   "vib-onset": "vibrato",
   "vib-crest": "vibrato",
+  "vib-start": "vibrato",
   "trill-onset": "trill",
   "trill-target": "trill",
+  "trill-start": "trill",
   slide: "slides",
 };
 function isTopRim(el: HTMLElement | null, e: PointerEvent, rowH: number): boolean {
@@ -544,6 +531,31 @@ function pickNoteKind(
   if (altKey) return "vibrato";
   if (onSlideDot || tool === "Slide") return "slide";
   return "existing";
+}
+function preserveExistingWaveOnRim(d: Record<string, unknown>, n: Note): void {
+  const vib = n[4]?.vibrato as VibratoSpec | undefined;
+  if (d.kind === "vibrato" && vib) {
+    d.kind = "vib-crest";
+    d.initRate = vib[1];
+    d.initStartU = vib[2];
+    d.startU = vib[2];
+    return;
+  }
+  const tri = n[4]?.trill as TrillSpec | undefined;
+  if (d.kind === "trill" && tri) {
+    d.kind = "trill-target";
+    d.initSteps = tri[1];
+    d.initStartU = tri[2];
+    d.startU = tri[2];
+  }
+}
+function initialSculptStartU(
+  kind: string,
+  vib: VibratoSpec | undefined,
+  tri: TrillSpec | undefined
+): number {
+  if (kind.startsWith("vib")) return vib ? vib[2] : 0;
+  return tri ? tri[2] : 0;
 }
 function clearNoteEffect(note: Note, kind: string): boolean {
   const m = note[4];
@@ -593,10 +605,18 @@ function toggleOptionalField(m: Record<string, unknown>, key: string, fallback: 
   m[key] = fallback;
   return true;
 }
-function toggleDefaultContourOnClick(d: Record<string, unknown>, list: Note[]): boolean {
+function toggleDefaultContourOnClick(
+  d: Record<string, unknown>,
+  list: Note[],
+  rows: number[]
+): boolean {
   const note = d.note as Note;
   const m = (note[4] ??= {});
   if (d.kind === "slide") return toggleOptionalField(m, "slides", undefined);
+  if (d.kind === "vib-start") return toggleOptionalField(m, "vibrato", [0.5, 5.5, 0]);
+  if (d.kind === "trill-start") {
+    return toggleOptionalField(m, "trill", [nextScalePitchOffset(rows, note[1], -1), 6, 0]);
+  }
   return d.kind === "slur-dot" ? toggleSlurClick(note, list) : false;
 }
 function notePitchBounds(notes: Note[]): [number, number] {
@@ -638,8 +658,6 @@ export function mountRoll(api: any, state: any) {
   const { g, root, redraw, preview } = api;
   const { notes, sel, edit, choose, pick, voice, snap, current, setCursor, setSnap, start, end } =
     state;
-  const rootSession = api.rootSession ?? g;
-  const instIndex = api.activeInstrument ?? 0;
   const controller = new AbortController(),
     options = { signal: controller.signal };
   const $ = (q: any) => root.querySelector(q),
@@ -1102,15 +1120,24 @@ export function mountRoll(api: any, state: any) {
     dx: number
   ): void {
     const note = d.note as Note;
+    const initStartU = typeof d.initStartU === "number" ? d.initStartU : undefined;
     if (d.kind === "vib-crest") {
       const midY = (rowIndex(rows, note[1]) + 0.5) * H;
-      const spec = sculptVibratoCrest(note, midY, pos.y, dx, Number(d.initRate ?? 5.5), H);
+      const spec = sculptVibratoCrest(
+        note,
+        midY,
+        pos.y,
+        dx,
+        Number(d.initRate ?? 5.5),
+        H,
+        initStartU
+      );
       info.textContent = spec
         ? pitch(note[1]) + " · " + formatVibratoLabel(spec)
         : "Vibrato cleared";
       return;
     }
-    const spec = sculptTrillTarget(note, pos.p, dx, Number(d.initSteps ?? 6));
+    const spec = sculptTrillTarget(note, pos.p, dx, Number(d.initSteps ?? 6), initStartU);
     showKey(pos.p);
     audition(pos.p, note[3]);
     info.textContent = spec ? pitch(note[1]) + " · " + formatTrillLabel(spec) : "Trill cleared";
@@ -1169,10 +1196,13 @@ export function mountRoll(api: any, state: any) {
     topBead.hidden = !onRim;
     if (!onRim || !el) return false;
     const n = notes[+el.dataset.midi!] as Note;
-    const onsetU = clamp((start + posX / step - n[0]) / Math.max(1 / unit, n[2]), 0, 0.85);
+    const rawU = clamp((start + posX / step - n[0]) / Math.max(1 / unit, n[2]), 0, 0.85);
+    const onsetU = rawU < 0.22 ? 0 : rawU;
     topBead.style.left = posX + "px";
     topBead.style.top = rowIndex(rows, n[1]) * H + 1 + "px";
-    info.textContent = `${pitch(n[1])} · onset ${Math.round(onsetU * 100)}% · left-drag Vibrato · right-drag Trill`;
+    info.textContent = n[4]?.vibrato
+      ? `${pitch(n[1])} · drag to adjust Vibrato depth/rate (onset stays at ${Math.round((n[4].vibrato as VibratoSpec)[2] * 100)}%)`
+      : `${pitch(n[1])} · onset ${Math.round(onsetU * 100)}% · left-drag Vibrato · right-drag or top-left □ Trill`;
     return true;
   }
   function lanePoint(e: PointerEvent): { x: number; y: number; lvl: number; h: number; t: number } {
@@ -1346,6 +1376,35 @@ export function mountRoll(api: any, state: any) {
       choose([n]);
     });
   }
+  function applyVibratoOrTrillDraw(
+    d: Record<string, unknown>,
+    pos: { p: number },
+    dx: number,
+    dy: number
+  ): boolean {
+    if (d.kind === "vibrato" || d.kind === "vib-start") {
+      if (!d.dragged) return true;
+      const note = d.note as [number, number, number, number, Record<string, unknown>];
+      const spec = drawVibrato(note, Number(d.startU ?? 0), dy, dx, H);
+      d.ids = new Set([note[4].id]);
+      info.textContent = pitch(note[1]) + " · " + formatVibratoLabel(spec);
+      drawNotes(d.list, d.ids);
+      return true;
+    }
+    if (d.kind === "trill" || d.kind === "trill-start") {
+      if (!d.dragged) return true;
+      const note = d.note as [number, number, number, number, Record<string, unknown>];
+      const fallback = nextScalePitchOffset(rows, note[1], dy > 0 ? 1 : -1);
+      const spec = drawTrill(note, pos.p, Number(d.startU ?? 0), dx, fallback);
+      d.ids = new Set([note[4].id]);
+      showKey(pos.p);
+      audition(pos.p, note[3]);
+      info.textContent = pitch(note[1]) + " · " + formatTrillLabel(spec);
+      drawNotes(d.list, d.ids);
+      return true;
+    }
+    return false;
+  }
   function applyDrawnExpressive(d: Record<string, any>, pos: any, dx: number, dy: number): boolean {
     if (d.kind === "strum") {
       if (d.dragged) applyStrumGesture(d, dx, dy);
@@ -1356,26 +1415,7 @@ export function mountRoll(api: any, state: any) {
       return true;
     }
     if (applyWavePinGesture(d, pos, dx)) return true;
-    if (d.kind === "vibrato") {
-      if (!d.dragged) return true;
-      const spec = drawVibrato(d.note, d.startU, dy, dx, H);
-      d.ids = new Set([d.note[4].id]);
-      info.textContent = pitch(d.note[1]) + " · " + formatVibratoLabel(spec);
-      drawNotes(d.list, d.ids);
-      return true;
-    }
-    if (d.kind === "trill") {
-      if (!d.dragged) return true;
-      const fallback = nextScalePitchOffset(rows, d.note[1], dy > 0 ? 1 : -1);
-      const spec = drawTrill(d.note, pos.p, d.startU, dx, fallback);
-      d.ids = new Set([d.note[4].id]);
-      showKey(pos.p);
-      audition(pos.p, d.note[3]);
-      info.textContent = pitch(d.note[1]) + " · " + formatTrillLabel(spec);
-      drawNotes(d.list, d.ids);
-      return true;
-    }
-    return false;
+    return applyVibratoOrTrillDraw(d, pos, dx, dy);
   }
   function move(e: any) {
     const pos = point(e),
@@ -1586,6 +1626,8 @@ export function mountRoll(api: any, state: any) {
       ids: new Set([noteId]),
       initRate: vib ? vib[1] : 5.5,
       initSteps: tri ? tri[1] : 6,
+      initStartU: initialSculptStartU(kind, vib, tri),
+      startU: initialSculptStartU(kind, vib, tri),
     };
   }
   function startSculptGesture(sculptEl: HTMLElement, e: PointerEvent): boolean {
@@ -1605,7 +1647,9 @@ export function mountRoll(api: any, state: any) {
     const listCopy = structuredClone(notes) as Note[];
     if (kind === "strum") startStrumHandle(sculptEl, e, listCopy);
     else {
-      if (kind === "slur-dot") handleLayer.hidden = true;
+      if (kind === "slur-dot" || kind === "trill-start" || kind === "vib-start") {
+        handleLayer.hidden = true;
+      }
       startNoteSculpt(kind, sculptEl, e, listCopy);
     }
     return true;
@@ -1717,7 +1761,9 @@ export function mountRoll(api: any, state: any) {
       d.edge = el ? edge(el, e) : "";
       d.vel = d.group.map((a: any) => a[3]);
       d.from = d.kind === "slide" && !onSlideDot ? q(pos.t - n[0]) : q(Math.max(0, n[2] - grid));
-      d.startU = clamp((start + pos.x / step - n[0]) / Math.max(1 / unit, n[2]), 0, 0.85);
+      const rawU = clamp((start + pos.x / step - n[0]) / Math.max(1 / unit, n[2]), 0, 0.85);
+      d.startU = rawU < 0.22 ? 0 : rawU;
+      preserveExistingWaveOnRim(d, n);
       if (d.kind === "existing" && !api.isPlaying()) audition(n[1], n[3]);
     }
     move(e);
@@ -1751,8 +1797,8 @@ export function mountRoll(api: any, state: any) {
       pick([note]);
       return true;
     }
-    if (kind === "slide" || kind === "slur-dot") {
-      if (!toggleDefaultContourOnClick(d, d.list as Note[])) {
+    if (CLICK_TOGGLE_KINDS.has(kind)) {
+      if (!toggleDefaultContourOnClick(d, d.list as Note[], rows)) {
         drawNotes(notes, selected);
         return true;
       }
@@ -1880,10 +1926,6 @@ export function mountRoll(api: any, state: any) {
     }
     if (k === "details") return toggleDetails(details.hidden);
     if (k === "Plus" || k === "Minus") return zoom(k === "Plus" ? 2 : 0.5);
-    if (k === "velvol") {
-      api.update?.(() => toggleVelocityVolumePatch(g));
-      return;
-    }
     if (k === "Fit") resetRoll();
     if (k === "Fold") {
       view.fold = !view.fold;
@@ -1907,25 +1949,8 @@ export function mountRoll(api: any, state: any) {
     options
   );
   panel.addEventListener(
-    "input",
-    (e: Event) => {
-      const target = e.target as HTMLInputElement | null;
-      if (!target || target.dataset.prvol === undefined) return;
-      const lbl = writeInstrumentVolume(rootSession ?? g, instIndex, +target.value / 100);
-      $(".prLaneLabel output").textContent = lbl;
-      api.sync?.();
-    },
-    options
-  );
-  panel.addEventListener(
     "change",
     (e: any) => {
-      if (e.target.dataset.prvol !== undefined) {
-        api.update?.(() =>
-          writeInstrumentVolume(rootSession ?? g, instIndex, +e.target.value / 100)
-        );
-        return;
-      }
       const k = e.target.dataset.prfield,
         v = e.target.value;
       if (!k) return;

@@ -13,15 +13,18 @@ import {
   validVibrato,
   vibratoOffset,
 } from "../src/sequencing/slides";
-import { noteContourSvg, slurArcsSvg } from "../src/views/pianoContours";
+import {
+  findSlurTarget,
+  noteContourSvg,
+  slurArcsSvg,
+  slurPreviewArcSvg,
+} from "../src/views/pianoContours";
 import {
   chordStrumLinesSvg,
-  findSlurTarget,
   sculptNoteGate,
   sculptOverlaySvg,
   sculptTrillTarget,
   sculptVibratoCrest,
-  slurPreviewArcSvg,
 } from "../src/views/pianoSculpt";
 import { timeline } from "../src/engine/events";
 import { midi } from "../src/sequencing/midi";
@@ -34,14 +37,7 @@ import {
   toggleShapedAccent,
   validDynamics,
 } from "../src/sequencing/dynamics";
-import {
-  dynamicsLaneSvg,
-  hasVelocityVolumePatch,
-  phraseRampSvg,
-  readInstrumentVolume,
-  toggleVelocityVolumePatch,
-  writeInstrumentVolume,
-} from "../src/views/pianoDynamics";
+import { dynamicsLaneSvg, phraseRampSvg } from "../src/views/pianoDynamics";
 import { expressionBar } from "../src/views/views";
 import { rollMarkup, rollPitches } from "../src/views/pianoRoll";
 import { bloom } from "./fixtures/presets";
@@ -200,14 +196,19 @@ test("on-geometry sculpting overlay and math preserve onset while shaping wave p
   expect(overlay).toContain('data-sculpt="vib-crest"');
   expect(overlay).toContain('data-sculpt="trill-onset"');
   expect(overlay).toContain('data-sculpt="trill-target"');
+  expect(overlay).toContain('data-sculpt="trill-start"');
+  expect(overlay).toContain('data-sculpt="vib-start"');
   expect(overlay).toContain('data-sculpt="slur-dot"');
   expect(overlay).toContain('data-sculpt="gate-tick"');
+  expect(overlay).toContain("prPinHit");
 
   const nSculpt: Note = [0, 60, 4, 0.85, { vibrato: [0.6, 5, 0.35], trill: [2, 6, 0.2] }];
-  expect(sculptVibratoCrest(nSculpt, 100, 76, 24, 5, 20)).toEqual([1.2, 6, 0.35]);
-  expect(sculptVibratoCrest(nSculpt, 100, 100, 0, 5, 20)).toBeNull();
-  expect(sculptTrillTarget(nSculpt, 63, 36, 6)).toEqual([3, 8, 0.2]);
-  expect(sculptTrillTarget(nSculpt, 60, 0, 6)).toBeNull();
+  expect(sculptVibratoCrest(nSculpt, 100, 76, 24, 5, 20, 0.35)).toEqual([1.2, 6, 0.35]);
+  expect(sculptVibratoCrest(nSculpt, 100, 100, 0, 5, 20, 0.35)).toBeNull();
+  // Crossing zero and dragging back up preserves original onset (0.35), never resets to midway
+  expect(sculptVibratoCrest(nSculpt, 100, 84, 0, 5, 20, 0.35)).toEqual([0.8, 5, 0.35]);
+  expect(sculptTrillTarget(nSculpt, 63, 36, 6, 0.2)).toEqual([3, 8, 0.2]);
+  expect(sculptTrillTarget(nSculpt, 60, 0, 6, 0.2)).toBeNull();
   expect(sculptNoteGate(nSculpt, 0.42)).toEqual({ gate: 0.42, staccato: true });
   expect(sculptNoteGate(nSculpt, 0.96)).toEqual({ gate: 1, staccato: false });
 });
@@ -318,23 +319,18 @@ test("continuous note.Velocity and note.Volume stream live, patch cleanly, and r
   const bar = expressionBar(song, false, null, "pad1", "");
   expect(bar).toContain('data-port="note.Volume"');
 
-  expect(writeInstrumentVolume(song, 0, 0.65)).toBeTruthy();
-  expect(readInstrumentVolume(song, 0)).toBeCloseTo(0.65, 3);
-  const patchedBefore = hasVelocityVolumePatch(song);
-  expect(toggleVelocityVolumePatch(song)).toBe(!patchedBefore);
-  expect(hasVelocityVolumePatch(song)).toBe(!patchedBefore);
-
   const markup = rollMarkup({
     g: song,
     config: defaults,
     snap: "1/16",
-    sel: [],
+    sel: song.notes[0],
     mode: 0,
     voice: 1,
     visible: song.notes[0],
   });
-  expect(markup).toContain("data-prvol");
-  expect(markup).toContain('data-pr="velvol"');
+  expect(markup).not.toContain('data-pr="velvol"');
+  expect(markup).toContain('data-cmd="art:Vibrato"');
+  expect(markup).toContain('data-cmd="art:Trill"');
 
   // Agent text round-trip + MIDI CC 11 export
   const text = describeDoc(song, "notes");
