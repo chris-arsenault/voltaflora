@@ -92,13 +92,19 @@ export function bindHints(onCable: any) {
     const el = anchorFor(e.target as HTMLInputElement);
     if (el && el === anchor) return;
     hide();
-    if (!el || el.matches(".dmStep,.dmLevel,.patternCell,[data-tick]") || el.disabled) return;
+    if (
+      !el ||
+      (el.matches(".dmStep,.dmLevel,.patternCell,[data-tick]") && !el.hasAttribute("data-help")) ||
+      el.disabled
+    )
+      return;
     const hint = content(el);
     if (!hint) return;
     anchor = el;
     title = el.getAttribute("title");
     prior = el.getAttribute("aria-describedby");
     if (title) el.removeAttribute("title");
+    const delay = e.type === "focusin" ? 120 : el.hasAttribute("data-edge") ? 190 : 360;
     timer = setTimeout(
       () => {
         if (!el.isConnected || el !== anchor || !el.getClientRects().length) return hide();
@@ -111,7 +117,9 @@ export function bindHints(onCable: any) {
           observer.observe(el, { attributeFilter: ["data-monitor"] });
         }
         if (el.hasAttribute("data-edge")) release = onCable?.(tip, el);
-        const accent = getComputedStyle(el).getPropertyValue("--c").trim();
+        const style = getComputedStyle(el);
+        const accent =
+          style.getPropertyValue("--c").trim() || style.getPropertyValue("--pad").trim();
         tip.style.setProperty("--tint", accent || "#a2ebc3");
         tip.showPopover();
         observer.observe(document.body, { childList: true, subtree: true });
@@ -128,7 +136,7 @@ export function bindHints(onCable: any) {
         tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + "px";
         tip.style.top = Math.max(8, y) + "px";
       },
-      e.type === "focusin" ? 120 : el.hasAttribute("data-edge") ? 190 : 360
+      el.classList.contains("dmStep") && e.type !== "focusin" ? 420 : delay
     );
   }
   document.addEventListener("pointerover", show);

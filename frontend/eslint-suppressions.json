@@ -1004,7 +1004,7 @@
   },
   "src/views/drumEditor.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 89
+      "count": 88
     },
     "complexity": {
       "count": 8
@@ -1013,7 +1013,7 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/cognitive-complexity": {
       "count": 3

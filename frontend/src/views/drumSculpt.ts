@@ -1,7 +1,23 @@
+import { help } from "../components/hints";
 import { clamp } from "../engine/values";
 import type { RollShape } from "../sequencing/music";
+import {
+  FLAM_NAMES,
+  ROLL_LABELS,
+  axisTabHelp,
+  describeEvery,
+  everyChipHelp,
+  everyPillHelp,
+  flamPillHelp,
+  humanizeControlHelp,
+  humanizeTagHelp,
+  rollPillHelp,
+  signedTicks,
+} from "./drumHints";
 
-export const ROLL_ORDER: readonly RollShape[] = ["fade", "bounce", "even", "build", "rush", "rise"];
+export { FLAM_NAMES, axisTabHelp };
+
+export const ROLL_ORDER: readonly RollShape[] = ["even", "build", "fade", "rush", "bounce", "rise"];
 
 export const EVERY_CYCLE: readonly string[] = [
   "",
@@ -14,6 +30,20 @@ export const EVERY_CYCLE: readonly string[] = [
   "1:3",
   "2:3",
   "3:3",
+];
+
+const EVERY_QUICK: ReadonlyArray<readonly [string, string]> = [
+  ["", "All"],
+  ["1:2", "1:2"],
+  ["2:2", "2:2"],
+  ["1:4", "1:4"],
+  ["4:4", "4:4"],
+];
+
+const VEL_PRESETS: ReadonlyArray<readonly [string, number, string]> = [
+  ["Ghost", 45, "Soft ghost hit (Vel 45) for subtle pocket and groove."],
+  ["Normal", 96, "Standard hit velocity (Vel 96)."],
+  ["Accent", 127, "Full-force accent hit (Vel 127)."],
 ];
 
 export interface StrikeBar {
@@ -62,46 +92,68 @@ function miniBarsHtml(count: number, shape: string, cls: string): string {
   return `<span class="${cls}" data-roll="${shape}">${items}</span>`;
 }
 
-function stepHoverZones(flam: number, rep: number, shift: number): string {
-  const rTitle =
-    rep > 1
-      ? `Ratchet ×${rep}: drag ↕ count · ↔ roll shape · right-click clear`
-      : "Ratchet / Roll: drag ↑ for strikes · ↔ for roll shape";
-  const fTitle =
-    flam > 0
-      ? "Flam: click to cycle Tight/Med/Loose · drag ← spacing · right-click clear"
-      : "Flam: click or drag ← to add grace note";
-  const sign = shift > 0 ? "+" : "";
-  const nTitle =
-    shift !== 0
-      ? `Nudge ${sign}${shift} ticks: drag ↔ timing · right-click reset`
-      : "Nudge: drag ↔ for micro-timing";
-  return (
-    `<span class="dmZone dmZoneTop" data-dsculpt="ratchet" title="${rTitle}"></span>` +
-    `<span class="dmZone dmZoneLeft" data-dsculpt="flam" title="${fTitle}"></span>` +
-    `<span class="dmZone dmZoneBot" data-dsculpt="nudge" title="${nTitle}"></span>`
-  );
-}
-
-interface ParsedStep {
+export interface ParsedStep {
+  vel: number;
   rep: number;
-  roll: string;
+  roll: RollShape;
   flam: number;
   shift: number;
   chance: number;
   every: string;
 }
 
-function parseStepVisuals(s: Record<string, unknown>): ParsedStep {
+export function parseStepVisuals(s: Record<string, unknown> = {}): ParsedStep {
+  const rawRoll = String(s.roll ?? "even") as RollShape;
+  const roll: RollShape = ROLL_ORDER.includes(rawRoll) ? rawRoll : "even";
   const chance = typeof s.chance === "number" ? clamp(Math.round(s.chance), 0, 100) : 100;
   return {
-    rep: Number(s.repeat ?? 1),
-    roll: String(s.roll ?? "even"),
+    vel: Math.round(clamp(Number(s.vel ?? 1), 1 / 127, 1) * 127),
+    rep: clamp(Math.round(Number(s.repeat ?? 1)), 1, 8),
+    roll,
     flam: clamp(Math.round(Number(s.flam ?? 0)), 0, 3),
     shift: clamp(Math.round(Number(s.shift ?? 0)), -240, 240),
     chance,
     every: s.every ? String(s.every) : "",
   };
+}
+
+export function stepTileHelpData(
+  padName: string,
+  stepNum: number,
+  on: boolean,
+  s: Record<string, unknown> = {}
+): Record<string, unknown> | null {
+  if (!on) return null;
+  const v = parseStepVisuals(s);
+  const fields: Array<[string, string]> = [["Velocity", String(v.vel)]];
+  if (v.rep > 1) fields.push(["Ratchets", `×${v.rep} ${ROLL_LABELS[v.roll]}`]);
+  if (v.flam > 0) fields.push(["Flam", FLAM_NAMES[v.flam]]);
+  if (v.shift !== 0) {
+    const dir = v.shift > 0 ? "late" : "early";
+    fields.push(["Timing", `${signedTicks(v.shift)} ticks (${dir})`]);
+  }
+  if (v.chance < 100) fields.push(["Chance", `${v.chance}%`]);
+  if (v.every) fields.push(["Every", `${v.every} (${describeEvery(v.every)})`]);
+  return {
+    title: `${padName} · Step ${String(stepNum).padStart(2, "0")}`,
+    tag: fields.length > 1 ? "Sculpted" : "Hit",
+    fields,
+    gestures: [
+      ["Click", "Select step to edit in lane below"],
+      ["Shift + click", "Erase hit"],
+      ["Right-drag ↕", "Fine-adjust active lane value"],
+    ],
+  };
+}
+
+export function stepTileHelpAttr(
+  padName: string,
+  stepNum: number,
+  on: boolean,
+  s: Record<string, unknown> = {}
+): string {
+  const data = stepTileHelpData(padName, stepNum, on, s);
+  return data ? " " + help(data) : "";
 }
 
 export function stepTileMarkup(on: boolean, s: Record<string, unknown> = {}): string {
@@ -111,130 +163,218 @@ export function stepTileMarkup(on: boolean, s: Record<string, unknown> = {}): st
   const chanceAlpha = v.chance < 100 ? (0.35 + (v.chance / 100) * 0.65).toFixed(2) : "1";
   const inner = v.rep > 1 ? miniBarsHtml(v.rep, v.roll, "dmStrikes") : "";
   const badge = v.every ? `<span class="dmEveryTag">${v.every}</span>` : "";
-  const chanceDot = v.chance < 100 ? `<em title="Chance ${v.chance}%"></em>` : "";
+  const chanceDot = v.chance < 100 ? `<em></em>` : "";
   const flamPip =
     v.flam > 0 ? `<span class="dmFlamPip" data-flam="${v.flam}" aria-hidden="true"></span>` : "";
   const nudgeTick = v.shift ? `<span class="dmNudgeMark" aria-hidden="true"></span>` : "";
   return (
     nudgeTick +
     flamPip +
-    `<i style="--nudge:${nudgePx}px;--chance:${chanceAlpha}">${inner}${badge}${chanceDot}</i>` +
-    stepHoverZones(v.flam, v.rep, v.shift)
+    `<i style="--nudge:${nudgePx}px;--chance:${chanceAlpha}">${inner}${badge}${chanceDot}</i>`
   );
 }
 
 function velocityStemHtml(s: Record<string, unknown>): string {
   const vel = clamp(Number(s.vel ?? 1), 1 / 127, 1);
-  const h = Math.max(4, Math.round(vel * 88));
+  const h = Math.round(6 + vel * 86);
   return `<span class="dmVelStick" style="height:${h}%"></span><span class="dmVelDot" style="bottom:${h}%"></span>`;
 }
 
 function ratchetChartHtml(s: Record<string, unknown>): string {
-  const rep = clamp(Math.round(Number(s.repeat ?? 1)), 1, 8);
-  const roll = String(s.roll ?? "even");
-  if (rep <= 1) return `<i style="height:14%;bottom:0%"></i>`;
-  const hPct = Math.round((rep / 8) * 92);
+  const v = parseStepVisuals(s);
+  if (v.rep <= 1) return `<i style="height:14%;bottom:0%"></i>`;
+  const hPct = Math.round((v.rep / 8) * 86);
+  const meta = v.roll !== "even" ? `×${v.rep} ${ROLL_LABELS[v.roll]}` : `×${v.rep}`;
   return (
     `<div class="dmChartCluster" style="height:${hPct}%">` +
-    miniBarsHtml(rep, roll, "dmChartStrikes") +
-    `</div><span class="dmChartMeta">×${rep}</span>`
+    miniBarsHtml(v.rep, v.roll, "dmChartStrikes") +
+    `</div><span class="dmChartMeta">${meta}</span>`
   );
 }
 
-function chanceChartHtml(s: Record<string, unknown>, tick: number): string {
-  const chance = typeof s.chance === "number" ? clamp(Math.round(s.chance), 0, 100) : 100;
-  const every = s.every ? String(s.every) : "";
-  const chipCls = every ? "dmEveryChip active" : "dmEveryChip";
-  const chipText = every || "All";
-  return (
-    `<i style="height:${Math.max(4, Math.round(chance * 0.72))}%;bottom:22%"></i>` +
-    `<span class="${chipCls}" data-dsculpt="every" data-tick="${tick}" title="Every Nth bar: click to cycle · right-click reset">${chipText}</span>`
-  );
+function chanceChartHtml(s: Record<string, unknown>): string {
+  const v = parseStepVisuals(s);
+  const tag = v.chance < 100 ? `<span class="dmChartMeta">${v.chance}%</span>` : "";
+  return `<i style="height:${Math.max(4, v.chance)}%;bottom:0%"></i>${tag}`;
 }
 
 function nudgeChartHtml(s: Record<string, unknown>): string {
-  const shift = clamp(Math.round(Number(s.shift ?? 0)), -240, 240);
-  const h = Math.abs(shift) / 4.8;
-  const bottom = 50 - (shift < 0 ? h : 0);
-  return `<i style="height:${Math.max(3, h)}%;bottom:${bottom}%"></i>`;
+  const v = parseStepVisuals(s);
+  const h = Math.abs(v.shift) / 4.8;
+  const bottom = 50 - (v.shift < 0 ? h : 0);
+  const flamMark = v.flam > 0 ? `<span class="dmTimingFlam"></span>` : "";
+  const tag = v.shift ? `<span class="dmChartMeta">${signedTicks(v.shift)}</span>` : "";
+  return `${flamMark}<i style="height:${Math.max(3, h)}%;bottom:${bottom}%"></i>${tag}`;
 }
 
 export function expressionStemMarkup(
   axis: string,
   on: boolean,
-  s: Record<string, unknown> = {},
-  tick = 0
+  s: Record<string, unknown> = {}
 ): string {
   if (!on) return "<i></i>";
   if (axis === "Velocity") return velocityStemHtml(s);
   if (axis === "Ratchets") return ratchetChartHtml(s);
-  if (axis === "Chance") return chanceChartHtml(s, tick);
+  if (axis === "Chance") return chanceChartHtml(s);
   return nudgeChartHtml(s);
 }
 
-export function humanizeBadgeMarkup(laneIndex: number, human: number): string {
-  const pct = clamp(Math.round(human || 0), 0, 100);
-  const cls = pct > 0 ? "dmHuman active" : "dmHuman";
-  const text = pct > 0 ? `~${pct}` : "~";
-  return (
-    `<button type="button" class="${cls}" data-dsculpt="human" data-lane="${laneIndex}" ` +
-    `title="Humanize ${pct}%: drag ↕/↔ to adjust · double-click or right-click to reset" ` +
-    `aria-label="Humanize ${pct}%">${text}</button>`
-  );
+export function axisScaleMarkup(axis: string): string {
+  if (axis === "Velocity") {
+    return `<div class="dmScale" aria-hidden="true"><span>127</span><span>0</span></div>`;
+  }
+  if (axis === "Ratchets") {
+    return `<div class="dmScale" aria-hidden="true"><span>×8</span><span>×1</span></div>`;
+  }
+  if (axis === "Chance") {
+    return `<div class="dmScale" aria-hidden="true"><span>100%</span><span>0%</span></div>`;
+  }
+  return `<div class="dmScale" aria-hidden="true"><span>Late +</span><span>0</span><span>Early −</span></div>`;
 }
 
-export function sculptStepRatchet(
-  hit: Record<string, unknown>,
-  initRepeat: number,
-  initRoll: string,
-  dy: number,
-  dx: number
-): { repeat: number; roll: RollShape } {
-  const baseRep = clamp(Math.round(initRepeat || 1), 1, 8);
-  const nextRep = clamp(Math.round(baseRep - dy / 18), 1, 8);
-  const baseIdx = Math.max(0, ROLL_ORDER.indexOf(initRoll as RollShape));
-  const rollIdx = clamp(Math.round(baseIdx + dx / 26), 0, ROLL_ORDER.length - 1);
-  const nextRoll = ROLL_ORDER[rollIdx];
-  if (nextRep <= 1) {
-    delete hit.repeat;
-    delete hit.roll;
-    return { repeat: 1, roll: "even" };
+export function everySubLaneMarkup(
+  ticksList: readonly number[],
+  len: number,
+  total: number,
+  hits: ReadonlySet<number>,
+  steps: Record<string, Record<string, unknown>> | undefined,
+  chosenTick: number
+): string {
+  return ticksList
+    .map((t, j) => {
+      const end = ticksList[j + 1] ?? len;
+      const left = ((t / total) * 100).toFixed(4);
+      const width = (((end - t) / total) * 100).toFixed(4);
+      const on = hits.has(t);
+      const every = on && steps?.[t]?.every ? String(steps[t].every) : "";
+      const chosen = t === chosenTick ? " chosen" : "";
+      if (!on) {
+        return `<span class="dmEverySlot" style="left:${left}%;width:${width}%"></span>`;
+      }
+      const cls = `dmEveryBtn${every ? " active" : ""}${chosen}`;
+      const label = every || "All";
+      return `<button type="button" class="${cls}" data-every-tick="${t}" style="left:${left}%;width:${width}%" ${everyChipHelp(j + 1, every)}>${label}</button>`;
+    })
+    .join("");
+}
+
+function pill(
+  attr: string,
+  value: string,
+  label: string,
+  active: boolean,
+  tipAttr: string
+): string {
+  return `<button type="button" class="dmPill${active ? " active" : ""}" ${attr}="${value}" aria-pressed="${active}" ${tipAttr}>${label}</button>`;
+}
+
+export function contextControlsMarkup(
+  axis: string,
+  active: boolean,
+  lock: Record<string, unknown> = {}
+): string {
+  const v = parseStepVisuals(lock);
+  if (axis === "Velocity") {
+    const pills = VEL_PRESETS.map(([name, val, body]) =>
+      pill(
+        "data-set-vel",
+        String(val),
+        name,
+        active && Math.abs(v.vel - val) <= 6,
+        help({ title: `${name} Hit`, tag: `Vel ${val}`, body })
+      )
+    ).join("");
+    return `<div class="dmCtxRow"><span class="dmCtxLabel">Level</span><div class="dmPills">${pills}</div></div>`;
   }
-  hit.repeat = nextRep;
-  if (nextRoll === "even") delete hit.roll;
-  else hit.roll = nextRoll;
-  return { repeat: nextRep, roll: nextRoll };
+  if (axis === "Ratchets") {
+    const pills = ROLL_ORDER.map((shape) =>
+      pill(
+        "data-set-roll",
+        shape,
+        ROLL_LABELS[shape],
+        active && v.rep > 1 && v.roll === shape,
+        rollPillHelp(shape)
+      )
+    ).join("");
+    return `<div class="dmCtxRow"><span class="dmCtxLabel">Roll</span><div class="dmPills">${pills}</div></div>`;
+  }
+  if (axis === "Nudge") {
+    const pills = FLAM_NAMES.map((name, idx) =>
+      pill(
+        "data-set-flam",
+        String(idx),
+        name,
+        active ? v.flam === idx : idx === 0,
+        flamPillHelp(idx)
+      )
+    ).join("");
+    return `<div class="dmCtxRow"><span class="dmCtxLabel">Flam</span><div class="dmPills">${pills}</div></div>`;
+  }
+  const pills = EVERY_QUICK.map(([key, name]) =>
+    pill(
+      "data-set-every",
+      key,
+      name,
+      active ? v.every === key : key === "",
+      everyPillHelp(key, name)
+    )
+  ).join("");
+  return `<div class="dmCtxRow"><span class="dmCtxLabel">Every</span><div class="dmPills">${pills}</div></div>`;
+}
+
+export function humanizeControlMarkup(laneIndex: number, human: number): string {
+  const pct = clamp(Math.round(human || 0), 0, 100);
+  const cls = pct > 0 ? "dmHumanCtrl active" : "dmHumanCtrl";
+  return `<button type="button" class="${cls}" data-dsculpt="human" data-lane="${laneIndex}" ${humanizeControlHelp(pct)} aria-label="Humanize ${pct}%"><span>Humanize</span><b>${pct}%</b></button>`;
+}
+
+export function humanizeChannelTagMarkup(human: number): string {
+  const pct = clamp(Math.round(human || 0), 0, 100);
+  if (pct <= 0) return "";
+  return `<span class="dmHumTag" ${humanizeTagHelp(pct)}>~${pct}%</span>`;
+}
+
+export function formatDragTag(axis: string, lock: Record<string, unknown> = {}): string {
+  const v = parseStepVisuals(lock);
+  if (axis === "Velocity") return `Vel ${v.vel}`;
+  if (axis === "Ratchets") {
+    return v.rep > 1 && v.roll !== "even" ? `×${v.rep} ${ROLL_LABELS[v.roll]}` : `×${v.rep}`;
+  }
+  if (axis === "Chance") return `${v.chance}%`;
+  return v.shift === 0 ? "0 ticks" : `${signedTicks(v.shift)}t`;
+}
+
+export function sculptPadHumanize(initHuman: number, dy: number, dx: number): number {
+  const delta = Math.round((-dy + dx * 0.7) / 1.4);
+  return clamp(Math.round((initHuman || 0) + delta), 0, 100);
+}
+
+export function setStepRollShape(hit: Record<string, unknown>, shape: RollShape): void {
+  const rep = Number(hit.repeat ?? 1);
+  if (shape === "even") {
+    delete hit.roll;
+    if (rep <= 1) hit.repeat = 2;
+  } else {
+    hit.roll = shape;
+    if (rep <= 1) hit.repeat = 4;
+  }
+}
+
+export function setStepFlamLevel(hit: Record<string, unknown>, level: number): void {
+  const next = clamp(Math.round(level), 0, 3);
+  if (next === 0) delete hit.flam;
+  else hit.flam = next;
+}
+
+export function setStepEveryValue(hit: Record<string, unknown>, value: string): void {
+  if (!value) delete hit.every;
+  else hit.every = value;
 }
 
 export function cycleStepFlam(hit: Record<string, unknown>): number {
   const next = (clamp(Math.round(Number(hit.flam ?? 0)), 0, 3) + 1) % 4;
-  if (next === 0) delete hit.flam;
-  else hit.flam = next;
+  setStepFlamLevel(hit, next);
   return next;
-}
-
-export function sculptStepFlam(hit: Record<string, unknown>, dx: number): number {
-  // Dragging left pulls the grace note further out (1=Tight, 2=Med, 3=Loose)
-  const pull = -dx;
-  let lvl = 0;
-  if (pull >= 40) lvl = 3;
-  else if (pull >= 22) lvl = 2;
-  else if (pull >= 8) lvl = 1;
-  if (lvl === 0) delete hit.flam;
-  else hit.flam = lvl;
-  return lvl;
-}
-
-export function sculptStepNudge(
-  hit: Record<string, unknown>,
-  initShift: number,
-  dx: number
-): number {
-  const raw = clamp(Math.round((initShift || 0) + dx * 3.5), -240, 240);
-  const snapped = Math.abs(raw) <= 8 ? 0 : raw;
-  if (snapped === 0) delete hit.shift;
-  else hit.shift = snapped;
-  return snapped;
 }
 
 export function cycleStepEvery(hit: Record<string, unknown>, reverse = false): string {
@@ -243,32 +383,18 @@ export function cycleStepEvery(hit: Record<string, unknown>, reverse = false): s
   const base = idx < 0 ? 0 : idx;
   const step = reverse ? -1 : 1;
   const next = EVERY_CYCLE[(base + step + EVERY_CYCLE.length) % EVERY_CYCLE.length];
-  if (!next) delete hit.every;
-  else hit.every = next;
+  setStepEveryValue(hit, next);
   return next;
-}
-
-export function sculptPadHumanize(initHuman: number, dy: number, dx: number): number {
-  const delta = Math.round((-dy + dx * 0.6) / 1.4);
-  return clamp(Math.round((initHuman || 0) + delta), 0, 100);
-}
-
-const FLAM_NAMES = ["Off", "Tight", "Med", "Loose"];
-
-function formatShiftTag(shift: number): string {
-  if (!shift) return "";
-  return (shift > 0 ? "+" : "") + shift + "t";
 }
 
 function activeEffectsTags(lock: Record<string, unknown>): string[] {
   const v = parseStepVisuals(lock);
   const tags: string[] = [];
-  if (v.rep > 1) tags.push(`×${v.rep}${v.roll !== "even" ? " " + v.roll : ""}`);
-  if (v.flam > 0) tags.push(`flam ${FLAM_NAMES[v.flam]}`);
-  if (v.every) tags.push(v.every);
+  if (v.rep > 1) tags.push(`×${v.rep}${v.roll !== "even" ? " " + ROLL_LABELS[v.roll] : ""}`);
+  if (v.flam > 0) tags.push(`Flam ${FLAM_NAMES[v.flam]}`);
+  if (v.every) tags.push(`Every ${v.every}`);
   if (v.chance < 100) tags.push(`${v.chance}%`);
-  const st = formatShiftTag(v.shift);
-  if (st) tags.push(st);
+  if (v.shift) tags.push(`${signedTicks(v.shift)}t`);
   return tags;
 }
 
@@ -279,30 +405,10 @@ export function formatStepReadout(
   axis = "Velocity"
 ): string {
   const head = "Step " + String(stepNumber).padStart(2, "0");
-  if (!active) return head + " · —";
-  const vel = Math.round(clamp(Number(lock.vel ?? 1), 0, 1) * 127);
+  if (!active) return head + " · Empty";
+  const v = parseStepVisuals(lock);
   const tags = activeEffectsTags(lock);
   if (axis === "Velocity")
-    return `${head} · Vel ${vel}${tags.length ? " · " + tags.join(" · ") : ""}`;
-  return `${head} · ${tags.length ? tags.join(" · ") : "Vel " + vel}`;
-}
-
-const CLEAR_KEYS: Record<string, readonly string[]> = {
-  ratchet: ["repeat", "roll"],
-  flam: ["flam"],
-  nudge: ["shift"],
-  every: ["every"],
-};
-
-export function clearDrumSculptField(hit: Record<string, unknown>, kind: string): boolean {
-  const keys = CLEAR_KEYS[kind];
-  if (!keys) return false;
-  let cleared = false;
-  for (const k of keys) {
-    if (hit[k] !== undefined) {
-      delete hit[k];
-      cleared = true;
-    }
-  }
-  return cleared;
+    return `${head} · Vel ${v.vel}${tags.length ? " · " + tags.join(" · ") : ""}`;
+  return `${head} · ${tags.length ? tags.join(" · ") : "Vel " + v.vel}`;
 }

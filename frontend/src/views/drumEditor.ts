@@ -12,17 +12,24 @@ import {
   removePad,
   rowSpan,
 } from "../sequencing/drumPatterns";
+import type { RollShape } from "../sequencing/music";
 import {
-  clearDrumSculptField,
+  axisScaleMarkup,
+  axisTabHelp,
+  contextControlsMarkup,
   cycleStepEvery,
-  cycleStepFlam,
+  everySubLaneMarkup,
   expressionStemMarkup,
+  formatDragTag,
   formatStepReadout,
-  humanizeBadgeMarkup,
+  humanizeChannelTagMarkup,
+  humanizeControlMarkup,
   sculptPadHumanize,
-  sculptStepFlam,
-  sculptStepNudge,
-  sculptStepRatchet,
+  setStepEveryValue,
+  setStepFlamLevel,
+  setStepRollShape,
+  stepTileHelpAttr,
+  stepTileHelpData,
   stepTileMarkup,
 } from "./drumSculpt";
 
@@ -50,6 +57,12 @@ const glyphs = [
 const icon = (d: any) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
 const knobs = icon("M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z");
 const close = icon("M5 5l14 14M5 19 19 5");
+const axisTabs: ReadonlyArray<readonly [string, string]> = [
+  ["Velocity", "Velocity"],
+  ["Ratchets", "Ratchets"],
+  ["Nudge", "Timing"],
+  ["Chance", "Chance"],
+];
 const axes: Record<string, any> = {
   Velocity: { key: "vel", min: 1 / 127, max: 1, def: 1, label: (v: number) => Math.round(v * 127) },
   Chance: { key: "chance", min: 0, max: 100, def: 100, label: (v: any) => v + "%" },
@@ -181,8 +194,10 @@ function cells(g: Session, i: any, data: any, total: number, plot = false) {
         ((end - t) / total) * 100 +
         "%;--v:" +
         (lock?.vel ?? 1);
-      const name = label(g, i) + " · step " + (j + 1);
-      return `<button class="${plot ? "dmLevel" : "dmStep"}${Math.floor(t / unit) % 2 ? " alt" : ""}${t % unit === 0 ? " down" : ""}${!plot && on && (lock?.flam || 0) > 0 ? " flam" : ""}${i === ui.lane && ui.tick === t ? " chosen" : ""}" data-tick="${t}" data-index="${j + 1}" aria-label="${name + (plot ? " · " + ui.axis : "")}" aria-pressed="${on}" style="${style}">${plot ? expressionStemMarkup(ui.axis, on, lock, t) : stepTileMarkup(on, lock)}</button>`;
+      const padName = label(g, i);
+      const name = padName + " · step " + (j + 1);
+      const stepHelp = plot ? "" : stepTileHelpAttr(padName, j + 1, on, lock);
+      return `<button class="${plot ? "dmLevel" : "dmStep"}${Math.floor(t / unit) % 2 ? " alt" : ""}${t % unit === 0 ? " down" : ""}${!plot && on && (lock?.flam || 0) > 0 ? " flam" : ""}${i === ui.lane && ui.tick === t ? " chosen" : ""}" data-tick="${t}" data-index="${j + 1}" aria-label="${name + (plot ? " · " + ui.axis : "")}" aria-pressed="${on}" style="${style}"${stepHelp}>${plot ? expressionStemMarkup(ui.axis, on, lock) : stepTileMarkup(on, lock)}</button>`;
     })
     .join("");
 }
@@ -270,10 +285,51 @@ interface DrumLaneData {
   steps?: Record<number, Record<string, unknown>>;
 }
 function axisHintText(axis: string): string {
-  if (axis === "Ratchets") return "Drag ↕ strikes · ↔ roll shape";
-  if (axis === "Chance") return "Drag ↕ chance · click chip for Every";
-  if (axis === "Nudge") return "Drag ↕/↔ timing · right-click 0";
+  if (axis === "Ratchets") return "Drag ↕ ×1–×8 · click Roll shape";
+  if (axis === "Chance") return "Drag ↕ % · click Every chips";
+  if (axis === "Nudge") return "Drag ↕ Early/Late · click Flam";
   return "Drag ↕ level · sweep for ramp";
+}
+function plotClassName(axis: string): string {
+  if (axis === "Nudge") return "dmPlot bipolar";
+  if (axis === "Velocity") return "dmPlot vel";
+  return "dmPlot";
+}
+function axisDisplayName(axis: string): string {
+  return axis === "Nudge" ? "Timing" : axis;
+}
+function expressionTabsHtml(g: Session, i: number, human: number): string {
+  const tabs = axisTabs
+    .map(
+      ([k, lbl]) =>
+        `<button data-dm="${k}" aria-label="${lbl}" aria-pressed="${ui.axis === k}" ${axisTabHelp(k)}>${lbl}</button>`
+    )
+    .join("");
+  const helpAttr = help({
+    title: "Drum steps",
+    tag: axisDisplayName(ui.axis),
+    gestures: [
+      ["Click / drag grid", "Paint or select steps cleanly"],
+      ["Shift + click / drag", "Erase hits"],
+      ["Click / drag lane", "Set Velocity, Ratchets, Timing, or Chance"],
+      ["Left pills", "One-click Ghost/Accent, Roll shape, Flam, or Every"],
+      ["Humanize 0%", "Drag ↕/↔ to dial feel · double-click to reset"],
+      ["Right-drag a hit", "Fine-adjust the active tab value"],
+    ],
+  });
+  return `<div class="dmTabs"><span class="dmSelected">${label(g, i)}</span>${tabs}<div class="grow"></div>${humanizeControlMarkup(i, human)}${action(
+    "audition",
+    icon("M6 3v18l14-9z"),
+    "Audition selected hit"
+  )}${action("hit", knobs, "Hit details")}<span class="dmHelp" tabindex="0" ${helpAttr} aria-label="Drum editing shortcuts">?</span></div>`;
+}
+function subLaneHtml(g: Session, i: number, data: DrumLaneData, total: number): string {
+  if (ui.axis !== "Chance") return "";
+  const row = g.drums[i];
+  const len = rowSpan(row, count(g)) * 6;
+  const ts = intervals(row, data, g);
+  const hits = new Set(data.hits);
+  return `<div class="dmSubLane">${everySubLaneMarkup(ts, len, total, hits, data.steps, ui.tick)}</div>`;
 }
 function applyRollProp(hit: Record<string, unknown>, v: string): void {
   if (v === "even") delete hit.roll;
@@ -321,9 +377,6 @@ function applyPadPropEdit(row: Record<string, unknown>, k: string, v: string, nu
   row[k] = k === "level" ? num : Math.round(num);
   if (k === "bars") delete row.span;
 }
-function isStepFlamActive(data: DrumLaneData, tick: number): boolean {
-  return data.hits.includes(tick) && Number(data.steps?.[tick]?.flam ?? 0) > 0;
-}
 export function drumMarkup(g: Session, bar: number) {
   ui.lane = clamp(ui.lane, 0, g.drums.length - 1);
   const { lane: i } = ui,
@@ -354,9 +407,9 @@ export function drumMarkup(g: Session, bar: number) {
       return `<div class="dmRow${i === j ? " selected" : ""}${r.muted || (solo && !r.solo) ? " silent" : ""}" data-lane="${j}" style="${color(g, j)}">
    <div class="dmChannel">
      ${action("audition", icon(glyphs[r.sound]) + "<span>" + name + "</span>", "Audition " + name, 'class="dmPad"')}
+     ${humanizeChannelTagMarkup(Number(r.human ?? 0))}
      ${action("mute", "M", "Mute " + name, 'aria-pressed="' + !!r.muted + '"')}
      ${action("solo", "S", "Solo " + name, 'aria-pressed="' + !!r.solo + '"')}
-     ${humanizeBadgeMarkup(j, Number(r.human ?? 0))}
      ${select(name + " division", 'data-grid="' + j + '"', Object.keys(divisions), r.division)}
      ${action("pad", knobs, name + " pad settings")}
    </div>
@@ -392,29 +445,9 @@ export function drumMarkup(g: Session, bar: number) {
     ${lanes}
   </div></div>
   <div class="dmExpression">
-    <div class="dmTabs"><span class="dmSelected">${label(g, i)}</span>${Object.keys(axes)
-      .map((k) => action(k, k, k, 'aria-pressed="' + (ui.axis === k) + '"'))
-      .join("")}<div class="grow"></div>${action(
-      "flam",
-      "Flam",
-      "Toggle grace-note flam on selected hit",
-      'aria-pressed="' + isStepFlamActive(data, ui.tick) + '"'
-    )}${action("audition", icon("M6 3v18l14-9z"), "Audition selected hit")}${action("hit", knobs, "Hit details")}<span class="dmHelp" tabindex="0" ${help(
-      {
-        title: "Drum steps",
-        tag: ui.axis,
-        gestures: [
-          ["Click / drag", "Paint or select hits"],
-          ["Top edge of hit", "Drag ↕ ratchets (×1..×8) · ↔ roll shape"],
-          ["Left edge of hit", "Click or drag ← for Flam (Tight/Med/Loose)"],
-          ["Bottom edge of hit", "Drag ↔ for micro-timing nudge"],
-          ["~ on pad strip", "Drag ↕/↔ to dial pad Humanize"],
-          ["Shift + drag · Right-click edge", "Erase hits · Reset that effect"],
-        ],
-      }
-    )} aria-label="Drum editing shortcuts">?</span></div>
-    <div class="dmChart"><div class="dmReadout"><output>${selectedStep(g, data)}</output><small class="dmAxisHint">${axisHintText(ui.axis)}</small></div>
-    <div class="dmWindow"><div class="dmPlot${ui.axis === "Nudge" ? " bipolar" : ""}${ui.axis === "Velocity" ? " vel" : ""}">${cells(g, i, data, total, true)}</div></div></div>
+    ${expressionTabsHtml(g, i, Number(row.human ?? 0))}
+    <div class="dmChart${ui.axis === "Chance" ? " hasSub" : ""}"><div class="dmReadout"><output class="dmStepSummary">${selectedStep(g, data)}</output><div class="dmCtx">${contextControlsMarkup(ui.axis, data.hits.includes(ui.tick), data.steps?.[ui.tick])}</div><small class="dmAxisHint">${axisHintText(ui.axis)}</small></div>
+    <div class="dmLaneFrame">${axisScaleMarkup(ui.axis)}<div class="dmWindow"><div class="${plotClassName(ui.axis)}">${cells(g, i, data, total, true)}<span class="dmDragTag" hidden></span></div>${subLaneHtml(g, i, data, total)}</div></div></div>
   </div>
   ${drawer(g, bar)}
  </div>`;
@@ -503,7 +536,10 @@ export function mountDrums(api: any, bar: number, refresh: any) {
   let drag: any;
   function align() {
     panel.style.setProperty("--gutter", viewport.offsetWidth - viewport.clientWidth + "px");
-    plot.style.width = $(".dmRuler").offsetWidth + "px";
+    const w = $(".dmRuler").offsetWidth + "px";
+    plot.style.width = w;
+    const sub = $(".dmSubLane");
+    if (sub) sub.style.width = w;
     chart.scrollLeft = viewport.scrollLeft;
     ui.top = viewport.scrollTop;
     ui.left = viewport.scrollLeft;
@@ -523,7 +559,48 @@ export function mountDrums(api: any, bar: number, refresh: any) {
   const editLane = (fn: any) =>
     writeNotes(() => fn(writableLane(g, bar, ui.lane), g.drums[ui.lane]));
   const audition = () => renderPad(ui.lane, dataFor(g, bar, ui.lane).steps?.[ui.tick]);
+  function applyContextPill(el: HTMLElement, shiftKey: boolean): boolean {
+    const vel = el.dataset.setVel;
+    if (vel !== undefined) {
+      editLane((d: DrumLaneData) => {
+        setHit(d, ui.tick, true).vel = clamp(Number(vel), 1, 127) / 127;
+      });
+      if (!api.isPlaying()) audition();
+      return true;
+    }
+    const roll = el.dataset.setRoll;
+    if (roll !== undefined) {
+      editLane((d: DrumLaneData) => setStepRollShape(setHit(d, ui.tick, true), roll as RollShape));
+      if (!api.isPlaying()) audition();
+      return true;
+    }
+    const flam = el.dataset.setFlam;
+    if (flam !== undefined) {
+      editLane((d: DrumLaneData) => setStepFlamLevel(setHit(d, ui.tick, true), Number(flam)));
+      if (!api.isPlaying()) audition();
+      return true;
+    }
+    const every = el.dataset.setEvery;
+    if (every !== undefined) {
+      editLane((d: DrumLaneData) => setStepEveryValue(setHit(d, ui.tick, true), every));
+      return true;
+    }
+    const everyTick = el.dataset.everyTick;
+    if (everyTick !== undefined) {
+      const tick = Number(everyTick);
+      ui.tick = tick;
+      editLane((d: DrumLaneData) => {
+        if (d.hits.includes(tick)) cycleStepEvery(setHit(d, tick, true), shiftKey);
+      });
+      return true;
+    }
+    return false;
+  }
   panel.onclick = (e: any) => {
+    const pillEl = e.target.closest(
+      "[data-set-vel],[data-set-roll],[data-set-flam],[data-set-every],[data-every-tick]"
+    ) as HTMLElement | null;
+    if (pillEl && applyContextPill(pillEl, Boolean(e.shiftKey))) return;
     const b = e.target.closest("[data-dm]"),
       k = b?.dataset.dm;
     if (!b) {
@@ -543,10 +620,6 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       return refresh();
     }
     switch (k) {
-      case "flam":
-        return editLane((d: any) => {
-          cycleStepFlam(setHit(d, ui.tick, true));
-        });
       case "patch":
         return api.openPad(ui.lane);
       case "audition":
@@ -675,8 +748,9 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     );
     const { d, action, adding } = stroke;
     const buttons = Array.from(rows[i].querySelectorAll(".dmStep"));
-    plot.innerHTML = cells(g, i, d, total, true);
+    plot.innerHTML = cells(g, i, d, total, true) + '<span class="dmDragTag" hidden></span>';
     plot.classList.toggle("bipolar", ui.axis === "Nudge");
+    plot.classList.toggle("vel", ui.axis === "Velocity");
     const levels = Array.from(plot.querySelectorAll("button"));
     const rect = (graph ? plot : rows[i].querySelector(".dmCells")!).getBoundingClientRect();
     const index = +button.dataset.index - 1;
@@ -686,202 +760,63 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     rows.forEach((r, j) => r.classList.toggle("selected", i === j));
     for (const c of all(".chosen")) c.classList.remove("chosen");
     if (!keyboard) panel.setPointerCapture(e.pointerId);
-    // Never materialize a pattern, a silent hit or a default override on selection.
-    if (action === "erase" || (adding && (action === "paint" || (action === "graph" && !keyboard))))
+    // Expression lane clicks apply immediately at the clicked height; grid clicks select or paint cleanly.
+    if (action === "erase" || (action === "graph" && !keyboard) || (adding && action === "paint"))
       draw(index, e);
     else highlight(index);
     if (keyboard) finish();
   }
-  let sculptDrag: {
-    kind: string;
+  let humanDrag: {
     lane: number;
-    tick: number;
     x: number;
     y: number;
     id: number;
     dragged: boolean;
-    d?: DrumLaneData;
-    initRep: number;
-    initRoll: string;
-    initShift: number;
     initHuman: number;
     el: HTMLElement;
-    stepBtn: HTMLElement | null;
-    levelBtn: HTMLElement | null;
   } | null = null;
-  function renderSculptStepVisuals(
-    d: DrumLaneData,
-    tick: number,
-    stepBtn: HTMLElement | null,
-    levelBtn: HTMLElement | null
-  ): void {
-    const lock = d.steps?.[tick] || {};
-    const on = d.hits.includes(tick);
-    if (stepBtn) {
-      stepBtn.innerHTML = stepTileMarkup(on, lock);
-      stepBtn.classList.toggle("flam", Boolean(on && Number(lock.flam ?? 0) > 0));
+  function releaseCapture(pointerId: number): void {
+    try {
+      if (panel.hasPointerCapture(pointerId)) panel.releasePointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic events without active pointer capture.
     }
-    if (levelBtn) levelBtn.innerHTML = expressionStemMarkup(ui.axis, on, lock, tick);
-    syncStepControls(d);
   }
-  function handleSculptRightClick(sculptEl: HTMLElement, kind: string): boolean {
-    if (kind === "human") {
-      const laneIdx = Number(sculptEl.dataset.lane);
-      writeNotes(() => {
-        delete g.drums[laneIdx].human;
-      });
-      return true;
-    }
-    const stepBtn = sculptEl.closest("[data-tick]") as HTMLElement | null;
-    if (!stepBtn) return false;
-    const laneEl = stepBtn.closest("[data-lane]") as HTMLElement | null;
-    const laneIdx = laneEl ? Number(laneEl.dataset.lane) : ui.lane;
-    const tick = Number(stepBtn.dataset.tick);
-    select(laneIdx);
-    ui.tick = tick;
-    editLane((d: DrumLaneData) => {
-      const hit = d.steps?.[tick];
-      if (hit) clearDrumSculptField(hit, kind);
-    });
-    return true;
-  }
-  function beginHumanizeSculpt(sculptEl: HTMLElement, e: PointerEvent): boolean {
-    const laneIdx = Number(sculptEl.dataset.lane);
-    select(laneIdx);
-    panel.setPointerCapture(e.pointerId);
-    sculptDrag = {
-      kind: "human",
-      lane: laneIdx,
-      tick: ui.tick,
-      x: e.clientX,
-      y: e.clientY,
-      id: e.pointerId,
-      dragged: false,
-      initRep: 1,
-      initRoll: "even",
-      initShift: 0,
-      initHuman: Number(g.drums[laneIdx].human ?? 0),
-      el: sculptEl,
-      stepBtn: null,
-      levelBtn: null,
-    };
-    return true;
-  }
-  function beginStepEdgeSculpt(sculptEl: HTMLElement, kind: string, e: PointerEvent): boolean {
-    const stepBtn = sculptEl.closest("[data-tick]") as HTMLElement | null;
-    if (!stepBtn) return false;
-    const laneEl = stepBtn.closest("[data-lane]") as HTMLElement | null;
-    const laneIdx = laneEl ? Number(laneEl.dataset.lane) : ui.lane;
-    const tick = Number(stepBtn.dataset.tick);
-    select(laneIdx);
-    ui.tick = tick;
-    const src = dataFor(g, bar, laneIdx);
-    const dCopy: DrumLaneData = { hits: [...src.hits], steps: structuredClone(src.steps || {}) };
-    const lock = dCopy.steps?.[tick] || {};
-    panel.setPointerCapture(e.pointerId);
-    sculptDrag = {
-      kind,
-      lane: laneIdx,
-      tick,
-      x: e.clientX,
-      y: e.clientY,
-      id: e.pointerId,
-      dragged: false,
-      d: dCopy,
-      initRep: Number(lock.repeat ?? 1),
-      initRoll: String(lock.roll ?? "even"),
-      initShift: Number(lock.shift ?? 0),
-      initHuman: 0,
-      el: sculptEl,
-      stepBtn,
-      levelBtn: plot.querySelector(`[data-tick="${tick}"]`) as HTMLElement | null,
-    };
-    return true;
-  }
-  function startDirectSculpt(sculptEl: HTMLElement, e: PointerEvent): boolean {
-    const kind = sculptEl.dataset.dsculpt;
-    if (!kind) return false;
-    if (e.button === 2) {
-      e.preventDefault();
-      return handleSculptRightClick(sculptEl, kind);
-    }
-    if (e.button !== 0) return false;
-    e.preventDefault();
-    if (kind === "every") {
-      const tick = Number(sculptEl.dataset.tick);
-      ui.tick = tick;
-      editLane((d: DrumLaneData) => {
-        if (d.hits.includes(tick)) cycleStepEvery(setHit(d, tick, true), e.shiftKey);
-      });
-      return true;
-    }
-    if (kind === "human") return beginHumanizeSculpt(sculptEl, e);
-    return beginStepEdgeSculpt(sculptEl, kind, e);
-  }
-  function moveDirectSculpt(e: PointerEvent): boolean {
-    if (!sculptDrag || sculptDrag.id !== e.pointerId) return false;
-    const dx = e.clientX - sculptDrag.x;
-    const dy = e.clientY - sculptDrag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 4) sculptDrag.dragged = true;
-    if (!sculptDrag.dragged) return true;
-    if (sculptDrag.kind === "human") {
-      const next = sculptPadHumanize(sculptDrag.initHuman, dy, dx);
-      sculptDrag.el.textContent = next > 0 ? `~${next}` : "~";
-      sculptDrag.el.classList.toggle("active", next > 0);
-      $(".dmReadout output").textContent = `Humanize ${next}%`;
-      return true;
-    }
-    const d = sculptDrag.d!;
-    const hit = setHit(d, sculptDrag.tick, true);
-    if (sculptDrag.kind === "ratchet") {
-      sculptStepRatchet(hit, sculptDrag.initRep, sculptDrag.initRoll, dy, dx);
-    } else if (sculptDrag.kind === "flam") {
-      sculptStepFlam(hit, dx);
-    } else if (sculptDrag.kind === "nudge") {
-      sculptStepNudge(hit, sculptDrag.initShift, dx);
-    }
-    renderSculptStepVisuals(d, sculptDrag.tick, sculptDrag.stepBtn, sculptDrag.levelBtn);
-    return true;
-  }
-  function toggleUndraggedStepSculpt(d: DrumLaneData, kind: string, tick: number): boolean {
-    const hit = setHit(d, tick, true);
-    if (kind === "flam") {
-      cycleStepFlam(hit);
-      return true;
-    }
-    if (kind !== "ratchet") return false;
-    if (Number(hit.repeat ?? 1) > 1) clearDrumSculptField(hit, "ratchet");
-    else {
-      hit.repeat = 4;
-      hit.roll = "build";
-    }
-    return true;
-  }
-  function finishDirectSculpt(e: PointerEvent): boolean {
-    if (!sculptDrag || sculptDrag.id !== e.pointerId) return false;
-    const sd = sculptDrag;
-    sculptDrag = null;
-    if (sd.kind === "human") {
-      if (!sd.dragged) return true;
-      const next = sculptPadHumanize(sd.initHuman, e.clientY - sd.y, e.clientX - sd.x);
-      writeNotes(() => {
-        if (next > 0) g.drums[sd.lane].human = next;
-        else delete g.drums[sd.lane].human;
-      });
-      return true;
-    }
-    const d = sd.d!;
-    if (!sd.dragged && !toggleUndraggedStepSculpt(d, sd.kind, sd.tick)) return true;
-    editLane((target: DrumLaneData) => Object.assign(target, d));
-    if (!api.isPlaying()) audition();
-    return true;
+  function updateHumanButton(el: HTMLElement, laneIdx: number, pct: number): void {
+    el.dataset.lane = String(laneIdx);
+    el.classList.toggle("active", pct > 0);
+    el.setAttribute("aria-label", `Humanize ${pct}%`);
+    const bold = el.querySelector("b");
+    if (bold) bold.textContent = `${pct}%`;
   }
   function syncStepControls(d: DrumLaneData) {
     const active = d.hits.includes(ui.tick);
     const lock = d.steps?.[ui.tick] || {};
-    $(".dmReadout output").textContent = selectedStep(g, d);
-    const flamBtn = $('[data-dm="flam"]');
-    if (flamBtn) flamBtn.setAttribute("aria-pressed", String(active && Number(lock.flam ?? 0) > 0));
+    const summary = $(".dmStepSummary");
+    if (summary) summary.textContent = selectedStep(g, d);
+    const ctx = $(".dmCtx");
+    if (ctx) ctx.innerHTML = contextControlsMarkup(ui.axis, active, lock);
+    const hum = $(".dmHumanCtrl") as HTMLElement | null;
+    if (hum) updateHumanButton(hum, ui.lane, Number(g.drums[ui.lane].human ?? 0));
+    const sub = $(".dmSubLane") as HTMLElement | null;
+    if (sub && ui.axis === "Chance") {
+      const row = g.drums[ui.lane];
+      const len = rowSpan(row, count(g)) * 6;
+      const ts = intervals(row, d, g);
+      sub.innerHTML = everySubLaneMarkup(ts, len, total, new Set(d.hits), d.steps, ui.tick);
+    }
+  }
+  function showDragTag(levelBtn: HTMLElement, lock: Record<string, unknown> | undefined): void {
+    const tag = plot.querySelector(".dmDragTag") as HTMLElement | null;
+    if (!tag) return;
+    tag.hidden = false;
+    tag.textContent = formatDragTag(ui.axis, lock);
+    const leftPct = parseFloat(levelBtn.style.left) + parseFloat(levelBtn.style.width) / 2;
+    tag.style.left = `${clamp(leftPct, 5, 95)}%`;
+  }
+  function hideDragTag(): void {
+    const tag = plot.querySelector(".dmDragTag") as HTMLElement | null;
+    if (tag) tag.hidden = true;
   }
   function highlight(j: any) {
     const {
@@ -896,27 +831,40 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     ui.tick = +buttons[j].dataset.tick;
     syncStepControls(d);
   }
+  function syncStepTileDom(
+    button: HTMLElement,
+    stepNum: number,
+    on: boolean,
+    lock: Record<string, unknown> | undefined
+  ): void {
+    button.innerHTML = stepTileMarkup(on, lock);
+    button.classList.toggle("flam", Boolean(on && Number(lock?.flam ?? 0) > 0));
+    const tipData = stepTileHelpData(label(g, ui.lane), stepNum, on, lock);
+    if (tipData) button.dataset.help = JSON.stringify(tipData);
+    else delete button.dataset.help;
+  }
   function draw(j: any, e: any) {
     const { stroke, buttons, levels, rect, y } = drag;
-    const { d } = stroke,
+    const { d, action } = stroke,
       button = buttons[j],
       level = levels[j],
       t = +button.dataset.tick;
     stroke.apply(t, e.clientY - y, (rect.bottom - e.clientY) / rect.height);
     const lock = d.steps[t],
       on = d.hits.includes(t);
-    button.innerHTML = stepTileMarkup(on, lock);
-    button.classList.toggle("flam", Boolean(on && (lock?.flam || 0) > 0));
-    level.innerHTML = expressionStemMarkup(ui.axis, on, lock, t);
+    syncStepTileDom(button, j + 1, on, lock);
+    level.innerHTML = expressionStemMarkup(ui.axis, on, lock);
     for (const a of [button, level]) {
       a.setAttribute("aria-pressed", on);
       a.style.setProperty("--v", lock?.vel ?? 1);
     }
+    if (on && (action === "graph" || action === "modulate")) showDragTag(level, lock);
     highlight(j);
   }
   function finish() {
     const { d, action, changed } = drag.stroke;
     drag = null;
+    hideDragTag();
     if (!changed) return;
     d.hits.sort(order);
     if (
@@ -925,6 +873,56 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       !api.isPlaying()
     )
       audition();
+  }
+  function startHumanDrag(el: HTMLElement, e: PointerEvent): boolean {
+    const laneIdx = Number(el.dataset.lane);
+    if (e.button === 2) {
+      e.preventDefault();
+      writeNotes(() => {
+        delete g.drums[laneIdx].human;
+      });
+      return true;
+    }
+    if (e.button !== 0) return false;
+    e.preventDefault();
+    humanDrag = {
+      lane: laneIdx,
+      x: e.clientX,
+      y: e.clientY,
+      id: e.pointerId,
+      dragged: false,
+      initHuman: Number(g.drums[laneIdx].human ?? 0),
+      el,
+    };
+    return true;
+  }
+  function moveHumanDrag(e: PointerEvent): boolean {
+    if (!humanDrag || humanDrag.id !== e.pointerId) return false;
+    const dx = e.clientX - humanDrag.x;
+    const dy = e.clientY - humanDrag.y;
+    if (!humanDrag.dragged && Math.abs(dx) + Math.abs(dy) > 3) {
+      humanDrag.dragged = true;
+      panel.setPointerCapture(e.pointerId);
+    }
+    if (!humanDrag.dragged) return true;
+    const next = sculptPadHumanize(humanDrag.initHuman, dy, dx);
+    updateHumanButton(humanDrag.el, humanDrag.lane, next);
+    const summary = $(".dmStepSummary");
+    if (summary) summary.textContent = `Pad Humanize · ${next}%`;
+    return true;
+  }
+  function finishHumanDrag(e: PointerEvent): boolean {
+    if (!humanDrag || humanDrag.id !== e.pointerId) return false;
+    const hd = humanDrag;
+    humanDrag = null;
+    releaseCapture(e.pointerId);
+    if (!hd.dragged) return true;
+    const next = sculptPadHumanize(hd.initHuman, e.clientY - hd.y, e.clientX - hd.x);
+    writeNotes(() => {
+      if (next > 0) g.drums[hd.lane].human = next;
+      else delete g.drums[hd.lane].human;
+    });
+    return true;
   }
   panel.oncontextmenu = (e: any) => {
     if (!e.target.closest("input,select")) e.preventDefault();
@@ -939,38 +937,21 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       delete g.drums[laneIdx].human;
     });
   };
-  function tryStartRatchetChartSculpt(b: HTMLElement, e: PointerEvent): boolean {
-    if (!b.classList.contains("dmLevel") || ui.axis !== "Ratchets" || e.button !== 0) return false;
-    const t = Number(b.dataset.tick);
-    const src = dataFor(g, bar, ui.lane);
-    if (!src.hits.includes(t)) return false;
-    e.preventDefault();
-    const lock = src.steps?.[t] || {};
-    panel.setPointerCapture(e.pointerId);
-    sculptDrag = {
-      kind: "ratchet",
-      lane: ui.lane,
-      tick: t,
-      x: e.clientX,
-      y: e.clientY,
-      id: e.pointerId,
-      dragged: false,
-      d: { hits: [...src.hits], steps: structuredClone(src.steps || {}) },
-      initRep: Number(lock.repeat ?? 1),
-      initRoll: String(lock.roll ?? "even"),
-      initShift: 0,
-      initHuman: 0,
-      el: b,
-      stepBtn: rows[ui.lane].querySelector(`[data-tick="${t}"]`),
-      levelBtn: b,
-    };
-    return true;
-  }
-  function tryStartDirectSculpt(e: PointerEvent): boolean {
+  function tryHandleSpecialDown(e: PointerEvent): boolean {
     const target = e.target as HTMLElement | null;
-    const sculptEl = target?.closest("[data-dsculpt]") as HTMLElement | null;
-    if (!sculptEl || drag || sculptDrag) return false;
-    return startDirectSculpt(sculptEl, e);
+    const humEl = target?.closest('[data-dsculpt="human"]') as HTMLElement | null;
+    if (humEl && !drag && !humanDrag) return startHumanDrag(humEl, e);
+    const everyBtn = target?.closest("[data-every-tick]") as HTMLElement | null;
+    if (everyBtn && e.button === 2) {
+      e.preventDefault();
+      const tick = Number(everyBtn.dataset.everyTick);
+      ui.tick = tick;
+      editLane((d: DrumLaneData) => {
+        if (d.hits.includes(tick)) setStepEveryValue(setHit(d, tick, true), "");
+      });
+      return true;
+    }
+    return false;
   }
   function isStepPointerBlocked(b: HTMLElement | null, e: PointerEvent): boolean {
     if (!b || e.button === 1 || !e.isPrimary) return true;
@@ -979,15 +960,14 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     );
   }
   panel.onpointerdown = (e: PointerEvent) => {
-    if (tryStartDirectSculpt(e)) return;
+    if (tryHandleSpecialDown(e)) return;
     const b = (e.target as HTMLElement | null)?.closest("[data-tick]") as HTMLElement | null;
     if (isStepPointerBlocked(b, e)) return;
-    if (b && tryStartRatchetChartSculpt(b, e)) return;
     e.preventDefault();
     start(b, e);
   };
   panel.onpointermove = (e: any) => {
-    if (moveDirectSculpt(e)) return;
+    if (moveHumanDrag(e)) return;
     if (!drag || drag.id !== e.pointerId) return;
     const {
       rect,
@@ -1014,25 +994,27 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     for (let k = last + dir; k !== j + dir; k += dir) draw(k, e);
   };
   panel.onpointerup = (e: any) => {
-    if (finishDirectSculpt(e)) return;
+    if (finishHumanDrag(e)) return;
     if (drag?.id !== e.pointerId) return;
     panel.onpointermove(e);
+    releaseCapture(e.pointerId);
     finish();
   };
   panel.onpointercancel = panel.onlostpointercapture = (e: any) => {
-    if (sculptDrag?.id === e.pointerId) {
-      sculptDrag = null;
+    if (humanDrag?.id === e.pointerId) {
+      humanDrag = null;
       refresh();
       return;
     }
     if (drag?.id === e.pointerId) {
       drag = null;
+      hideDragTag();
       refresh();
     }
   };
   let lastTime = -1;
   return {
-    busy: () => !!drag || !!ui.open,
+    busy: () => Boolean(drag || humanDrag || ui.open),
     disconnect() {
       observer.disconnect();
       document.removeEventListener("pointerdown", outside, true);

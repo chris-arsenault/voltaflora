@@ -60,7 +60,7 @@ body:has(.sketchDesk) footer{margin-top:4px}
 
 /* Drum editor. Channel controls stay pinned while the ruler, steps and hit
    expression lane scroll together. */
-.dmPanel{--channels:294px;display:flex;flex-direction:column;flex:1 0 auto;position:relative;min-width:0;background:#171b1d;border:1px solid #384042;border-radius:9px;user-select:none;overflow:hidden}
+.dmPanel{--channels:284px;display:flex;flex-direction:column;flex:1 0 auto;position:relative;min-width:0;background:#171b1d;border:1px solid #384042;border-radius:9px;user-select:none;overflow:hidden}
 .dmPanel button svg,.dmPanel strong svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .dmTools,.dmTools strong,.dmTabs,.dmHint,.dmDrawer>div,.dmChannel,.dmReadout{display:flex;align-items:center}
 .dmTools,.dmTabs,.dmHint{padding:0 13px;gap:7px}
@@ -117,17 +117,12 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .dmStrikes .dmStrikeBar{position:absolute;bottom:0;transform:translateX(-50%);border-radius:1.5px 1.5px 0 0;background:#131819d4}
 .dmStrikes .dmStrikeBar.rise{background:linear-gradient(to top,#131819d4,#fff6c2e6)}
 .dmEveryTag{position:absolute;left:3px;top:2px;font:700 8.5px/1 monospace;color:#121718e0;letter-spacing:-.4px;pointer-events:none}
-.dmZone{position:absolute;z-index:3;opacity:0;transition:opacity .12s ease}
-.dmStep:hover .dmZone,.dmStep.chosen .dmZone{opacity:1}
-.dmZoneTop{top:0;left:4px;right:4px;height:28%;cursor:ns-resize}
-.dmZoneTop:after{content:'';position:absolute;top:2px;left:26%;right:26%;height:2px;border-radius:2px;background:#ffd186cc}
-.dmZoneLeft{top:20%;bottom:20%;left:0;width:28%;min-width:12px;cursor:ew-resize}
-.dmZoneLeft:after{content:'ƒ';position:absolute;left:4px;top:50%;transform:translateY(-50%);font:700 9.5px/1 monospace;color:#ffd186;background:#13181ad8;padding:1px 2.5px;border-radius:3px}
-.dmZoneBot{bottom:0;left:4px;right:4px;height:24%;cursor:ew-resize}
-.dmZoneBot:after{content:'';position:absolute;bottom:2px;left:30%;right:30%;height:2px;border-radius:2px;background:#9ff5ceaa}
-.dmChannel .dmHuman{min-width:25px;padding:0 3px;font:600 10.5px/1 monospace;color:#7e8e90;cursor:ns-resize}
-.dmChannel .dmHuman.active{color:#17221d;background:#97e8c0;border-color:#6bc99c}
-.dmAxisHint{font-size:10.5px;color:#7f9092;text-align:center}
+.dmHumTag{padding:1px 4px;border-radius:3px;font:600 10px/1.2 monospace;color:#17221d;background:#97e8c0;flex-shrink:0}
+.dmTabs .dmHumanCtrl{display:inline-flex;align-items:center;gap:5px;padding:0 8px;min-height:24px;border:1px solid #384244;border-radius:5px;background:#1a1f21;color:#9eb0b1;font-size:11px;cursor:ew-resize;margin-right:4px}
+.dmTabs .dmHumanCtrl b{font:600 11px monospace;color:#cfd9d8}
+.dmTabs .dmHumanCtrl.active{border-color:#5bb88e;background:#1d2c26;color:#b8f0d4}
+.dmTabs .dmHumanCtrl.active b{color:#97e8c0}
+.dmAxisHint{font-size:10px;color:#78888a;line-height:1.25}
 .dmVelStick{position:absolute;left:50%;bottom:0;width:2.5px;transform:translateX(-50%);border-radius:2px 2px 0 0;background:var(--pad);opacity:.85;pointer-events:none}
 .dmVelDot{position:absolute;left:50%;width:8px;height:8px;transform:translate(-50%,50%);border-radius:50%;background:var(--pad);border:1.5px solid #151b1d;pointer-events:none}
 .dmLevel:is(.chosen,:hover) :is(.dmVelStick,.dmVelDot){opacity:1;filter:brightness(1.15)}
@@ -136,10 +131,24 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .dmChartStrikes{position:absolute;inset:0;pointer-events:none}
 .dmChartStrikes .dmStrikeBar{position:absolute;bottom:0;transform:translateX(-50%);border-radius:1.5px 1.5px 0 0;background:var(--pad);opacity:.88}
 .dmChartStrikes .dmStrikeBar.rise{background:linear-gradient(to top,var(--pad),#fff2b2)}
-.dmChartMeta{position:absolute;top:1px;left:50%;transform:translateX(-50%);font:700 9px/1 monospace;color:#cfd9d8;pointer-events:none}
-.dmEveryChip{position:absolute;left:2px;right:2px;bottom:2px;height:13px;display:grid;place-items:center;border-radius:3px;font:600 8.5px/11px monospace;color:#839496;background:#1f2628cc;border:1px solid #354042;cursor:pointer;opacity:0;transition:opacity .1s ease;z-index:2}
-.dmLevel:hover .dmEveryChip,.dmLevel.chosen .dmEveryChip,.dmEveryChip.active{opacity:1}
-.dmEveryChip.active{color:#141a18;background:var(--pad);border-color:transparent;font-weight:700}
+.dmChartMeta{position:absolute;top:1px;left:50%;transform:translateX(-50%);font:700 8.5px/1.1 monospace;color:#d6e0df;white-space:nowrap;pointer-events:none;text-shadow:0 1px 2px #000}
+.dmTimingFlam{position:absolute;left:2px;top:22%;bottom:22%;width:2.5px;border-radius:2px;background:var(--pad);opacity:.9;pointer-events:none}
+.dmLaneFrame{position:relative;min-width:0;display:flex;flex-direction:column}
+.dmScale{position:absolute;left:4px;top:2px;bottom:2px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;z-index:2;font:600 9px/1 monospace;color:#6d7d7f}
+.dmChart.hasSub .dmScale{bottom:24px}
+.dmDragTag{position:absolute;top:3px;transform:translateX(-50%);padding:1px 6px;border-radius:4px;background:#121718eb;border:1px solid var(--pad);color:var(--pad);font:700 10px/1.3 monospace;white-space:nowrap;pointer-events:none;z-index:4;box-shadow:0 2px 6px #0008}
+.dmSubLane{position:relative;height:21px;margin-top:3px;border-top:1px solid #2b3234}
+.dmSubLane .dmEverySlot{position:absolute;top:0;bottom:0;pointer-events:none}
+.dmSubLane .dmEveryBtn{position:absolute;top:2px;bottom:1px;padding:0;min-height:0;display:grid;place-items:center;border-radius:3px;font:600 9.5px/1 monospace;color:#93a5a7;background:#202729;border:1px solid #354042;cursor:pointer;transform:scaleX(.92)}
+.dmSubLane .dmEveryBtn:hover,.dmSubLane .dmEveryBtn.chosen{border-color:var(--pad);color:#eef4f4}
+.dmSubLane .dmEveryBtn.active{color:#131917;background:var(--pad);border-color:transparent;font-weight:700}
+.dmCtx{width:100%}
+.dmCtxRow{display:flex;align-items:center;gap:6px}
+.dmCtxLabel{font:600 10px/1 monospace;text-transform:uppercase;letter-spacing:.6px;color:#7f9092;flex-shrink:0}
+.dmPills{display:flex;flex-wrap:wrap;gap:3px}
+.dmPanel .dmPill{padding:1px 5px;min-height:19px;font-size:10px;line-height:1.2;border-radius:4px;background:#212729;border:1px solid #374042;color:#a8b5b5}
+.dmPanel .dmPill:hover{color:#fff;border-color:#5b696c;background:#2a3234}
+.dmPanel .dmPill.active{color:#141a18;background:var(--pad);border-color:transparent;font-weight:700}
 .dmStep:hover i{filter:brightness(1.2);outline:1px solid #ffffff55}
 .dmStep.chosen i{outline:1px solid var(--pad);outline-offset:1px}
 .dmStep.chosen[aria-pressed=false] i{outline-color:color-mix(in srgb,var(--pad) 55%,transparent)}
@@ -149,11 +158,11 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .dmTabs .dmSelected{width:calc(var(--channels) - 12px);max-width:none;padding-left:7px}
 .dmTabs button,.dmHint button{border:0;background:transparent;min-height:25px;color:#a4b1b1}
 .dmTabs button[aria-pressed=true]{color:var(--pad);background:color-mix(in srgb,var(--pad) 10%,#1a1e20)}
-.dmChart{padding-right:calc(12px + var(--gutter,0px));height:clamp(64px,9dvh,110px);padding-block:7px}
-.dmReadout{padding:0 17px;justify-content:space-between;gap:5px;font-size:12px;color:#97a5a5}
-.dmReadout output{color:var(--pad);font:12px monospace;white-space:pre}
-.dmWindow{overflow:hidden}
-.dmPlot{height:100%;background:linear-gradient(#303638 1px,transparent 1px) 0 0 / 100% 50%;box-shadow:inset 0 -1px #303638}
+.dmChart{padding-right:calc(12px + var(--gutter,0px));height:clamp(92px,12dvh,130px);padding-block:6px}
+.dmReadout{padding:0 12px;justify-content:center;align-items:flex-start;gap:4px;font-size:12px;color:#97a5a5}
+.dmReadout output{color:var(--pad);font:600 11.5px/1.2 monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.dmWindow{overflow:hidden;display:flex;flex-direction:column;flex:1;min-height:0}
+.dmPlot{flex:1;min-height:0;background:linear-gradient(#303638 1px,transparent 1px) 0 0 / 100% 50%;box-shadow:inset 0 -1px #303638}
 .dmPlot.bipolar:after{position:absolute;content:'';inset:50% 0 auto;border-top:1px solid #74817c;pointer-events:none}
 .dmPlot .dmLevel{cursor:ns-resize}
 .dmLevel i{position:absolute;left:12%;right:12%;height:3px;bottom:0;border-radius:2px 2px 0 0;background:#444c4f;pointer-events:none}
@@ -170,15 +179,12 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .dmDrawer button[data-dm=remove]{color:#ffb598}
 @media(max-width:980px){.dmPanel{--channels:226px}.dmChannel{gap:2px;padding-inline:4px}.dmChannel .dmPad{padding:0 3px;font-size:12px;gap:6px}.dmChannel .dmPad svg{width:17px}.dmChannel select{width:53px;font-size:10px;margin:0}.dmReadout{padding:0 10px}.dmStep i{inset:14% 2px}.dmHint{gap:6px}.dmHint span+span:before{margin-right:6px}.dmStep i b{font-size:10px}}
 @media(max-width:760px){.dmPanel{--channels:155px}.dmChannel .dmPad svg,.dmChannel select,.dmBar .dmChannel span+span,.dmTabs .dmSelected,.dmReadout span,.dmHint span:not(:first-child),.dmTools .dmSelected{display:none}.dmTools{gap:5px;padding:7px}.dmTools strong{font-size:12px}.dmTools .grow{display:none}.dmHint{padding:0 6px}.dmTabs{padding:3px;gap:2px;flex-wrap:wrap}.dmTabs button,.dmTools button,.dmTools select{padding:0 5px;font-size:11px}.dmChart{height:62px}.dmReadout output{font-size:10px}}
-@media(max-height:800px){.prEditor{min-height:calc(186px + var(--laneH));--laneH:68px}.prTools{min-height:42px;padding-block:6px}.dmRow{min-height:38px}.dmTools{min-height:40px;padding-block:5px}.dmChart{height:57px}.dmTabs{min-height:31px}.dmHint{min-height:26px}.prNav{min-height:46px;padding-block:5px}}
+@media(max-height:800px){.prEditor{min-height:calc(186px + var(--laneH));--laneH:68px}.prTools{min-height:42px;padding-block:6px}.dmRow{min-height:38px}.dmTools{min-height:40px;padding-block:5px}.dmChart{height:84px}.dmTabs{min-height:31px}.dmHint{min-height:26px}.prNav{min-height:46px;padding-block:5px}}
 .dmHelp{display:inline-grid;place-items:center;border-radius:50%;border:1px solid #566264;width:18px;height:18px;flex:none;font:12px monospace;color:#bccacb;cursor:help;margin-left:4px}
 .dmTabs{flex-wrap:wrap}
 .dmTabs [data-dm=audition]{color:var(--pad)}
 .dmTabs [data-dm=audition] svg{fill:currentColor;width:13px}
-.dmReadout{flex-direction:column;justify-content:center;gap:4px}
-.dmQuick{display:flex;align-items:center;gap:6px;font-size:11px;color:#97a5a5}
-.dmQuick select{min-height:22px;padding:0 5px;font-size:11px}
-.dmQuick select:disabled{opacity:.45}
+.dmReadout{flex-direction:column;justify-content:center;gap:5px}
 .dmTools [data-dm=clear]{padding:0 6px}
 .prStatus [data-pr=details] svg,.generateDesk .prTabs svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6}
 .generateDesk{--prLine:#383e40;--prText:#b9c6c6}

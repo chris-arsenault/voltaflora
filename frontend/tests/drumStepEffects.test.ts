@@ -13,15 +13,18 @@ import { describe as describeDoc, readDocument } from "../src/documents/recipe";
 import { prepare } from "../src/documents/documents";
 import { drumMarkup, resetDrums } from "../src/views/drumEditor";
 import {
-  clearDrumSculptField,
+  axisScaleMarkup,
+  contextControlsMarkup,
   cycleStepEvery,
   cycleStepFlam,
+  everySubLaneMarkup,
   expressionStemMarkup,
-  humanizeBadgeMarkup,
+  formatDragTag,
+  humanizeControlMarkup,
   sculptPadHumanize,
-  sculptStepFlam,
-  sculptStepNudge,
-  sculptStepRatchet,
+  setStepEveryValue,
+  setStepFlamLevel,
+  setStepRollShape,
   stepTileMarkup,
   strikeProfile,
 } from "../src/views/drumSculpt";
@@ -269,7 +272,7 @@ test("agent text round-trips flam, roll, every, and pad humanize and rejects inv
   expect(() => readDocument(text.replace("every 4:4", "every 5:4"))).toThrow(/every/i);
 });
 
-test("drum editor renders direct on-tile rhythm geometry, inline humanize, and zero Roll/Every dropdowns", () => {
+test("drum editor renders clear inline controls, on-tile geometry, labeled Humanize, and zero hidden edge traps", () => {
   resetDrums();
   const song = bloom();
   song.drums[0].human = 22;
@@ -280,20 +283,22 @@ test("drum editor renders direct on-tile rhythm geometry, inline humanize, and z
   const html = drumMarkup(song, 0);
   expect(html).toContain('data-dm="Velocity"');
   expect(html).toContain('data-dm="Ratchets"');
-  expect(html).toContain('data-dm="flam"');
-  // Zero Roll/Every dropdown menus in readout
+  expect(html).toContain('data-dm="Nudge"');
+  expect(html).toContain(">Timing<");
+  expect(html).toContain('data-dm="Chance"');
+  // Zero Roll/Every dropdown menus and zero hidden step-tile edge hitboxes
   expect(html).not.toContain('data-quick="roll"');
   expect(html).not.toContain('data-quick="every"');
-  // Visual rhythm geometry directly on customized step tile + inline pad humanize
+  expect(html).not.toContain("dmZone");
+  // Visual rhythm geometry directly on customized step tile + labeled Humanize scrubber
   expect(html).toContain("dmStep down flam chosen");
   expect(html).toContain('class="dmStrikes" data-roll="rush"');
   expect(html).toContain('class="dmFlamPip" data-flam="2"');
   expect(html).toContain('class="dmEveryTag">4:4</span>');
-  expect(html).toContain('data-dsculpt="ratchet"');
-  expect(html).toContain('data-dsculpt="flam"');
-  expect(html).toContain('data-dsculpt="nudge"');
   expect(html).toContain('data-dsculpt="human"');
-  expect(html).toContain("~22");
+  expect(html).toContain("<span>Humanize</span><b>22%</b>");
+  expect(html).toContain("~22%");
+  expect(html).toContain("dmScale");
 
   // Uncustomized hit stays clean (no mini-strike bars, no flam pip, no every tag)
   const plainTile = stepTileMarkup(true, { vel: 0.8 });
@@ -301,34 +306,47 @@ test("drum editor renders direct on-tile rhythm geometry, inline humanize, and z
   expect(plainTile).not.toContain("dmFlamPip");
   expect(plainTile).not.toContain("dmEveryTag");
 
-  // Expression lanes render lollipop velocity stems, ratchet bar clusters, and clickable Every chips
-  expect(expressionStemMarkup("Velocity", true, { vel: 0.75 }, 0)).toContain("dmVelDot");
-  expect(expressionStemMarkup("Ratchets", true, { repeat: 5, roll: "build" }, 0)).toContain(
-    'data-roll="build"'
+  // Context controls render plain-English inline pills per tab
+  expect(contextControlsMarkup("Velocity", true, { vel: 1 })).toContain("Accent");
+  expect(contextControlsMarkup("Ratchets", true, { repeat: 4, roll: "rush" })).toContain(
+    'data-set-roll="rush"'
   );
-  expect(expressionStemMarkup("Chance", true, { chance: 60, every: "2:2" }, 12)).toContain(
-    'data-dsculpt="every"'
-  );
-  expect(humanizeBadgeMarkup(0, 0)).toContain(">~<");
+  expect(contextControlsMarkup("Nudge", true, { flam: 2 })).toContain('data-set-flam="2"');
+  expect(contextControlsMarkup("Chance", true, { every: "2:2" })).toContain('data-set-every="2:2"');
 
-  // Direct sculpting math helpers
+  // Expression lanes render lollipop velocity stems, labeled ratchet clusters, and dedicated Every sub-lane
+  expect(expressionStemMarkup("Velocity", true, { vel: 0.75 })).toContain("dmVelDot");
+  expect(expressionStemMarkup("Ratchets", true, { repeat: 5, roll: "build" })).toContain(
+    "×5 Build"
+  );
+  expect(expressionStemMarkup("Chance", true, { chance: 60 })).toContain("60%");
+  expect(expressionStemMarkup("Nudge", true, { flam: 1, shift: -24 })).toContain("dmTimingFlam");
+  expect(axisScaleMarkup("Nudge")).toContain("Early");
+  expect(everySubLaneMarkup([0, 6], 12, 12, new Set([0]), { 0: { every: "2:2" } }, 0)).toContain(
+    'data-every-tick="0"'
+  );
+  expect(humanizeControlMarkup(0, 0)).toContain("<span>Humanize</span><b>0%</b>");
+  expect(formatDragTag("Ratchets", { repeat: 4, roll: "rush" })).toBe("×4 Rush");
+
+  // Pure step helper mutations
   const rushBars = strikeProfile(4, "rush");
   expect(rushBars).toHaveLength(4);
   expect(rushBars[3].h).toBeGreaterThan(rushBars[0].h);
 
   const hit: Record<string, unknown> = {};
-  expect(sculptStepRatchet(hit, 1, "even", -54, 52)).toEqual({ repeat: 4, roll: "rush" });
+  setStepRollShape(hit, "rush");
   expect(hit).toEqual({ repeat: 4, roll: "rush" });
-  expect(sculptStepFlam(hit, -28)).toBe(2);
+  setStepRollShape(hit, "even");
+  expect(hit).toEqual({ repeat: 4 });
+  setStepFlamLevel(hit, 2);
+  expect(hit.flam).toBe(2);
   expect(cycleStepFlam(hit)).toBe(3);
   expect(cycleStepFlam(hit)).toBe(0);
   expect(hit.flam).toBeUndefined();
-  expect(sculptStepNudge(hit, 0, 20)).toBe(70);
-  expect(sculptStepNudge(hit, 0, 1)).toBe(0);
   expect(cycleStepEvery(hit)).toBe("1:2");
   expect(cycleStepEvery(hit)).toBe("2:2");
-  expect(clearDrumSculptField(hit, "ratchet")).toBe(true);
-  expect(hit.repeat).toBeUndefined();
+  setStepEveryValue(hit, "");
+  expect(hit.every).toBeUndefined();
   expect(sculptPadHumanize(10, -28, 0)).toBe(30);
 });
 
