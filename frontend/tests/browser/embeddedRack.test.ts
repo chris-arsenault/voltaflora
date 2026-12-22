@@ -265,33 +265,37 @@ test("disconnects and reconnects wires via output-first click, input-first click
 
     // 1. Click occupied input to unplug, then click output -> input to reconnect
     await pitchIn.click();
-    expect(await wires.count()).toBe(initialCount - 1);
+    await expect.poll(() => wires.count()).toBe(initialCount - 1);
     await pitchOut.click();
     await pitchIn.click();
-    expect(await wires.count()).toBe(initialCount);
+    await expect.poll(() => wires.count()).toBe(initialCount);
 
     // 2. Click occupied input to unplug, then click empty input -> output to reconnect
     await pitchIn.click();
-    expect(await wires.count()).toBe(initialCount - 1);
+    await expect.poll(() => wires.count()).toBe(initialCount - 1);
     await pitchIn.click();
     await pitchOut.click();
-    expect(await wires.count()).toBe(initialCount);
+    await expect.poll(() => wires.count()).toBe(initialCount);
 
     // 3. Drag occupied Audio Out input onto empty space to unplug, then drag vca.Out -> Audio Out In
     await mainIn.scrollIntoViewIfNeeded();
-    const inBox = (await mainIn.boundingBox())!;
-    const outBox = (await mainOut.boundingBox())!;
-    await page.mouse.move(inBox.x + inBox.width / 2, inBox.y + inBox.height / 2);
+    const unplugBox = (await mainIn.boundingBox())!;
+    await page.mouse.move(unplugBox.x + unplugBox.width / 2, unplugBox.y + unplugBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(inBox.x - 40, inBox.y - 60, { steps: 5 });
+    await page.mouse.move(unplugBox.x - 40, unplugBox.y - 60, { steps: 5 });
     await page.mouse.up();
-    expect(await wires.count()).toBe(initialCount - 1);
+    await expect.poll(() => wires.count()).toBe(initialCount - 1);
 
+    // Re-measure both sockets after the unplug rerender so coordinates stay fresh in WebKit.
+    await mainOut.scrollIntoViewIfNeeded();
+    await mainIn.scrollIntoViewIfNeeded();
+    const outBox = (await mainOut.boundingBox())!;
+    const inBox = (await mainIn.boundingBox())!;
     await page.mouse.move(outBox.x + outBox.width / 2, outBox.y + outBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(inBox.x + inBox.width / 2, inBox.y + inBox.height / 2, { steps: 6 });
+    await page.mouse.move(inBox.x + inBox.width / 2, inBox.y + inBox.height / 2, { steps: 8 });
     await page.mouse.up();
-    expect(await wires.count()).toBe(initialCount);
+    await expect.poll(() => wires.count()).toBe(initialCount);
   } finally {
     await page.close();
   }
