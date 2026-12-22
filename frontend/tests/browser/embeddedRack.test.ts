@@ -9,6 +9,24 @@ const engines = { chromium, firefox, webkit };
 const engine = process.env.BROWSER || "chromium";
 const errors: string[] = [];
 
+const SINE_PROJECT = `Voltaflora project 1 "Sine Spectrum"
+Master volume 0.35
+
+Patch "Sine"
+Voices 1
+Add osc as osc
+Set osc.Wave to Sine
+Connect note.Pitch to osc.Pitch
+Connect osc.Out to instrument
+
+Sketch "Held A2"
+Bars 1
+Meter 4/4
+Tempo 90
+Playback clip
+Play A2 at 0 for 16 velocity 1
+`;
+
 const EMBED_HARNESS_HTML = `<!doctype html>
 <html>
   <head>
@@ -56,7 +74,7 @@ const EMBED_HARNESS_HTML = `<!doctype html>
           null,
           React.createElement(EmbeddedRack, {
             className: "rack-one",
-            agentText,
+            agentText: window.__rackOneText ?? agentText,
             height: 520,
             openInVoltafloraUrl: "https://voltaflora.ahara.io/?open=lowpass-ex",
             policy: {
@@ -112,10 +130,15 @@ afterEach(() => {
   expect(errors.splice(0)).toEqual([]);
 });
 
-async function openHarnessPage(): Promise<Page> {
+async function openHarnessPage(rackOneText?: string): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(20000);
   page.on("pageerror", (err) => errors.push(err.message));
+  if (rackOneText) {
+    await page.addInitScript((agentText) => {
+      (window as unknown as { __rackOneText: string }).__rackOneText = agentText;
+    }, rackOneText);
+  }
   await page.addInitScript(() => {
     const NativeCtx = window.AudioContext;
     const contexts: AudioContext[] = [];
@@ -206,6 +229,42 @@ test("enforces default-locked controls, clamped parameter sweeps, reset, cables,
     await page.locator(".rack-one [data-testid=vf-reset]").click();
     expect(Number(await cutoff.getAttribute("aria-valuenow"))).toBeCloseTo(initialHz, 0);
     expect(await anaBtn.getAttribute("aria-pressed")).toBe("false");
+  } finally {
+    await page.close();
+  }
+});
+
+// This playback check needs a headless engine with a working audio output on CI.
+test.runIf(engine === "chromium")("plots a held A2 sine as a narrow peak at 110 Hz", async () => {
+  const page = await openHarnessPage(SINE_PROJECT);
+  try {
+    await page.locator(".rack-one [data-testid=vf-play-toggle]").click();
+    const spectrum = page.locator('.rack-one canvas[data-inspect-target="spectrum"]');
+    await expect
+      .poll(() =>
+        spectrum.evaluate((el) => {
+          const canvas = el as HTMLCanvasElement;
+          const { width, height } = canvas;
+          const pixels = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+          const peakColumns: number[] = [];
+          // Measure the blue trace above -40 dBFS, between the caption and the plot midpoint.
+          for (let x = 60; x < width - 16; x++) {
+            for (let y = 36; y < height / 2; y++) {
+              const i = (y * width + x) * 4;
+              if (pixels[i + 2] > 180 && pixels[i + 2] - pixels[i] > 70) {
+                peakColumns.push(x);
+                break;
+              }
+            }
+          }
+          const expectedX = 60 + ((width - 76) * Math.log(110 / 20)) / Math.log(16000 / 20);
+          return {
+            hasPeak: peakColumns.length > 0,
+            offFrequency: peakColumns.filter((x) => Math.abs(x - expectedX) >= 5),
+          };
+        })
+      )
+      .toEqual({ hasPeak: true, offFrequency: [] });
   } finally {
     await page.close();
   }

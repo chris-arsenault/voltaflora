@@ -7,6 +7,7 @@ import { stopPreview } from "../library/listen";
 import { loadBanks } from "../samples/sampleBanks";
 import processorUrl from "./processor?audio-worklet";
 import type { Focus } from "./protocol";
+import { MASTER_SPECTRUM_FFT_SIZE } from "./reassignedSpectrum";
 import { Publisher } from "./updates";
 import { preloadWasmKernel } from "./wasmLoader";
 
@@ -120,6 +121,7 @@ export class WorkletRackSession {
   private ctx: AudioContext | null = null;
   private work: AudioWorkletNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private spectrumAnalyser: AnalyserNode | null = null;
   private bootPromise: Promise<AudioWorkletNode> | null = null;
   private displayedIds: string[] = [];
   private requestKey = "";
@@ -186,7 +188,6 @@ export class WorkletRackSession {
     });
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.78;
     work.connect(ctx.destination);
     work.connect(analyser);
     work.addEventListener("processorerror", this.handleProcessorFault);
@@ -266,12 +267,16 @@ export class WorkletRackSession {
     return true;
   }
 
-  readFrequencyDb(target: Float32Array<ArrayBuffer>): { ok: boolean; sampleRate: number } {
-    if (!this.running || !this.analyser || !this.ctx) {
-      return { ok: false, sampleRate: 48000 };
+  readSpectrumSamples(target: Float32Array<ArrayBuffer>): number | null {
+    if (!this.running || !this.work || !this.ctx) return null;
+    if (!this.spectrumAnalyser) {
+      const analyser = this.ctx.createAnalyser();
+      analyser.fftSize = MASTER_SPECTRUM_FFT_SIZE;
+      this.work.connect(analyser);
+      this.spectrumAnalyser = analyser;
     }
-    this.analyser.getFloatFrequencyData(target);
-    return { ok: true, sampleRate: this.ctx.sampleRate };
+    this.spectrumAnalyser.getFloatTimeDomainData(target);
+    return this.ctx.sampleRate;
   }
 
   private teardownNodes(): void {
@@ -294,6 +299,7 @@ export class WorkletRackSession {
       }
       this.analyser = null;
     }
+    this.spectrumAnalyser = null;
     if (this.ctx) {
       const closing = this.ctx;
       this.ctx = null;

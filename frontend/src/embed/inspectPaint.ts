@@ -1,3 +1,4 @@
+import { MASTER_SPECTRUM_FFT_SIZE, ReassignedSpectrum } from "../audio/reassignedSpectrum";
 import {
   emptyTelemetry,
   type WorkletRackSession,
@@ -9,13 +10,16 @@ import { moduleTitle } from "../modules/moduleNames";
 import { clamp, types } from "../modules/modules";
 
 const SCOPE_SAMPLES = 1024;
-const SPECTRUM_BINS = 48;
-const MIN_FREQ_HZ = 30;
+const MIN_FREQ_HZ = 20;
 const MAX_FREQ_HZ = 16000;
-const MIN_DB = -78;
+const MIN_DB = -80;
+const PLOT_LEFT = 30;
+const PLOT_RIGHT = 8;
 
 const timeBuffer = new Float32Array(2048);
-const freqBuffer = new Float32Array(1024);
+let spectrum: ReassignedSpectrum | undefined;
+let columnPower = new Float64Array(0);
+let weightedFrequency = new Float64Array(0);
 
 function findRisingZeroCrossing(buf: Float32Array, searchLen: number): number {
   for (let i = 1; i < searchLen; i++) {
@@ -67,59 +71,100 @@ function paintMasterScope(el: HTMLCanvasElement, runtime: WorkletRackSession | n
   drawCaption(chart, "Master Scope", formatDbfs(peak), "#89dfbf");
 }
 
-function sampleLogSpectrumBin(
-  bins: Float32Array,
-  sampleRate: number,
-  binIndex: number
-): { norm: number; hz: number; db: number } {
-  const nyquist = sampleRate * 0.5;
-  const hiMax = Math.min(MAX_FREQ_HZ, nyquist);
-  const t0 = binIndex / SPECTRUM_BINS;
-  const t1 = (binIndex + 1) / SPECTRUM_BINS;
-  const f0 = MIN_FREQ_HZ * (hiMax / MIN_FREQ_HZ) ** t0;
-  const f1 = MIN_FREQ_HZ * (hiMax / MIN_FREQ_HZ) ** t1;
-  const k0 = Math.max(1, Math.floor((f0 / nyquist) * bins.length));
-  const k1 = Math.min(bins.length - 1, Math.max(k0, Math.ceil((f1 / nyquist) * bins.length)));
-  let maxDb = -120;
-  let maxK = k0;
-  for (let k = k0; k <= k1; k++) {
-    if (bins[k] > maxDb) {
-      maxDb = bins[k];
-      maxK = k;
-    }
+function drawSpectrumAxes(
+  { c, w, h }: CanvasPlot,
+  xAt: (hz: number) => number,
+  yAt: (db: number) => number
+): void {
+  c.font = "10px monospace";
+  c.fillStyle = "#9fb3ad";
+  c.fillText("dBFS", 5, 11);
+  c.strokeStyle = "#ffffff18";
+  c.beginPath();
+  for (const db of [0, -40, MIN_DB]) {
+    const y = yAt(db);
+    c.fillText(String(db), 5, y + 3);
+    c.moveTo(xAt(MIN_FREQ_HZ), y);
+    c.lineTo(xAt(MAX_FREQ_HZ), y);
   }
-  const norm = clamp((maxDb - MIN_DB) / -MIN_DB, 0, 1);
-  return { norm, hz: (maxK * nyquist) / bins.length, db: maxDb };
+  const ticks = w < 330 ? [20, 100, 1000, 16000] : [20, 50, 100, 200, 500, 1000, 2000, 5000, 16000];
+  for (const hz of ticks) {
+    const x = xAt(hz);
+    const label = hz < 1000 ? String(hz) : `${hz / 1000}k`;
+    c.textAlign = "center";
+    if (hz === MIN_FREQ_HZ) c.textAlign = "left";
+    if (hz === MAX_FREQ_HZ) c.textAlign = "right";
+    c.fillText(hz === MAX_FREQ_HZ ? `${label} Hz` : label, x, h - 4);
+    c.moveTo(x, yAt(0));
+    c.lineTo(x, yAt(MIN_DB));
+  }
+  c.stroke();
+}
+
+function drawSpectrumTrace(
+  { c, w }: CanvasPlot,
+  spectrum: ReassignedSpectrum,
+  binHz: number,
+  xAt: (hz: number) => number,
+  yAt: (db: number) => number
+): number | null {
+  if (columnPower.length < w) {
+    columnPower = new Float64Array(w);
+    weightedFrequency = new Float64Array(w);
+  }
+  columnPower.fill(0, 0, w);
+  weightedFrequency.fill(0, 0, w);
+  const { frequencyBins, power } = spectrum;
+  for (let bin = 1; bin < frequencyBins.length; bin++) {
+    const hz = frequencyBins[bin] * binHz;
+    if (hz < MIN_FREQ_HZ || hz > MAX_FREQ_HZ) continue;
+    const column = Math.round(xAt(hz));
+    columnPower[column] += power[bin];
+    weightedFrequency[column] += hz * power[bin];
+  }
+  c.beginPath();
+  let peakColumn = PLOT_LEFT;
+  for (let x = PLOT_LEFT; x <= w - PLOT_RIGHT; x++) {
+    if (columnPower[x] > columnPower[peakColumn]) peakColumn = x;
+    c.lineTo(x, yAt(10 * Math.log10(columnPower[x])));
+  }
+  c.strokeStyle = "#85cbee";
+  c.stroke();
+  const peakPower = columnPower[peakColumn];
+  return 10 * Math.log10(peakPower) > MIN_DB ? weightedFrequency[peakColumn] / peakPower : null;
 }
 
 function paintMasterSpectrum(el: HTMLCanvasElement, runtime: WorkletRackSession | null): void {
   const chart = plotCanvas(el);
   if (!chart) return;
-  chart.grid(32, 24);
-  const res = runtime?.readFrequencyDb(freqBuffer) ?? { ok: false, sampleRate: 48000 };
-  if (!res.ok) {
-    drawCaption(chart, "Master Spectrum", "30 Hz – 16 kHz", "#85cbee");
-    return;
-  }
   const { c, w, h } = chart;
-  const floorY = h * 0.78;
-  const maxBarH = h * 0.66;
-  const colW = (w - 16) / SPECTRUM_BINS;
-  let peakDb = -120;
-  let peakHz = 0;
-
-  c.fillStyle = "#85cbee";
-  for (let i = 0; i < SPECTRUM_BINS; i++) {
-    const { norm, hz, db } = sampleLogSpectrumBin(freqBuffer, res.sampleRate, i);
-    if (db > peakDb) {
-      peakDb = db;
-      peakHz = hz;
+  if (w <= PLOT_LEFT + PLOT_RIGHT) return;
+  const logSpan = Math.log(MAX_FREQ_HZ / MIN_FREQ_HZ);
+  const plotWidth = w - PLOT_LEFT - PLOT_RIGHT;
+  const xAt = (hz: number) => PLOT_LEFT + (plotWidth * Math.log(hz / MIN_FREQ_HZ)) / logSpan;
+  const yAt = (db: number) => 18 + (h - 36) * clamp(db / MIN_DB, 0, 1);
+  c.save();
+  drawSpectrumAxes(chart, xAt, yAt);
+  let status = "Press Play";
+  if (runtime?.running) {
+    spectrum ??= new ReassignedSpectrum();
+    const sampleRate = runtime.readSpectrumSamples(spectrum.samples);
+    if (sampleRate != null) {
+      spectrum.compute();
+      const peakHz = drawSpectrumTrace(
+        chart,
+        spectrum,
+        sampleRate / MASTER_SPECTRUM_FFT_SIZE,
+        xAt,
+        yAt
+      );
+      status = peakHz === null ? "No peak in range" : `Peak ${Math.round(peakHz)} Hz`;
     }
-    const barH = Math.max(1.5, norm * maxBarH);
-    c.fillRect(8 + i * colW, floorY - barH, Math.max(1.5, colW - 2), barH);
   }
-  const peakText = peakDb > MIN_DB + 4 ? `Peak ${Math.round(peakHz)} Hz` : "Silent";
-  drawCaption(chart, "Master Spectrum", peakText, "#85cbee");
+  c.textAlign = "right";
+  c.fillStyle = "#85cbee";
+  c.fillText(status, w - 8, 11);
+  c.restore();
 }
 
 function findInspectNode(session: Session, target: string): ModuleNode | undefined {
