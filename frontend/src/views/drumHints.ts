@@ -39,74 +39,126 @@ export function describeEvery(every: string): string {
   return `Plays on bar ${hitBar} of every ${cycleLen} bars.`;
 }
 
-export function axisTabHelp(axis: string): string {
-  if (axis === "Ratchets") {
-    return help({
-      title: "Ratchets & Rolls",
-      tag: "Sub-hits",
-      body: "Split any hit into 2–8 rapid strikes and shape their timing, dynamics, or pitch rise.",
-      gestures: [
-        ["Click / drag ↕ lane", "Set strike count (×1–×8)"],
-        ["Roll pills on left", "Pick Even, Build, Fade, Rush, Bounce, or Rise"],
-      ],
-    });
-  }
-  if (axis === "Nudge") {
-    return help({
-      title: "Timing & Flam",
-      tag: "Groove",
-      body: "Push individual hits early or late off the grid, and add grace-note flams.",
-      gestures: [
-        ["Click / drag ↕ lane", "Nudge Late (+) or Early (−) up to ±240 ticks"],
-        ["Flam pills on left", "Choose Off, Tight, Med, or Loose grace note"],
-      ],
-    });
-  }
-  if (axis === "Chance") {
-    return help({
-      title: "Chance & Every Nth Bar",
-      tag: "Variation",
-      body: "Give hits a firing probability and schedule turnaround fills on specific bars.",
-      gestures: [
-        ["Click / drag ↕ lane", "Set probability (0–100%)"],
-        ["Every chips below", "Click to cycle · right-click to reset to All"],
-      ],
-    });
-  }
+export function rimRatchetHelp(rep: number, roll: RollShape): string {
+  const tag = rep > 1 ? `×${rep} ${ROLL_LABELS[roll]}` : "Off";
   return help({
-    title: "Velocity",
-    tag: "Dynamics",
-    body: "Shape accents, ghost notes, and crescendos across the pattern.",
+    title: "Ratchet & Roll",
+    tag,
+    body: rep > 1 ? ROLL_HELP[roll] : "Split this hit into 2–8 rapid strikes with a roll contour.",
     gestures: [
-      ["Click / drag ↕ lane", "Set hit velocity (1–127)"],
-      ["Sweep across steps", "Paint smooth ramps and crescendos"],
-      ["Level pills on left", "One-click Ghost, Normal, or Accent"],
+      ["Click", rep > 1 ? "Clear ratchet" : "Toggle ×4 Build"],
+      ["Drag ↕", "Strike count (×1–×8)"],
+      ["Drag ↔", "Morph roll shape (Even → Rise)"],
+      ["Right-click", "Clear ratchet"],
     ],
   });
 }
 
-export function rollPillHelp(shape: RollShape): string {
+export function rimFlamHelp(flam: number): string {
   return help({
-    title: `${ROLL_LABELS[shape]} Roll`,
-    tag: "Roll shape",
-    body: ROLL_HELP[shape],
-    gestures: [["Click", "Apply to selected step (adds ×4 if single hit)"]],
+    title: "Flam Grace Note",
+    tag: FLAM_NAMES[flam],
+    body: FLAM_HELP[flam],
+    gestures: [
+      ["Click", "Cycle Off → Tight → Med → Loose"],
+      ["Drag ← / →", "Pull grace-note spacing"],
+      ["Right-click", "Clear flam"],
+    ],
   });
 }
 
-export function flamPillHelp(idx: number): string {
+export function rimNudgeHelp(shift: number): string {
+  const tag = shift ? `${signedTicks(shift)} ticks` : "On grid";
   return help({
-    title: idx === 0 ? "Flam Off" : `Flam · ${FLAM_NAMES[idx]}`,
-    tag: "Grace note",
-    body: FLAM_HELP[idx],
+    title: "Timing Nudge",
+    tag,
+    body: "Slide this hit early or late off the grid up to ±240 ticks.",
+    gestures: [
+      ["Drag ← / →", "Slide Early (−) or Late (+)"],
+      ["Right-click", "Snap back to 0"],
+    ],
   });
 }
 
-export function everyPillHelp(key: string, name: string): string {
+export function rimEveryHelp(every: string): string {
   return help({
-    title: key ? `Every ${key}` : "Every Cycle (All)",
-    tag: name,
-    body: describeEvery(key),
+    title: "Every Nth Bar",
+    tag: every || "All",
+    body: describeEvery(every),
+    gestures: [
+      ["Click", "Cycle next condition (1:2, 2:2, 1:4, 4:4…)"],
+      ["Shift + click", "Previous condition"],
+      ["Right-click", "Reset to All"],
+    ],
+  });
+}
+
+export function stemAccentHelp(accented: boolean): string {
+  return help({
+    title: accented ? "Accent Active" : "Accent",
+    tag: accented ? "Vel 127" : "›",
+    body: "Punch this hit to full accent velocity (127) or return to normal.",
+    gestures: [["Click", accented ? "Return to Vel 96" : "Accent to Vel 127"]],
+  });
+}
+
+export function markButtonHelp(
+  kind: "accent" | "flam" | "ratchet" | "roll" | "every",
+  tag: string,
+  roll: RollShape,
+  flam: number,
+  every: string
+): string {
+  if (kind === "accent") {
+    return help({
+      title: "Accent",
+      tag,
+      body: "Toggle full accent velocity (127) on the selected step.",
+      gestures: [["Click", "Toggle Accent (Vel 127 / 96)"]],
+    });
+  }
+  if (kind === "flam") {
+    return help({
+      title: "Flam",
+      tag,
+      body: FLAM_HELP[flam],
+      gestures: [
+        ["Click", "Cycle Off → Tight → Med → Loose"],
+        ["Right-click", "Clear flam"],
+      ],
+    });
+  }
+  if (kind === "ratchet") {
+    return help({
+      title: "Ratchet",
+      tag,
+      body: "Split the selected hit into rapid sub-strikes, then drag the pin on the tile to sculpt.",
+      gestures: [
+        ["Click", "Toggle ×4 ratchet (or clear)"],
+        ["Right-click", "Clear ratchet"],
+      ],
+    });
+  }
+  if (kind === "roll") {
+    return help({
+      title: "Roll Shape",
+      tag,
+      body: ROLL_HELP[roll],
+      gestures: [
+        ["Click", "Cycle Even → Build → Fade → Rush → Bounce → Rise"],
+        ["Right-click", "Reset to Even"],
+      ],
+    });
+  }
+  return help({
+    title: "Every Nth Bar",
+    tag,
+    body: describeEvery(every),
+    gestures: [
+      ["Click", "Cycle condition (1:2, 2:2, 1:4, 4:4…)"],
+      ["Shift + click", "Previous condition"],
+      ["Right-click", "Reset to All"],
+    ],
   });
 }
 
@@ -139,6 +191,6 @@ export function humanizeTagHelp(pct: number): string {
   return help({
     title: "Pad Humanize Active",
     tag: `${pct}%`,
-    body: "Use the Humanize control in the expression bar below to adjust or reset.",
+    body: "Drag the Humanize control in the bottom status bar to adjust or reset.",
   });
 }
