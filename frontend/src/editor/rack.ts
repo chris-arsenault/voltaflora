@@ -13,12 +13,12 @@ import { bindNoteAndBusInputs } from "./rackCards";
 import { bindCompInputs, isHiddenCompChild, renderCompSubRack } from "./compCard";
 import { jack, knob, moduleCard } from "./moduleCard";
 import { update, checkpoint, sync } from "./history";
-import { xy } from "./patchActions";
+import { setKnob, xy } from "./patchActions";
 import { paint } from "./animation";
 import { draw } from "./draw";
 import { cables } from "./connections";
 import { refreshDepths } from "./modulation";
-import { requestDisplay } from "./samplePanel";
+import { activeDisplay, requestDisplay } from "./samplePanel";
 import { formatVoiceLabel } from "../library/polyphony";
 
 function noteSubLabel(cur: Patch): string {
@@ -70,6 +70,29 @@ function renderSidePanels(
       mixView
     )
   );
+}
+
+function bindCloudScrub(el: HTMLCanvasElement): void {
+  const key = el.dataset.display + ".Position";
+  const scrub = (event: PointerEvent) => {
+    const [x] = xy(event, el);
+    const head = activeDisplay()
+      ? studioState.display.panels?.[el.dataset.display!]?.cloud?.head
+      : undefined;
+    setKnob(key, head == null ? 1 - x : (head - x + 1) % 1);
+  };
+  el.onpointerdown = (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    event.stopPropagation();
+    el.setPointerCapture(event.pointerId);
+    checkpoint();
+    scrub(event);
+    el.onpointermove = scrub;
+    el.onlostpointercapture = () => {
+      el.onpointermove = el.onlostpointercapture = null;
+    };
+  };
 }
 
 export function rack() {
@@ -203,6 +226,9 @@ export function rack() {
   bindSequences(main, node, update, checkpoint, sync);
   bindNoteAndBusInputs(main);
   bindCompInputs(main);
+  (main as HTMLElement)
+    .querySelectorAll<HTMLCanvasElement>("[data-type=clouds] canvas[data-display]")
+    .forEach(bindCloudScrub);
   for (const el of main.querySelectorAll(".bodySource canvas[data-display]")) {
     const n = node(el.dataset.display!);
     if (!["additive", "vector", "string", "membrane", "cavity"].includes(n.t)) continue;

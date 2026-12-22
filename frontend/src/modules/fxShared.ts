@@ -249,7 +249,7 @@ export interface FxPlotContext {
   h: number;
   line: (fn: (x: number) => number, col: string, width?: number, fill?: boolean) => void;
   dot: (x: number, y: number, r: number, col: string) => void;
-  live?: Record<string, number | boolean>;
+  live?: Record<string, unknown>;
   bpm?: number;
 }
 

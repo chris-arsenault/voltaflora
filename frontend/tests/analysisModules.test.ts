@@ -163,3 +163,69 @@ describe("one-click voice muxing (muxNodeToShared)", () => {
     expect(maxAbs(l)).toBeGreaterThan(0.02);
   });
 });
+
+test.each(["shared", "voice"] as const)(
+  "Granular Cloud sustains a captured waveform and reschedules grains when scrubbed (%s)",
+  (scope) => {
+    const session = starterSession();
+    session.notes[0] = [[0, 60, 16, 0.9]];
+    const cloud = make("clouds", "cloud");
+    cloud.scope = "voice";
+    cloud.p.Position = 0.08;
+    cloud.p.Spread = 0;
+    cloud.p.Density = 0.9;
+    cloud.p.Mix = 1;
+    session.nodes.push(cloud);
+    const output = session.wires.find(
+      ([source, target]) => source === "vca.Out" && target === "strips.Main"
+    )!;
+    output[0] = "cloud.Out";
+    session.wires.push(["vca.Out", "cloud.In"]);
+    const graph =
+      scope === "shared"
+        ? (muxNodeToShared(session, "cloud", (type) => type).nextGraph as Session)
+        : session;
+    const { r, pub, conn, step } = makeWorkletRig(graph);
+    r.port.onmessage({ data: { display: { ids: ["cloud"], probe: null } } });
+    const read = (blocks: number) => {
+      const display = step(blocks)[13] as {
+        panels: {
+          cloud: {
+            cloud: {
+              head: number;
+              frozen: boolean;
+              peaks: Float32Array;
+              grains: Array<{ start: number }>;
+            };
+          };
+        };
+      };
+      return display.panels.cloud.cloud;
+    };
+
+    const live = read(140);
+    expect(live.head).toBeGreaterThan(0.1);
+    expect(maxAbs(live.peaks)).toBeGreaterThan(0.02);
+    expect(live.grains.length).toBeGreaterThan(2);
+    pub.knob(conn as never, "cloud", "Freeze", 1);
+    const held = read(16);
+    expect(held.frozen).toBe(true);
+
+    pub.knob(conn as never, "cloud", "Position", 0.14);
+    const scrubbed = read(64);
+    expect(scrubbed.head).toBe(held.head);
+    expect(scrubbed.peaks).toEqual(held.peaks);
+    expect(scrubbed.grains.length).toBeGreaterThan(2);
+    for (const grain of scrubbed.grains) {
+      expect(grain.start).toBeCloseTo((held.head - 0.14 + 1) % 1, 4);
+    }
+
+    pub.knob(conn as never, "cloud", "Density", 0);
+    expect(read(64).grains).toHaveLength(0);
+    pub.knob(conn as never, "cloud", "Freeze", 0);
+    const resumed = read(16);
+    expect(resumed.frozen).toBe(false);
+    expect(resumed.head).toBeGreaterThan(held.head);
+    expect(resumed.peaks).not.toEqual(held.peaks);
+  }
+);

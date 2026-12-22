@@ -1,6 +1,7 @@
 import { watchCellCols } from "../engine/dsp/partWatch";
 import type { ModuleNode } from "../engine/model";
 import { types } from "../modules/modules";
+import { cloudDisplay } from "../modules/granularCloud";
 import { polyPort } from "../engine/voices";
 import { type BlockWatchJob, createVisualStream, type VisualCellLike } from "./visualFeedBlock";
 export function monitorVoice(part: any) {
@@ -141,6 +142,9 @@ function moduleState(n: ModuleNode, part: any, hosts: any, monitor: any) {
           )
         )
       );
+      break;
+    case "clouds":
+      info.cloud = cloudDisplay(s, h.sr);
       break;
     case "sampler": {
       info.keys = [];

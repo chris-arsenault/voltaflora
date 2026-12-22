@@ -112,6 +112,11 @@ test.each(["clouds", "shimmer", "freqshift", "vocoder"] as const)(
 
     const osc = make("osc", "osc");
     const fx = make(slug, slug);
+    if (slug === "clouds") {
+      fx.p.Mix = 1;
+      fx.p.Position = 0.04;
+      fx.p.Pitch = 0.625;
+    }
     const nodes = [osc, fx];
     const wires: Array<[string, string]> = [
       ["note.Pitch", "osc.Pitch"],

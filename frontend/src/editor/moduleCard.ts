@@ -217,6 +217,12 @@ export function displayHelp(n: ModuleNode, d: any) {
       body: "Draw the level of each partial. The Partials knob sets how many are heard.",
     });
   if (n.t === "vector") return help({ title: "Vector", body: "Drag to blend the four waveforms." });
+  if (n.t === "clouds")
+    return help({
+      title: "Capture buffer",
+      body: "The white line records input, the violet line sets Position, and amber marks show grain starts. Freeze holds the captured audio.",
+      gestures: [["Drag waveform", "Scrub the capture"]],
+    });
   if (n.t === "sampler")
     return help({
       title: "Sample waveform",

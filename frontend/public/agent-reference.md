@@ -782,7 +782,7 @@ Partitioned FFT stereo convolution reverb with physical procedural impulse respo
 
 ### clouds (Granular Cloud)
 
-Stereo granular texture synthesizer. Captures live audio into a 2-second buffer and scatters overlapping pitch-shifted, panned grains. Enable Freeze to hold and scrub.
+Resamples a rolling two-second stereo capture as overlapping grains. Density sets grain rate. Freeze holds the capture, and Position or dragging the waveform scrubs it.
 
 - Inputs: In (audio|stereo), Freeze (trigger|gate)
 - Outputs: Out (stereo), Mono (audio)

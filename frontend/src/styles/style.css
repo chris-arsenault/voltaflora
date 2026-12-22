@@ -599,7 +599,7 @@ main{min-height:calc(100vh - 246px)}
 #rack .modules .module.comboMid .params .control{max-width:none}
 #rack .bodySource .params{display:grid;grid-template-columns:repeat(auto-fit,minmax(57px,1fr))}
 #rack .bodySource .params .control{max-width:none}
-#rack .bodySource .display canvas{cursor:crosshair;touch-action:none}
+#rack .bodySource .display canvas,#rack [data-type=clouds] .display canvas{cursor:crosshair;touch-action:none}
 #rack .bodySource .jack{font-size:9px}
 
 .scratchRoll { position: relative }

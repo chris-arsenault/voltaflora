@@ -9,6 +9,7 @@ import type { Expr, ModuleTraceContext, StateBuffer } from "../engine/dsp/types"
 import type { ModuleDefinition } from "../engine/model";
 import { clamp } from "../engine/values";
 import { portScalar } from "./dspHelpers";
+import { granularCloud } from "./granularCloud";
 import {
   type FxPlotContext,
   makeStereoFx,
@@ -165,108 +166,6 @@ function scratchPlot({ p, c, w, h, line, live }: FxPlotContext): void {
   c.fillText(`${name}  ${div}`, 9, h - 7);
 }
 
-interface GrainParams {
-  ringL: { buf: StateBuffer; cap: number };
-  ringR: { buf: StateBuffer; cap: number };
-  grainSmp: Expr;
-  pitchRatio: Expr;
-  pos: Expr;
-  spread: Expr;
-  density: Expr;
-  rng: { noise: () => Expr };
-}
-
-function traceSingleGrain(
-  ctx: ModuleTraceContext,
-  idx: number,
-  gp: GrainParams
-): { l: Expr; r: Expr } {
-  const { dsp } = ctx;
-  const phSt = ctx.state(`clPh${idx}`, idx * 0.25, null);
-  const posSt = ctx.state(`clPs${idx}`, 0.1, null);
-  const panSt = ctx.state(`clPn${idx}`, (idx % 2 ? 1 : -1) * 0.5, null);
-
-  const phNext = dsp`${phSt.read()} + 1 / ${gp.grainSmp}`;
-  const wrap = dsp`${phNext} >= 1 ? 1 : 0`;
-  const ph = dsp`${wrap} > 0.5 ? ${phNext} - floor(${phNext}) : ${phNext}`;
-  phSt.write(ph);
-
-  const candPos = dsp`clamp(${gp.pos} + ${gp.spread} * 0.35 * ${gp.rng.noise()}, 0.01, 0.92)`;
-  const gPos = dsp`${wrap} > 0.5 ? ${candPos} : ${posSt.read()}`;
-  posSt.write(gPos);
-
-  const basePan = idx % 2 === 0 ? -0.8 : 0.8;
-  const candPan = dsp`clamp((${basePan} + 0.35 * ${gp.rng.noise()}) * ${gp.spread}, -1, 1)`;
-  const gPan = dsp`${wrap} > 0.5 ? ${candPan} : ${panSt.read()}`;
-  panSt.write(gPan);
-
-  const maxRead = gp.ringL.cap - 16;
-  const baseLag = dsp`4 + ${gPos} * ${Math.floor(gp.ringL.cap * 0.72)}`;
-  const shiftLag = dsp`(1 - ${gp.pitchRatio}) * ${ph} * ${gp.grainSmp}`;
-  const lag = dsp`clamp(${baseLag} + ${shiftLag}, 4, ${maxRead})`;
-  const hann = dsp`0.5 - 0.5 * cosTurns(${ph})`;
-  const win = dsp`pow(max(0, ${hann}), 1 + (1 - ${gp.density}) * 2.5)`;
-
-  const sL = emitDelayRead(ctx, gp.ringL, lag, 2);
-  const sR = emitDelayRead(ctx, gp.ringR, lag, 2);
-  const gL = dsp`sqrt(0.5 * (1 - ${gPan}))`;
-  const gR = dsp`sqrt(0.5 * (1 + ${gPan}))`;
-  return { l: dsp`${sL} * ${win} * ${gL}`, r: dsp`${sR} * ${win} * ${gR}` };
-}
-
-function traceCloudsWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
-  const { dsp, p, r, sr } = ctx;
-  const ringL = allocDelayRing(ctx, "clRL", 2.0);
-  const ringR = allocDelayRing(ctx, "clRR", 2.0);
-  const rng = ctx.state("clRng", 0, null);
-  const frozen = dsp`(${p.Freeze} > 0.5 ? 1 : 0) + (${portScalar(r.Freeze)} > 0 ? 1 : 0) > 0.5 ? 1 : 0`;
-  const holdL = emitDelayRead(ctx, ringL, ringL.cap - 2, 0);
-  const holdR = emitDelayRead(ctx, ringR, ringR.cap - 2, 0);
-  emitDelayWrite(ctx, ringL, dsp`${frozen} > 0.5 ? ${holdL} : ${inL}`);
-  emitDelayWrite(ctx, ringR, dsp`${frozen} > 0.5 ? ${holdR} : ${inR}`);
-
-  const grainSmp = dsp`clamp((${p.Size} * ${sr}) / 1000, 128, ${Math.floor(ringL.cap * 0.45)})`;
-  const pitchRatio = dsp`exp2(${p.Pitch} / 12)`;
-  const gp: GrainParams = {
-    ringL,
-    ringR,
-    grainSmp,
-    pitchRatio,
-    pos: p.Position,
-    spread: p.Spread,
-    density: p.Density,
-    rng,
-  };
-  const g0 = traceSingleGrain(ctx, 0, gp);
-  const g1 = traceSingleGrain(ctx, 1, gp);
-  const g2 = traceSingleGrain(ctx, 2, gp);
-  const g3 = traceSingleGrain(ctx, 3, gp);
-  return {
-    l: dsp`tanh((${g0.l} + ${g1.l} + ${g2.l} + ${g3.l}) * 0.65)`,
-    r: dsp`tanh((${g0.r} + ${g1.r} + ${g2.r} + ${g3.r}) * 0.65)`,
-  };
-}
-
-function cloudsPlot({ p, c, w, h }: FxPlotContext): void {
-  const count = Math.round(4 + p.Density * 12);
-  const cx = 14 + p.Position * (w - 28);
-  for (let i = 0; i < count; i++) {
-    const hash = Math.sin(i * 12.9898) * 43758.5453;
-    const f = hash - Math.floor(hash);
-    const gx = clamp(cx + (f - 0.5) * p.Spread * w * 0.65, 8, w - 8);
-    const gy = h * (0.2 + 0.52 * ((i * 0.37) % 1));
-    const rx = Math.max(4, (p.Size / 400) * 26);
-    c.fillStyle = p.Freeze > 0.5 ? "rgba(150,235,255,0.45)" : "rgba(182,158,255,0.45)";
-    c.beginPath();
-    c.ellipse(gx, gy, rx, 5 + p.Density * 4, 0, 0, Math.PI * 2);
-    c.fill();
-  }
-  c.font = "11px monospace";
-  c.fillStyle = "#e0d4ff";
-  const st = p.Pitch >= 0 ? `+${Math.round(p.Pitch)}` : `${Math.round(p.Pitch)}`;
-  c.fillText(`${Math.round(p.Size)} ms  ${st} st${p.Freeze > 0.5 ? "  FREEZE" : ""}`, 9, h - 7);
-}
-
 function tracePitchPair(
   ctx: ModuleTraceContext,
   ring: { buf: StateBuffer; cap: number },
@@ -358,26 +257,7 @@ export const creativeFxModules: Record<string, ModuleDefinition> = {
     render: scratchPlot,
     traceWet: traceScratchWet,
   }),
-  clouds: makeStereoFx({
-    name: "Granular Cloud",
-    color: "#b89eff",
-    description:
-      "Stereo granular texture synthesizer. Captures live audio into a 2-second buffer and scatters overlapping pitch-shifted, panned grains. Enable Freeze to hold and scrub.",
-    extraInputs: { Freeze: GATE },
-    params: {
-      Position: [0, 1, 0.25, "%"],
-      Size: [20, 400, 120, "ms", 0, "log"],
-      Density: [0, 1, 0.72, "%"],
-      Pitch: [-24, 24, 0, "st"],
-      Spread: [0, 1, 0.55, "%"],
-      Freeze: [0, 1, 0, "switch", 1],
-      Mix: [0, 1, 0.65, "%"],
-    },
-    withMonoOut: true,
-    tailGap: 0.1,
-    render: cloudsPlot,
-    traceWet: traceCloudsWet,
-  }),
+  clouds: granularCloud,
   shimmer: makeStereoFx({
     name: "Shimmer Reverb",
     color: "#9ad9ff",
