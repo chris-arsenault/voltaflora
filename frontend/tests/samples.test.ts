@@ -2,16 +2,74 @@ import ffmpeg from "@ffmpeg-installer/ffmpeg";
 import { test } from "vitest";
 import { execFileSync } from "node:child_process";
 import { banks, asset, installBank } from "../src/samples/sampleBanks";
-import { make } from "../src/modules/modules";
+import type { ModuleNode } from "../src/engine/model";
+import { make, actual, norm, types } from "../src/modules/modules";
 import { blankRack, prepare } from "../src/documents/documents";
 import { readDocument, describe } from "../src/documents/recipe";
 import { traceModule } from "./traceModule";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+
+function maxWindowRms(buf: Float32Array, winSamples: number): number {
+  const w = Math.min(buf.length, Math.max(1, winSamples));
+  let sum = 0;
+  for (let i = 0; i < w; i++) sum += buf[i] * buf[i];
+  let best = sum;
+  for (let i = w; i < buf.length; i++) {
+    sum += buf[i] * buf[i] - buf[i - w] * buf[i - w];
+    if (sum > best) best = sum;
+  }
+  return Math.sqrt(Math.max(0, best) / w);
+}
+
+function assertPercussionZoneLevel(
+  key: string,
+  group: string,
+  i: number,
+  buf: Float32Array,
+  rate: number
+): void {
+  if (group === "Keys" || group === "Release") return;
+  const winRms = maxWindowRms(buf, Math.round(rate * 0.03));
+  assert(winRms >= 0.16, `${key} zone ${i} too quiet (${winRms.toFixed(3)})`);
+  let zPeak = 0;
+  for (let s = 0; s < buf.length; s++) zPeak = Math.max(zPeak, Math.abs(buf[s]));
+  assert(zPeak <= 0.965, `${key} zone ${i} exceeded soft ceiling (${zPeak.toFixed(3)})`);
+}
+
+function verifyKeysPlayback(
+  n: ModuleNode,
+  bank: { layers: number; zones: ReadonlyArray<{ lo: number; hi: number; layer: number }> }
+): void {
+  const keysPlay = traceModule("sampler", {
+    node: n,
+    sr: 48000,
+    params: { Blend: 1, Crossfade: 12, Mode: 2 },
+    inputs: { Pitch: true, Velocity: true, Rate: true, Gate: true, Trigger: "trigger" },
+  });
+  keysPlay.setInput("Rate", 1);
+  keysPlay.setInput("Gate", 1);
+  for (let key = 21; key <= 108; key += 3) {
+    for (const vel of [0.2, 0.68, 1]) {
+      keysPlay.setInput("Pitch", key);
+      keysPlay.setInput("Velocity", vel);
+      keysPlay.setInput("Trigger", 0);
+      keysPlay.step();
+      keysPlay.setInput("Trigger", 1);
+      keysPlay.step();
+      const z = bank.zones[Number(keysPlay.state.zone)];
+      assert(z.lo <= key && key <= z.hi);
+      assert.equal(z.layer, Math.round(vel * (bank.layers - 1)));
+      assert(Number.isFinite(keysPlay.outL("Stereo")));
+    }
+  }
+  keysPlay.destroy();
+}
+
 test("sample-check", async () => {
   let total = 0,
     peak = 0;
-  for (const [key, bank] of Object.entries<any>(banks)) {
+  for (const [key, bank] of Object.entries(banks)) {
     const rate = bank.group === "Keys" ? 32000 : 44100;
     const data = execFileSync(
       ffmpeg.path,
@@ -38,7 +96,7 @@ test("sample-check", async () => {
     g.nodes.push(n);
     const saved = readDocument(describe(g, "patch"));
     assert.deepEqual(
-      prepare(blankRack(), saved).g.nodes.find((x: any) => x.t === "sampler").sample,
+      prepare(blankRack(), saved).g.nodes.find((x: ModuleNode) => x.t === "sampler")?.sample,
       n.sample
     );
     const zonePlay = traceModule("sampler", {
@@ -73,33 +131,89 @@ test("sample-check", async () => {
         sum += x * x;
       }
       assert(sum > 0.00001, key + " silent " + i);
+      assertPercussionZoneLevel(key, bank.group, i, buf.left, rate);
       total++;
     }
     zonePlay.destroy();
-    if (bank.group === "Keys") {
-      const keysPlay = traceModule("sampler", {
-        node: n,
-        sr: 48000,
-        params: { Blend: 1, Crossfade: 12, Mode: 2 },
-        inputs: { Pitch: true, Velocity: true, Rate: true, Gate: true, Trigger: "trigger" },
-      });
-      keysPlay.setInput("Rate", 1);
-      keysPlay.setInput("Gate", 1);
-      for (let key = 21; key <= 108; key += 3)
-        for (const vel of [0.2, 0.68, 1]) {
-          keysPlay.setInput("Pitch", key);
-          keysPlay.setInput("Velocity", vel);
-          keysPlay.setInput("Trigger", 0);
-          keysPlay.step();
-          keysPlay.setInput("Trigger", 1);
-          keysPlay.step();
-          const z = bank.zones[Number(keysPlay.state.zone)];
-          assert(z.lo <= key && key <= z.hi);
-          assert.equal(z.layer, Math.round(vel * (bank.layers - 1)));
-          assert(Number.isFinite(keysPlay.outL("Stereo")));
-        }
-      keysPlay.destroy();
-    }
+    if (bank.group === "Keys") verifyKeysPlayback(n, bank);
   }
   console.log("Passed", total, "recorded zones in", Object.keys(banks).length, "banks. Peak", peak);
+});
+
+test("sampler quad Gain, Drive punch, idempotent percussion conditioning, and legacy patch default", () => {
+  const gainSpec = types.sampler.params.Gain;
+  assert.equal(norm(gainSpec, 1), 0.5);
+  assert.equal(actual(gainSpec, 0), 0);
+  assert.equal(actual(gainSpec, 0.5), 1);
+  assert.equal(actual(gainSpec, 1), 4);
+
+  // Percussion conditioning does not mutate the source recording buffer.
+  const bankKey = "hh_closed";
+  const rate = 44100;
+  const totalSamples = Math.ceil(
+    Math.max(...banks[bankKey].zones.map((z) => z.start + z.duration)) * rate
+  );
+  const srcL = new Float32Array(totalSamples);
+  const srcR = new Float32Array(totalSamples);
+  const z0Start = Math.round(banks[bankKey].zones[0].start * rate);
+  for (let i = 0; i < 1400; i++) {
+    srcL[z0Start + i] = i === 10 ? 0.6 : 0.06 * Math.sin(i * 0.2);
+    srcR[z0Start + i] = i === 12 ? -0.5 : 0.06 * Math.cos(i * 0.23);
+  }
+  const origPeakSample = srcL[z0Start + 10];
+  installBank(bankKey, { left: srcL, right: srcR, rate });
+  const firstZone = asset(bankKey, 0)!;
+  assert.equal(srcL[z0Start + 10], origPeakSample);
+  assert(maxWindowRms(firstZone.left, Math.round(rate * 0.03)) > 0.2);
+  installBank(bankKey, { left: srcL, right: srcR, rate });
+  assert.equal(asset(bankKey, 0)!.left[10], firstZone.left[10]);
+
+  // Sampler Gain up to 4x and Drive soft saturation in WASM playback.
+  const n = make("sampler");
+  n.sample = 1; // Synth snare
+  const runHit = (params: Record<string, number>) => {
+    const t = traceModule("sampler", {
+      node: n,
+      sr: 48000,
+      params,
+      inputs: { Pitch: true, Velocity: true, Gate: true, Trigger: "trigger" },
+    });
+    t.setInput("Pitch", 36);
+    t.setInput("Velocity", 1);
+    t.setInput("Gate", 1);
+    t.setInput("Trigger", 0);
+    t.step();
+    t.setInput("Trigger", 1);
+    let sumSq = 0;
+    let pk = 0;
+    for (let i = 0; i < 2400; i++) {
+      t.step();
+      const x = t.out("Mono");
+      pk = Math.max(pk, Math.abs(x));
+      sumSq += x * x;
+    }
+    t.destroy();
+    return { rms: Math.sqrt(sumSq / 2400), pk };
+  };
+  const base = runHit({ Gain: 1, Drive: 1 });
+  const boosted = runHit({ Gain: 4, Drive: 1 });
+  assert(Math.abs(boosted.rms / base.rms - 4) < 0.05);
+  const driven = runHit({ Gain: 1, Drive: 4 });
+  assert(driven.rms > base.rms * 1.6);
+  assert(driven.pk <= 1.05);
+
+  // Older saved sampler patches without Drive default cleanly to Drive = 1x (normalized 0).
+  const legacy = blankRack();
+  const legacyNode = make("sampler");
+  delete legacyNode.p.Drive;
+  legacy.nodes.push(legacyNode);
+  const restored = prepare(blankRack(), {
+    voltaflora: 1,
+    kind: "patch",
+    name: "Legacy",
+    patch: legacy,
+  }).g;
+  const restoredSampler = restored.nodes.find((x: ModuleNode) => x.t === "sampler")!;
+  assert.equal(restoredSampler.p.Drive, 0);
+  assert.equal(actual(types.sampler.params.Drive, restoredSampler.p.Drive), 1);
 });

@@ -676,6 +676,7 @@ mod tests {
             p_blend: 0.0,
             p_crossfade: 0.0,
             p_damper: 0.0,
+            p_drive: 1.0,
         };
         let (sl, sr_out, _, _) = sampler::step_sample_play_lane(
             &mut smp_st,
@@ -687,6 +688,20 @@ mod tests {
             &inp,
         );
         assert!((sl - 0.5).abs() < 1e-6 && (sr_out - 0.5).abs() < 1e-6);
+
+        let mut driven_inp = inp;
+        driven_inp.p_drive = 4.0;
+        let (dl, dr, _, _) = sampler::step_sample_play_lane(
+            &mut smp_st,
+            &smp_cfg,
+            &mut rr,
+            &slabs,
+            48_000.0,
+            true,
+            &driven_inp,
+        );
+        // soft_drive(0.5, 4.0) = 2.0 / sqrt(1 + 15 * 0.25) = 2.0 / sqrt(4.75) ~= 0.9177
+        assert!(dl > 0.9 && dl < 1.0 && (dl - dr).abs() < 1e-9);
 
         let all_v4 = [
             crate::simd::F64x4::new(10.0, 20.0, 30.0, 40.0), // reg 0: values

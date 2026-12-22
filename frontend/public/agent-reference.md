@@ -413,7 +413,7 @@ Drive four tuned modes with audio or a Strike pulse. Shape stretches harmonics t
 
 ### sampler (Sampler)
 
-Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain independently from layer selection.
+Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain independently from layer selection; Drive adds soft-clipped punch.
 
 - Inputs: Trigger (trigger|gate), Gate (gate), Pitch (pitch), Velocity (velocity|cv), Start (cv), Rate (cv), Select (integer|cv)
 - Outputs: Stereo (stereo), Mono (audio), Position (cv), End (trigger)
@@ -427,12 +427,13 @@ Play a single recording, a mapped instrument or a layered drum. Select overrides
 | Fine | -100..100 ct | 0 |  |
 | Attack | 0..500 ms | 0 |  |
 | Release | 1..2000 ms | 45 |  |
-| Gain | 0..2 | 1 |  |
+| Gain | 0..4 | 1 |  |
 | Pan | -1..1 | 0 | -1 left, 1 right |
 | Mode | 0..2 | 0 | 0 play once, 1 follow Gate, 2 loop while Gate is high |
 | Reverse | 0..1 | 0 | 0 off, 1 on |
 | Tracking | 0..1 or 0%..100% | 1 |  |
 | Dynamics | 0..1 or 0%..100% | 1 |  |
+| Drive | 1..8 | 1 |  |
 | Blend | 0..1 or 0%..100% | 0 |  |
 | Crossfade | 0..200 ms | 0 |  |
 | Damper | 0..1 or 0%..100% | 0.25 |  |

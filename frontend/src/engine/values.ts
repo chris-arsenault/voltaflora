@@ -3,12 +3,19 @@ export const clamp = (v: number, l = 0, h = 1) => Math.max(l, Math.min(h, v));
 export const actual = ([a, b, , u, int, log]: Parameter, x: number) => {
   if (u === "sendGain") return x ** 3;
   if (u === "fader") return b * x ** 4;
-  const y = log ? a * (b / a) ** x : a + x * (b - a);
+  let y: number;
+  if (log === "quad") y = a + (b - a) * x * x;
+  else if (log) y = a * (b / a) ** x;
+  else y = a + x * (b - a);
   return int ? Math.round(y) : y;
 };
 export function compileActual([a, b, , u, int, log]: Parameter): (x: number) => number {
   if (u === "sendGain") return (x) => x ** 3;
   if (u === "fader") return (x) => b * x ** 4;
+  if (log === "quad") {
+    const span = b - a;
+    return int ? (x) => Math.round(a + span * x * x) : (x) => a + span * x * x;
+  }
   if (log) {
     const ratio = b / a;
     return int ? (x) => Math.round(a * ratio ** x) : (x) => a * ratio ** x;
@@ -16,14 +23,13 @@ export function compileActual([a, b, , u, int, log]: Parameter): (x: number) => 
   const span = b - a;
   return int ? (x) => Math.round(a + x * span) : (x) => a + x * span;
 }
-export const norm = ([a, b, , u, int, log]: Parameter, v: number) =>
-  u === "sendGain"
-    ? Math.cbrt(v)
-    : u === "fader"
-      ? (v / b) ** 0.25
-      : log
-        ? Math.log(v / a) / Math.log(b / a)
-        : (v - a) / (b - a);
+export const norm = ([a, b, , u, _int, log]: Parameter, v: number) => {
+  if (u === "sendGain") return Math.cbrt(v);
+  if (u === "fader") return (v / b) ** 0.25;
+  if (log === "quad") return Math.sqrt(Math.max(0, (v - a) / (b - a)));
+  if (log) return Math.log(v / a) / Math.log(b / a);
+  return (v - a) / (b - a);
+};
 export const roots = "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split(" "),
   scales = [
     [0, 2, 4, 5, 7, 9, 11],
