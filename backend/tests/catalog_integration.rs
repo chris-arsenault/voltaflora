@@ -31,6 +31,7 @@ const MIG_009: &str = include_str!("../../db/migrations/009_link_sharing.sql");
 const MIG_010: &str = include_str!("../../db/migrations/010_documents.sql");
 const MIG_011: &str = include_str!("../../db/migrations/011_patch_variations.sql");
 const MIG_012: &str = include_str!("../../db/migrations/012_one_delay.sql");
+const MIG_013: &str = include_str!("../../db/migrations/013_spectrum_bins.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
@@ -44,6 +45,7 @@ const ROLL_010: &str = include_str!("../../db/migrations/rollback/010_documents.
 const ROLL_011: &str = include_str!("../../db/migrations/rollback/011_patch_variations.sql");
 
 const ROLL_012: &str = include_str!("../../db/migrations/rollback/012_one_delay.sql");
+const ROLL_013: &str = include_str!("../../db/migrations/rollback/013_spectrum_bins.sql");
 
 fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -115,6 +117,11 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_010).execute(pool).await.expect("010 up");
     sqlx::raw_sql(MIG_011).execute(pool).await.expect("011 up");
     sqlx::raw_sql(MIG_012).execute(pool).await.expect("012 up");
+    sqlx::raw_sql(MIG_013).execute(pool).await.expect("013 up");
+    sqlx::raw_sql(ROLL_013)
+        .execute(pool)
+        .await
+        .expect("013 down");
     sqlx::raw_sql(ROLL_012)
         .execute(pool)
         .await
@@ -275,7 +282,7 @@ async fn verify_old_items_become_documents(pool: &PgPool, state: &ApiState) {
         flate2::read::GzDecoder::new(row.get::<Vec<u8>, _>("own_bytes").as_slice())
             .read_to_string(&mut original)
             .expect("gunzip");
-        let original = delay_upgrade::upgrade_delays(&original);
+        let original = legacy::narrow_bins(&delay_upgrade::upgrade_delays(&original));
         let base = format!("/api/public/items/{slug}/document");
         let (_, whole) = send(state, Method::GET, &base, None, None).await;
         let text = whole["agentText"].as_str().expect("text").to_owned();
@@ -593,6 +600,7 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_hidden_originals_stay_hidden(&state).await;
     verify_old_delays_are_converted_with_their_families(&pool, &state).await;
     verify_a_moving_delay_time_keeps_its_bend(&pool, &state).await;
+    verify_stored_bins_keep_their_frequency(&pool, &state).await;
 }
 
 async fn send_raw(
@@ -2220,6 +2228,46 @@ async fn verify_a_moving_delay_time_keeps_its_bend(pool: &PgPool, state: &ApiSta
     voltaflora::agent_parser::parse_and_validate_agent_text(&moving).expect("valid");
     let still = text_of(state, Some(&owner), &still).await;
     assert!(!still.contains("Tape"), "{still}");
+}
+
+/// Runs last, because it converts every stored bin a second time.
+async fn verify_stored_bins_keep_their_frequency(pool: &PgPool, state: &ApiState) {
+    let owner = make_jwt("bin-owner", "bin_owner", "bin-owner@voltaflora.test");
+    let rack = |set: &str| {
+        format!(
+            "Add osc\nAdd band\n{set}Connect note.Pitch to osc.Pitch\n\
+             Connect osc.Out to band.In\nConnect osc.Out to instrument\n"
+        )
+    };
+    let patch = |from: &str, set: &str| format!("Voltaflora patch 1 \"Bins\"\n{from}{}", rack(set));
+    let project = format!(
+        "Voltaflora project 1 \"Bins\"\n\nPatch \"Bins\"\n{}\nSketch \"Loop\"\nTempo 120\nBars 1\n",
+        rack("Set band.Bin to 7\n")
+    );
+    let save = async |title: &str, text: &str| create(state, &owner, title, "private", text).await;
+    let root = save("Bilby Bins", &patch("", "Set band.Bin to 2\n")).await;
+    let from = format!("From \"{root}\"\n");
+    let variation = save("Bilby Tweak", &patch(&from, "Set band.Bin to 5\n")).await;
+    let project = save("Bilby Song", &project).await;
+    let unset = save("Bilby Default", &patch("", "")).await;
+    let knob = save("Bilby Knob", &patch("", "Set band.Bin to 1 normalized\n")).await;
+    assert_eq!(stored(pool, &variation).await.0, Some(root.clone()));
+
+    sqlx::raw_sql(MIG_013).execute(pool).await.expect("013");
+    // The schema check must not convert again.
+    db::ensure_local_schema(pool).await.expect("second start");
+    for (slug, bin) in [
+        (&root, 128),
+        (&variation, 320),
+        (&project, 448),
+        (&unset, 192),
+        (&knob, 2048),
+    ] {
+        let text = text_of(state, Some(&owner), slug).await;
+        let bins: Vec<_> = text.lines().filter(|l| l.contains(".Bin to")).collect();
+        assert_eq!(bins, [format!("Set band.Bin to {bin}")], "{text}");
+        voltaflora::agent_parser::parse_and_validate_agent_text(&text).expect("valid");
+    }
 }
 
 async fn verify_variations_share_one_entry(pool: &PgPool, state: &ApiState) {

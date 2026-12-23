@@ -99,7 +99,7 @@ pub async fn pinned_bundle(pool: &PgPool, sha256_hex: &str) -> Result<Value> {
 async fn copy_item(tx: &mut Transaction<'_, Postgres>, row: &PgRow) -> Result<bool> {
     let id: Uuid = row.get("id");
     let gz: Vec<u8> = row.get("own_bytes");
-    match gunzip(&gz).and_then(|text| Document::unchecked(&readable_names(&text))) {
+    match gunzip(&gz).and_then(|text| Document::unchecked(&narrow_bins(&readable_names(&text)))) {
         Ok(doc) => {
             save_document(tx, id, &doc, None).await?;
             Ok(true)
@@ -152,6 +152,19 @@ pub async fn copy_components_to_documents(pool: &PgPool) -> Result<usize> {
     let copied = copy_waiting_items(pool).await?;
     tracing::info!(copied, "copied items into documents");
     Ok(copied)
+}
+
+/// Components were stored when a spectrum bin was 64 times wider. Migration 013
+/// converts the documents that were copied before it ran.
+pub fn narrow_bins(text: &str) -> String {
+    let narrow = |line: &str| -> Option<String> {
+        let (path, bin) = line.strip_prefix("Set ")?.split_once(" to ")?;
+        let bin: u32 = path.ends_with(".Bin").then(|| bin.parse().ok())??;
+        Some(format!("Set {path} to {}", bin * 64))
+    };
+    text.lines()
+        .map(|line| narrow(line).unwrap_or_else(|| line.to_owned()) + "\n")
+        .collect()
 }
 
 fn random_name_type(word: &str) -> Option<&str> {

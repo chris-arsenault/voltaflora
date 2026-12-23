@@ -17,6 +17,7 @@ const MIGRATION_009: &str = include_str!("../../db/migrations/009_link_sharing.s
 const MIGRATION_010: &str = include_str!("../../db/migrations/010_documents.sql");
 const MIGRATION_011: &str = include_str!("../../db/migrations/011_patch_variations.sql");
 const MIGRATION_012: &str = include_str!("../../db/migrations/012_one_delay.sql");
+const MIGRATION_013: &str = include_str!("../../db/migrations/013_spectrum_bins.sql");
 
 pub fn install_rustls_provider() {
     #[allow(deprecated)]
@@ -129,8 +130,21 @@ async fn ensure_documents(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+async fn ensure_narrow_bins(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let wide_bins: bool = sqlx::query_scalar(
+        "SELECT col_description('documents'::regclass, attnum) IS NULL
+         FROM pg_attribute WHERE attrelid = 'documents'::regclass AND attname = 'body'",
+    )
+    .fetch_one(pool)
+    .await?;
+    if wide_bins {
+        sqlx::raw_sql(MIGRATION_013).execute(pool).await?;
+    }
+    Ok(())
+}
+
 pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
-    // The newest column and the old module rows show which migrations are missing.
+    // The newest column and the old module rows and the comment on `body` show which migrations are missing.
     if !column_exists(pool, "documents", "original_id").await? {
         ensure_documents(pool).await?;
         sqlx::raw_sql(MIGRATION_011).execute(pool).await?;
@@ -143,5 +157,5 @@ pub async fn ensure_local_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     if old_delays {
         sqlx::raw_sql(MIGRATION_012).execute(pool).await?;
     }
-    Ok(())
+    ensure_narrow_bins(pool).await
 }

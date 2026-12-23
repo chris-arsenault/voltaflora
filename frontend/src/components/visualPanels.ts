@@ -2,6 +2,7 @@ import { lfoValue } from "../modules/synthesis";
 import { roots, clamp } from "../engine/values";
 import { renderSpecial, special } from "../views/studio";
 import { contour } from "../views/views";
+import { SPECTRUM_SIZE } from "../audio/spectrum";
 import { drawSpectrumPlot } from "./spectrumPlot";
 
 const cyan = "#82d9f4",
@@ -438,7 +439,7 @@ export function drawPanel(chart: any, selected = -1, large = false) {
     case "level":
       plotSignal(chart, s, col);
       if (n.t === "band" && p.Bin) {
-        const hz = Math.round((p.Bin * 48000) / 256);
+        const hz = Math.round((p.Bin * 48000) / SPECTRUM_SIZE);
         text("Bin " + Math.round(p.Bin) + " · ~" + hz + " Hz", true)(chart, col, 14);
       }
       return;
