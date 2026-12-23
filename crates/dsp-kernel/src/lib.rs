@@ -648,9 +648,9 @@ mod tests {
             },
         );
         let mut smp_st = [0.0_f64; sampler::SAMPLER_STATE_STRIDE];
-        let mut smp_cfg = [0.0_f64; 14];
+        let mut smp_cfg = [0.0_f64; sampler::SAMPLER_CFG_HEADER];
         smp_cfg[2] = 9.0;
-        let mut rr = 0.0;
+        let mut rr = [0.0_f64; sampler::SAMPLER_RR_STRIDE];
         let inp = sampler::SamplePlayInputs {
             trig: 1.0,
             gate: 1.0,
@@ -677,6 +677,7 @@ mod tests {
             p_crossfade: 0.0,
             p_damper: 0.0,
             p_drive: 1.0,
+            p_roll: 0.0,
         };
         let (sl, sr_out, _, _) = sampler::step_sample_play_lane(
             &mut smp_st,
@@ -702,6 +703,49 @@ mod tests {
         );
         // soft_drive(0.5, 4.0) = 2.0 / sqrt(1 + 15 * 0.25) = 2.0 / sqrt(4.75) ~= 0.9177
         assert!(dl > 0.9 && dl < 1.0 && (dl - dr).abs() < 1e-9);
+
+        // Verify tail handoff & excitation buildup on rapid retrigger with p_roll > 0.
+        smp_cfg[13] = 2.0; // wash profile
+        let mut roll_st = [0.0_f64; sampler::SAMPLER_STATE_STRIDE];
+        let mut roll_rr = [0.0_f64; sampler::SAMPLER_RR_STRIDE];
+        let mut roll_inp = inp;
+        roll_inp.p_roll = 0.8;
+        roll_inp.rate_cv = 1.0;
+        sampler::step_sample_play_lane(
+            &mut roll_st,
+            &smp_cfg,
+            &mut roll_rr,
+            &slabs,
+            48_000.0,
+            true,
+            &roll_inp,
+        );
+        // Release trigger, then retrigger while still ringing -> hands off to tail!
+        roll_inp.trig = 0.0;
+        roll_inp.attack = 0.0;
+        sampler::step_sample_play_lane(
+            &mut roll_st,
+            &smp_cfg,
+            &mut roll_rr,
+            &slabs,
+            48_000.0,
+            true,
+            &roll_inp,
+        );
+        roll_inp.trig = 1.0;
+        roll_inp.attack = 1.0;
+        let (rl, rr_out, _, _) = sampler::step_sample_play_lane(
+            &mut roll_st,
+            &smp_cfg,
+            &mut roll_rr,
+            &slabs,
+            48_000.0,
+            true,
+            &roll_inp,
+        );
+        assert!(roll_st[20] > 0.5, "expected active tail handoff");
+        assert!(roll_rr[1] > 0.5, "expected accumulated roll density");
+        assert!(rl.is_finite() && rr_out.is_finite() && rl.abs() > 0.2);
 
         let all_v4 = [
             crate::simd::F64x4::new(10.0, 20.0, 30.0, 40.0), // reg 0: values
