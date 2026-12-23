@@ -14,3 +14,4 @@ target/
 test-results/
 playwright-report/
 .sulion-paste/
+frontend/dist-render/

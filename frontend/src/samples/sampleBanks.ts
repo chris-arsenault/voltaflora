@@ -180,7 +180,7 @@ async function load(key: string, work?: RackConnection, sampleBaseUrl?: string) 
 }
 
 /** Every bank a session plays: its own rack, layers, kit pads and kit bus. */
-function neededBanks(g: Session): Set<string> {
+export function neededBanks(g: Session): Set<string> {
   const needed = new Set<string>();
   for (const rack of [
     g,

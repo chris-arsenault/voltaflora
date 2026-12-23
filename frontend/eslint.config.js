@@ -19,7 +19,7 @@ import {
 
 export default tseslint.config(
   {
-    ignores: ["node_modules/", "dist/", "dist-market/", "coverage/", "scripts/"],
+    ignores: ["node_modules/", "dist/", "dist-market/", "dist-render/", "coverage/", "scripts/"],
   },
 
   {

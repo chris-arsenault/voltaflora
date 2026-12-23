@@ -20,7 +20,8 @@
   "scripts": {
     "dev": "vite",
     "brand": "node brand.ts",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && pnpm run build:render",
+    "build:render": "node build-render.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "cargo build --manifest-path ../backend/Cargo.toml --bin voltaflora-dev && vitest run --config vitest.browser.ts",
@@ -55,6 +56,7 @@
     "eslint-plugin-react-refresh": "^0.5.2",
     "eslint-plugin-sonarjs": "^4.0.2",
     "globals": "^17.4.0",
+    "mpg123-decoder": "^1.0.3",
     "oidc-client-ts": "^3.5.0",
     "olos": "git+https://github.com/chris-arsenault/olos.git#main",
     "playwright": "1.61.1",
