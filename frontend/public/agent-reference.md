@@ -2052,14 +2052,13 @@ Bar, Beat, 1/1, 1/2, 1/4, 1/8, 1/16, 1/32, 1/64, 1/1., 1/1T, 1/2., 1/2T, 1/4., 1
 
 ## Music names
 
-`Swing`, `Pad` and `Phrase` lines take these names as written.
+`Swing` and `Pad` lines and the `scale` of a `Phrase` line take these names as written.
 
 | List | Names |
 | --- | --- |
 | Swing feels | 16th swing, 8th swing, 32nd swing, Lilt, Broken, Push |
 | Drum sounds | kick, snare, hat, openhat, tom, clap, rim, trigger |
 | Drum grids | 1/4, 1/8, 1/16, 1/32, 1/4T, 1/8T, 1/16T, 1/32T |
-| Phrase steps | 1/4, 1/8, 1/16, 1/32, 1/4T, 1/8T, 1/16T, 1/32T, 1/1, 1/2, 1/2., 1/4., 1/8., 1/16., 1/64, 1/16 quint |
 | Scales | Major, Minor, Harmonic minor, Melodic minor, Dorian, Phrygian, Phrygian dominant, Double harmonic, Lydian, Mixolydian, Locrian, Pentatonic, Major pentatonic, Blues, Hirajoshi, In Sen, Whole tone, Diminished, Chromatic, Hijaz, Hijaz Kar, Hijaz Rast, Bayati, Rast, Saba, Sikah, Quarter-tone |
 
 ## Sample banks

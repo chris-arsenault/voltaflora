@@ -77,6 +77,12 @@ The `1` is the format version. The name has 1 to 96 characters.
 | `kit` | pad racks and a kit bus (section 9) | pad sounds, balance, choke groups and the kit bus |
 | `project` | 1..4 instruments with A/B banks, session sends/mixer, one sketch and an optional kit | the entire session |
 
+Where to find common requests:
+
+- A drum machine or beat: write drum hits (section 8, Drums). The factory drum sounds need no kit.
+- Custom or recorded drum sounds: add a kit (section 9).
+- Bass lines, drums or melodies that play themselves: section 7, Music that plays itself.
+
 A notes or drums document leaves the tempo, the swing and the other row as they are.
 
 A project puts its parts in this order:
@@ -412,7 +418,8 @@ Generate <event|pitch|gate|velocity> from <name>.<Output>
 `Generate` binds a module output to the generator that plays when the sketch says
 `Playback generator`. `event` takes an event output, `pitch` a pitch output, `gate` a gate or
 trigger, and `velocity` a velocity or cv. The musician's sketch chooses the playback mode, so
-build a playable instrument on the `note.` sources.
+build a playable instrument on the `note.` sources. In generator playback those sources follow
+the bound outputs. Section 7, Music that plays itself, has a complete example.
 
 ### Lines that belong to exports
 
@@ -538,6 +545,72 @@ To arpeggiate held notes, connect `note.Pitch` to `collect.In`, `collect.Out` to
 `Trigger` and `Velocity` outputs in place of the `note.` sources. The allocator follows the
 rack's `Voices` and `Unison` settings, which lets Chord order play its notes together.
 
+### Music that plays itself
+
+Modules can compose as the transport runs. There are two ways:
+
+- `Generate` with `Playback generator` plays an instrument from module outputs in place of its
+  written notes. Bind `gate` and `pitch`, or `event`. One rack then plays both written notes and
+  generated ones.
+- A sequencer wired straight to a sound plays whenever the transport runs, in either playback
+  mode. Use this for generated drums: connect one `eu` to the `Trigger` of each drum module.
+
+Useful sources are `eu` for rhythms, `turing` through `quant` for pitches, `dejavu` for random
+loops of both, and `stepseq` and `arp` for set patterns. Their seeds and settings decide the
+result, so the same document always starts the same way. This project has a generated bass and
+generated drums:
+
+```voltaflora
+Voltaflora project 1 "Self-playing groove"
+
+Patch "Bass"
+Voices 1
+Add turing
+Set turing.Change to 0
+Add quant
+Set quant.Scale to Minor
+Add eu
+Set eu.Hits to 7
+Add osc
+Add env
+Add vca
+Connect turing.CV to quant.CV
+Connect note.Pitch to osc.Pitch
+Connect osc.Out to vca.In
+Connect note.Gate to env.Gate
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+Generate pitch from quant.Pitch
+Generate gate from eu.Gate
+
+Instrument 2 "Drums"
+Voices 1
+Add eu
+Set eu.Hits to 4
+Add kick
+Add eu as eu2
+Set eu2.Hits to 2
+Set eu2.Shift to 4
+Add snare
+Add eu as eu3
+Set eu3.Hits to 11
+Add metal
+Add mix
+Connect eu.Pulse to kick.Trigger
+Connect eu2.Pulse to snare.Trigger
+Connect eu3.Pulse to metal.Trigger
+Connect kick.Out to mix.A
+Connect snare.Out to mix.B
+Connect metal.Out to mix.C
+Connect mix.Out to instrument
+
+Sketch "Groove"
+Bars 2
+Tempo 110
+Notes "Bass"
+Playback generator
+```
+
 ## 8. Music commands
 
 Time counts sixteenth notes from 0. A quarter note is 4, an eighth is 2 and an eighth triplet is
@@ -545,7 +618,7 @@ Time counts sixteenth notes from 0. A quarter note is 4, an eighth is 2 and an e
 beats x 16 / unit sixteenths: 16 in 4/4, 12 in 3/4 and 6/8, 14 in 7/8.
 
 A sketch writes its parts in this order: timing, melody, drums, scratchpad. The reference lists
-the swing feels, drum sounds, drum grids, phrase steps and scales under Music names.
+the swing feels, drum sounds, drum grids and scales under Music names.
 
 ### Timing
 
@@ -592,30 +665,16 @@ Play <pitch> at <time> for <length> <modifiers> with {<JSON>}
   - `trill`: `[<intervalSemitones>,<steps>,<startFraction>]` (`0.05 <= |interval| <= 24`, whole
     `steps` `2..32`, `0 <= start < 1`).
 - Exported notes can carry `id` and `to` in the JSON. Keep both on linked notes.
-- `Playback clip`, the default, plays the written notes. `Playback generator` plays the rack's
-  generator (section 4, Generate) shaped by a `Phrase` line.
+- `Playback clip`, the default, plays the written notes. `Playback generator` plays the outputs
+  that `Generate` binds in the rack (section 7, Music that plays itself). Without any `Generate`
+  line it is silent.
 
 ```
 Phrase {<settings>}
 ```
 
-Phrase settings, each optional:
-
-| Setting | Value | Default |
-| --- | --- | --- |
-| `root` | 0..11 | 0 |
-| `scale` | a scale name | `"Minor"` |
-| `seed` | 0..999999 | 42 |
-| `step` | a phrase step name | `"1/8"` |
-| `density` | 0..100 | 80 |
-| `voices` | 1..4 | 1 |
-| `invert` | 0..3 | 0 |
-| `motif` | 1..32 | 4 |
-| `variation` | 0..100 | 35 |
-| `oct` | 0..96 | 36 |
-| `length` | 0..100 | 82 |
-| `human` | 0..100 | 25 |
-| `progression` | scale degrees in a string | `"1 6 4 5"` |
+`Phrase` composes nothing and changes no sound. `root` and `scale` set the key the piano roll
+shows. Exports can carry the other settings from older versions. Keep them.
 
 Write a plain sequence with times counted from the start of the sequence. Write reusable bars
 with patterns:
@@ -642,6 +701,31 @@ Play <pitch> at <time> for <length>
 ```
 
 ### Drums
+
+This is the drum machine: up to 32 pads, each with a factory sound and a row of hits. It is ready
+in every sketch and project, and a `drums` document holds a beat on its own. No kit, patch or
+recording is needed. No command writes a beat for you, so place the hits yourself. `chance`,
+`every`, `ratchets` and `human` add variation. For drums that generate themselves, see
+section 7, Music that plays itself. A complete beat:
+
+```voltaflora
+Voltaflora drums 1 "Four on the floor"
+Bars 2
+Pad 4 plays clap on 1/16 with {"level":0.7}
+Pad 5 plays openhat on 1/16
+Drum order 1 2
+Beat 1
+Hits 1 at 0 4 8 12
+Hits 2 at 4 12
+Hits 3 at 0 2 4 6 8 10 12 14
+Beat 2
+Hits 1 at 0 4 8 12
+Hits 2 at 4 12
+Hit 2 at 15 velocity 0.5 ratchets 3 roll build
+Hit 3 at 6 chance 60
+Hit 4 at 12 every 1:2
+Hits 5 at 14
+```
 
 ```
 Drums "<Row name>"

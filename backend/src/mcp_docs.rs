@@ -17,7 +17,7 @@ const DOC_RESOURCES: &[DocResource] = &[
     DocResource {
         file: "agent-guide.md",
         title: "Voltaflora 1 authoring guide",
-        description: "Plain-text authoring guide covering document kinds, rack commands, signals, sequencers, music, kits, and import rules.",
+        description: "Plain-text authoring guide covering document kinds, rack commands, signals, sequencers, music, drums, kits, and import rules.",
         content: AGENT_GUIDE_MD,
     },
     DocResource {
@@ -145,6 +145,20 @@ pub fn read_guide(topic: Option<&str>, app_base_url: &str) -> Result<Value> {
             "agent-guide.md",
             slice_h2(AGENT_GUIDE_MD, "## 8. Music commands"),
         ),
+        "drums" => (
+            "drums",
+            "agent-guide.md",
+            [
+                slice_sections(AGENT_GUIDE_MD, "### Drums", Some("### Scratchpad")),
+                slice_sections(
+                    AGENT_GUIDE_MD,
+                    "### Music that plays itself",
+                    Some("## 8. "),
+                ),
+                slice_h2(AGENT_GUIDE_MD, "## 9. Kits"),
+            ]
+            .join("\n\n"),
+        ),
         "kits" => (
             "kits",
             "agent-guide.md",
@@ -157,7 +171,7 @@ pub fn read_guide(topic: Option<&str>, app_base_url: &str) -> Result<Value> {
         ),
         other => {
             return Err(Error::BadRequest(format!(
-                "Unknown guide topic '{other}'. Valid topics: overview, kinds, voice, rack, signals, sources, sequencers, music, kits, errors, example_patch, example_project, all."
+                "Unknown guide topic '{other}'. Valid topics: overview, kinds, voice, rack, signals, sources, sequencers, music, drums, kits, errors, example_patch, example_project, all."
             )));
         }
     };

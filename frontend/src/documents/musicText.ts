@@ -232,8 +232,13 @@ export function musicReader(g: Session, kind: string) {
       layer.meter = structuredClone(g.meter);
       layer.bpm = g.bpm;
       layer.notes[1] = structuredClone(g.notes[1]);
-      if (!layer.patterns && !layer.notes[0].length) {
-        layer.patterns = { order: Array.from({ length: g.bars }, () => 0), bank: {} };
+      // A new instrument starts with one bar of rest, which must cover every bar.
+      const resting = layer.patterns
+        ? layer.patterns.order.every((n: number) => n === 0)
+        : !layer.notes[0].length;
+      if (resting) {
+        const bank = layer.patterns?.bank ?? {};
+        layer.patterns = { order: Array.from({ length: g.bars }, () => 0), bank };
       }
     }
     for (const p of [...tracks.map((tr) => tr.patterns), g.drumPatterns])

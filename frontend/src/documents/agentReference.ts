@@ -351,7 +351,7 @@ ${rates}
 
 ## Music names
 
-\`Swing\`, \`Pad\` and \`Phrase\` lines take these names as written.
+\`Swing\` and \`Pad\` lines and the \`scale\` of a \`Phrase\` line take these names as written.
 
 ${table(
   ["List", "Names"],
@@ -359,7 +359,6 @@ ${table(
     ["Swing feels", Object.keys(feels).join(", ")],
     ["Drum sounds", sounds.join(", ")],
     ["Drum grids", Object.keys(divisions).join(", ")],
-    ["Phrase steps", Object.keys(grids).join(", ")],
     ["Scales", Object.keys(scales).join(", ")],
   ]
 )}

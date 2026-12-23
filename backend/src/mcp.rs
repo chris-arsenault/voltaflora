@@ -23,6 +23,9 @@ fn server_instructions(app_base_url: &str) -> String {
     format!(
         "Voltaflora Seedbank MCP server (Voltaflora modular synth, sequencer marketplace and offline MP3 rendering). \
 All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are authored in Voltaflora 1 plain agent text. \
+Every project and sketch has a drum machine: up to 32 pads with built-in kick, snare, hats, clap, tom and rim, \
+programmed as hits. No kit, patch or recording is needed. Call get_guide with topic='drums' for beats, kits and drums that play themselves, \
+and topic='sequencers' for bass lines and melodies that play themselves. \
 Before creating or editing content, call get_guide (for syntax/examples), get_module_reference (by module code or family) \
 for exact module codes, sockets, and control ranges, list_categories for valid categories per document kind, \
 list_tags for managed Seedbank item tags, and list_modules for module categories, module tags, and deterministic capability flags \
@@ -106,10 +109,10 @@ fn doc_and_validation_tools() -> Vec<Value> {
                         "type": "string",
                         "enum": [
                             "overview", "kinds", "voice", "rack", "signals",
-                            "sources", "sequencers", "music", "kits", "errors",
+                            "sources", "sequencers", "music", "drums", "kits", "errors",
                             "example_patch", "example_project", "all"
                         ],
-                        "description": "Guide section or example to read (default: overview)."
+                        "description": "Guide section or example to read (default: overview). drums: the drum machine, kits and self-playing drums. music: timing, melody and drum commands. sequencers: rack sequencers and music that plays itself."
                     }
                 }),
                 &[],
@@ -1299,6 +1302,19 @@ mod tests {
         assert!(!full_md.contains("](agent-reference.md)"));
         assert!(!full_md.contains("](example.patch.md)"));
         assert!(!full_md.contains("](example.project.md)"));
+
+        let drums = read_guide(Some("drums"), base).expect("drums");
+        let drums_md = drums["markdown"].as_str().unwrap();
+        for part in [
+            "This is the drum machine",
+            "Self-playing groove",
+            "## 9. Kits",
+        ] {
+            assert!(drums_md.contains(part), "{part}");
+        }
+        assert!(!drums_md.contains("## 8. Music commands"));
+        assert!(!drums_md.contains("### Scratchpad"));
+        assert!(server_instructions(base).contains("drum machine"));
 
         let example = read_guide(Some("example_patch"), base).expect("example_patch");
         assert_eq!(
