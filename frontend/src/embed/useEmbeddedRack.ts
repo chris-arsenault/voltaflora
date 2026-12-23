@@ -270,6 +270,7 @@ export interface EmbeddedRackController {
   handlers: ModuleCardHandlers;
   togglePlay: () => void;
   resetExercise: () => void;
+  repaint: () => void;
 }
 
 function useVisibleCardView(
@@ -390,5 +391,9 @@ export function useEmbeddedRack(
     handlers,
     togglePlay,
     resetExercise,
+    repaint: () => {
+      if (rootRef.current && blueprint)
+        paintEmbeddedRackFrame(rootRef.current, blueprint.session, runtimeRef.current);
+    },
   };
 }

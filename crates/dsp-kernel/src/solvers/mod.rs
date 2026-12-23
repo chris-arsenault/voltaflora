@@ -6,6 +6,7 @@ pub mod filters;
 pub mod modal;
 pub mod routing;
 pub mod sampler;
+pub mod spectrum;
 
 use std::collections::BTreeMap;
 
@@ -260,9 +261,10 @@ pub enum SolverOp {
         src: usize,
         dst: usize,
     },
-    HannDft32S1 {
-        frame_slot: usize,
+    SpectrumS1 {
+        ring_slot: usize,
         spec_slot: usize,
+        src: usize,
         dst: usize,
     },
     ReduceMaskedV4ToS1 {
@@ -699,16 +701,18 @@ fn decode_modal_acoustic_solver(
                 dst: b.check_s1(cur.next_usize()?)?,
             })
         }
-        OP_HANN_DFT32_S1 => {
+        OP_SPECTRUM_S1 => {
             require_domain(false, seg_poly)?;
-            let (frame_slot, _) = b.check_state(cur.next_usize()?, 0, 258, false)?;
-            let (spec_slot, _) = b.check_state(cur.next_usize()?, 0, 33, false)?;
-            if frame_slot == spec_slot {
+            let (ring_slot, _) = b.check_state(cur.next_usize()?, 0, spectrum::SIZE + 1, false)?;
+            let (spec_slot, _) =
+                b.check_state(cur.next_usize()?, 0, spectrum::PACKET_LEN, false)?;
+            if ring_slot == spec_slot {
                 return None;
             }
-            Some(SolverOp::HannDft32S1 {
-                frame_slot,
+            Some(SolverOp::SpectrumS1 {
+                ring_slot,
                 spec_slot,
+                src: b.check_s1(cur.next_usize()?)?,
                 dst: b.check_s1(cur.next_usize()?)?,
             })
         }
@@ -1089,6 +1093,16 @@ pub struct SolverExecCtx<'a> {
     pub slabs: &'a BTreeMap<u32, SampleSlab>,
     pub slab_gens: &'a BTreeMap<u32, u32>,
     pub convolvers: &'a mut [StereoConvolverInstance],
+}
+
+fn split_mut_and_mut(states: &mut [StateSlot], a: usize, b: usize) -> (&mut [f64], &mut [f64]) {
+    if a < b {
+        let (left, right) = states.split_at_mut(b);
+        (&mut left[a].data, &mut right[0].data)
+    } else {
+        let (left, right) = states.split_at_mut(a);
+        (&mut right[0].data, &mut left[b].data)
+    }
 }
 
 pub(crate) fn split_two_mut(states: &mut [StateSlot], a: usize, b: usize) -> (&mut [f64], &[f64]) {
@@ -1795,13 +1809,14 @@ pub fn run_shared_solver(
         SolverOp::FramePushS1 { slot, src, dst } => {
             s1[dst] = modal::step_frame_push_s1(&mut states[slot].data, s1[src]);
         }
-        SolverOp::HannDft32S1 {
-            frame_slot,
+        SolverOp::SpectrumS1 {
+            ring_slot,
             spec_slot,
+            src,
             dst,
         } => {
-            let (spec, frame) = split_two_mut(states, spec_slot, frame_slot);
-            s1[dst] = modal::step_hann_dft32_s1(frame, spec);
+            let (ring, spec) = split_mut_and_mut(states, ring_slot, spec_slot);
+            s1[dst] = spectrum::push_sample(ring, spec, s1[src]);
         }
         SolverOp::ReduceMaskedV4ToS1 {
             src,

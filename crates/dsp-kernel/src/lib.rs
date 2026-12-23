@@ -617,7 +617,7 @@ mod tests {
         assert!((sum_l - 1.0).abs() < 1e-5, "convolver L sum={sum_l}");
         assert!((sum_r - 0.5).abs() < 1e-5, "convolver R sum={sum_r}");
 
-        // 4. Modal bank + Hann DFT32
+        // 4. Modal bank
         let mut modal_st = [0.0_f64; 6];
         modal_st[2] = 0.999; // r * cos(w)
         modal_st[3] = 0.03; // r * sin(w)
@@ -627,15 +627,6 @@ mod tests {
         let (im1, _) = modal::step_modal_bank_lane(&mut modal_st, 1, 0.0, 0.0);
         assert_eq!(im0, 0.0);
         assert!((im1 - 0.03).abs() < 1e-12);
-
-        let mut frame_st = vec![0.0_f64; 258];
-        let mut spec_st = vec![0.0_f64; 33];
-        for i in 0..256 {
-            let s = crate::math::sin_turns_s((4.0 * (i as f64)) / 256.0);
-            modal::step_frame_push_s1(&mut frame_st, s);
-            modal::step_hann_dft32_s1(&frame_st, &mut spec_st);
-        }
-        assert!(spec_st[3] > 0.4, "bin 4 peak={}", spec_st[3]);
 
         // 5. Sampler playback + masked lane reduction
         slabs.insert(

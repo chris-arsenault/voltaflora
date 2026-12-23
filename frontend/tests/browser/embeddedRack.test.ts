@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import { chromium, firefox, webkit, type Browser, type Page } from "playwright";
+import { chromium, firefox, webkit, type Browser, type Locator, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 
 let server: ViteDevServer;
@@ -16,8 +16,13 @@ Patch "Sine"
 Voices 1
 Add osc as osc
 Set osc.Wave to Sine
+Add spectrum as analyzer
+Add vca as level
+Set level.Level to 0.2
+Connect osc.Out to level.In
+Connect level.Out to analyzer.In
 Connect note.Pitch to osc.Pitch
-Connect osc.Out to instrument
+Connect level.Out to instrument
 
 Sketch "Held A2"
 Bars 1
@@ -78,7 +83,7 @@ const EMBED_HARNESS_HTML = `<!doctype html>
             height: 520,
             openInVoltafloraUrl: "https://voltaflora.ahara.io/?open=lowpass-ex",
             policy: {
-              modules: ["osc", "filter", "vca"],
+              modules: ["osc", "filter", "vca", "analyzer"],
               inspect: ["scope", "spectrum"],
               editable: {
                 params: { "filter.Cutoff": [0.2, 0.75] },
@@ -234,41 +239,64 @@ test("enforces default-locked controls, clamped parameter sweeps, reset, cables,
   }
 });
 
-// This playback check needs a headless engine with a working audio output on CI.
-test.runIf(engine === "chromium")("plots a held A2 sine as a narrow peak at 110 Hz", async () => {
-  const page = await openHarnessPage(SINE_PROJECT);
-  try {
-    await page.locator(".rack-one [data-testid=vf-play-toggle]").click();
-    const spectrum = page.locator('.rack-one canvas[data-inspect-target="spectrum"]');
-    await expect
-      .poll(() =>
-        spectrum.evaluate((el) => {
-          const canvas = el as HTMLCanvasElement;
-          const { width, height } = canvas;
-          const pixels = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
-          const peakColumns: number[] = [];
-          // Measure the blue trace above -40 dBFS, between the caption and the plot midpoint.
-          for (let x = 60; x < width - 16; x++) {
-            for (let y = 36; y < height / 2; y++) {
-              const i = (y * width + x) * 4;
-              if (pixels[i + 2] > 180 && pixels[i + 2] - pixels[i] > 70) {
-                peakColumns.push(x);
-                break;
-              }
+function expectA2Peak(chart: Locator, range: "music" | "nyquist") {
+  return expect
+    .poll(() =>
+      chart.evaluate((el, range) => {
+        const canvas = el as HTMLCanvasElement;
+        const { width, height } = canvas;
+        const pixels = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+        const columns: number[] = [];
+        // Measure the trace inside the plot, above -60 dBFS.
+        const limit = 46 + 0.75 * (height - 82);
+        for (let x = 60; x < width - 16; x++) {
+          for (let y = 46; y < limit; y++) {
+            const i = (y * width + x) * 4;
+            if (pixels[i + 2] > 180 && pixels[i + 2] - pixels[i] > 65) {
+              columns.push(x);
+              break;
             }
           }
-          const expectedX = 60 + ((width - 76) * Math.log(110 / 20)) / Math.log(16000 / 20);
-          return {
-            hasPeak: peakColumns.length > 0,
-            offFrequency: peakColumns.filter((x) => Math.abs(x - expectedX) >= 5),
-          };
-        })
-      )
-      .toEqual({ hasPeak: true, offFrequency: [] });
-  } finally {
-    await page.close();
+        }
+        const contexts = (window as unknown as { __vfContexts: AudioContext[] }).__vfContexts;
+        const position =
+          range === "nyquist"
+            ? 110 / (contexts[0].sampleRate / 2)
+            : Math.log(110 / 20) / Math.log(5000 / 20);
+        const expected = 60 + (width - 76) * position;
+        return {
+          hasPeak: columns.length > 0,
+          offFrequency: columns.filter((x) => Math.abs(x - expected) >= 5),
+        };
+      }, range)
+    )
+    .toEqual({ hasPeak: true, offFrequency: [] });
+}
+
+// This playback check needs a headless engine with a working audio output on CI.
+test.runIf(engine === "chromium")(
+  "shows the same clean A2 peak in rack and master Music and Nyquist views",
+  async () => {
+    const page = await openHarnessPage(SINE_PROJECT);
+    try {
+      const master = page.locator('.rack-one canvas[data-inspect-target="spectrum"]');
+      const rack = page.locator('.rack-one canvas[data-display="analyzer"]');
+      await page.locator(".rack-one [data-testid=vf-play-toggle]").click();
+      await expectA2Peak(master, "music");
+      await expectA2Peak(rack, "music");
+
+      for (const chart of [master, rack]) {
+        await chart
+          .locator("..")
+          .getByRole("combobox", { name: "Spectrum range" })
+          .selectOption("nyquist");
+        await expectA2Peak(chart, "nyquist");
+      }
+    } finally {
+      await page.close();
+    }
   }
-});
+);
 
 test("lazy-boots AudioContext on Play, pauses sibling embedded racks, and closes on unmount", async () => {
   const page = await openHarnessPage();

@@ -89,7 +89,7 @@ export function cableMeter(part: any, { key, id }: any) {
       rises,
       pitch,
       vel,
-      hz: binHz && (bin + 1) * binHz,
+      hz: binHz && (first.centers?.[bin] ?? bin) * binHz,
     };
     if (audio) {
       let index = 0;

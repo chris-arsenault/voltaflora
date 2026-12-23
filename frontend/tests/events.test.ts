@@ -138,7 +138,7 @@ test("v8 incremental edits, continuous drums, generator + pad, feedback, modulat
   fb.wires.push(["fold.Out", "unitdelay.In"], ["unitdelay.Out", "mix.B"]);
   assert.deepEqual(layout(fb).delayed, [["fold.Out", "unitdelay.In"]]);
   assert(block(init(fb)).some(Boolean));
-  assert.equal(contract("spectrum", "shared", 48000).binHz, 187.5);
+  assert.equal(contract("spectrum", "shared", 48000).binHz, 48000 / 16384);
   assert(
     !compatible(
       contract("buffer", "shared", 48000, { size: 512 }),

@@ -206,8 +206,8 @@ test("sample-for-sample agreement between monitored and unmonitored Daybreak pla
     send(r, { display: { probe: "spectrum.Bins" } });
     const a = step(r, 16),
       d = a[13];
-    assert.equal(d.scope.data.length, 32);
-    assert.equal(d.scope.binHz, 48000 / 256);
+    assert.equal(d.scope.data.length, 8193);
+    assert.equal(d.scope.binHz, 48000 / 16384);
     assert.match(formatSignal(d.scope), /Hz/);
     const frame = d.panels.buffer.ports.Frame.data;
     const expected = d.panels.complex.ports.Out.history.slice(-256);

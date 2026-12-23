@@ -8,6 +8,15 @@ import type { ModuleNode, Session } from "../src/engine/model";
 import { resolve } from "../src/engine/voices";
 import { ensureKit } from "../src/library/kit";
 import { make } from "../src/modules/modules";
+import { norm } from "../src/engine/values";
+import { SPECTRUM_SIZE } from "../src/audio/spectrum";
+import { types } from "../src/modules/modules";
+
+function binLevelAt(hz: number) {
+  const band = make("band", "band");
+  band.p.Bin = norm(types.band.params.Bin, Math.round((hz * SPECTRUM_SIZE) / 48000));
+  return band;
+}
 import { Rack } from "./workletHarness";
 
 function makeWorkletRig(session: Session) {
@@ -62,7 +71,7 @@ describe("analysis modules (scope, buffer, spectrum, band)", () => {
       make("scope", "scope"),
       make("buffer", "buffer"),
       make("spectrum", "spectrum"),
-      make("band", "band")
+      binLevelAt(261.63)
     );
 
     const { r, pub, conn, step } = makeWorkletRig(session);
@@ -74,12 +83,12 @@ describe("analysis modules (scope, buffer, spectrum, band)", () => {
     session.wires.push(
       ["vca.Out", "scope.In"],
       ["vca.Out", "buffer.In"],
-      ["vca.Out", "spectrum.In"],
-      ["vca.Out", "band.In"]
+      ["buffer.Frame", "spectrum.Frame"],
+      ["spectrum.Bins", "band.Bins"]
     );
     pub.send(conn as never, session);
 
-    const live = readLiveAnalysis(step(24));
+    const live = readLiveAnalysis(step(144));
     expect(live.scope).toBeGreaterThan(0.02);
     expect(live.buffer).toBeGreaterThan(0.02);
     expect(live.spectrum).toBeGreaterThan(0.005);
@@ -101,7 +110,7 @@ describe("analysis modules (scope, buffer, spectrum, band)", () => {
       make("reverb", "reverb"),
       scope,
       make("spectrum", "spectrum"),
-      make("band", "band"),
+      binLevelAt(392),
       make("buffer", "buffer")
     );
     session.wires.push(

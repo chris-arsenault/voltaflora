@@ -722,3 +722,5 @@ main{min-height:calc(100vh - 246px)}
 .compEmpty{grid-column:1/-1;align-self:center;justify-self:center;text-align:center;max-width:340px;color:var(--dim);font:500 12px/1.5 var(--ui);padding:28px 16px}
 .compEject{font-size:10px;padding:2px 5px;gap:3px}
 @media(max-width:900px){.compStage{grid-template-columns:1fr}}
+
+.spectrum-range{position:absolute;top:2px;right:4px;border:1px solid #385057;border-radius:4px;background:#181e21;color:#c6d6d2;font:10px monospace;cursor:pointer}

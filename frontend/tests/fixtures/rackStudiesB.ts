@@ -99,7 +99,7 @@ export const rackStudiesB: RackStudySpec[] = [
       const a = m(
         "additive",
         { Partials: 24, Tilt: -0.07, Even: 0.05 },
-        { Pitch: key, Even: band(2), Scan: band(5) }
+        { Pitch: key, Even: band(128), Scan: band(320) }
       );
       const v = m("vca", { Level: 0.91 }, { In: a + ".Out", CV: env([126, 530, 0.82, 780], gate) });
       const sum = m("voicesum", {}, { In: v + ".Out" });

@@ -140,7 +140,7 @@
   },
   "src/components/visualPanels.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 38
+      "count": 37
     },
     "complexity": {
       "count": 6

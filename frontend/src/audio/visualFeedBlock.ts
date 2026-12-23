@@ -20,6 +20,7 @@ export interface VisualCellLike {
   vel?: unknown;
   selected?: unknown;
   data?: Float32Array;
+  centers?: Float32Array;
   contract: { domain: string; binHz?: number };
 }
 
@@ -242,7 +243,10 @@ function formatPacketSnapshot(
   } else if (cell.data) {
     out.data = cell.data.slice(0, type === "notes" ? cell.v : cell.data.length);
   }
-  if (type === "spectrum") out.binHz = cell.contract.binHz;
+  if (type === "spectrum") {
+    out.binHz = cell.contract.binHz;
+    out.centers = cell.centers?.slice();
+  }
   return out;
 }
 

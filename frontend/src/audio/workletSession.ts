@@ -7,7 +7,7 @@ import { stopPreview } from "../library/listen";
 import { loadBanks } from "../samples/sampleBanks";
 import processorUrl from "./processor?audio-worklet";
 import type { Focus } from "./protocol";
-import { MASTER_SPECTRUM_FFT_SIZE } from "./reassignedSpectrum";
+import { SPECTRUM_SIZE } from "./spectrum";
 import { Publisher } from "./updates";
 import { preloadWasmKernel } from "./wasmLoader";
 
@@ -267,11 +267,15 @@ export class WorkletRackSession {
     return true;
   }
 
+  get sampleRate(): number | undefined {
+    return this.ctx?.sampleRate;
+  }
+
   readSpectrumSamples(target: Float32Array<ArrayBuffer>): number | null {
     if (!this.running || !this.work || !this.ctx) return null;
     if (!this.spectrumAnalyser) {
       const analyser = this.ctx.createAnalyser();
-      analyser.fftSize = MASTER_SPECTRUM_FFT_SIZE;
+      analyser.fftSize = SPECTRUM_SIZE;
       this.work.connect(analyser);
       this.spectrumAnalyser = analyser;
     }

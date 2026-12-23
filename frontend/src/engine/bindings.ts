@@ -1,3 +1,4 @@
+import { SPECTRUM_BINS, SPECTRUM_HOP, SPECTRUM_SIZE } from "../audio/spectrum";
 import type { Mapping, Parameter, ModuleDefinition } from "./model";
 // A domain defines the encoding. Port instances add graph scope and sample rate.
 function scalar(unit: string, lo: any, hi: any, rate = "sample", lifetime = "instant") {
@@ -34,11 +35,11 @@ export const domains: Readonly<Record<string, any>> = Object.freeze({
   notes: packet("MIDI note", "collection", "event", "held", { capacity: 32 }),
   event: packet("note", "note event", "event", "held"),
   spectrum: packet("magnitude", "bins", "frame", "held", {
-    fftSize: 256,
-    hop: 256,
-    bins: 32,
-    firstBin: 1,
-    window: "Hann",
+    fftSize: SPECTRUM_SIZE,
+    hop: SPECTRUM_HOP,
+    bins: SPECTRUM_BINS,
+    firstBin: 0,
+    window: "Blackman–Harris",
   }),
   buffer: packet("amplitude", "sample buffer", "frame", "persistent", {
     size: 256,

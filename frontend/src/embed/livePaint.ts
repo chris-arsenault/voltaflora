@@ -73,7 +73,8 @@ function paintSingleModuleCanvas(
   tel: ReturnType<typeof emptyTelemetry>,
   isRunning: boolean,
   isLive: boolean,
-  banksLoading: boolean
+  banksLoading: boolean,
+  sampleRate: number | undefined
 ): void {
   const id = canvas.dataset.display ?? "";
   const node = session.nodes.find((n) => n.id === id);
@@ -89,6 +90,7 @@ function paintSingleModuleCanvas(
     traces: tel.traces,
     phases: tel.phases,
     banksLoading,
+    sampleRate,
   });
 }
 
@@ -103,7 +105,15 @@ export function paintEmbeddedRackFrame(
   const banksLoading = Boolean(runtime?.banksLoading);
 
   for (const canvas of rootEl.querySelectorAll<HTMLCanvasElement>("canvas[data-display]")) {
-    paintSingleModuleCanvas(canvas, session, tel, isRunning, isLive, banksLoading);
+    paintSingleModuleCanvas(
+      canvas,
+      session,
+      tel,
+      isRunning,
+      isLive,
+      banksLoading,
+      runtime?.sampleRate
+    );
   }
   paintInspectCanvases(rootEl, session, runtime);
   updateNoteReadouts(rootEl, isLive, tel.signals, Boolean(tel.display.leadTrigger));

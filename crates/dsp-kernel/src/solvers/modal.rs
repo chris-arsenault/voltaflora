@@ -296,35 +296,6 @@ pub fn step_frame_push_s1(buf_st: &mut [f64], x: f64) -> f64 {
     x
 }
 
-pub fn step_hann_dft32_s1(buf_st: &[f64], spec_st: &mut [f64]) -> f64 {
-    if buf_st.len() < 258 || spec_st.len() < 33 {
-        return 0.0;
-    }
-    let ready = buf_st[257] > 0.5;
-    spec_st[32] = if ready { 1.0 } else { 0.0 };
-    if !ready {
-        return spec_st[0];
-    }
-    let frame = &buf_st[1..257];
-    let mut windowed = [0.0_f64; 256];
-    for (i, &sample) in frame.iter().enumerate() {
-        let w = 1.0 - math::cos_turns_s((i as f64) / 256.0);
-        windowed[i] = sample * w;
-    }
-    for (j, bin_out) in spec_st.iter_mut().enumerate().take(32) {
-        let bin_step = ((j + 1) as f64) / 256.0;
-        let mut re = 0.0;
-        let mut im = 0.0;
-        for (i, &v) in windowed.iter().enumerate() {
-            let turns = bin_step * (i as f64);
-            re += v * math::cos_turns_s(turns);
-            im += v * math::sin_turns_s(turns);
-        }
-        *bin_out = sqrt_s(re * re + im * im) / 128.0;
-    }
-    spec_st[0]
-}
-
 #[inline(always)]
 fn xorshift32_unit(rng: &mut u32) -> f64 {
     let mut x = if *rng == 0 { 1 } else { *rng };

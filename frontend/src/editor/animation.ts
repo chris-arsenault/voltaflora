@@ -80,6 +80,7 @@ export function panelDisplay(el: any, n: ModuleNode, large = false) {
     cursors: n.t === "sampler" ? cursors(n.id) : undefined,
     selected,
     large,
+    sampleRate: studioState.ctx?.sampleRate,
   });
   if (n.t === "sampler") {
     const keys = live?.keys ?? [];

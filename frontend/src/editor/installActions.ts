@@ -49,6 +49,15 @@ function selectRackItem(e: MouseEvent, j: HTMLElement | null) {
   if (cord && !studioState.chosen && !e.detail) inspectCable(+cord.dataset.edge!, e);
 }
 export function installActions() {
+  document.addEventListener("change", (e) => {
+    const select = e.target;
+    if (!(select instanceof HTMLSelectElement) || !select.matches("#rack [data-spectrum-range]"))
+      return;
+    const id = select.closest<HTMLElement>("[data-id]")?.dataset.id;
+    if (!id) return;
+    studioState.spectrumRanges.set(id, select.value === "nyquist" ? "nyquist" : "music");
+    paint();
+  });
   document.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-do]"),
       j = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");

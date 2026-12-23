@@ -62,7 +62,7 @@ export const OP_FFT_CONVOLVER_S1 = 0x0318;
 export const OP_SAMPLE_PLAY_V4 = 0x0319;
 export const OP_SAMPLE_PLAY_S1 = 0x031a;
 export const OP_FRAME_PUSH_S1 = 0x031b;
-export const OP_HANN_DFT32_S1 = 0x031c;
+export const OP_SPECTRUM_S1 = 0x031c;
 export const OP_REDUCE_MASKED_V4_TO_S1 = 0x031d;
 export const OP_PACK_ALL_LANES = 0x031e;
 export const OP_PACK_HELD_LANES = 0x031f;
@@ -78,6 +78,8 @@ export const OP_SHIFT_LFSR_S1 = 0x0328;
 
 export interface DspWasmExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
+  spectrum_input_ptr(): number;
+  spectrum_analyze(): number;
   kernel_create(sampleRate: number): number;
   kernel_destroy(ptr: number): void;
   kernel_prepare_upload(ptr: number, wordLen: number, constLen: number): void;

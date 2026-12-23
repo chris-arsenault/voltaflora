@@ -436,7 +436,7 @@ A wire carries one type. `Map` takes scalar sources.
 | stereo | structured | two audio channels |
 | notes | structured | the held notes, up to 32 |
 | event | structured | note-on and note-off events with pitch and velocity |
-| spectrum | structured | 32 frequency bins |
+| spectrum | structured | 8,193 reassigned bins, from DC to Nyquist |
 | buffer | structured | 256-sample frame |
 | excitation | structured | one audio lane per voice, up to 32 |
 

@@ -2015,7 +2015,7 @@ Capture 256 samples into a frame (auto-sums stereo and polyphonic voices). Optio
 
 ### spectrum (Spectrum)
 
-Live 32-bin FFT analyzer. Patch audio, stereo, or CV directly to In (auto-sums polyphonic voices), or feed an external Frame.
+Frequency-reassigned spectrum from audio, stereo, CV or a Frame. Polyphonic inputs are auto-summed.
 
 - Inputs: In (audio|stereo|cv|pitch|gate|trigger|velocity), Frame (buffer)
 - Outputs: Bins (spectrum)
@@ -2023,14 +2023,14 @@ Live 32-bin FFT analyzer. Patch audio, stereo, or CV directly to In (auto-sums p
 
 ### band (Bin Level)
 
-Extract one frequency band as CV. Patch audio, stereo, or CV directly to In (auto-sums voices), or tap Bins from a Spectrum.
+Extract one reassigned frequency bin as CV. Bin 1 is one FFT interval above DC.
 
 - Inputs: In (audio|stereo|cv|pitch|gate|trigger|velocity), Bins (spectrum)
 - Outputs: Level (cv)
 
 | Control | Range | Default | Values |
 | --- | --- | --- | --- |
-| Bin | 1..32 | 3 | whole numbers |
+| Bin | 1..8192 | 38 | whole numbers |
 
 ## Older exports only
 

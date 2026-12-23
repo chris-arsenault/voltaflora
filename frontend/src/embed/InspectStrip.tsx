@@ -1,5 +1,6 @@
 import type { Session } from "../engine/model";
 import { resolveInspectLabel } from "./inspectPaint";
+import { SpectrumRangeSelect } from "./SpectrumRangeSelect";
 
 export interface InspectStripProps {
   targets: readonly string[];
@@ -19,6 +20,11 @@ export function InspectStrip({ targets, session }: InspectStripProps) {
             </div>
             <div className="vf-inspect-canvas-wrap">
               <canvas data-inspect-target={target} aria-label={`${label} live display`} />
+              {(target === "spectrum" ||
+                target === "master-spectrum" ||
+                session.nodes.some((node) => node.id === target && node.t === "spectrum")) && (
+                <SpectrumRangeSelect />
+              )}
             </div>
           </div>
         );

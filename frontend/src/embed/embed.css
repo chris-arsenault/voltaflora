@@ -439,6 +439,18 @@
   height: 100%;
 }
 
+.vf-spectrum-range {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  border: 1px solid #385057;
+  border-radius: 4px;
+  background: #181e21;
+  color: #c6d6d2;
+  font: 10px monospace;
+  cursor: pointer;
+}
+
 .vf-terminal-meter {
   display: flex;
   flex: 1;

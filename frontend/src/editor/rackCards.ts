@@ -1,3 +1,4 @@
+import { spectrumRanges } from "../components/spectrumPlot";
 import type { Lane, Mapping, ModuleDefinition, ModuleNode, Patch } from "../engine/model";
 import { help } from "../components/hints";
 import { renderMarkdown } from "../components/markdown";
@@ -21,6 +22,15 @@ import { checkpoint, sync, update } from "./history";
 import type { Command } from "./installActions";
 import { cname, graphForId, node } from "./selection";
 import { studioState } from "./state";
+
+export function spectrumRangeSelect(id: string): string {
+  const current = studioState.spectrumRanges.get(id) ?? "music";
+  const options = spectrumRanges.map(
+    ([value, label]) =>
+      `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`
+  );
+  return `<select class="spectrum-range" data-spectrum-range aria-label="Spectrum range">${options.join("")}</select>`;
+}
 
 const editingNotes = new Set<string>();
 

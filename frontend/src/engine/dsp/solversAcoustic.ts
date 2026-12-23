@@ -4,7 +4,7 @@ import {
   OP_COUPLED_NET_S1,
   OP_COUPLED_NET_V4,
   OP_FRAME_PUSH_S1,
-  OP_HANN_DFT32_S1,
+  OP_SPECTRUM_S1,
   OP_HARMONIC_BANK_S1,
   OP_HARMONIC_BANK_V4,
   OP_MODAL_BANK_S1,
@@ -125,14 +125,15 @@ export function emitFramePushShared(
   return b.makeExpr(false, dst);
 }
 
-export function emitHannDft32Shared(
+export function emitSpectrum(
   ctx: ModuleTraceContext,
-  frameSlot: number,
-  specBuf: StateBuffer
+  ring: StateBuffer,
+  packet: StateBuffer,
+  sample: DspArg
 ): SignalExpr {
   const b = ctx.builder;
   const dst = b.allocReg(false);
-  b.emitOp(OP_HANN_DFT32_S1, frameSlot, specBuf.slot, dst);
+  b.emitOp(OP_SPECTRUM_S1, ring.slot, packet.slot, b.coerceArg(sample, false).reg, dst);
   return b.makeExpr(false, dst);
 }
 

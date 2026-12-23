@@ -21,7 +21,12 @@ import { canBypass } from "../engine/bypass";
 import { stereoFx } from "../modules/stereoFx";
 import { sampleTools } from "./samplePanel";
 import { sequencePanel } from "../views/sequencingUi";
-import { analogHeaderButton, renderBusCard, renderNotesCard } from "./rackCards";
+import {
+  analogHeaderButton,
+  renderBusCard,
+  renderNotesCard,
+  spectrumRangeSelect,
+} from "./rackCards";
 import { renderMixCard } from "./mixCard";
 import { compEjectButton, renderCompCard } from "./compCard";
 
@@ -365,6 +370,7 @@ export function moduleCard(n: ModuleNode) {
   const fxCls =
     stereoFx[n.t] || (!n.seq && types[n.t].outputs?.Out === "stereo") ? "stereoFx " : "";
   const modCls = `${n.seq ? "sequencer " + n.t + " " : ""}${bodyCls}${n.t === "sampler" ? "sampler " : ""}${comboClass(n.t)}${fxCls}${expanded ? "feature " : ""}${studioState.sel.includes(n.id) ? "selected" : ""}`;
+  const rangeControl = n.t === "spectrum" ? spectrumRangeSelect(n.id) : "";
   return (
     `<article data-id="${n.id}" data-type="${n.t}" class="module ${modCls}" style="--c:${d.color}"><div class="title" data-move-module>` +
     icon(n.t) +
@@ -390,6 +396,7 @@ export function moduleCard(n: ModuleNode) {
           : "") +
         displayHelp(n, d) +
         "></canvas>" +
+        rangeControl +
         (expanded
           ? '<div class="networkLabel">32 OSCILLATORS · ' + n.edges.length + " LINKS</div>"
           : "") +

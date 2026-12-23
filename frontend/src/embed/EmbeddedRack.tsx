@@ -173,6 +173,9 @@ export function EmbeddedRack(props: EmbeddedRackProps) {
       className={rootClasses}
       data-testid="voltaflora-embedded-rack"
       aria-label={ariaLabel}
+      onChange={(event) => {
+        if ((event.target as HTMLElement).matches("[data-spectrum-range]")) ctrl.repaint();
+      }}
     >
       <EmbeddedRackContent
         ctrl={ctrl}

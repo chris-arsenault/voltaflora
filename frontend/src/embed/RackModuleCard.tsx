@@ -7,6 +7,7 @@ import { moduleTitle } from "../modules/moduleNames";
 import { types } from "../modules/modules";
 import { mapping as sampleMap } from "../samples/sampleBanks";
 import { RackKnob } from "./RackKnob";
+import { SpectrumRangeSelect } from "./SpectrumRangeSelect";
 import { getParamAccess, isAnalogEditable, isBypassEditable, resolveWireColor } from "./policy";
 import type { ModuleCardHandlers, RackExercisePolicy, VisibleCardContext } from "./types";
 
@@ -300,6 +301,7 @@ export function RackModuleCard({ node, ctx, handlers }: RackModuleCardProps) {
       />
       <div className="vf-display">
         <canvas data-display={node.id} aria-label={`${displayName} signal display`} />
+        {node.t === "spectrum" && <SpectrumRangeSelect />}
       </div>
       <div className="vf-params">
         {visibleParams.map((k) => {

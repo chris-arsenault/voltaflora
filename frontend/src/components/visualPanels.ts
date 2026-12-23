@@ -3,6 +3,7 @@ import { roots, clamp } from "../engine/values";
 import { renderSpecial, special } from "../views/studio";
 import { contour } from "../views/views";
 import { labels } from "../modules/tone";
+import { drawSpectrumPlot } from "./spectrumPlot";
 
 const cyan = "#82d9f4",
   pink = "#ffa6c8",
@@ -55,7 +56,7 @@ export function formatSignal(s: any) {
     case "spectrum": {
       const max = Math.max(0, ...(s.data || []));
       return max > 1e-6
-        ? Math.round((s.data.indexOf(max) + 1) * s.binHz) + " Hz · " + max.toFixed(3)
+        ? Math.round(s.centers[s.data.indexOf(max)] * s.binHz) + " Hz · " + max.toFixed(3)
         : "Silent";
     }
     case "buffer":
@@ -109,12 +110,14 @@ export function plotSignal(chart: any, s: any, col = mint, caption = true) {
       audioTrace(chart, { history: s.data }, col);
       break;
     case "spectrum":
-      bars(
+      drawSpectrumPlot(
         chart,
-        s.data?.map((v: any) => clamp(1 + (20 * Math.log10(Math.max(1e-6, v))) / 72)),
-        col
+        s.centers ? s : null,
+        "music",
+        s.binHz * (s.data.length - 1) * 2,
+        false
       );
-      break;
+      return;
     case "excitation":
       bars(chart, s.data, col);
       break;

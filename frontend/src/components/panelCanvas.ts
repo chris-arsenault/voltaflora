@@ -1,8 +1,10 @@
+import type { SpectrumFrame } from "../audio/spectrum";
 import type { ModuleDefinition, ModuleNode } from "../engine/model";
 import { actual, types } from "../modules/modules";
 import { ready } from "../samples/sampleBanks";
 import { waveform, windowOf } from "../samples/waveform";
 import { drawPanel } from "./visualPanels";
+import { drawSpectrumPlot, spectrumRange } from "./spectrumPlot";
 
 export interface CanvasPlot {
   c: CanvasRenderingContext2D;
@@ -37,6 +39,7 @@ export interface ModuleCanvasFrame {
   cursors?: number[];
   selected?: number;
   large?: boolean;
+  sampleRate?: number;
 }
 
 export function plotCanvas(el: HTMLCanvasElement): CanvasPlot | null {
@@ -208,6 +211,12 @@ export function renderModuleCanvas(
   const chart = plotCanvas(el);
   const d = types[n.t];
   if (!chart || !d) return;
+  const info = formatMonitorInfo(frame.running, frame.live);
+  if (el.dataset.monitor !== info) el.dataset.monitor = info;
+  if (n.t === "spectrum") {
+    renderSpectrumCanvas(el, chart, frame);
+    return;
+  }
   const p = resolveActualParams(n, d, frame.live, frame.effective);
   const { c, grid } = chart;
 
@@ -218,13 +227,21 @@ export function renderModuleCanvas(
   c.strokeStyle = d.color;
   c.lineWidth = 1.5;
 
-  const info = formatMonitorInfo(frame.running, frame.live);
-  if (el.dataset.monitor !== info) el.dataset.monitor = info;
-
   if (n.t === "sampler") {
     drawSamplerBody(chart, n, p, frame);
   } else {
     drawStandardBody(chart, n, d, p, frame);
   }
   c.restore();
+}
+
+function renderSpectrumCanvas(el: HTMLCanvasElement, chart: CanvasPlot, frame: ModuleCanvasFrame) {
+  const spectrum = frame.live?.ports?.Bins as SpectrumFrame | undefined;
+  const sampleRate = spectrum?.binHz ? 2 * spectrum.binHz * (spectrum.data.length - 1) : 48000;
+  drawSpectrumPlot(
+    chart,
+    spectrum?.centers ? spectrum : null,
+    spectrumRange(el),
+    frame.sampleRate ?? sampleRate
+  );
 }

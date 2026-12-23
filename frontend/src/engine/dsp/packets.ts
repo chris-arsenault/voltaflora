@@ -1,3 +1,4 @@
+import { SPECTRUM_BINS, SPECTRUM_PACKET_LEN } from "../../audio/spectrum";
 import type { DspKernelHandle } from "../../audio/wasmInstance";
 
 export function num(v: unknown, fallback = 0): number {
@@ -11,7 +12,7 @@ export function packetBufferLength(domain: string): number {
     buffer: 258,
     event: 70,
     excitation: 33,
-    spectrum: 33,
+    spectrum: SPECTRUM_PACKET_LEN,
   };
   return sizes[domain] ?? 0;
 }
@@ -88,9 +89,15 @@ export function readPacketOutput(
   if (domain === "event") {
     readEventPacketOut(view, outCell);
   } else if (domain === "spectrum") {
-    const d = ensureF32(outCell, "data", 32);
-    for (let i = 0; i < 32; i++) d[i] = view[i];
-    outCell.ready = view[32] > 0.5;
+    const revision = view[2 * SPECTRUM_BINS];
+    if (outCell.revision === revision && outCell.spectrumOffset === view.byteOffset) return;
+    ensureF32(outCell, "data", SPECTRUM_BINS).set(view.subarray(0, SPECTRUM_BINS));
+    ensureF32(outCell, "centers", SPECTRUM_BINS).set(
+      view.subarray(SPECTRUM_BINS, 2 * SPECTRUM_BINS)
+    );
+    outCell.revision = revision;
+    outCell.spectrumOffset = view.byteOffset;
+    outCell.ready = revision > 0;
   } else if (domain === "buffer") {
     const d = ensureF32(outCell, "data", 256);
     for (let i = 0; i < 256; i++) d[i] = view[1 + i];

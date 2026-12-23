@@ -1,4 +1,5 @@
 import type { Session } from "../engine/model";
+import type { SpectrumRange } from "../components/spectrumPlot";
 import { starterSession } from "./starter";
 
 class EditorState {
@@ -10,6 +11,7 @@ class EditorState {
   poly = new Set();
   copies = 1;
   scopeId = "";
+  spectrumRanges = new Map<string, SpectrumRange>();
   phases: Record<string, any> = {};
   bank = "A";
   alternate: any = null;

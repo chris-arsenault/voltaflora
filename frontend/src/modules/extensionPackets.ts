@@ -1,14 +1,11 @@
+import { SPECTRUM_BINS, SPECTRUM_PACKET_LEN, SPECTRUM_SIZE } from "../audio/spectrum";
 import { REDUCE_COUNT_POS, REDUCE_SUM } from "../audio/wasmAbi";
 import {
   OP_STATE_INDEX_READ_S1,
   OP_STATE_INDEX_READ_V4,
   OP_STATE_READ_S1,
 } from "../engine/dsp/ops";
-import {
-  emitEventTransformShared,
-  emitFramePushShared,
-  emitHannDft32Shared,
-} from "../engine/dsp/solvers";
+import { emitEventTransformShared, emitFramePushShared, emitSpectrum } from "../engine/dsp/solvers";
 import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
 import { portScalar } from "./dspHelpers";
 
@@ -144,6 +141,23 @@ function traceEventUnpack(ctx: ModuleTraceContext): void {
   ctx.setOutput("Vel", nextV);
 }
 
+function latestFrameSample(ctx: ModuleTraceContext): Expr {
+  const slot = ctx.inputPacketSlot("Frame", 258);
+  const head = readSharedSlotScalar(ctx, slot, 0);
+  const index = ctx.dsp`${head} > 0 ? ${head} - 1 : 255`;
+  return readSharedSlotAt(ctx, slot, index, 1, 256);
+}
+
+function traceSpectrum(ctx: ModuleTraceContext, sample: Expr) {
+  const ring = ctx.stateBuffer("spectrumRing", SPECTRUM_SIZE + 1, undefined, true);
+  const packet = ctx.stateBuffer("spectrumPacket", SPECTRUM_PACKET_LEN, undefined, true);
+  let value!: Expr;
+  ctx.builder.beginSampleSegment(false, () => {
+    value = emitSpectrum(ctx, ring, packet, sample);
+  });
+  return { slot: packet.slot, value };
+}
+
 export const packetExtensions: Record<string, Record<string, unknown>> = {
   buffer: addPacket(
     "Frame",
@@ -165,60 +179,31 @@ export const packetExtensions: Record<string, Record<string, unknown>> = {
   spectrum: {
     ...addPacket(
       "Spectrum",
-      "Live 32-bin FFT analyzer. Patch audio, stereo, or CV directly to In (auto-sums polyphonic voices), or feed an external Frame.",
+      "Frequency-reassigned spectrum from audio, stereo, CV or a Frame. Polyphonic inputs are auto-summed.",
       { In: analysisInput, Frame: ["buffer"] },
       { Bins: "spectrum" },
       {},
       (ctx) => {
-        const useExternalFrame = Boolean(ctx.connected.Frame);
-        let inSlot: number;
-        if (useExternalFrame) {
-          inSlot = ctx.inputPacketSlot("Frame", 258);
-        } else {
-          const frameBuf = ctx.stateBuffer("intFrm", 258, undefined, true);
-          const inS1 = analysisMonoInput(ctx, "In");
-          ctx.builder.beginSampleSegment(false, () => {
-            emitFramePushShared(ctx, frameBuf, inS1);
-          });
-          inSlot = frameBuf.slot;
-        }
-        const specBuf = ctx.stateBuffer("specPkt", 33, undefined, true);
-        let v0!: Expr;
-        ctx.builder.beginSampleSegment(false, () => {
-          v0 = emitHannDft32Shared(ctx, inSlot, specBuf);
-        });
-        ctx.setOutput("Bins", v0, { packetSlot: specBuf.slot });
+        const sample = ctx.connected.Frame ? latestFrameSample(ctx) : analysisMonoInput(ctx, "In");
+        const packet = traceSpectrum(ctx, sample);
+        ctx.setOutput("Bins", packet.value, { packetSlot: packet.slot });
       }
     ),
     requires: { Frame: { size: 256, hop: 256, channels: 1 } },
   },
-  band: {
-    ...addPacket(
-      "Bin Level",
-      "Extract one frequency band as CV. Patch audio, stereo, or CV directly to In (auto-sums voices), or tap Bins from a Spectrum.",
-      { In: analysisInput, Bins: ["spectrum"] },
-      { Level: "cv" },
-      { Bin: [1, 32, 3, "", 1] },
-      (ctx) => {
-        const useExternalBins = Boolean(ctx.connected.Bins);
-        let inSlot: number;
-        if (useExternalBins) {
-          inSlot = ctx.inputPacketSlot("Bins", 33);
-        } else {
-          const frameBuf = ctx.stateBuffer("intFrm", 258, undefined, true);
-          const specBuf = ctx.stateBuffer("intSpec", 33, undefined, true);
-          const inS1 = analysisMonoInput(ctx, "In");
-          ctx.builder.beginSampleSegment(false, () => {
-            emitFramePushShared(ctx, frameBuf, inS1);
-            emitHannDft32Shared(ctx, frameBuf.slot, specBuf);
-          });
-          inSlot = specBuf.slot;
-        }
-        ctx.setOutput("Level", readSharedSlotAt(ctx, inSlot, ctx.dsp`${ctx.p.Bin} - 1`, 0, 32));
-      }
-    ),
-    requires: { Bins: { bins: 32, fftSize: 256, firstBin: 1 } },
-  },
+  band: addPacket(
+    "Bin Level",
+    "Extract one reassigned frequency bin as CV. Bin 1 is one FFT interval above DC.",
+    { In: analysisInput, Bins: ["spectrum"] },
+    { Level: "cv" },
+    { Bin: [1, SPECTRUM_BINS - 1, 38, "", 1, "log"] },
+    (ctx) => {
+      const slot = ctx.connected.Bins
+        ? ctx.inputPacketSlot("Bins", SPECTRUM_PACKET_LEN)
+        : traceSpectrum(ctx, analysisMonoInput(ctx, "In")).slot;
+      ctx.setOutput("Level", readSharedSlotAt(ctx, slot, ctx.p.Bin, 0, SPECTRUM_BINS));
+    }
+  ),
   chordread: addPacket(
     "Chord Reader",
     "Read an indexed active pitch and chord size.",
