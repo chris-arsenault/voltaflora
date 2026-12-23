@@ -109,7 +109,7 @@ test("extracts drum rows, kit pads, and arrangement lanes", () => {
         ],
       ],
       drums: [{ sound: 0, division: "1/16", hits: [1, 0, 0, 0] }],
-      fx: { a: { nodes: [{ id: "d", t: "syncdelay", p: {}, scope: "bus" }] } },
+      fx: { a: { nodes: [{ id: "d", t: "delay", p: {}, scope: "bus" }] } },
     },
   });
   expect(project?.kind).toBe("project");

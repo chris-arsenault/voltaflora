@@ -89,7 +89,7 @@ test("post-fader taps, shared send sum, dry isolation, reconnection, effect repl
     strip = strips(g),
     input = boundary(g, "A", "sendin"),
     output = boundary(g, "A", "sendout");
-  const fx = g.nodes.find((n: ModuleNode) => n.t === "syncdelay");
+  const fx = g.nodes.find((n: ModuleNode) => n.t === "delay" && n.section);
   assert(!layout(g).delayed.length);
   const e = new Ensemble(48000);
   g.drums[0].hits = [0];
@@ -132,8 +132,8 @@ test("post-fader taps, shared send sum, dry isolation, reconnection, effect repl
   insertEffect(g, replacement);
   g.nodes.push(replacement);
   assert.equal(replacement.p.Mix, 1);
-  assert(g.wires.some(([a, b]) => a === input.id + ".Mono" && b === "delay.In"));
-  assert(g.wires.some(([a, b]) => a === "delay.Out" && b === output.id + ".In"));
+  assert(g.wires.some(([a, b]) => a === input.id + ".Stereo" && b === "delay.In"));
+  assert(g.wires.some(([a, b]) => a === "delay.Pair" && b === output.id + ".In"));
   g.lanes[0].push({
     dest: "strips.DrumsSendA",
     points: [
@@ -156,8 +156,9 @@ test("post-fader taps, shared send sum, dry isolation, reconnection, effect repl
   );
 });
 
-test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cross-feedback and live tempo changes", async () => {
-  const { stereoFx, divisions, secondsFor } = await import("../src/modules/stereoFx");
+test("stereo effects, dry bypass, poly inserts and stereo chaining", async () => {
+  const { stereoFx } = await import("../src/modules/stereoFx");
+  const { divisions, secondsFor } = await import("../src/modules/divisions");
   const { addSend, insertEffect, verify, boundary } = await import("../src/library/sketch");
   const { bloom } = await import("./fixtures/presets");
   const { Ensemble } = await import("../src/engine/ensemble");
@@ -177,7 +178,8 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
       inputs: { In: stereo ? "stereo" : "audio" },
     });
   for (const sr of [44100, 48000]) {
-    for (const t of Object.keys(stereoFx)) {
+    // The delay has a mono Out beside its stereo jack, and its own tests in delay.test.ts.
+    for (const t of Object.keys(stereoFx).filter((name) => name !== "delay")) {
       const m = impulse(t, sr, 120);
       m.setParam("Mix", 0);
       m.setStereo("In", 0.47, -0.22);
@@ -214,59 +216,7 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
         l.some(Boolean) && r.some(Boolean) && l.every(Number.isFinite) && r.every(Number.isFinite)
       );
     }
-    for (const bpm of [90, 120, 175]) {
-      const m = impulse(
-        "syncdelay",
-        sr,
-        bpm,
-        { Left: index("1/8."), Right: index("1/4T"), Feedback: 0 },
-        false
-      );
-      let l = 0,
-        r = 0,
-        le = 0,
-        re = 0;
-      for (let i = 0; i < sr; i++) {
-        m.setInput("In", +(i === 0));
-        m.step();
-        const ol = m.outL("Out");
-        const or = m.outR("Out");
-        l += i * ol;
-        r += i * or;
-        le += ol;
-        re += or;
-      }
-      assert(Math.abs(l - (sr * 45) / bpm) < 1e-6 && Math.abs(r - (sr * 40) / bpm) < 1e-6);
-      assert(Math.abs(le - 1) < 1e-6 && Math.abs(re - 1) < 1e-6);
-      m.destroy();
-    }
   }
-  const test = impulse("syncdelay", 48000, 120, {
-    Left: index("1/8"),
-    Right: index("1/8"),
-    Feedback: 0.5,
-    Cross: 1,
-  });
-  test.setStereo("In", 1, 0);
-  test.step();
-  test.setStereo("In", 0, 0);
-  for (let i = 1; i <= 24000; i++) {
-    test.step();
-    if (i === 12000) {
-      assert.equal(test.outL("Out"), 1);
-      assert.equal(test.outR("Out"), 0);
-    }
-  }
-  assert.equal(test.outL("Out"), 0);
-  assert(Math.abs(test.outR("Out") - 0.5) < 1e-12);
-  test.setHost("host.bpm", 60);
-  for (let i = 0; i < 1000; i++) test.step();
-  test.setStereo("In", 1, 0);
-  test.step();
-  test.setStereo("In", 0, 0);
-  for (let i = 0; i < 24000; i++) test.step();
-  assert(test.outL("Out") >= 1);
-  test.destroy();
   assert.equal(secondsFor(index("1/1."), 35), 360 / 35);
   const g = bloom();
   addSend(g, 0.3, "reverb");
@@ -283,7 +233,5 @@ test("stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cr
     g.wires.some(([a, b]) => a === "chorus.Out" && b === boundary(g, "B", "sendout").id + ".In")
   );
   assert(!resolve(g).has("chorus"));
-  console.log(
-    "Passed stereo effects, dry bypass, poly inserts, stereo chaining, echo timing, cross-feedback and live tempo changes."
-  );
+  console.log("Passed stereo effects, dry bypass, poly inserts and stereo chaining.");
 });

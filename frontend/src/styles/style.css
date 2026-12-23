@@ -250,6 +250,8 @@ main{min-height:calc(100vh - 246px)}
 #rack .modules .module.stereoFx:not(.narrow){flex-basis:256px;min-width:min(244px,100%);max-width:368px;min-height:204px}
 #rack .module.stereoFx .display{min-height:76px}
 #rack .timeChoice{border:1px solid #bca8ff45;border-radius:4px;min-height:19px;font:11px monospace;color:#d9cdff;background:#282534;max-width:100%;width:59px;padding:1px;margin-top:1px}
+#rack .delayTools{display:flex;gap:6px;margin:2px 0 4px;position:relative;z-index:4}
+#rack .delayTools .timeChoice{width:auto;flex:1;margin:0}
 #rack .timeChoice option{background:#24252c}
 .fxMenu{margin-bottom:12px}
 

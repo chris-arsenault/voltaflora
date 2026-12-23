@@ -5,7 +5,7 @@ import type { Mapping } from "../engine/model";
 import { labels as toneLabels } from "../modules/tone";
 import { actual } from "../modules/modules";
 import { help } from "../components/hints";
-import { divisions as delayTimes } from "../modules/stereoFx";
+import { divisions as delayTimes } from "../modules/divisions";
 
 export { arc, root };
 

@@ -6,7 +6,7 @@
 //! Pathiel builds that carry an older copy of the embedded rack.
 
 use crate::api::gzip_text;
-use crate::document::compose_text;
+use crate::document::{NameScope, compose_text, rack_sections, split_words};
 use crate::error::{Error, Result};
 use crate::store_documents::{Document, save_document};
 use crate::variation::take_original;
@@ -154,47 +154,10 @@ pub async fn copy_components_to_documents(pool: &PgPool) -> Result<usize> {
     Ok(copied)
 }
 
-fn is_word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_' || c == '-'
-}
-
 fn random_name_type(word: &str) -> Option<&str> {
     let (kind, id) = word.rsplit_once('_')?;
     let random = id.len() == 8 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
     (random && !kind.is_empty()).then_some(kind)
-}
-
-/// Module names are local to a rack. The sequence plays the main patch, so its
-/// stored loops use the names of that patch.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum NameScope {
-    MainPatch,
-    OtherRack,
-    Sequence,
-}
-
-fn scope_start(line: &str) -> Option<NameScope> {
-    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| line.starts_with(p));
-    if starts(&["Voltaflora ", "Patch "]) {
-        Some(NameScope::MainPatch)
-    } else if starts(&["Alternate ", "Instrument ", "Pad ", "Kit bus "]) {
-        Some(NameScope::OtherRack)
-    } else {
-        starts(&["Sketch "]).then_some(NameScope::Sequence)
-    }
-}
-
-fn split_words(line: &str) -> Vec<&str> {
-    let mut words = Vec::new();
-    let mut rest = line;
-    while let Some(first) = rest.chars().next() {
-        let same = is_word(first);
-        let end = rest.find(|c| is_word(c) != same).unwrap_or(rest.len());
-        let (word, tail) = rest.split_at(end);
-        words.push(word);
-        rest = tail;
-    }
-    words
 }
 
 /// Older text names modules `filter_1a2b3c4d`. The Studio renames them when it
@@ -203,16 +166,7 @@ pub fn readable_names(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = String::with_capacity(text.len());
     let mut main_names = HashMap::new();
-    let mut scope = NameScope::MainPatch;
-    let mut start = 0;
-    while start < lines.len() {
-        // Rows of the sequence start with the same words as racks do.
-        let next = lines[start + 1..].iter().position(|l| {
-            scope_start(l).is_some()
-                && (scope != NameScope::Sequence || is_pad_rack(l) || l.starts_with("Kit bus "))
-        });
-        let end = next.map_or(lines.len(), |i| start + 1 + i);
-        let section = &lines[start..end];
+    for (scope, section) in rack_sections(&lines) {
         let own_names;
         let names = if scope == NameScope::Sequence {
             &main_names
@@ -227,14 +181,8 @@ pub fn readable_names(text: &str) -> String {
         if scope == NameScope::MainPatch {
             main_names.extend(names.clone());
         }
-        scope = lines.get(end).and_then(|l| scope_start(l)).unwrap_or(scope);
-        start = end;
     }
     out
-}
-
-fn is_pad_rack(line: &str) -> bool {
-    line.starts_with("Pad ") && line.contains("\"name\"")
 }
 
 fn rack_names<'a>(lines: &[&'a str]) -> HashMap<&'a str, String> {

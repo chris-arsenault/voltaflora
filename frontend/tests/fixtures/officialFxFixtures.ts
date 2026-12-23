@@ -54,20 +54,21 @@ export function buildWideChorusFx(): Patch {
 export function buildSlapbackFx(): Patch {
   const fx = emptyEffectRack("Saturated Slapback");
   const fold = makeWith("fold", { Drive: 0.24, Mix: 0.65 });
-  const dly = makeWith("syncdelay", {
-    Left: 0.25,
-    Right: 0.38,
-    Feedback: 0.34,
+  const dly = makeWith("delay", {
+    Division: 0.25,
+    DivisionR: 0.38,
+    Feedback: 0.3196,
     Cross: 0.64,
     Mix: 1,
     Type: 0.5,
     Age: 0.42,
   });
+  Object.assign(dly, { sync: true, mode: "Split" });
   fx.nodes = [fx.nodes[0], fold, dly, fx.nodes[1]];
   fx.wires = [
     ["fxin.Mono", "fold.In"],
-    ["fold.Out", "syncdelay.In"],
-    ["syncdelay.Out", "fxout.In"],
+    ["fold.Out", "delay.In"],
+    ["delay.Pair", "fxout.In"],
   ];
   validate(fx);
   return fx;

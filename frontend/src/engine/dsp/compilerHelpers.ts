@@ -15,7 +15,7 @@ import type {
 
 export const BYPASS_OUTPUTS: Readonly<Record<string, readonly string[]>> = {
   filter: ["Out", "High", "Band", "Notch"],
-  delay: ["Out"],
+  delay: ["Out", "Pair"],
   fold: ["Out"],
   vca: ["Out"],
   resonator: ["Out"],
@@ -24,8 +24,6 @@ export const BYPASS_OUTPUTS: Readonly<Record<string, readonly string[]>> = {
   reverb: ["Out"],
   chorus: ["Out"],
   phaser: ["Out"],
-  syncdelay: ["Out"],
-  echo: ["Wet"],
   ensemble: ["Out"],
   tape: ["Out", "Mono"],
   drive: ["Out", "Mono"],

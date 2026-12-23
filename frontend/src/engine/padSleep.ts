@@ -1,27 +1,24 @@
 import type { Mapping, ModuleNode, Patch } from "./model";
 import { actual, types } from "../modules/modules";
-import { divisions, secondsFor } from "../modules/stereoFx";
+import { secondsFor } from "../modules/divisions";
 
 function isParamDynamic(track: Patch, dest: string): boolean {
   if (track.mods.some((m: Mapping) => m.dest === dest)) return true;
   return track.lanes.some((group) => group.some((lane) => lane.on && lane.dest === dest));
 }
 
+function delayTailSeconds(n: ModuleNode, track: Patch, bpm: number): number {
+  const seconds = n.sync ? (v: number) => secondsFor(v, bpm) : (v: number) => v * 0.001;
+  const longest = (n.sync ? ["Division", "DivisionR"] : ["Time", "TimeR"]).map((key) => {
+    const spec = types.delay.params[key];
+    return seconds(isParamDynamic(track, `${n.id}.${key}`) ? spec[1] : actual(spec, n.p[key]));
+  });
+  return Math.max(...longest) + 0.05;
+}
+
 export function nodeTailSeconds(n: ModuleNode, track: Patch, bpm: number): number {
   const safeBpm = Math.max(35, bpm || 120);
-  if (n.t === "syncdelay") {
-    if (isParamDynamic(track, n.id + ".Left") || isParamDynamic(track, n.id + ".Right")) {
-      return secondsFor(divisions.length - 1, safeBpm) + 0.05;
-    }
-    const params = types.syncdelay.params;
-    const leftIdx = actual(params.Left, n.p.Left);
-    const rightIdx = actual(params.Right, n.p.Right);
-    return Math.max(secondsFor(leftIdx, safeBpm), secondsFor(rightIdx, safeBpm)) + 0.05;
-  }
-  if (n.t === "delay") {
-    if (isParamDynamic(track, n.id + ".Time")) return 0.95;
-    return actual(types.delay.params.Time, n.p.Time) * 0.001 + 0.05;
-  }
+  if (n.t === "delay") return delayTailSeconds(n, track, safeBpm);
   return types[n.t].tailGap ?? 0;
 }
 

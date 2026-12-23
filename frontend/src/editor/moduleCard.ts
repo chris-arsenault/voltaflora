@@ -18,6 +18,7 @@ import { help } from "../components/hints";
 import { special } from "../views/studio";
 import { mapping as sampleMap } from "../samples/sampleBanks";
 import { canBypass } from "../engine/bypass";
+import { delayKnobShown, delayTools, knobLabel } from "./delayCard";
 import { stereoFx } from "../modules/stereoFx";
 import { sampleTools } from "./samplePanel";
 import { sequencePanel } from "../views/sequencingUi";
@@ -62,7 +63,7 @@ export function knob(n: ModuleNode, k: any) {
         ? "Pan"
         : n.t === "macro"
           ? esc(n.names["ABCD".indexOf(k)].slice(0, 7))
-          : k) +
+          : knobLabel(n, k)) +
     (m ? " <em>" + graph.mods.filter((m: Mapping) => m.dest === id).length + "</em>" : "") +
     '</span><svg viewBox="0 0 56 54">' +
     arr(
@@ -276,6 +277,7 @@ export function controlShown(n: ModuleNode, k: any) {
     if (k === "Blend") return sampleMap(n.sample)?.layers > 1;
     if (k === "Crossfade") return n.p.Mode >= 0.75;
   }
+  if (n.t === "delay") return delayKnobShown(n, k);
   if (n.t === "cavity" && k === "Volume") return n.p.Geometry >= 0.5;
   if (n.t === "membrane" && k === "Aspect") return n.p.Shape >= 0.5;
   return true;
@@ -376,6 +378,7 @@ export function moduleCard(n: ModuleNode) {
     "</div>" +
     subtitleStrip(n) +
     (n.t === "sampler" ? sampleTools(n) : "") +
+    (n.t === "delay" ? delayTools(n) : "") +
     (n.seq
       ? sequencePanel(n, graph)
       : '<div class="display ' +

@@ -1,10 +1,10 @@
 import type { ModuleNode } from "../src/engine/model";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { types } from "../src/modules/modules";
+import { make, types } from "../src/modules/modules";
 import { traceModule } from "./traceModule";
 
-test("six filter modes at maximum resonance and distinct clean, tape and BBD echoes in both delays at 44.1 and 48 kHz", async () => {
+test("six filter modes at maximum resonance and distinct clean, tape and BBD echoes with free and synced times at 44.1 and 48 kHz", async () => {
   const unit = (t: string, params: Record<string, number> = {}, sr = 48000) => {
     const inputs: Record<string, true> = {};
     for (const k of Object.keys(types[t].inputs)) inputs[k] = true;
@@ -92,14 +92,16 @@ test("six filter modes at maximum resonance and distinct clean, tape and BBD ech
       assert(energy > 0);
       f.destroy();
     }
-    for (const t of ["delay", "syncdelay"]) {
+    for (const sync of [false, true]) {
       const traces = [];
       for (const Type of [0, 1, 2]) {
-        const fx = unit(
-          t,
-          { Type, Age: 0.82, Mix: 1, Time: 40, Left: 2, Right: 2, Feedback: 0.45 },
-          sr
-        );
+        const fx = traceModule("delay", {
+          node: { ...make("delay"), sync },
+          params: { Type, Age: 0.82, Mix: 1, Time: 40, Division: 2, Feedback: 0.45 },
+          inputs: { In: true },
+          sr,
+          bpm: 120,
+        });
         const samples = new Float32Array(Math.round(sr * 0.23));
         for (let i = 0; i < samples.length; i++) {
           fx.setInput("In", i < 100 ? Math.sin(i * 0.7) : 0);
@@ -115,7 +117,7 @@ test("six filter modes at maximum resonance and distinct clean, tape and BBD ech
     }
   }
   console.log(
-    "Passed six filter modes at maximum resonance and distinct clean, tape and BBD echoes in both delays at 44.1 and 48 kHz."
+    "Passed six filter modes at maximum resonance and distinct clean, tape and BBD echoes with free and synced times at 44.1 and 48 kHz."
   );
 });
 
@@ -127,13 +129,13 @@ test("legacy tone defaults, named controls and bypass in agent text, and audible
   const { bloom } = await import("./fixtures/presets");
   const old = bloom(),
     n = old.nodes.find((n: ModuleNode) => n.t === "filter"),
-    echo = old.nodes.find((n: ModuleNode) => n.t === "syncdelay");
+    echo = old.nodes.find((n: ModuleNode) => n.t === "delay");
   for (const k of ["Mode", "Drive", "Bias"]) delete n!.p[k];
   delete echo!.p.Type;
   delete echo!.p.Age;
   const loaded = prepare(bloom(), documentOf(old, "patch")).g;
   assert.equal(loaded.nodes.find((n: ModuleNode) => n.t === "filter").p.Mode, 0);
-  assert.equal(loaded.nodes.find((n: ModuleNode) => n.t === "syncdelay").p.Type, 0);
+  assert.equal(loaded.nodes.find((n: ModuleNode) => n.t === "delay").p.Type, 0);
   const original = copperBells();
   original.nodes.find((n: ModuleNode) => n.t === "filter")!.bypass = true;
   const text = describe(original, "patch");

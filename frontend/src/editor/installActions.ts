@@ -1,3 +1,4 @@
+import { installDelayCard } from "./delayCard";
 import { studioState } from "./state";
 import { node } from "./selection";
 import { toast, main, dlg } from "./dom";
@@ -58,6 +59,7 @@ export function installActions() {
     studioState.spectrumRanges.set(id, select.value === "nyquist" ? "nyquist" : "music");
     paint();
   });
+  installDelayCard();
   document.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-do]"),
       j = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");

@@ -11,6 +11,7 @@ import {
 } from "../library/effectRack";
 import { addInstrument, instrumentAt, instrumentCount } from "../library/multiInstrument";
 import { patchOf, parseJSON, documentOf, blankRack, decodeJSON, labels, nameOf } from "./documents";
+import { upgradeDelayText } from "./delayUpgrade";
 import { writeRack, rackReader, literal, number } from "./rackText";
 import { writeMusic, musicReader } from "./musicText";
 
@@ -200,7 +201,7 @@ export function readDocument(text: string) {
     alternate: Patch | null = null,
     bank = "A",
     hasSketch = false;
-  const lines = src.split(/\r?\n/);
+  const lines = upgradeDelayText(src).split(/\r?\n/);
   for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;

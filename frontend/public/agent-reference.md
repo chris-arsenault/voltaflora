@@ -33,7 +33,7 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
 | Resonators | string, cavity, membrane, exciter, resonator |
 | Samples & drums | sampler, kick, snare, metal, crash |
 | Tone & dynamics | filter, envfilter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca, envvca |
-| Effects | reverb, shimmer, convolver, clouds, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, freqshift, ringmod, vocoder, tape, bitcrush, trancegate, stutter, scratch, syncdelay, echo, delay |
+| Effects | reverb, shimmer, convolver, clouds, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, freqshift, ringmod, vocoder, tape, bitcrush, trancegate, stutter, scratch, delay |
 | Modulation | env, slope, lfo, fadelfo, mseg, macro, chaos, stochastic, hold, slew, map |
 | Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
 | Timing & gates | busclock, divider, eu, turing, dejavu, bernoulli, burst, edge, triggermerge, cmp, gateselect |
@@ -1123,61 +1123,31 @@ Tempo-synced time-buffer scratcher and tape-stop shaper. Run continuously in syn
 | --- | --- | --- |
 | bypass | true or false | `false` |
 
-### syncdelay (Sync delay)
-
-Independent stereo divisions. Dot = dotted, T = triplet. Cross feeds the opposite side. Select Clean, Tape or BBD. Raise Age for more wobble or darker bucket-brigade repeats.
-
-- Inputs: In (audio|stereo)
-- Outputs: Out (stereo)
-
-| Control | Range | Default | Values |
-| --- | --- | --- | --- |
-| Left | 0..17 | 8 (1/8.) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
-| Right | 0..17 | 10 (1/4) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
-| Feedback | 0..0.94 or 0%..94% | 0.4 |  |
-| Cross | 0..1 or 0%..100% | 0.7 |  |
-| Mix | 0..1 or 0%..100% | 0.32 |  |
-| Type | 0..2 | 0 (Clean) | 0 Clean, 1 Tape, 2 BBD |
-| Age | 0..1 or 0%..100% | 0.42 |  |
-
-| Option | Accepts | Default |
-| --- | --- | --- |
-| bypass | true or false | `false` |
-
-### echo (Ping pong)
-
-Wet stereo echoes with cross-feedback and a low-pass filter.
-
-- Inputs: In (stereo)
-- Outputs: Wet (stereo)
-
-| Control | Range | Default | Values |
-| --- | --- | --- | --- |
-| Time | 20..950 ms | 300 |  |
-| Feedback | 0..0.94 or 0%..94% | 0.35 |  |
-| Tone | 150..18000 Hz | 7200 |  |
-
-| Option | Accepts | Default |
-| --- | --- | --- |
-| bypass | true or false | `false` |
-
 ### delay (Delay)
 
-Free-time delay with clean, tape and bucket-brigade heads. Age controls wobble and bandwidth loss on colored heads.
+Delay for mono, per-voice and stereo cables. A stereo cable gives left and right their own times, with crosstalk and ping pong. Tape and BBD bend the pitch of the repeats when the time moves. Clean never does.
 
-- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
-- Outputs: Out (audio)
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity|stereo)
+- Outputs: Out (audio), Pair (stereo)
 
 | Control | Range | Default | Values |
 | --- | --- | --- | --- |
 | Time | 10..900 ms | 345 |  |
+| TimeR | 10..900 ms | 460 |  |
+| Division | 0..17 | 8 (1/8.) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
+| DivisionR | 0..17 | 10 (1/4) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
 | Feedback | 0..1 or 0%..100% | 0.39 |  |
+| Cross | 0..1 or 0%..100% | 0.7 |  |
+| PingPong | 0..1 | 0 | 0 off, 1 on |
+| Tone | 150..20000 Hz | 20000 |  |
 | Mix | 0..1 or 0%..100% | 0.24 |  |
 | Type | 0..2 | 0 (Clean) | 0 Clean, 1 Tape, 2 BBD |
 | Age | 0..1 or 0%..100% | 0.42 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
+| sync | true for note lengths (Division), false for milliseconds (Time) | `false` |
+| mode | "Auto", "Linked", "Split"; Auto gives left and right their own times while a stereo cable feeds In, Linked keeps one time, Split always has two | `"Auto"` |
 | bypass | true or false | `false` |
 
 ## Modulation

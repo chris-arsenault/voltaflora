@@ -8,6 +8,7 @@ import { categories } from "../components/catalog";
 import { choices, nodeOptions } from "./rackText";
 import { canBypass } from "../engine/bypass";
 import { domains, reductions } from "../engine/voices";
+import { DELAY_MODES } from "../modules/delayLayout";
 import { banks } from "../samples/banks";
 import { initial, syncNames } from "../modules/synthesis";
 import { feels } from "../sequencing/groove";
@@ -105,6 +106,15 @@ const options: Record<string, Option[]> = {
   additive: [["spectrum", "array of exactly 64 amplitudes 0..1, fundamental first", "1/n"]],
   sampler: [
     ["sample", "0..7 for a built-in hit, or a bank object (see the guide, Sampler)", code("0")],
+  ],
+  delay: [
+    ["sync", "true for note lengths (Division), false for milliseconds (Time)", code("false")],
+    [
+      "mode",
+      quoted(DELAY_MODES) +
+        "; Auto gives left and right their own times while a stereo cable feeds In, Linked keeps one time, Split always has two",
+      code('"Auto"'),
+    ],
   ],
   env: [["contour", "0.5, 1, 2 or 4", code("1")]],
   lfo: [

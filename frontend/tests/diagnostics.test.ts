@@ -206,16 +206,18 @@ Connect sum.Out to instrument
 Pad 2 {"name":"Silent Snare","level":0.8,"pan":0,"gate":100,"choke":0}
 Add snare as body
 Set body.Decay to 120 ms
-Add syncdelay as echo
-Set echo.Left to 6
-Set echo.Right to 7
+Add delay as echo
+Configure echo.sync true
+Configure echo.mode "Split"
+Set echo.Division to 6
+Set echo.DivisionR to 7
 Set echo.Feedback to 0.35
 Set echo.Type to BBD
 Connect note.Trigger to body.Trigger
 Connect note.Pitch to body.Pitch
 Connect note.Velocity to body.Velocity
 Connect body.Out to echo.In
-Connect echo.Out to instrument
+Connect echo.Pair to instrument
 
 Pad 3 {"name":"Drone Pad","level":0.2,"pan":0,"gate":100,"choke":0}
 Add osc as drone

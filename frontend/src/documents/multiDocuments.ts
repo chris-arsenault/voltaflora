@@ -1,4 +1,5 @@
 import type { Patch, Session } from "../engine/model";
+import { yieldMixerNames } from "../library/instrumentRack";
 import {
   addInstrument,
   expectedSources,
@@ -94,6 +95,9 @@ export function applyProjectInstruments(
   if (!Array.isArray(entries) || entries.length > MAX_INSTRUMENTS - 1) {
     throw Error("A project supports up to four instruments.");
   }
+  // Clashing names must change before the mixer is copied, or the copy keeps the old ones.
+  const nodes = entries.flatMap((item) => item?.patch?.nodes ?? []);
+  yieldMixerNames(g, { nodes } as unknown as Patch);
   const savedStrips = structuredClone(findTypeNode(g, "strips"));
   const savedSummer = structuredClone(findTypeNode(g, "summer"));
   const savedSendIns = new Map(

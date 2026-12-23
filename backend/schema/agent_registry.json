@@ -1599,11 +1599,13 @@
           "pitch",
           "gate",
           "trigger",
-          "velocity"
+          "velocity",
+          "stereo"
         ]
       },
       "outputs": {
-        "Out": "audio"
+        "Out": "audio",
+        "Pair": "stereo"
       },
       "params": {
         "Time": {
@@ -1613,11 +1615,53 @@
           "unit": "ms",
           "integer": false
         },
+        "TimeR": {
+          "min": 10,
+          "max": 900,
+          "default": 460,
+          "unit": "ms",
+          "integer": false
+        },
+        "Division": {
+          "min": 0,
+          "max": 17,
+          "default": 8,
+          "unit": "division",
+          "integer": true
+        },
+        "DivisionR": {
+          "min": 0,
+          "max": 17,
+          "default": 10,
+          "unit": "division",
+          "integer": true
+        },
         "Feedback": {
           "min": 0,
           "max": 1,
           "default": 0.39,
           "unit": "%",
+          "integer": false
+        },
+        "Cross": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
+          "integer": false
+        },
+        "PingPong": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "switch",
+          "integer": true
+        },
+        "Tone": {
+          "min": 150,
+          "max": 20000,
+          "default": 20000,
+          "unit": "Hz",
           "integer": false
         },
         "Mix": {
@@ -1783,44 +1827,6 @@
           "max": 1,
           "default": 1,
           "unit": "%",
-          "integer": false
-        }
-      },
-      "canBypass": true,
-      "hasSeq": false
-    },
-    "echo": {
-      "name": "Ping pong",
-      "family": "Effects",
-      "builtin": false,
-      "inputs": {
-        "In": [
-          "stereo"
-        ]
-      },
-      "outputs": {
-        "Wet": "stereo"
-      },
-      "params": {
-        "Time": {
-          "min": 20,
-          "max": 950,
-          "default": 300,
-          "unit": "ms",
-          "integer": false
-        },
-        "Feedback": {
-          "min": 0,
-          "max": 0.94,
-          "default": 0.35,
-          "unit": "%",
-          "integer": false
-        },
-        "Tone": {
-          "min": 150,
-          "max": 18000,
-          "default": 7200,
-          "unit": "Hz",
           "integer": false
         }
       },
@@ -5453,73 +5459,6 @@
       "outputs": {},
       "params": {},
       "canBypass": false,
-      "hasSeq": false
-    },
-    "syncdelay": {
-      "name": "Sync delay",
-      "family": "Effects",
-      "builtin": false,
-      "inputs": {
-        "In": [
-          "audio",
-          "stereo"
-        ]
-      },
-      "outputs": {
-        "Out": "stereo"
-      },
-      "params": {
-        "Left": {
-          "min": 0,
-          "max": 17,
-          "default": 8,
-          "unit": "division",
-          "integer": true
-        },
-        "Right": {
-          "min": 0,
-          "max": 17,
-          "default": 10,
-          "unit": "division",
-          "integer": true
-        },
-        "Feedback": {
-          "min": 0,
-          "max": 0.94,
-          "default": 0.4,
-          "unit": "%",
-          "integer": false
-        },
-        "Cross": {
-          "min": 0,
-          "max": 1,
-          "default": 0.7,
-          "unit": "%",
-          "integer": false
-        },
-        "Mix": {
-          "min": 0,
-          "max": 1,
-          "default": 0.32,
-          "unit": "%",
-          "integer": false
-        },
-        "Type": {
-          "min": 0,
-          "max": 2,
-          "default": 0,
-          "unit": "echoMode",
-          "integer": true
-        },
-        "Age": {
-          "min": 0,
-          "max": 1,
-          "default": 0.42,
-          "unit": "%",
-          "integer": false
-        }
-      },
-      "canBypass": true,
       "hasSeq": false
     },
     "tape": {

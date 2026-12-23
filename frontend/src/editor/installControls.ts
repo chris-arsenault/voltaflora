@@ -1,3 +1,5 @@
+import { draw } from "./draw";
+import { changesDelayCard } from "./delayCard";
 import { studioChange, setStudio } from "./studioController";
 import { studioState } from "./state";
 import { rack } from "./rack";
@@ -117,6 +119,7 @@ export function installControls() {
       const key = t.dataset.time;
       checkpoint();
       setKnob(key, norm(param(key), +t.value));
+      if (changesDelayCard(key)) draw();
       $('[data-time="' + key + '"]')?.focus({ preventScroll: true });
       return;
     }

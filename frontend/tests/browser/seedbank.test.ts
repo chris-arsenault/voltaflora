@@ -11,11 +11,11 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 
 const FX_RECIPE = [
   'Voltaflora fx 1 "Velvet Echo"',
-  "Add syncdelay as dly",
+  "Add delay as dly",
   "Set dly.Feedback to 0.35",
   "Set dly.Mix to 1",
   "Connect fxin.Stereo to dly.In",
-  "Connect dly.Out to fxout.In",
+  "Connect dly.Pair to fxout.In",
 ].join("\n");
 
 async function assertFullScreenLayoutAligned(page: Page): Promise<void> {

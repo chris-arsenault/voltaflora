@@ -140,7 +140,7 @@
   },
   "src/components/visualPanels.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 37
+      "count": 36
     },
     "complexity": {
       "count": 6
@@ -763,10 +763,10 @@
       "count": 20
     },
     "complexity": {
-      "count": 5
+      "count": 4
     },
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     },
     "sonarjs/no-nested-conditional": {
       "count": 1
@@ -814,7 +814,7 @@
   },
   "src/modules/stereoFx.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 4
     }
   },
   "src/modules/synthesis.ts": {
@@ -1246,13 +1246,7 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 4
     },
-    "complexity": {
-      "count": 1
-    },
     "max-lines-per-function": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
       "count": 1
     }
   },

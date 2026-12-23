@@ -1,0 +1,58 @@
+Voltaflora project 1 "Old delays"
+
+Patch "Main"
+Voices 4
+Send A
+Send B
+Add osc
+Add lfo
+Add delay
+Add delay as delay2 in A
+Add delay as room in B
+Add delay as delay3
+Add stereo
+Configure delay2.sync true
+Set delay2.Mix to 0.32
+Configure room.sync true
+Configure delay3.mode "Linked"
+Set delay3.Feedback to 0.35
+Set delay3.Cross to 1
+Set delay3.Tone to 7200
+Set delay3.Mix to 1
+Set delay.Time to 200
+Set delay2.Division to 1/8
+Set delay2.DivisionR to 1/16T
+Set delay2.Feedback to 0.6
+Set room.Feedback to 0.47 normalized
+Set room.Mix to 1
+Set delay3.Time to 900
+Connect note.Pitch to osc.Pitch
+Connect osc.Out to delay.In
+Connect delay.Out to stereo.L
+Connect stereo.Pair to delay3.In
+Connect delay3.Pair to instrument
+Connect Ain.Stereo to delay2.In
+Connect delay2.Pair to Aout.In
+Connect Bin.Stereo to room.In
+Connect room.Pair to Bout.In
+Map lfo.Out to delay2.Feedback by 0.47
+Map lfo.Out to room.Division by 0.25
+Automate delay2.Feedback Linear [[0,0.235],[1,0.47]]
+Rack locks ["delay2.Division","osc.Tune"]
+Rack variations [{"delay2":{"Division":0.25,"Feedback":0.47},"osc":{"Tune":0.5}}]
+
+Sketch "Loop"
+Tempo 120
+
+Kit "Kit"
+Pad 1 {"name":"Tap","level":1,"pan":0,"gate":125,"choke":0}
+Add snare
+Add delay
+Configure delay.sync true
+Configure delay.mode "Split"
+Set delay.Feedback to 0.4
+Set delay.Mix to 0.32
+Connect note.Trigger to snare.Trigger
+Connect snare.Out to delay.In
+Connect delay.Pair to instrument
+Kit bus "Bus"

@@ -3,7 +3,7 @@ import { faderLabel } from "../engine/values";
 import { actual, roots } from "./modules";
 import { CHORD_QUALITIES } from "./creativeGenerators";
 import { SCRATCH_PATTERNS } from "./creativeFx";
-import { divisions as delayTimes } from "./stereoFx";
+import { divisions as delayTimes } from "./divisions";
 import { labels as toneLabels } from "./tone";
 
 const NAMED_CHOICES: Readonly<Record<string, readonly string[]>> = {

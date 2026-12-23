@@ -1,6 +1,7 @@
-import type { Patch, Session } from "../engine/model";
+import type { Lane, Patch, Session } from "../engine/model";
 import { trackName } from "../library/multiInstrument";
 import { renameLanes, upgradeModuleNames } from "../modules/moduleNames";
+import { upgradeDelayModules } from "./delayUpgrade";
 
 interface DrumTarget {
   target?: string;
@@ -42,28 +43,38 @@ function upgradeDrumTargets(rows: DrumTarget[], tracks: string[]): void {
   }
 }
 
+/** Brings one patch up to date. Returns a function for lanes stored outside it. */
+export function upgradePatch(patch: Patch | undefined): (lanes?: Lane[]) => void {
+  const names = upgradeModuleNames(patch);
+  const upgradeLanes = upgradeDelayModules(patch);
+  return (lanes) => {
+    renameLanes(lanes, names);
+    upgradeLanes(lanes);
+  };
+}
+
 function upgradeKit(kit: NamedDocument["kit"]): void {
-  upgradeModuleNames(kit?.bus);
-  for (const pad of kit?.pads ?? []) upgradeModuleNames(pad.patch);
+  upgradePatch(kit?.bus);
+  for (const pad of kit?.pads ?? []) upgradePatch(pad.patch);
 }
 
 function upgradeInstruments(doc: NamedDocument): void {
   const extras = Array.isArray(doc.instruments) ? doc.instruments : [];
   for (const extra of extras) {
-    upgradeModuleNames(extra.patch);
-    upgradeModuleNames(extra.alternate);
+    upgradePatch(extra.patch);
+    upgradePatch(extra.alternate);
   }
   const tracks = extras.map((extra) => String(extra.patch?.track));
   const drums = doc.sketch?.drums ?? doc.drums;
   upgradeDrumTargets(drums?.drums ?? [], tracks);
 }
 
-/** Replaces the random identifiers older documents contain. */
+/** Replaces the random identifiers and the retired modules older documents contain. */
 export function upgradeDocumentNames(doc: NamedDocument): void {
-  const names = upgradeModuleNames(doc.patch);
-  for (const loop of doc.sketch?.loops ?? []) renameLanes(loop.lanes, names);
-  upgradeModuleNames(doc.alternate);
-  upgradeModuleNames(doc.fx);
+  const upgradeLanes = upgradePatch(doc.patch);
+  for (const loop of doc.sketch?.loops ?? []) upgradeLanes(loop.lanes);
+  upgradePatch(doc.alternate);
+  upgradePatch(doc.fx);
   upgradeInstruments(doc);
   upgradeKit(doc.kit);
 }

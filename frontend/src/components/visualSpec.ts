@@ -13,7 +13,7 @@ const groups = [
   ["sweep", "chorus phaser ensemble flanger tremolo rotary"],
   [
     "diagram",
-    "reverb shimmer syncdelay lpg tape drive amp wah convolver clouds compressor eq pitchshift freqshift ringmod vocoder bitcrush stutter scratch",
+    "reverb shimmer lpg tape drive amp wah convolver clouds compressor eq pitchshift freqshift ringmod vocoder bitcrush stutter scratch",
   ],
   ["scan", "terrain"],
   ["network", "mycelium"],
@@ -28,7 +28,6 @@ const groups = [
   ["clock", "busclock", "Pulse Ramp"],
   ["wave", "noise unitdelay mix vca osc3 envvca fadelfo chordvoice subharm", "Out"],
   ["wave", "out stereo busin", "Pair"],
-  ["wave", "echo", "Wet"],
   ["wave", "split", "L R"],
   ["wave", "sidechain", "Out Env"],
   ["percussion", "kick snare metal crash", "Out"],

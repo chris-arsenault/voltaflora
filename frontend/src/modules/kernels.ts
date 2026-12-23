@@ -8,7 +8,7 @@ import {
   traceBandlimitedOscWave,
   traceShapeAnalogOsc,
 } from "./dspHelpers";
-import { traceMonoDelay, traceMonoFilter } from "./tone";
+import { traceMonoFilter } from "./tone";
 
 const QUANT_SCALE_TABLE = (() => {
   const flat = new Float64Array(48);
@@ -201,7 +201,6 @@ export const kernelTraces: Readonly<Record<string, TracedModuleFn>> = {
     ctx.setOutput("Out", dsp`lerp(${x}, ${folded}, ${p.Mix})`);
   },
   filter: traceMonoFilter,
-  delay: traceMonoDelay,
   mix(ctx) {
     const { dsp, p, r } = ctx;
     const slots = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;

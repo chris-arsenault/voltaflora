@@ -3,8 +3,9 @@ import { canBypass } from "../engine/bypass";
 import type { Mapping, ModuleDefinition, ModuleNode, Session } from "../engine/model";
 import { isBoundary, polyPort, signature } from "../engine/voices";
 import { supportsAnalog } from "../modules/analog";
+import { delayControlLabel, delayControlShown } from "../modules/delayLayout";
 import { moduleTitle } from "../modules/moduleNames";
-import { types } from "../modules/modules";
+import { connectedDomain, types } from "../modules/modules";
 import { mapping as sampleMap } from "../samples/sampleBanks";
 import { RackKnob } from "./RackKnob";
 import { SpectrumRangeSelect } from "./SpectrumRangeSelect";
@@ -23,12 +24,15 @@ function isControlShown(session: Session, n: ModuleNode, k: string): boolean {
   const id = `${n.id}.${k}`;
   if (session.mods.some((m: Mapping) => m.dest === id)) return true;
   if (n.t === "sampler") return isSamplerControlShown(n, k);
+  if (n.t === "delay") return delayControlShown(n, k, connectedDomain(session, `${n.id}.In`));
   if (n.t === "cavity" && k === "Volume") return n.p.Geometry >= 0.5;
   if (n.t === "membrane" && k === "Aspect") return n.p.Shape >= 0.5;
   return true;
 }
 
-function resolveKnobLabel(n: ModuleNode, paramKey: string, unit: string): string {
+function resolveKnobLabel(session: Session, n: ModuleNode, paramKey: string, unit: string): string {
+  if (n.t === "delay")
+    return delayControlLabel(n, paramKey, connectedDomain(session, `${n.id}.In`));
   if (unit === "sendGain") return `Send ${paramKey.at(-1) ?? ""}`;
   if (n.t === "macro" && Array.isArray(n.names)) {
     const idx = "ABCD".indexOf(paramKey);
@@ -311,7 +315,7 @@ export function RackModuleCard({ node, ctx, handlers }: RackModuleCardProps) {
               key={k}
               nodeId={node.id}
               paramKey={k}
-              label={resolveKnobLabel(node, k, pDef[3])}
+              label={resolveKnobLabel(session, node, k, pDef[3])}
               value={node.p[k]}
               def={pDef}
               access={getParamAccess(policy, `${node.id}.${k}`)}

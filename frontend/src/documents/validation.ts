@@ -174,8 +174,7 @@ const TONE_EXTRA_KEYS: Record<string, string[]> = {
   crash: ["Roll"],
   filter: ["Mode", "Bias", "Drive"],
   mix: ["D", "E", "F", "G", "H"],
-  delay: ["Type", "Age"],
-  syncdelay: ["Type", "Age"],
+  delay: ["TimeR", "Division", "DivisionR", "Cross", "PingPong", "Tone", "Type", "Age"],
 };
 function toneDefaults(n: ModuleNode) {
   const extra = TONE_EXTRA_KEYS[n.t];
@@ -185,6 +184,7 @@ function toneDefaults(n: ModuleNode) {
 }
 import { validateSequence } from "../sequencing/sequencing";
 import { validAnalogConfig } from "../modules/analog";
+import { validDelayConfig } from "../modules/delayLayout";
 import {
   isBusLikeType,
   syncBusParams,
@@ -284,6 +284,7 @@ function checkModule(n: ModuleNode) {
         ["Sustain", "One shot", "Loop"].includes(n.behavior)
     );
   }
+  if (n.t === "delay") assert(validDelayConfig(n));
   if (n.t === "macro")
     assert(
       Array.isArray(n.names) &&

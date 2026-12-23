@@ -6,7 +6,7 @@ import { canonicalSource } from "./migration";
 // parameter scales as the rack. Identifiers in a recipe are local to its patch.
 import { make, types, ports, actual, norm, generatorTypes } from "../modules/modules";
 import { signature } from "../engine/voices";
-import { divisions } from "../modules/stereoFx";
+import { divisions } from "../modules/divisions";
 import { SCRATCH_PATTERNS } from "../modules/creativeFx";
 import { CHORD_QUALITIES } from "../modules/creativeGenerators";
 import { defaults } from "../engine/ensemble";

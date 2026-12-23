@@ -14,7 +14,7 @@ use testcontainers_modules::{
 use voltaflora::{
     agent_text::TextMetrics,
     api::{ApiState, gzip_text, handle_request},
-    db, legacy,
+    db, delay_upgrade, legacy,
     models::{CatalogItemDetail, CatalogListResponse},
     store::CatalogStore,
 };
@@ -30,6 +30,7 @@ const MIG_008: &str = include_str!("../../db/migrations/008_tutorial_workspace.s
 const MIG_009: &str = include_str!("../../db/migrations/009_link_sharing.sql");
 const MIG_010: &str = include_str!("../../db/migrations/010_documents.sql");
 const MIG_011: &str = include_str!("../../db/migrations/011_patch_variations.sql");
+const MIG_012: &str = include_str!("../../db/migrations/012_one_delay.sql");
 const ROLL_001: &str = include_str!("../../db/migrations/rollback/001_catalog.sql");
 const ROLL_002: &str = include_str!("../../db/migrations/rollback/002_official_catalog.sql");
 const ROLL_003: &str = include_str!("../../db/migrations/rollback/003_gzip_agent_text.sql");
@@ -41,6 +42,8 @@ const ROLL_008: &str = include_str!("../../db/migrations/rollback/008_tutorial_w
 const ROLL_009: &str = include_str!("../../db/migrations/rollback/009_link_sharing.sql");
 const ROLL_010: &str = include_str!("../../db/migrations/rollback/010_documents.sql");
 const ROLL_011: &str = include_str!("../../db/migrations/rollback/011_patch_variations.sql");
+
+const ROLL_012: &str = include_str!("../../db/migrations/rollback/012_one_delay.sql");
 
 fn make_jwt_with_roles(sub: &str, username: &str, email: &str, roles: &[&str]) -> String {
     let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
@@ -111,6 +114,11 @@ async fn verify_migration_roundtrip(pool: &PgPool) {
     sqlx::raw_sql(MIG_009).execute(pool).await.expect("009 up");
     sqlx::raw_sql(MIG_010).execute(pool).await.expect("010 up");
     sqlx::raw_sql(MIG_011).execute(pool).await.expect("011 up");
+    sqlx::raw_sql(MIG_012).execute(pool).await.expect("012 up");
+    sqlx::raw_sql(ROLL_012)
+        .execute(pool)
+        .await
+        .expect("012 down");
     sqlx::raw_sql(ROLL_011)
         .execute(pool)
         .await
@@ -219,6 +227,10 @@ async fn verify_old_items_become_documents(pool: &PgPool, state: &ApiState) {
     // Starting again finds nothing left to do.
     let again = legacy::copy_components_to_documents(pool).await;
     assert_eq!(again.expect("second start"), 0);
+    let converted = delay_upgrade::upgrade_stored_delays(pool).await;
+    assert!(converted.expect("old delays") >= 25);
+    let left = delay_upgrade::upgrade_stored_delays(pool).await;
+    assert_eq!(left.expect("second start"), 0);
 
     let owner = make_jwt("sub-old-owner", "oldowner", "old@voltaflora.test");
     let (status, old) = send(
@@ -263,6 +275,7 @@ async fn verify_old_items_become_documents(pool: &PgPool, state: &ApiState) {
         flate2::read::GzDecoder::new(row.get::<Vec<u8>, _>("own_bytes").as_slice())
             .read_to_string(&mut original)
             .expect("gunzip");
+        let original = delay_upgrade::upgrade_delays(&original);
         let base = format!("/api/public/items/{slug}/document");
         let (_, whole) = send(state, Method::GET, &base, None, None).await;
         let text = whole["agentText"].as_str().expect("text").to_owned();
@@ -578,6 +591,8 @@ async fn catalog_migrations_parity_search_and_crud_against_real_postgres() {
     verify_variations_share_one_entry(&pool, &state).await;
     verify_variations_outlive_their_original(&pool, &state).await;
     verify_hidden_originals_stay_hidden(&state).await;
+    verify_old_delays_are_converted_with_their_families(&pool, &state).await;
+    verify_a_moving_delay_time_keeps_its_bend(&pool, &state).await;
 }
 
 async fn send_raw(
@@ -2066,6 +2081,132 @@ async fn stored(pool: &PgPool, slug: &str) -> (Option<String>, String) {
 async fn listed_total(state: &ApiState) -> i64 {
     let (_, body) = send(state, Method::GET, "/api/public/items", None, None).await;
     body["total"].as_i64().expect("total")
+}
+
+/// Puts back the text an earlier version stored, which the API no longer accepts.
+async fn store_old_delay(pool: &PgPool, slug: &str) {
+    let changed = sqlx::query(
+        r"UPDATE documents d SET
+            body = regexp_replace(replace(replace(replace(d.body,
+                'Add delay', 'Add syncdelay'),
+                'Configure delay.sync true', 'Set delay.Left to 1/8'),
+                'delay.Pair', 'delay.Out'),
+                '\mdelay\.', 'syncdelay.', 'g'),
+            module_slugs = array_replace(d.module_slugs, 'delay', 'syncdelay')
+         WHERE d.item_id = (SELECT id FROM catalog_items WHERE slug = $1)
+            OR d.project_id = (SELECT p.id FROM documents p JOIN catalog_items i
+                ON i.id = p.item_id WHERE i.slug = $1)",
+    )
+    .bind(slug)
+    .execute(pool)
+    .await
+    .expect("old text");
+    assert!(changed.rows_affected() > 0);
+}
+
+fn echoing(from: Option<&str>, cross: &str) -> String {
+    let from = from.map_or(String::new(), |slug| format!("From \"{slug}\"\n"));
+    format!(
+        "Voltaflora patch 1 \"Echo\"\n{from}Send A\nAdd osc\nAdd delay in A\n\
+         Configure delay.sync true\nSet delay.Feedback to 0.6\nSet delay.Cross to {cross}\n\
+         Connect note.Pitch to osc.Pitch\nConnect osc.Out to instrument\n\
+         Connect Ain.Stereo to delay.In\nConnect delay.Pair to Aout.In\n"
+    )
+}
+
+async fn verify_old_delays_are_converted_with_their_families(pool: &PgPool, state: &ApiState) {
+    let owner = make_jwt("delay-owner", "delay_owner", "delay-owner@voltaflora.test");
+    let root = create(
+        state,
+        &owner,
+        "Wombat Echo",
+        "private",
+        &echoing(None, "0.5"),
+    )
+    .await;
+    let copy = echoing(Some(&root), "0.9");
+    let variation = create(state, &owner, "Wombat Echo Wide", "private", &copy).await;
+    let project = format!(
+        "{}\nSketch \"Loop\"\nTempo 120\nBars 1\n",
+        echoing(None, "0.2").replace(
+            "Voltaflora patch 1 \"Echo\"\n",
+            "Voltaflora project 1 \"Echo\"\n\nPatch \"Echo\"\n"
+        )
+    );
+    let project = create(state, &owner, "Wombat Song", "private", &project).await;
+    assert_eq!(stored(pool, &variation).await.0, Some(root.clone()));
+    for slug in [&root, &variation, &project] {
+        store_old_delay(pool, slug).await;
+    }
+    assert!(
+        text_of(state, Some(&owner), &variation)
+            .await
+            .contains("Add syncdelay in A")
+    );
+
+    let converted = delay_upgrade::upgrade_stored_delays(pool).await;
+    assert_eq!(converted.expect("convert"), 3);
+    // Starting again finds nothing left to do.
+    let again = delay_upgrade::upgrade_stored_delays(pool).await;
+    assert_eq!(again.expect("second start"), 0);
+
+    for (slug, cross) in [(&root, "0.5"), (&variation, "0.9"), (&project, "0.2")] {
+        let text = text_of(state, Some(&owner), slug).await;
+        for line in [
+            "Add delay in A",
+            "Configure delay.sync true",
+            "Set delay.Feedback to 0.6",
+            "Set delay.Division to 1/8",
+            "Set delay.Mix to 0.32",
+            &format!("Set delay.Cross to {cross}"),
+            "Connect delay.Pair to Aout.In",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line} missing in\n{text}");
+        }
+        assert!(!text.contains("syncdelay"), "{text}");
+    }
+    let (original, change) = stored(pool, &variation).await;
+    assert_eq!(original, Some(root));
+    assert!(change.contains("+Set delay.Cross to 0.9"), "{change}");
+    assert!(!change.contains("Configure"), "{change}");
+
+    let (_, found) = send(
+        state,
+        Method::GET,
+        "/api/items?scope=mine&q=wombat",
+        Some(&owner),
+        None,
+    )
+    .await;
+    let modules = found["facets"]["modules"].as_array().expect("modules");
+    assert!(modules.iter().any(|m| m["value"] == "delay"), "{modules:?}");
+    assert!(modules.iter().all(|m| m["value"] != "syncdelay"));
+}
+
+async fn verify_a_moving_delay_time_keeps_its_bend(pool: &PgPool, state: &ApiState) {
+    let owner = make_jwt("delay-owner", "delay_owner", "delay-owner@voltaflora.test");
+    let text = |map: &str| {
+        format!(
+            "Voltaflora patch 1 \"Echo\"\nAdd lfo\nAdd osc\nAdd delay\nSet delay.Time to 200\n\
+             Connect note.Pitch to osc.Pitch\nConnect osc.Out to delay.In\n\
+             Connect delay.Out to instrument\nMap lfo.Out to delay.{map} by 0.1\n"
+        )
+    };
+    let moving = create(state, &owner, "Numbat Sway", "private", &text("Time")).await;
+    let still = create(state, &owner, "Numbat Still", "private", &text("Mix")).await;
+    for _ in 0..2 {
+        sqlx::raw_sql(MIG_012).execute(pool).await.expect("012");
+    }
+    let moving = text_of(state, Some(&owner), &moving).await;
+    assert_eq!(
+        moving
+            .matches("Set delay.Type to Tape\nSet delay.Age to 0\n")
+            .count(),
+        1
+    );
+    voltaflora::agent_parser::parse_and_validate_agent_text(&moving).expect("valid");
+    let still = text_of(state, Some(&owner), &still).await;
+    assert!(!still.contains("Tape"), "{still}");
 }
 
 async fn verify_variations_share_one_entry(pool: &PgPool, state: &ApiState) {

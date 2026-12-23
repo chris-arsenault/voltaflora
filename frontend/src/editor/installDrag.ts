@@ -1,3 +1,4 @@
+import { changesDelayCard } from "./delayCard";
 import { studioState } from "./state";
 import { wavePoint, waveMove } from "./samplePanel";
 import { node, graphForId, modOffsetFor, wireColor, param } from "./selection";
@@ -86,7 +87,10 @@ export function installDrag() {
         connect(nearestJack($("#rack"), e) || document.body);
       else cables();
     }
-    if (d.type === "knob" && /^(sampler|membrane|cavity).*\.(Mode|Geometry|Shape)$/.test(d.k))
+    if (
+      d.type === "knob" &&
+      (/^(sampler|membrane|cavity).*\.(Mode|Geometry|Shape)$/.test(d.k) || changesDelayCard(d.k))
+    )
       draw();
     if (d.type === "knob" || d.type === "fader") {
       const g = graphForId(d.k);

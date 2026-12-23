@@ -1,7 +1,6 @@
 import type { Session, Patch, ModuleNode } from "../engine/model";
-import { upgradeModuleNames } from "../modules/moduleNames";
 import { migrateSources } from "./migration";
-import { upgradeDocumentNames } from "./nameUpgrade";
+import { upgradeDocumentNames, upgradePatch } from "./nameUpgrade";
 import { ensureKit } from "../library/kit";
 // Persist only owned fields. The audio engine still receives one compiled
 // session, but no patch file can replace a note, pad or transport field.
@@ -273,7 +272,7 @@ export function fromLegacy(raw: any) {
   const g = structuredClone(raw);
   if (!g.nodes || !g.notes || !g.drums) throw Error("Expected a Voltaflora document.");
   migrateSources(g);
-  upgradeModuleNames(g);
+  upgradePatch(g);
   sketch(g);
   if (!g.generator) {
     g.generator = {};
@@ -283,7 +282,7 @@ export function fromLegacy(raw: any) {
   preflight(g);
   if (g.comparison) {
     migrateSources(g.comparison);
-    upgradeModuleNames(g.comparison);
+    upgradePatch(g.comparison);
     sketch(g.comparison);
     preflight(g.comparison);
   }

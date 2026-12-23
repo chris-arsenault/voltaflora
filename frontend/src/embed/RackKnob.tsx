@@ -11,7 +11,7 @@ import { arc, root } from "../components/knobGeometry";
 import type { Mapping, Parameter, Session } from "../engine/model";
 import { formatParamValue } from "../modules/formatValue";
 import { actual, clamp, norm } from "../modules/modules";
-import { divisions as delayTimes } from "../modules/stereoFx";
+import { divisions as delayTimes } from "../modules/divisions";
 import { labels as toneLabels } from "../modules/tone";
 import { isModEditable, resolveWireColor } from "./policy";
 import type { ParamAccess, RackExercisePolicy } from "./types";

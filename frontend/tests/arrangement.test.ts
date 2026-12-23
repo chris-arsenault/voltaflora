@@ -201,7 +201,7 @@ test("rack insertion and removal, ambiguous paths, legacy send routing, local mi
     rack.nodes.push(fx);
     assert.deepEqual(bridgeEffect(rack, fx), original);
     assert(!insertEffect(rack, make("osc")));
-    assert(!insertEffect(rack, make("delay", "monoOnly")));
+    assert(!insertEffect(rack, make("fold", "monoOnly")));
     addChannel(rack, null, "test.Out");
     assert(hasLocalMix(rack));
     assert(!bridgeEffect(rack, fx));
@@ -227,7 +227,7 @@ test("inline terminal placement, reordering, patch round trip and Sequence navig
   const g = bloom(),
     src = boundary(g, "A", "sendin"),
     dst = boundary(g, "A", "sendout");
-  const fx = g.nodes.find((n: ModuleNode) => n.t === "syncdelay"),
+  const fx = g.nodes.find((n: ModuleNode) => n.t === "delay" && n.section),
     lfo = make("lfo");
   lfo.section = "A";
   g.nodes.push(lfo);

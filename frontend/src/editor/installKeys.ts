@@ -1,3 +1,4 @@
+import { changesDelayCard } from "./delayCard";
 import { node, active, graphForId, resolveEdge, nice, param, wireColor } from "./selection";
 import { loadFiles } from "./samplePanel";
 import { update, checkpoint, sync } from "./history";
@@ -209,6 +210,7 @@ export function installKeys() {
       const d = param(key),
         v = node(key.split(".")[0]).p[key.split(".")[1]];
       setKnob(key, v + (e.key === "ArrowUp" ? 1 : -1) * (d[4] ? 1 / (d[1] - d[0]) : 0.01));
+      if (changesDelayCard(key)) draw();
       $('[data-knob="' + key + '"]').focus();
     }
     if (e.key === "Escape") choose("");

@@ -2,7 +2,6 @@ import { lfoValue } from "../modules/synthesis";
 import { roots, clamp } from "../engine/values";
 import { renderSpecial, special } from "../views/studio";
 import { contour } from "../views/views";
-import { labels } from "../modules/tone";
 import { drawSpectrumPlot } from "./spectrumPlot";
 
 const cyan = "#82d9f4",
@@ -284,18 +283,6 @@ function euclidean(chart: any) {
   c.font = "10px monospace";
   c.fillText("PULSES", w * 0.54, h * 0.76);
 }
-function delay(chart: any) {
-  const { p, c, w, h, col, live } = chart,
-    ms = live?.ms ?? p.Time;
-  const span = Math.max(1000, Math.ceil((3 * ms) / 500) * 500);
-  for (let j = 1; j * ms <= span && j <= 28; j++) {
-    const height = p.Mix * 0.6 * h * p.Feedback ** (j - 1);
-    c.fillStyle = col;
-    c.fillRect(8 + ((w - 16) * j * ms) / span, h * 0.74 - height, 2.5, height);
-  }
-  text(labels.echoMode[p.Type] + " · " + Math.round(ms) + " ms")(chart, col);
-  text(span / 1000 + " s", true)(chart, "#a9bac4");
-}
 export function drawPanel(chart: any, selected = -1, large = false) {
   const { n, d, col, p, live, line, c, w, h, dot, signals, trace } = chart;
   if (special.includes(n.t)) return drawEditor(chart, selected, large);
@@ -320,8 +307,6 @@ export function drawPanel(chart: any, selected = -1, large = false) {
   switch (d.display.kind) {
     case "envelope":
       return envelope(chart);
-    case "delay":
-      return delay(chart);
     case "oscillator":
       if (s) return audioTrace(chart, s, col);
       line(

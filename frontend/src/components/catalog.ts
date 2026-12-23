@@ -6,7 +6,7 @@ export const categories = {
   "Samples & drums": "sampler kick snare metal crash",
   "Tone & dynamics": "filter envfilter stereofilter lpg fold drive amp eq compressor vca envvca",
   Effects:
-    "reverb shimmer convolver clouds chorus ensemble flanger phaser tremolo rotary wah pitchshift freqshift ringmod vocoder tape bitcrush trancegate stutter scratch syncdelay echo delay",
+    "reverb shimmer convolver clouds chorus ensemble flanger phaser tremolo rotary wah pitchshift freqshift ringmod vocoder tape bitcrush trancegate stutter scratch delay",
   Modulation: "env slope lfo fadelfo mseg macro chaos stochastic hold slew map",
   Sequencing: "stepseq cvseq cartesian arp seqswitch allocator",
   "Timing & gates":

@@ -59,7 +59,9 @@ export function hasLocalMix(g: Patch) {
     g.wires.some(([s, t]) => t === "strips.Drums" && s !== "kit.Pair")
   );
 }
-const processors = new Set([...Object.keys(stereoFx), "delay", "echo", "filter", "fold"]);
+const processors = new Set([...Object.keys(stereoFx), "filter", "fold"]);
+// These cables lead to the mixer, so a delay sends its stereo output.
+const effectOutput = (n: ModuleNode) => n.id + (n.t === "delay" ? ".Pair" : ".Out");
 function singlePath(g: Patch, src: any) {
   return (
     g.wires.filter(([a]) => a === src).length === 1 &&
@@ -73,11 +75,7 @@ export function bridgeEffect(g: Patch, n: ModuleNode) {
   if (input.length !== 1 || output.length !== 1 || input[0][1] !== n.id + ".In") return;
   const [[src]] = input,
     [[out, dst]] = output;
-  if (
-    !singlePath(g, src) ||
-    !singlePath(g, out) ||
-    out !== n.id + (n.t === "echo" ? ".Wet" : ".Out")
-  )
+  if (!singlePath(g, src) || !singlePath(g, out) || ![n.id + ".Out", effectOutput(n)].includes(out))
     return;
   if (g.mods.some((m: Mapping) => [m.src, m.via].some((k) => k?.startsWith(n.id + ".")))) return;
   const wires = g.wires.filter(([a, b]) => a !== out && b !== n.id + ".In").concat([[src, dst]]);
@@ -101,7 +99,7 @@ export function insertEffect(g: Patch, n: ModuleNode) {
     const upstream = g.nodes.find((x) => x.id === edge[0].split(".")[0]);
     if (!upstream || (upstream.section || "") !== (k || "") || !singlePath(g, edge[0])) return;
     const src = edge[0],
-      out = n.id + (n.t === "echo" ? ".Wet" : ".Out");
+      out = effectOutput(n);
     const wires = g.wires
       .filter((w) => w !== edge)
       .concat([
@@ -121,9 +119,7 @@ export function insertEffect(g: Patch, n: ModuleNode) {
   const def = types[n.t],
     accept = def.inputs.In || [];
   const port = accept.includes("stereo") ? "Stereo" : accept.includes("audio") ? "Mono" : null;
-  const out = ["Wet", "Out", "Pair"].find((name) =>
-    ["audio", "stereo"].includes(def.outputs[name])
-  );
+  const out = ["Pair", "Out"].find((name) => ["audio", "stereo"].includes(def.outputs[name]));
   if (!port || !out) return;
   if ("Mix" in n.p) n.p.Mix = 1;
   g.wires.push([input.id + "." + port, n.id + ".In"], [n.id + "." + out, dest]);
@@ -132,7 +128,7 @@ export function insertEffect(g: Patch, n: ModuleNode) {
 export function addSend(
   g: Patch,
   initial = 0,
-  effect = "syncdelay",
+  effect = "delay",
   key = ["A", "B", "C"].find((k) => !sends(g).includes(k))
 ) {
   if (key && (!["A", "B", "C"].includes(key) || sends(g).includes(key)))
@@ -149,6 +145,10 @@ export function addSend(
   if (effect !== "empty") {
     const fx = make(effect, nameAllocator(sessionNames(g as Session))(effect));
     fx.section = key;
+    if (effect === "delay") {
+      fx.sync = true;
+      fx.p.Feedback = 0.4;
+    }
     insertEffect(g, fx);
     g.nodes.push(fx);
   }

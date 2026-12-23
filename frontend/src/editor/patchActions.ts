@@ -52,7 +52,7 @@ export function newSend() {
     desc: d.description,
     color: d.color,
     action: "makeSend:" + k,
-    group: ["reverb", "syncdelay"].includes(k) ? "Space & echo" : "Modulation",
+    group: ["reverb", "delay"].includes(k) ? "Space & echo" : "Modulation",
   }));
   items.push({
     name: "Empty rack",

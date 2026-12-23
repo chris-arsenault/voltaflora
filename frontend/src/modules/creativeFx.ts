@@ -16,7 +16,7 @@ import {
   traceBiquadLowpassCoeffs,
   traceTickBiquadCoeffs,
 } from "./fxShared";
-import { divisions } from "./stereoFx";
+import { divisions } from "./divisions";
 
 const GATE = ["trigger", "gate"];
 const DIVISION_BEATS = divisions.map((d) => d.beats);

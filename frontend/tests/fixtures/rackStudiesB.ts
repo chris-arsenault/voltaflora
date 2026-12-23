@@ -11,7 +11,7 @@ import {
 } from "./rackStudiesTypes";
 
 const echo: [string, number, Record<string, number>] = [
-  "syncdelay",
+  "delay",
   0.23,
   { Feedback: 0.35, Cross: 0.68, Type: 1 },
 ];

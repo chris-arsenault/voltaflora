@@ -1,3 +1,4 @@
+import { upgradeDelayText } from "../src/documents/delayUpgrade";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
@@ -38,7 +39,7 @@ test("the official patches as first stored load and export without changing a li
   expect(patches.length).toBeGreaterThanOrEqual(25);
   const changed: string[] = [];
   for (const text of patches) {
-    const before = text.split("\n").filter(Boolean);
+    const before = upgradeDelayText(text).split("\n").filter(Boolean);
     const after = roundTrip(text).split("\n").filter(Boolean);
     const lost = before.filter((line) => !after.includes(line));
     const gained = after.filter((line) => !before.includes(line));

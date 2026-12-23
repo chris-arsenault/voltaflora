@@ -8,7 +8,7 @@ import {
 import { plotCanvas, renderModuleCanvas, type CanvasPlot } from "../components/panelCanvas";
 import type { ModuleNode, Session } from "../engine/model";
 import { moduleTitle } from "../modules/moduleNames";
-import { clamp, types } from "../modules/modules";
+import { clamp, connectedDomain, types } from "../modules/modules";
 
 const SCOPE_SAMPLES = 1024;
 const timeBuffer = new Float32Array(2048);
@@ -122,6 +122,7 @@ function paintInspectNodeCanvas(
     phases: tel.phases,
     banksLoading,
     large: true,
+    inputDomain: connectedDomain(session, node.id + ".In"),
   });
 }
 

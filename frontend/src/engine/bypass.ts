@@ -4,7 +4,7 @@ import type { KernelContext } from "./model";
 const dry: Record<string, string[]> = {
   filter: ["Out", "High", "Band", "Notch"],
   envfilter: ["Out"],
-  delay: ["Out"],
+  delay: ["Out", "Pair"],
   fold: ["Out"],
   vca: ["Out"],
   resonator: ["Out"],
@@ -13,8 +13,6 @@ const dry: Record<string, string[]> = {
   reverb: ["Out"],
   chorus: ["Out"],
   phaser: ["Out"],
-  syncdelay: ["Out"],
-  echo: ["Wet"],
   ensemble: ["Out"],
   tape: ["Out", "Mono"],
   drive: ["Out", "Mono"],

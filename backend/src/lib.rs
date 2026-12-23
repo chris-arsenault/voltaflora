@@ -3,6 +3,7 @@ pub mod agent_text;
 pub mod api;
 pub mod auth;
 pub mod db;
+pub mod delay_upgrade;
 pub mod document;
 pub mod error;
 pub mod legacy;

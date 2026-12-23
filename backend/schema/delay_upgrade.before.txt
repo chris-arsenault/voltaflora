@@ -1,0 +1,46 @@
+Voltaflora project 1 "Old delays"
+
+Patch "Main"
+Voices 4
+Send A
+Send B
+Add osc
+Add lfo
+Add delay
+Add syncdelay in A
+Add syncdelay as room in B
+Add echo
+Add stereo
+Set delay.Time to 200
+Set syncdelay.Left to 1/8
+Set syncdelay.Right to 1/16T
+Set syncdelay.Feedback to 0.6
+Set room.Feedback to 0.5 normalized
+Set room.Mix to 1
+Set echo.Time to 940
+Connect note.Pitch to osc.Pitch
+Connect osc.Out to delay.In
+Connect delay.Out to stereo.L
+Connect stereo.Pair to echo.In
+Connect echo.Wet to instrument
+Connect Ain.Stereo to syncdelay.In
+Connect syncdelay.Out to Aout.In
+Connect Bin.Stereo to room.In
+Connect room.Out to Bout.In
+Map lfo.Out to syncdelay.Feedback by 0.5
+Map lfo.Out to room.Left by 0.25
+Automate syncdelay.Feedback Linear [[0,0.25],[1,0.5]]
+Rack locks ["syncdelay.Left","osc.Tune"]
+Rack variations [{"syncdelay":{"Left":0.25,"Feedback":0.5},"osc":{"Tune":0.5}}]
+
+Sketch "Loop"
+Tempo 120
+
+Kit "Kit"
+Pad 1 {"name":"Tap","level":1,"pan":0,"gate":125,"choke":0}
+Add snare
+Add syncdelay as syncdelay2
+Connect note.Trigger to snare.Trigger
+Connect snare.Out to syncdelay2.In
+Connect syncdelay2.Out to instrument
+Kit bus "Bus"

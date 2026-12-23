@@ -1,14 +1,8 @@
-import { allocDelayRing, emitDelayRead, emitDelayWrite } from "../engine/dsp/solvers";
 import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
 import { clamp } from "../engine/values";
 import { analogPlotMeta } from "./analog";
 import { labels as acoustic } from "./bodies";
-import {
-  portScalar,
-  traceDelayHeadColor,
-  traceDelayHeadDrift,
-  traceFilterCell,
-} from "./dspHelpers";
+import { portScalar, traceFilterCell } from "./dspHelpers";
 import { fxLabels } from "./fxShared";
 import { labels as waves } from "./harmonics";
 
@@ -124,24 +118,4 @@ export function filterPlot({ n, p, c, h, line, live }: Record<string, any>) {
     9,
     h - 8
   );
-}
-
-export function traceMonoDelay(ctx: ModuleTraceContext): void {
-  const { dsp, p, r, sr } = ctx;
-  const ring = allocDelayRing(ctx, "buf", 1.0);
-  const initSt = ctx.state("lagInit", 0, null);
-  const lagSt = ctx.state("lag", 0, "lag");
-  const targetLag = dsp`(${p.Time} * ${sr}) * 0.001`;
-  const prevLag = dsp`${initSt.read()} < 0.5 ? ${targetLag} : ${lagSt.read()}`;
-  initSt.write(1);
-  const lag = dsp`${prevLag} + 0.002 * (${targetLag} - ${prevLag})`;
-  lagSt.write(lag);
-
-  const drift = traceDelayHeadDrift(ctx, "head", lag, p.Type, p.Age, 0);
-  const totalLag = dsp`clamp(${lag} + ${drift}, 0, ${ring.cap - 2})`;
-  const delayed = emitDelayRead(ctx, ring, totalLag, 0);
-  const wet = traceDelayHeadColor(ctx, "head", delayed, lag, p.Type, p.Age);
-  const x = portScalar(r.In);
-  emitDelayWrite(ctx, ring, dsp`tanh(${x} + ${wet} * ${p.Feedback})`);
-  ctx.setOutput("Out", dsp`lerp(${x}, ${wet}, ${p.Mix})`);
 }

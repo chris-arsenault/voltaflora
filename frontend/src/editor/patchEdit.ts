@@ -19,7 +19,6 @@ export function moveEnd(g: Patch, index: number, side: number, port: string) {
 // doesn't make an oscillator a through processor.
 const paths: Record<string, any> = {
   scope: ["In", "Thru"],
-  echo: ["In", "Wet"],
   mix: ["A", "Out"],
   env: ["Gate", "Env"],
   quant: ["CV", "Pitch"],
@@ -37,14 +36,15 @@ const paths: Record<string, any> = {
   out: ["In", "Pair"],
   bus: ["L1In1", "L1Out"],
 };
-function endpoints(n: ModuleNode) {
+function endpoints(n: ModuleNode, accepted: string[] = []) {
   const d = signature(n, types[n.t]);
-  const path = paths[n.t] ?? ["In", "Out"];
+  const stereoDelay = n.t === "delay" && accepted.includes("stereo");
+  const path = stereoDelay ? ["In", "Pair"] : (paths[n.t] ?? ["In", "Out"]);
   return d.inputs[path[0]] && d.outputs[path[1]] ? path : null;
 }
 export function insertion(g: Patch, index: number, n: ModuleNode) {
   const edge = g.wires[index],
-    path = endpoints(n);
+    path = edge && endpoints(n, ports(g, "inputs")[edge[1]]);
   if (!edge || !path || edge.some((k) => owner(k) === n.id)) return;
   const [src, dest] = edge,
     [input, output] = path;

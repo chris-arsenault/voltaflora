@@ -4,7 +4,7 @@ import { pitchLabel } from "../components/visualPanels";
 import type { Session, Wire } from "../engine/model";
 import { faderPosition } from "../engine/values";
 import { resolve, signature } from "../engine/voices";
-import { types, validate } from "../modules/modules";
+import { connectedDomain, types, validate } from "../modules/modules";
 import { paintInspectCanvases } from "./inspectPaint";
 import { buildEditablePortSet } from "./policy";
 import type { ExerciseBlueprint, RackExercisePolicy } from "./types";
@@ -91,6 +91,7 @@ function paintSingleModuleCanvas(
     phases: tel.phases,
     banksLoading,
     sampleRate,
+    inputDomain: connectedDomain(session, id + ".In"),
   });
 }
 

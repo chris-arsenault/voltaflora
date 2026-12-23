@@ -6,31 +6,14 @@ import {
   emitFdn8,
 } from "../engine/dsp/solvers";
 import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
-import { portStereo, traceDelayHeadColor, traceDelayHeadDrift } from "./dspHelpers";
-import { delayParams, filterParams, filterPlot, traceStereoFilterPair } from "./tone";
+import { delay } from "./delay";
+import { portStereo } from "./dspHelpers";
+import { filterParams, filterPlot, traceStereoFilterPair } from "./tone";
 
 const tau = 2 * Math.PI;
 const mix = (v: number) => [0, 1, v, "%"];
 const rate = (v: number) => [0.03, 8, v, "Hz", 0, "log"];
 const feedback = (v: number) => [0, 0.94, v, "%"];
-
-export const divisions = [32, 16, 8, 4, 2, 1].flatMap((d) => [
-  { label: "1/" + d + "T", beats: 8 / (3 * d) },
-  { label: "1/" + d, beats: 4 / d },
-  { label: "1/" + d + ".", beats: 6 / d },
-]);
-
-const DIVISION_BEATS = divisions.map((d) => d.beats);
-
-export const secondsFor = (index: number, bpm: number) => (divisions[index].beats * 60) / bpm;
-
-const division = (label: string) => [
-  0,
-  divisions.length - 1,
-  divisions.findIndex((d) => d.label === label),
-  "division",
-  1,
-];
 
 function stereoEffect(
   name: string,
@@ -61,77 +44,6 @@ function stereoEffect(
       );
     },
   };
-}
-
-function traceSyncDelaySide(
-  ctx: ModuleTraceContext,
-  side: "Left" | "Right",
-  ring: { buf: import("../engine/dsp/types").StateBuffer; cap: number },
-  beatsTbl: import("../engine/dsp/types").StateBuffer,
-  divParam: Expr
-): Expr {
-  const { dsp, p, sr } = ctx;
-  const fadeStep = 1 / (0.018 * sr);
-  const sharedLag = !divParam.poly;
-  const mkSt = (tag: string, init: number) =>
-    sharedLag ? ctx.sharedState(tag, init, null) : ctx.state(tag, init, null);
-
-  let curLag!: Expr;
-  let prevLag!: Expr;
-  let fadeCur!: Expr;
-  let nextFade!: Expr;
-  let oneS1: Expr | null = null;
-  const traceLagMachine = () => {
-    const initSt = mkSt(`${side}:init`, 0);
-    const lagSt = mkSt(`${side}:lag`, 0);
-    const prevSt = mkSt(`${side}:prev`, 0);
-    const fadeSt = mkSt(`${side}:fade`, 1);
-
-    const beats = beatsTbl.readAt(divParam, 0, DIVISION_BEATS.length);
-    const bpm = dsp`max(1, ${ctx.extShared("host.bpm")})`;
-    const targetLag = dsp`(${sr} * (${beats} * 60)) / ${bpm}`;
-
-    const first = dsp`${initSt.read()} < 0.5 ? 1 : 0`;
-    initSt.write(1);
-    const cur0 = dsp`${first} > 0.5 ? ${targetLag} : ${lagSt.read()}`;
-    const prev0 = dsp`${first} > 0.5 ? ${targetLag} : ${prevSt.read()}`;
-    const fade0 = dsp`${first} > 0.5 ? 1 : ${fadeSt.read()}`;
-
-    const startFade = dsp`abs(${cur0} - ${targetLag}) > 1e-9 ? (${fade0} >= 1 ? 1 : 0) : 0`;
-    curLag = dsp`${startFade} > 0.5 ? ${targetLag} : ${cur0}`;
-    prevLag = dsp`${startFade} > 0.5 ? ${cur0} : ${prev0}`;
-    fadeCur = dsp`${startFade} > 0.5 ? 0 : ${fade0}`;
-    nextFade = dsp`${fadeCur} < 1 ? min(1, ${fadeCur} + ${fadeStep}) : 1`;
-
-    lagSt.write(curLag);
-    prevSt.write(prevLag);
-    fadeSt.write(nextFade);
-    if (sharedLag) oneS1 = ctx.builder.constExpr(1, false);
-  };
-  if (sharedLag) {
-    ctx.builder.beginSampleSegment(false, traceLagMachine);
-  } else {
-    traceLagMachine();
-  }
-
-  const offset = side === "Left" ? 0 : 0.17;
-  const drift = traceDelayHeadDrift(ctx, `${side}:hd`, curLag, p.Type, p.Age, offset);
-  const maxLag = ring.cap - 2;
-  const curReadLag = dsp`clamp(${curLag} + ${drift}, 0, ${maxLag})`;
-  const oldReadLag = dsp`clamp(${prevLag}, 0, ${maxLag})`;
-  const sample = emitDelayRead(ctx, ring, curReadLag, 0);
-  const old =
-    oneS1 && !fadeCur.poly
-      ? ctx.builder.emitLazyGtS1(
-          oneS1,
-          fadeCur,
-          () => emitDelayRead(ctx, ring, oldReadLag, 0),
-          () => sample
-        )
-      : emitDelayRead(ctx, ring, oldReadLag, 0);
-
-  const blended = dsp`${fadeCur} >= 1 ? ${sample} : lerp(${old}, ${sample}, ${nextFade})`;
-  return traceDelayHeadColor(ctx, `${side}:hd`, blended, curLag, p.Type, p.Age);
 }
 
 const cyan = "#78dcf0";
@@ -173,31 +85,6 @@ function phasePlot({ p, line, live }: Record<string, any>) {
       (x: number) => 0.16 + 0.65 * Math.abs(Math.sin(6 * Math.atan((30 * 600 ** x) / center))) ** 4,
       i ? pink : cyan
     );
-  }
-}
-
-function delayPlot({ p, c, w, h, bpm }: Record<string, any>) {
-  c.font = "11px monospace";
-  for (const [key, y, col] of [
-    ["Left", 0.33, cyan],
-    ["Right", 0.79, pink],
-  ] as const) {
-    const d = divisions[p[key]];
-    c.fillStyle = col;
-    c.fillText(
-      (key === "Left" ? "L " : "R ") +
-        d.label +
-        "  " +
-        Math.round(secondsFor(p[key], bpm) * 1000) +
-        " ms",
-      9,
-      h * y - 3
-    );
-    const span = Math.max(divisions[p.Left].beats, divisions[p.Right].beats) * 3.5;
-    for (let i = 1; i * d.beats < span && i <= 32; i++) {
-      const height = h * 0.3 * p.Feedback ** (i - 1);
-      c.fillRect(115 + ((w - 118) * i * d.beats) / span, h * y - height, 3, height);
-    }
   }
 }
 
@@ -320,33 +207,5 @@ export const stereoFx: Record<string, any> = {
     phasePlot,
     0.04
   ),
-  syncdelay: stereoEffect(
-    "Sync delay",
-    "#bea6ff",
-    "Independent stereo divisions. Dot = dotted, T = triplet. Cross feeds the opposite side. Select Clean, Tape or BBD. Raise Age for more wobble or darker bucket-brigade repeats.",
-    {
-      Left: division("1/8."),
-      Right: division("1/4"),
-      Feedback: feedback(0.4),
-      Cross: mix(0.7),
-      Mix: mix(0.32),
-      ...delayParams,
-    },
-    (ctx, inL, inR) => {
-      const { dsp, p } = ctx;
-      const maxSec = secondsFor(divisions.length - 1, 35) + 0.02;
-      const ringL = allocDelayRing(ctx, "sdL", maxSec);
-      const ringR = allocDelayRing(ctx, "sdR", maxSec);
-      const beatsTbl = ctx.stateBuffer("__divBeats", DIVISION_BEATS.length, DIVISION_BEATS, true);
-
-      const a = traceSyncDelaySide(ctx, "Left", ringL, beatsTbl, p.Left);
-      const b = traceSyncDelaySide(ctx, "Right", ringR, beatsTbl, p.Right);
-      const cross = dsp`(${b} - ${a}) * ${p.Cross}`;
-      emitDelayWrite(ctx, ringL, dsp`${inL} + (${a} + ${cross}) * ${p.Feedback}`);
-      emitDelayWrite(ctx, ringR, dsp`${inR} + (${b} - ${cross}) * ${p.Feedback}`);
-      return { l: a, r: b };
-    },
-    delayPlot,
-    secondsFor(divisions.length - 1, 35) + 0.025
-  ),
+  delay,
 };

@@ -40,6 +40,8 @@ export interface ModuleCanvasFrame {
   selected?: number;
   large?: boolean;
   sampleRate?: number;
+  /** The type of signal plugged into the module's In socket. */
+  inputDomain?: string;
 }
 
 export function plotCanvas(el: HTMLCanvasElement): CanvasPlot | null {
@@ -184,6 +186,7 @@ function buildDrawContext(
     phase: frame.phase,
     signals: live ? frame.signals : {},
     trace: live ? (frame.traces[n.id] ?? null) : null,
+    inputDomain: frame.inputDomain,
     phases: live ? (frame.phases[n.id] ?? null) : null,
   };
 }

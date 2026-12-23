@@ -267,14 +267,14 @@ export function copperBells(): Session {
   const shape = make("slope");
   const bank = make("resonator");
   const filter = g.nodes.find((n: ModuleNode) => n.t === "filter");
-  const delay = g.nodes.find((n: ModuleNode) => n.t === "syncdelay");
+  const delay = g.nodes.find((n: ModuleNode) => n.t === "delay" && n.section);
   g.nodes.unshift(shift, coin, shape, bank);
   Object.assign(shift.p, { Change: 0.18, Range: 0.58 });
   Object.assign(coin.p, { Chance: 0.69 });
   Object.assign(shape.p, { Rise: 0.22, Fall: 0.63, Bend: 0.32 });
   Object.assign(bank.p, { Ring: 0.62, Shape: 0.16, Mix: 1, Damp: 0.19 });
   Object.assign(filter!.p, { Mode: 1, Drive: 0.36, Bias: 0.53, Cutoff: 0.58, Res: 0.24 });
-  Object.assign(delay!.p, { Type: 0.5, Age: 0.48, Feedback: 0.48, Cross: 0.81 });
+  Object.assign(delay!.p, { Type: 0.5, Age: 0.48, Feedback: 0.4512, Cross: 0.81 });
   strips(g).p.MainSendA = 0.76;
   g.wires.push(
     ["note.Trigger", "turing.Clock"],

@@ -94,7 +94,7 @@ const MODULE_NAMES: Record<string, string> = {
   vca: "VCA",
   lfo: "LFO",
   filter: "Filter",
-  syncdelay: "Sync Delay",
+  delay: "Delay",
   reverb: "Reverb",
   chorus: "Chorus",
   comp: "Compressor",

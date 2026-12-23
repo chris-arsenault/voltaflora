@@ -1,5 +1,5 @@
 import type { Patch, ModuleNode, Mapping, ModuleDefinition } from "../engine/model";
-import { filterParams, filterPlot, filterDescription, delayParams } from "./tone";
+import { filterParams, filterPlot, filterDescription } from "./tone";
 import { rackInstruments } from "./rackInstruments";
 import { percussion } from "./percussion";
 import { stereoFx } from "./stereoFx";
@@ -167,14 +167,6 @@ const definitions: Record<string, any> = {
     defaults: { Pitch: 60 },
     render: filterPlot,
   },
-  delay: define(
-    "Delay",
-    4,
-    { In: sig },
-    { Out: "audio" },
-    { Time: [10, 900, 345, "ms"], Feedback: u(0.39), Mix: u(0.24), ...delayParams },
-    "Free-time delay with clean, tape and bucket-brigade heads. Age controls wobble and bandwidth loss on colored heads."
-  ),
   out: define(
     "Stereo tap",
     0,
@@ -298,6 +290,14 @@ export function ports(g: Patch, side: string): Record<string, any> {
     ),
   };
 }
+/** The type of signal a cable brings to an input, or undefined while it is empty. */
+export function connectedDomain(g: Pick<Patch, "nodes" | "wires">, input: string) {
+  const source = g.wires.find(([, to]: string[]) => to === input)?.[0];
+  if (!source) return undefined;
+  const n = g.nodes.find((x) => x.id === source.slice(0, source.indexOf(".")));
+  return n && signature(n, types[n.t]).outputs[source.slice(source.indexOf(".") + 1)];
+}
+
 export function validate(g: Patch) {
   const outs = ports(g, "outputs"),
     ins = ports(g, "inputs"),

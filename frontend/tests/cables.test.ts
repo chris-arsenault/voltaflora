@@ -196,7 +196,7 @@ test("candidate insertion, occupied module rejection, stereo and voice routing, 
   assert(choices.resonator);
   const send = g.wires.findIndex(([s]) => s.endsWith(".Stereo"));
   const stereo = insertMenu(g, send, uid);
-  assert(stereo.stereofilter && stereo.syncdelay && !stereo.filter);
+  assert(stereo.stereofilter && stereo.delay && !stereo.filter);
   assert.equal(stereo.stereofilter.n.section, "A");
   const occupied = g.nodes.find((n: ModuleNode) => n.t === "filter");
   assert(!insertion(g, i, occupied!));

@@ -1,8 +1,6 @@
-import { allocDelayRing, emitDelayRead, emitDelayWrite } from "../engine/dsp/solvers";
 import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
 import type { KernelContext, ModuleNode } from "../engine/model";
 import { faderSpec } from "../engine/values";
-import { portStereo } from "./dspHelpers";
 
 const pan = [-1, 1, 0, "pan"];
 const audio = ["audio", "stereo"];
@@ -256,40 +254,6 @@ export const busTypes = {
       ctx.setStereoOutput("Pair", l, r, mono);
       ctx.setOutput("Mono", mono);
       registerStereoMeter(ctx, "kit", l, r);
-    },
-  },
-  echo: {
-    name: "Ping pong",
-    color: "#acb3ff",
-    inputs: { In: ["stereo"] },
-    outputs: { Wet: "stereo" },
-    params: {
-      Time: [20, 950, 300, "ms"],
-      Feedback: [0, 0.94, 0.35, "%"],
-      Tone: [150, 18000, 7200, "Hz", 0, "log"],
-    },
-    description: "Wet stereo echoes with cross-feedback and a low-pass filter.",
-    trace(ctx: ModuleTraceContext) {
-      const { dsp, p, r, sr } = ctx;
-      const ringL = allocDelayRing(ctx, "echoL", 1.0);
-      const ringR = allocDelayRing(ctx, "echoR", 1.0);
-      const bSt = ctx.state("b", 0);
-      const cSt = ctx.state("c", 0);
-
-      const lag = dsp`round((${p.Time} * ${sr}) / 1000)`;
-      const l = emitDelayRead(ctx, ringL, lag, 2);
-      const rightTap = emitDelayRead(ctx, ringR, lag, 2);
-      const alpha = dsp`1 - exp((-${2 * Math.PI} * ${p.Tone}) / ${sr})`;
-
-      const inPair = portStereo(ctx, r.In);
-      const nextB = dsp`${bSt.read()} + ${alpha} * (${inPair.l} + ${rightTap} * ${p.Feedback} - ${bSt.read()})`;
-      const nextC = dsp`${cSt.read()} + ${alpha} * (${inPair.r} + ${l} * ${p.Feedback} - ${cSt.read()})`;
-      bSt.write(nextB);
-      cSt.write(nextC);
-
-      emitDelayWrite(ctx, ringL, dsp`tanh(${nextB})`);
-      emitDelayWrite(ctx, ringR, dsp`tanh(${nextC})`);
-      ctx.setStereoOutput("Wet", l, rightTap);
     },
   },
 };

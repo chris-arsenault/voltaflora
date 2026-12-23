@@ -1,8 +1,17 @@
 import type { ModuleNode } from "../engine/model";
-import { ports } from "../modules/modules";
+import { connectedDomain, ports } from "../modules/modules";
 import { activeDisplay, cursors, isNearViewport } from "./samplePanel";
 import { studioState } from "./state";
-import { active, resolveEdge, targetGraph, viewFor, node, val, param } from "./selection";
+import {
+  active,
+  graphForId,
+  resolveEdge,
+  targetGraph,
+  viewFor,
+  node,
+  val,
+  param,
+} from "./selection";
 import { heldInstrumentIndex, isHeldPrefix } from "../engine/laneSignals";
 import { pitchLabel } from "../components/visualPanels";
 import { renderModuleCanvas, type LivePanelFeed } from "../components/panelCanvas";
@@ -81,6 +90,7 @@ export function panelDisplay(el: any, n: ModuleNode, large = false) {
     selected,
     large,
     sampleRate: studioState.ctx?.sampleRate,
+    inputDomain: n.t === "delay" ? connectedDomain(graphForId(n.id), n.id + ".In") : undefined,
   });
   if (n.t === "sampler") {
     const keys = live?.keys ?? [];

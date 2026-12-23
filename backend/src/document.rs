@@ -769,6 +769,66 @@ fn notes_header(line: &str) -> Option<u8> {
     (2..=4).contains(&num).then_some(num - 1)
 }
 
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+/// Module names are local to a rack. The sequence plays the main patch, so its
+/// stored loops use the names of that patch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NameScope {
+    MainPatch,
+    OtherRack,
+    Sequence,
+}
+
+fn scope_start(line: &str) -> Option<NameScope> {
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| line.starts_with(p));
+    if starts(&["Voltaflora ", "Patch "]) {
+        Some(NameScope::MainPatch)
+    } else if starts(&["Alternate ", "Instrument ", "Pad ", "Kit bus "]) {
+        Some(NameScope::OtherRack)
+    } else {
+        starts(&["Sketch "]).then_some(NameScope::Sequence)
+    }
+}
+
+pub(crate) fn split_words(line: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut rest = line;
+    while let Some(first) = rest.chars().next() {
+        let same = is_word(first);
+        let end = rest.find(|c| is_word(c) != same).unwrap_or(rest.len());
+        let (word, tail) = rest.split_at(end);
+        words.push(word);
+        rest = tail;
+    }
+    words
+}
+
+fn is_pad_rack(line: &str) -> bool {
+    line.starts_with("Pad ") && line.contains("\"name\"")
+}
+
+/// Splits text wherever module names start to mean something else.
+pub(crate) fn rack_sections<'a, 'b>(lines: &'b [&'a str]) -> Vec<(NameScope, &'b [&'a str])> {
+    let mut sections = Vec::new();
+    let mut scope = NameScope::MainPatch;
+    let mut start = 0;
+    while start < lines.len() {
+        // Rows of the sequence start with the same words as racks do.
+        let next = lines[start + 1..].iter().position(|l| {
+            scope_start(l).is_some()
+                && (scope != NameScope::Sequence || is_pad_rack(l) || l.starts_with("Kit bus "))
+        });
+        let end = next.map_or(lines.len(), |i| start + 1 + i);
+        sections.push((scope, &lines[start..end]));
+        scope = lines.get(end).and_then(|l| scope_start(l)).unwrap_or(scope);
+        start = end;
+    }
+    sections
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
