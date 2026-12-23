@@ -42,6 +42,16 @@ All seven Voltaflora document kinds—**Project**, **Patch**, **Effect** (`fx`),
 
 To ask an agent to design a sound or effect rack, give it `/agent-guide.md` and `/agent-reference.md` (linked from **Files → Agent text**) as files or URLs, or connect a signed-in agent directly to the Seedbank MCP server at `https://api.voltaflora.ahara.io/mcp` (stateless Streamable HTTP with Ahara CIMD sign-in for chat agents or Ahara API keys for CLI/scripts). Over MCP, agents can browse, inspect, validate, create, update, star, and delete Seedbank items in plain Voltaflora 1 agent text.
 
+### MCP audio
+
+Call `render_mp3` with an accessible Seedbank `id_or_slug` or a complete unsaved `agent_text` document. Rendering leaves the catalog unchanged.
+
+- `mode: "preview"` (default) returns up to ten seconds of inline MP3 audio. Playback depends on the MCP client.
+- `mode: "download"` exports the arrangement or selected loop at 44.1 kHz, 192 kbps stereo, up to five minutes. The API returns a 15-minute download link. Anyone with the link can download the file until it expires. A one-day S3 lifecycle rule schedules permanent deletion of the MP3. S3 rounds expiration up to midnight UTC and removes files asynchronously.
+- Patches, effects and kits use Studio’s audition phrases. Complex renders that exceed the synchronous request budget need a shorter loop or Studio export.
+
+Run `pnpm --dir frontend build:render` before testing locally and after renderer changes. The development API returns the download as an embedded MCP resource. The production build packages Node, Studio’s renderer, DSP kernel and samples in a layer for the existing API Lambda.
+
 ## Checks and deployment
 
 Run `make ci` with Rust, Docker, and Terraform installed, and `BROWSER=chromium make browser release` for end-to-end Playwright verification across both apps. See [engine checks](docs/architecture.md#run-the-checks) for browser dependencies and individual suites.

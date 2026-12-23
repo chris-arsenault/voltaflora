@@ -245,9 +245,17 @@ impl CatalogStore {
         slug_or_id: &str,
         viewer: Option<Viewer<'_>>,
     ) -> Result<Document> {
+        Ok(self.document_with_audition(slug_or_id, viewer).await?.0)
+    }
+
+    pub(crate) async fn document_with_audition(
+        &self,
+        slug_or_id: &str,
+        viewer: Option<Viewer<'_>>,
+    ) -> Result<(Document, String)> {
         let item = query_single_item_summary(&self.pool, slug_or_id, viewer).await?;
         let stored = load_document(&self.pool, item.id, viewer.map(|v| v.sub)).await?;
-        Ok(stored.doc)
+        Ok((stored.doc, item.audition_notes))
     }
 
     /// Text of an item, or of one part of it. A part is only reachable through

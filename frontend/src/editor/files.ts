@@ -11,8 +11,7 @@ import { studioState } from "./state";
 import { loadBanks } from "../samples/sampleBanks";
 import { preloadWasmKernel } from "../audio/wasmLoader";
 import { Ensemble } from "../engine/ensemble";
-import { seconds } from "../sequencing/rhythm";
-import { duration } from "../sequencing/music";
+import { EXPORT_RATE, exportFrames } from "../audio/exportFrames";
 import { nameOf, labels } from "../documents/documents";
 import { isExpression } from "../engine/expression";
 import type { ModuleNode, Mapping, Patch, Session } from "../engine/model";
@@ -53,14 +52,11 @@ export async function renderAudio(format: "wav" | "mp3") {
   try {
     const g = structuredClone(studioState.g);
     const { mode, activeInstrument } = studioState;
-    const sr = 44100;
-    const bars = g.loop ? g.loop[1] - g.loop[0] : duration(g);
-    const frames = Math.round(seconds(g) * sr * (mode ? 1 : bars));
-    if (frames > sr * 300) return toast("Render up to five minutes at once");
+    const frames = exportFrames(g, Boolean(mode));
 
     toast(`Exporting ${format.toUpperCase()}…`);
     await Promise.all([preloadWasmKernel(), loadBanks(g, studioState.work)]);
-    const engine = new Ensemble(sr);
+    const engine = new Ensemble(EXPORT_RATE);
     engine.mode = mode;
     engine.scratchInstrument = activeInstrument;
     engine.set(g);

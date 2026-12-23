@@ -130,7 +130,17 @@ module "api" {
     audience = "https://${local.api_hostname}"
   }
 
+  iam_policy = [jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:PutObject", "s3:GetObject"]
+      Resource = "${aws_s3_bucket.renders.arn}/mp3/*"
+    }]
+  })]
+
   environment = merge(local.api_db_env, {
+    RENDER_BUCKET   = aws_s3_bucket.renders.id
     ALLOWED_ORIGINS = "https://${local.synth_hostname},https://pathiel.ahara.io"
     API_BASE_URL    = "https://${local.api_hostname}"
     APP_BASE_URL    = "https://${local.synth_hostname}"
@@ -139,7 +149,9 @@ module "api" {
 
   lambdas = {
     voltaflora-api = {
-      binary = "${path.module}/../../backend/target/lambda/voltaflora-api/bootstrap"
+      binary      = "${path.module}/../../backend/target/lambda/voltaflora-api/bootstrap"
+      layers      = [aws_lambda_layer_version.renderer.arn]
+      memory_size = 2048
       routes = [
         {
           priority      = 490

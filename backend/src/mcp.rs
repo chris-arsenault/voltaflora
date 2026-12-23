@@ -21,7 +21,7 @@ fn server_instructions(app_base_url: &str) -> String {
     let guide_url = doc_url(app_base_url, "agent-guide.md");
     let reference_url = doc_url(app_base_url, "agent-reference.md");
     format!(
-        "Voltaflora Seedbank MCP server (CRUD over the Voltaflora modular synth & sequencer marketplace). \
+        "Voltaflora Seedbank MCP server (Voltaflora modular synth, sequencer marketplace and offline MP3 rendering). \
 All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are authored in Voltaflora 1 plain agent text. \
 Before creating or editing content, call get_guide (for syntax/examples), get_module_reference (by module code or family) \
 for exact module codes, sockets, and control ranges, list_categories for valid categories per document kind, \
@@ -31,6 +31,7 @@ Documentation is also exposed as MCP resources (resources/list, resources/read) 
 and published at {guide_url} (authoring guide) and {reference_url} (module reference). \
 Use validate_document to check agent text before saving, get_item to read existing plain agent text before updating, \
 and create_item / update_item / delete_item / set_star to manage Seedbank entries (admins can also use manage_category, manage_tag, and manage_module). \
+Use render_mp3 with id_or_slug or unsaved agent_text for an inline preview or a full download. \
 New items default to visibility='private'. Use visibility='link' to share an item with someone without listing it, and visibility='public' to list it in Seedbank."
     )
 }
@@ -133,6 +134,18 @@ fn doc_and_validation_tools() -> Vec<Value> {
                         "enum": ["index", "rates", "music", "samples"],
                         "description": "Reference table to fetch when modules/family are omitted (default: index)."
                     }
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            "render_mp3",
+            "Render exactly one accessible Seedbank item (id_or_slug) or unsaved Voltaflora 1 document (agent_text). Preview returns inline MP3 audio up to 10 seconds. Download renders the arrangement up to five minutes. Patches, effects and kits use audition phrases. Downloads use a private 15-minute link. S3 schedules the MP3 for deletion after one day. Never saves to Seedbank.",
+            schema(
+                json!({
+                    "id_or_slug": {"type":"string", "description":"Seedbank slug or UUID."},
+                    "agent_text": {"type":"string", "description":"Complete Voltaflora 1 document."},
+                    "mode": {"type":"string", "enum":["preview","download"], "default":"preview"}
                 }),
                 &[],
             ),
@@ -526,7 +539,7 @@ fn rpc_error_with_data(
     }
 }
 
-fn tool_ok(value: Value) -> Value {
+pub(crate) fn tool_ok(value: Value) -> Value {
     let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_owned());
     json!({
         "content": [{ "type": "text", "text": text }],
@@ -627,10 +640,12 @@ async fn handle_tool_call(
         return rpc_error(id, -32602, format!("Unknown tool: {name}"));
     }
 
-    let result = match dispatch_tool(name, &args, state, claims).await {
-        Ok(val) => tool_ok(val),
-        Err(err) => tool_err(&err),
-    };
+    let result = if name == "render_mp3" {
+        crate::render::call(&args, state, claims).await
+    } else {
+        dispatch_tool(name, &args, state, claims).await.map(tool_ok)
+    }
+    .unwrap_or_else(|err| tool_err(&err));
     rpc_result(id, result, MCP_PROTOCOL_VERSION)
 }
 
@@ -1152,7 +1167,7 @@ fn req_str<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
         .ok_or_else(|| Error::BadRequest(format!("missing required string parameter '{key}'")))
 }
 
-fn opt_str<'a>(args: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>> {
+pub(crate) fn opt_str<'a>(args: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.as_str())),
@@ -1224,7 +1239,7 @@ mod tests {
     #[test]
     fn tool_definitions_satisfy_schema_and_annotation_invariants() {
         let list = tools();
-        assert_eq!(list.len(), 17);
+        assert_eq!(list.len(), 18);
 
         let mut names = HashSet::new();
         for item in &list {
