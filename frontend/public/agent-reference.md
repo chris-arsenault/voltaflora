@@ -413,7 +413,7 @@ Drive four tuned modes with audio or a Strike pulse. Shape stretches harmonics t
 
 ### sampler (Sampler)
 
-Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain independently from layer selection; Drive adds soft-clipped punch.
+Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain, Drive adds soft-clipped punch, and Roll adds tail overlap and acoustic roll/ratchet response.
 
 - Inputs: Trigger (trigger|gate), Gate (gate), Pitch (pitch), Velocity (velocity|cv), Start (cv), Rate (cv), Select (integer|cv)
 - Outputs: Stereo (stereo), Mono (audio), Position (cv), End (trigger)
@@ -434,6 +434,7 @@ Play a single recording, a mapped instrument or a layered drum. Select overrides
 | Tracking | 0..1 or 0%..100% | 1 |  |
 | Dynamics | 0..1 or 0%..100% | 1 |  |
 | Drive | 1..8 | 1 |  |
+| Roll | 0..1 or 0%..100% | 0.7 |  |
 | Blend | 0..1 or 0%..100% | 0 |  |
 | Crossfade | 0..200 ms | 0 |  |
 | Damper | 0..1 or 0%..100% | 0.25 |  |
@@ -444,7 +445,7 @@ Play a single recording, a mapped instrument or a layered drum. Select overrides
 
 ### kick (Kick)
 
-Triggered percussion voice with pitch sweep and decay.
+Triggered percussion voice with pitch sweep, decay, and continuous roll/ratchet energy response.
 
 - Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
 - Outputs: Out (audio)
@@ -456,10 +457,11 @@ Triggered percussion voice with pitch sweep and decay.
 | Decay | 10..1500 ms | 450 |  |
 | Sweep | 0..36 st | 0 |  |
 | Drive | 1..8 | 1 |  |
+| Roll | 0..1 or 0%..100% | 0.7 |  |
 
 ### snare (Snare)
 
-Triggered percussion voice with pitch sweep and decay.
+Triggered percussion voice with pitch sweep, decay, and continuous roll/ratchet energy response.
 
 - Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
 - Outputs: Out (audio)
@@ -471,10 +473,11 @@ Triggered percussion voice with pitch sweep and decay.
 | Decay | 10..1500 ms | 270 |  |
 | Sweep | 0..36 st | 0 |  |
 | Drive | 1..8 | 1 |  |
+| Roll | 0..1 or 0%..100% | 0.7 |  |
 
 ### metal (Metal)
 
-Triggered percussion voice with pitch sweep and decay.
+Triggered percussion voice with pitch sweep, decay, and continuous roll/ratchet energy response.
 
 - Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
 - Outputs: Out (audio)
@@ -486,10 +489,11 @@ Triggered percussion voice with pitch sweep and decay.
 | Decay | 10..1500 ms | 150 |  |
 | Sweep | 0..36 st | 0 |  |
 | Drive | 1..8 | 1 |  |
+| Roll | 0..1 or 0%..100% | 0.7 |  |
 
 ### crash (Crash / Swell)
 
-Metallic cymbal crash and reverse-swell riser. Raise Swell to sweep noise and shimmer into a peak.
+Metallic cymbal crash and reverse-swell riser. Raise Swell to sweep noise and shimmer into a peak; Roll blooms repeated strikes into a continuous wash.
 
 - Inputs: Trigger (trigger|gate), Pitch (pitch), Velocity (velocity|cv)
 - Outputs: Out (audio)
@@ -502,6 +506,7 @@ Metallic cymbal crash and reverse-swell riser. Raise Swell to sweep noise and sh
 | Swell | 0..2000 ms | 0 |  |
 | Shimmer | 0..1 or 0%..100% | 0.55 |  |
 | Tone | 0..1 or 0%..100% | 0.65 |  |
+| Roll | 0..1 or 0%..100% | 0.7 |  |
 
 ## Tone & dynamics
 
