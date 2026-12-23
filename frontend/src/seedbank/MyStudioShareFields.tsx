@@ -26,7 +26,7 @@ export interface ShareFieldsProps {
   categories: CatalogCategory[];
   categoriesLoading: boolean;
   isAdmin: boolean;
-  handle: string | null;
+  accountLabel: string | null;
   tutorialWorkspace?: string;
   onChange: (patch: Partial<ShareDraft>) => void;
 }
@@ -160,7 +160,7 @@ function ShareDetails(p: ShareFieldsProps) {
         />
         {p.isAdmin && (
           <PublishAsField
-            label={p.handle ? `Personal (@${p.handle})` : "Personal account"}
+            label={p.accountLabel ? `Personal (${p.accountLabel})` : "Personal account"}
             isOfficial={draft.isOfficial}
             onOfficial={changeIsOfficial}
           />

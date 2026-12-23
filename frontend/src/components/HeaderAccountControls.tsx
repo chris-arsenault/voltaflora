@@ -29,8 +29,8 @@ export function HeaderAccountControls() {
         <span className="authChip">
           {auth.authenticated ? (
             <>
-              <span className="authHandle" title={auth.email ?? auth.handle ?? "Signed in"}>
-                @{auth.handle}
+              <span className="authHandle" title={auth.email ?? auth.accountLabel ?? "Signed in"}>
+                {auth.accountLabel}
               </span>
               <button
                 type="button"

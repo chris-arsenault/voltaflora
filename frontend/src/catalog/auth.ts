@@ -11,7 +11,7 @@ export interface AuthSnapshot {
   authenticated: boolean;
   isAdmin: boolean;
   sub: string | null;
-  handle: string | null;
+  accountLabel: string | null;
   email: string | null;
 }
 
@@ -26,7 +26,7 @@ export const useCatalogAuth = create<AuthSnapshot>(() => ({
   authenticated: false,
   isAdmin: false,
   sub: null,
-  handle: null,
+  accountLabel: null,
   email: null,
 }));
 
@@ -43,28 +43,28 @@ function parseJwtPayload(token: string | undefined): Record<string, unknown> {
   }
 }
 
-function isReadableHandle(val: unknown): val is string {
+function readableLabel(val: unknown): val is string {
   if (typeof val !== "string") return false;
   const s = val.trim();
-  if (!s) return false;
-  return !(s.length === 36 && s.split("-").length === 5);
+  return (
+    !!s && !/^(google|github)_\d+$/i.test(s) && !(s.length === 36 && s.split("-").length === 5)
+  );
 }
 
-function resolveDisplayHandle(user: User | null): string | null {
-  if (!user) return null;
-  const profile = user.profile as Record<string, unknown>;
-  const accessClaims = parseJwtPayload(user.access_token);
-  const found = [
+// Only for the signed-in user's own UI. Published creator handles are separate.
+export function resolveAccountLabel(profile: Record<string, unknown>, accessToken: string): string {
+  if (readableLabel(profile.name)) return profile.name.trim();
+  const claims = parseJwtPayload(accessToken);
+  const handle = [
     profile.preferred_username,
-    accessClaims.preferred_username,
-    accessClaims.username,
+    claims.preferred_username,
     profile["cognito:username"],
-    profile.name,
-  ].find(isReadableHandle);
-  if (found) return found.trim();
-  const email = typeof profile.email === "string" ? profile.email : "";
-  if (email.includes("@")) return email.split("@")[0];
-  return user.profile.sub?.slice(0, 8) ?? "Account";
+    claims.username,
+  ].find(readableLabel);
+  if (handle) return `@${handle.trim()}`;
+  const email = profile.email;
+  if (typeof email === "string" && email.includes("@")) return email.split("@")[0];
+  return "Account";
 }
 
 export function hasVoltafloraAdminRole(accessToken: string | undefined): boolean {
@@ -92,7 +92,9 @@ function publishUser(ready = useCatalogAuth.getState().ready): void {
     authenticated: activeUser !== null,
     isAdmin,
     sub,
-    handle: resolveDisplayHandle(activeUser),
+    accountLabel: activeUser
+      ? resolveAccountLabel(activeUser.profile, activeUser.access_token)
+      : null,
     email: resolveEmail(activeUser),
   });
 }

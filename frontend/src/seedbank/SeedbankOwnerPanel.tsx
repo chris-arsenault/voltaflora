@@ -172,7 +172,7 @@ function useCheckChange(setter: (v: boolean) => void) {
 function useOwnerDraftFields(
   item: CatalogItemSummary,
   isAdmin: boolean,
-  handle: string | null,
+  accountLabel: string | null,
   studioBooted: boolean
 ) {
   const { data: categoryData, isPending: categoriesLoading } = useQuery(catalogCategories);
@@ -215,7 +215,7 @@ function useOwnerDraftFields(
     isAdmin,
     isOfficial,
     isTutorial,
-    personalLabel: handle ? `Personal (@${handle})` : "Personal / community",
+    personalLabel: accountLabel ? `Personal (${accountLabel})` : "Personal / community",
     studioBooted,
     replaceSound,
     itemKind: item.kind,
@@ -266,9 +266,9 @@ async function buildOwnerUpdatePatch(
 
 export function MarketOwnerPanel({ detail, onDeleted }: MarketOwnerPanelProps) {
   const { item } = detail;
-  const { isAdmin, handle } = useCatalogAuth();
+  const { isAdmin, accountLabel } = useCatalogAuth();
   const studioBooted = useMarketStore((s) => s.studioBooted);
-  const draft = useOwnerDraftFields(item, isAdmin, handle, studioBooted);
+  const draft = useOwnerDraftFields(item, isAdmin, accountLabel, studioBooted);
   const heading = ownerPanelHeading(item.isOfficial, item.isOwner);
   const save = useMutation({
     mutationFn: async () =>

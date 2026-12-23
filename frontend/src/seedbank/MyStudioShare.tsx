@@ -230,7 +230,7 @@ function SeedbankShareForm({
         categories={categories}
         categoriesLoading={isPending}
         isAdmin={auth.isAdmin}
-        handle={auth.handle}
+        accountLabel={auth.accountLabel}
         tutorialWorkspace={
           subject.partKey === WHOLE_ITEM ? subject.item.tutorialWorkspace : undefined
         }

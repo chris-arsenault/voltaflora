@@ -133,7 +133,7 @@ function FullHeaderActions({
       )}
       {auth.configured && auth.authenticated && (
         <div className="mkAccountCluster">
-          <span className="mkUserHandle">@{auth.handle}</span>
+          <span className="mkUserHandle">{auth.accountLabel}</span>
           <button type="button" className="mkBtn mkBtnSm" onClick={handleSignOut}>
             Sign out
           </button>
