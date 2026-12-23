@@ -47,10 +47,12 @@ To ask an agent to design a sound or effect rack, give it `/agent-guide.md` and 
 Call `render_mp3` with an accessible Seedbank `id_or_slug` or a complete unsaved `agent_text` document. Rendering leaves the catalog unchanged.
 
 - `mode: "preview"` (default) returns up to ten seconds of inline MP3 audio. Playback depends on the MCP client.
-- `mode: "download"` exports the arrangement or selected loop at 44.1 kHz, 192 kbps stereo, up to five minutes. The API returns a 15-minute download link. Anyone with the link can download the file until it expires. A one-day S3 lifecycle rule schedules permanent deletion of the MP3. S3 rounds expiration up to midnight UTC and removes files asynchronously.
-- Patches, effects and kits use Studio’s audition phrases. Complex renders that exceed the synchronous request budget need a shorter loop or Studio export.
+- `mode: "download"` exports the arrangement or selected loop at 44.1 kHz, 192 kbps stereo, up to five minutes. The API returns a 15-minute download link and the measured loudness. Anyone with the link can download the file until it expires. A one-day S3 lifecycle rule schedules permanent deletion of the MP3. S3 rounds expiration up to midnight UTC and removes files asynchronously.
+- `normalize: true` applies one gain to a whole download, toward −14 LUFS with true peaks at or below −1 dB. It never limits, so a piece with strong peaks stays quieter than the target.
+- A download runs as a job in the `voltaflora-render` Lambda. The call waits up to 20 seconds, then returns `status: "rendering"` and a `renderId`. Call `render_mp3` again with only `render_id` to collect it.
+- Patches, effects and kits use Studio’s audition phrases.
 
-Run `pnpm --dir frontend build:render` before testing locally and after renderer changes. The development API returns the download as an embedded MCP resource. The production build packages Node, Studio’s renderer, DSP kernel and samples in a layer for the existing API Lambda.
+Run `pnpm --dir frontend build:render` before testing locally and after renderer changes. The development API returns the download as an embedded MCP resource. The production build packages Node, Studio’s renderer, DSP kernel and samples in a layer shared by the API Lambda (previews) and the render Lambda (downloads).
 
 ## Checks and deployment
 

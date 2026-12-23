@@ -16,6 +16,10 @@ path = "src/main.rs"
 name = "voltaflora-api"
 path = "src/bin/voltaflora_api.rs"
 
+[[bin]]
+name = "voltaflora-render"
+path = "src/bin/voltaflora_render.rs"
+
 [dependencies]
 axum = "0.8"
 base64 = "0.22"
@@ -42,7 +46,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = "2"
-uuid = { version = "1", features = ["serde", "v4"] }
+uuid = { version = "1", features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
 testcontainers-modules = { version = "0.11", features = ["postgres"] }

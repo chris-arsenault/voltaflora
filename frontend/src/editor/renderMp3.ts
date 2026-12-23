@@ -1,7 +1,12 @@
 import { createMp3Encoder } from "wasm-media-encoders";
-import type { Ensemble } from "../engine/ensemble";
 
-export async function renderMp3(engine: Ensemble, frames: number): Promise<Blob> {
+/** Fills both channels with the next samples. */
+export interface AudioSource {
+  sr: number;
+  render(left: Float32Array, right: Float32Array): void;
+}
+
+export async function renderMp3(engine: AudioSource, frames: number): Promise<Blob> {
   const encoder = await createMp3Encoder();
   encoder.configure({ sampleRate: engine.sr, channels: 2, bitrate: 192 });
   const left = new Float32Array(8192);

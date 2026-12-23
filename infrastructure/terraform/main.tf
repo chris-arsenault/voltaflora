@@ -132,11 +132,19 @@ module "api" {
 
   iam_policy = [jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["s3:PutObject", "s3:GetObject"]
-      Resource = "${aws_s3_bucket.renders.arn}/mp3/*"
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject"]
+        Resource = ["${aws_s3_bucket.renders.arn}/mp3/*", "${aws_s3_bucket.renders.arn}/jobs/*"]
+      },
+      {
+        # Without this, S3 answers 403 instead of 404 while a render is unfinished.
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = aws_s3_bucket.renders.arn
+      },
+    ]
   })]
 
   environment = merge(local.api_db_env, {

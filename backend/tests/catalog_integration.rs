@@ -969,6 +969,9 @@ Hits 1 at 0 8
         json!({}),
         json!({"agent_text":project_text, "id_or_slug":slug}),
         json!({"agent_text":project_text, "mode":"wav"}),
+        json!({"agent_text":project_text, "normalize":true}),
+        json!({"agent_text":project_text, "mode":"download", "normalize":"loud"}),
+        json!({"render_id":"b727fce0-cab9-4b86-9d44-fe385eb9b4e9"}),
         json!({"agent_text":"Voltaflora patch 1 \"Bad\"\nAdd bogus"}),
     ] {
         let error = mcp_tool(state, &alice, "render_mp3", args).await;

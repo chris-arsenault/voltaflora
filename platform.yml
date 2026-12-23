@@ -10,5 +10,6 @@ typescript_dir: frontend
 rust_artifacts:
   lambdas:
     - voltaflora-api
+    - voltaflora-render
 browser_tests:
   runtime: host

@@ -140,12 +140,14 @@ fn doc_and_validation_tools() -> Vec<Value> {
         ),
         tool(
             "render_mp3",
-            "Render exactly one accessible Seedbank item (id_or_slug) or unsaved Voltaflora 1 document (agent_text). Preview returns inline MP3 audio up to 10 seconds. Download renders the arrangement up to five minutes. Patches, effects and kits use audition phrases. Downloads use a private 15-minute link. S3 schedules the MP3 for deletion after one day. Never saves to Seedbank.",
+            "Render exactly one accessible Seedbank item (id_or_slug) or unsaved Voltaflora 1 document (agent_text). Preview returns inline MP3 audio up to 10 seconds. Download renders the arrangement up to five minutes and reports its loudness. A long download first returns status rendering and a renderId: call again with only render_id until it is ready. Patches, effects and kits use audition phrases. Downloads use a private 15-minute link. S3 schedules the MP3 for deletion after one day. Never saves to Seedbank.",
             schema(
                 json!({
                     "id_or_slug": {"type":"string", "description":"Seedbank slug or UUID."},
                     "agent_text": {"type":"string", "description":"Complete Voltaflora 1 document."},
-                    "mode": {"type":"string", "enum":["preview","download"], "default":"preview"}
+                    "mode": {"type":"string", "enum":["preview","download"], "default":"preview"},
+                    "normalize": {"type":"boolean", "default":false, "description":"Download only. Raises or lowers the whole piece toward -14 LUFS, with true peaks at or below -1 dB. One gain for the whole piece, no limiting, so strong peaks can keep it quieter."},
+                    "render_id": {"type":"string", "description":"Collect a download that was still rendering. Send it alone."}
                 }),
                 &[],
             ),

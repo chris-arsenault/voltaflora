@@ -2,8 +2,8 @@ import { text } from "node:stream/consumers";
 import { render } from "./render";
 
 try {
-  const { bytes, seconds } = await render(JSON.parse(await text(process.stdin)));
-  process.stdout.write(JSON.stringify({ seconds, audio: bytes.toString("base64") }));
+  const { bytes, ...facts } = await render(JSON.parse(await text(process.stdin)));
+  process.stdout.write(JSON.stringify({ ...facts, audio: bytes.toString("base64") }));
 } catch (error) {
   process.stdout.write(
     JSON.stringify({

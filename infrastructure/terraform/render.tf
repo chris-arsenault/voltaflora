@@ -20,9 +20,15 @@ resource "aws_s3_bucket_lifecycle_configuration" "renders" {
     filter { prefix = "mp3/" }
     expiration { days = 1 }
   }
+  rule {
+    id     = "delete-render-jobs"
+    status = "Enabled"
+    filter { prefix = "jobs/" }
+    expiration { days = 1 }
+  }
 }
 
-# Run Studio's offline renderer inside the existing API invocation. The layer
+# Studio's offline renderer, for previews in the API and downloads below. The layer
 # includes Node and sample banks, so publish the zip through S3.
 data "archive_file" "renderer" {
   type        = "zip"
@@ -54,4 +60,40 @@ resource "aws_lambda_layer_version" "renderer" {
   lifecycle {
     create_before_destroy = true
   }
+}
+
+# Downloads take about as long as the song, which is too long for a request.
+# The API stores a job in the bucket, and S3 starts this function with it.
+module "render" {
+  source = "git::https://github.com/chris-arsenault/ahara-tf-patterns.git//modules/lambda"
+
+  name        = "${local.prefix}-render"
+  binary      = "${path.module}/../../backend/target/lambda/voltaflora-render/bootstrap"
+  role_arn    = module.api.role_arn
+  vpc         = module.ctx.vpc
+  layers      = [aws_lambda_layer_version.renderer.arn]
+  timeout     = 900
+  memory_size = 2048
+  environment = {
+    RENDER_BUCKET = aws_s3_bucket.renders.id
+    RUST_LOG      = "voltaflora=info"
+  }
+}
+
+resource "aws_lambda_permission" "render_jobs" {
+  statement_id  = "AllowRenderJobs"
+  action        = "lambda:InvokeFunction"
+  function_name = module.render.function_name
+  principal     = "s3.amazonaws.com"
+  source_arn    = aws_s3_bucket.renders.arn
+}
+
+resource "aws_s3_bucket_notification" "render_jobs" {
+  bucket = aws_s3_bucket.renders.id
+  lambda_function {
+    lambda_function_arn = module.render.function_arn
+    events              = ["s3:ObjectCreated:*"]
+    filter_prefix       = "jobs/"
+  }
+  depends_on = [aws_lambda_permission.render_jobs]
 }

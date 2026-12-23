@@ -23,7 +23,8 @@ test("the five-minute limit applies to downloads while long projects can still p
 });
 
 test("a rendered project decodes as audible stereo MP3", async () => {
-  const { bytes, seconds } = await render({ text: project, mode: "download" });
+  const { bytes, seconds, loudness } = await render({ text: project, mode: "download" });
+  expect(loudness?.gainDb).toBe(0);
   const decoder = new MPEGDecoder();
   await decoder.ready;
   try {
