@@ -734,11 +734,6 @@
       "count": 12
     }
   },
-  "src/engine/values.ts": {
-    "sonarjs/no-nested-conditional": {
-      "count": 2
-    }
-  },
   "src/engine/voices.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -1294,17 +1289,6 @@
   "tests/resonance.test.ts": {
     "complexity": {
       "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "tests/samples.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
     },
     "max-lines-per-function": {
       "count": 1

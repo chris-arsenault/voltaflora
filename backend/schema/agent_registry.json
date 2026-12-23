@@ -1436,6 +1436,13 @@
           "default": 0.65,
           "unit": "%",
           "integer": false
+        },
+        "Roll": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
+          "integer": false
         }
       },
       "canBypass": false,
@@ -2928,6 +2935,13 @@
           "default": 1,
           "unit": "×",
           "integer": false
+        },
+        "Roll": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
+          "integer": false
         }
       },
       "canBypass": false,
@@ -3346,6 +3360,13 @@
           "max": 8,
           "default": 1,
           "unit": "×",
+          "integer": false
+        },
+        "Roll": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
           "integer": false
         }
       },
@@ -4303,7 +4324,7 @@
         },
         "Gain": {
           "min": 0,
-          "max": 2,
+          "max": 4,
           "default": 1,
           "unit": "×",
           "integer": false
@@ -4340,6 +4361,20 @@
           "min": 0,
           "max": 1,
           "default": 1,
+          "unit": "%",
+          "integer": false
+        },
+        "Drive": {
+          "min": 1,
+          "max": 8,
+          "default": 1,
+          "unit": "×",
+          "integer": false
+        },
+        "Roll": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
           "unit": "%",
           "integer": false
         },
@@ -4772,6 +4807,13 @@
           "max": 8,
           "default": 1,
           "unit": "×",
+          "integer": false
+        },
+        "Roll": {
+          "min": 0,
+          "max": 1,
+          "default": 0.7,
+          "unit": "%",
           "integer": false
         }
       },

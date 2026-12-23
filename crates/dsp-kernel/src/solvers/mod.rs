@@ -14,7 +14,7 @@ use crate::kernel::{Bounds, SampleSlab, StateSlot, WordCursor};
 use crate::opcodes::*;
 use crate::simd::F64x4;
 use convolver::StereoConvolverInstance;
-use sampler::{SAMPLER_STATE_STRIDE, SamplePlayInputs};
+use sampler::{SAMPLER_CFG_HEADER, SAMPLER_RR_STRIDE, SAMPLER_STATE_STRIDE, SamplePlayInputs};
 
 #[derive(Clone, Copy, Debug)]
 pub struct BiquadOp {
@@ -92,7 +92,7 @@ pub struct SamplePlayOp {
     pub rate_cv: usize,
     pub select_cv: usize,
     pub lock_slab: usize,
-    pub params: [usize; 15],
+    pub params: [usize; 17],
     pub dst_l: usize,
     pub dst_r: usize,
     pub dst_pos: usize,
@@ -738,8 +738,8 @@ fn decode_sample_play_op(
         SAMPLER_STATE_STRIDE
     };
     let (state_slot, _) = b.check_state(cur.next_usize()?, 0, width, poly)?;
-    let (cfg_slot, _) = b.check_state(cur.next_usize()?, 0, 14, false)?;
-    let (rr_slot, _) = b.check_state(cur.next_usize()?, 0, 1, false)?;
+    let (cfg_slot, _) = b.check_state(cur.next_usize()?, 0, SAMPLER_CFG_HEADER, false)?;
+    let (rr_slot, _) = b.check_state(cur.next_usize()?, 0, SAMPLER_RR_STRIDE, false)?;
     if state_slot == cfg_slot || state_slot == rr_slot || cfg_slot == rr_slot {
         return None;
     }
@@ -753,7 +753,7 @@ fn decode_sample_play_op(
     let rate_cv = check_reg(b, poly, cur.next_usize()?)?;
     let select_cv = check_reg(b, poly, cur.next_usize()?)?;
     let lock_slab = check_reg(b, poly, cur.next_usize()?)?;
-    let mut params = [0_usize; 15];
+    let mut params = [0_usize; 17];
     for slot in &mut params {
         *slot = check_reg(b, poly, cur.next_usize()?)?;
     }
@@ -1374,9 +1374,13 @@ fn run_sample_play(
     states: &mut [StateSlot],
     ctx: &SolverExecCtx<'_>,
 ) {
-    let mut rr_val = states[d.rr_slot].data[0];
+    let mut rr = [0.0_f64; SAMPLER_RR_STRIDE];
+    rr.copy_from_slice(&states[d.rr_slot].data[..SAMPLER_RR_STRIDE]);
     let base = regs.group() * states[d.state_slot].group_stride;
     let (st_data, cfg) = split_two_mut(states, d.state_slot, d.cfg_slot);
+    if regs.group() == 0 {
+        sampler::decay_shared_retrig_state(&mut rr, cfg, ctx.sr);
+    }
     let mut ol = [0.0; 4];
     let mut or_arr = [0.0; 4];
     let mut op = [0.0; 4];
@@ -1415,12 +1419,14 @@ fn run_sample_play(
             p_blend: regs.read(d.params[12], sub),
             p_crossfade: regs.read(d.params[13], sub),
             p_damper: regs.read(d.params[14], sub),
+            p_drive: regs.read(d.params[15], sub),
+            p_roll: regs.read(d.params[16], sub),
         };
         let off = base + sub * SAMPLER_STATE_STRIDE;
         let (l, r, pos, end) = sampler::step_sample_play_lane(
             &mut st_data[off..off + SAMPLER_STATE_STRIDE],
             cfg,
-            &mut rr_val,
+            &mut rr,
             ctx.slabs,
             ctx.sr,
             is_primary,
@@ -1431,7 +1437,7 @@ fn run_sample_play(
         op[sub] = pos;
         oe[sub] = end;
     }
-    states[d.rr_slot].data[0] = rr_val;
+    states[d.rr_slot].data[..SAMPLER_RR_STRIDE].copy_from_slice(&rr);
     regs.write_all(d.dst_l, ol);
     regs.write_all(d.dst_r, or_arr);
     regs.write_all(d.dst_pos, op);

@@ -10,6 +10,7 @@ pub const TAPER_LINEAR: u32 = 0;
 pub const TAPER_LOG: u32 = 1;
 pub const TAPER_SEND_GAIN: u32 = 2;
 pub const TAPER_FADER: u32 = 3;
+pub const TAPER_QUAD: u32 = 4;
 
 // Modulation source domain response kinds (matches frontend/src/engine/bindings.ts)
 pub const MOD_SRC_BIPOLAR: u32 = 0; // audio, cv (-1..1)

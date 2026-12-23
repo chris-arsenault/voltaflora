@@ -13,6 +13,7 @@ import {
   TAPER_FADER,
   TAPER_LINEAR,
   TAPER_LOG,
+  TAPER_QUAD,
   TAPER_SEND_GAIN,
 } from "../../audio/wasmAbi";
 import type { AnalogSlotGroup, Expr, LiveAnalogExprs, ParamExpr } from "./types";
@@ -43,7 +44,9 @@ export function resolveTaper(spec: Parameter): { taper: number; roundInt: boolea
   const [, , , unit, intFlag, logFlag] = spec;
   if (unit === "sendGain") return { taper: TAPER_SEND_GAIN, roundInt: false };
   if (unit === "fader") return { taper: TAPER_FADER, roundInt: false };
-  const taper = logFlag ? TAPER_LOG : TAPER_LINEAR;
+  let taper = TAPER_LINEAR;
+  if (logFlag === "quad") taper = TAPER_QUAD;
+  else if (logFlag) taper = TAPER_LOG;
   return { taper, roundInt: Boolean(intFlag) };
 }
 

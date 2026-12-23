@@ -239,6 +239,7 @@ impl ParamSpec {
                 let ratio = (self.max / self.min.max(1e-30)).max(1e-30);
                 self.min * math::pow_s(ratio, norm_clamped)
             }
+            TAPER_QUAD => self.min + norm_clamped * norm_clamped * (self.max - self.min),
             _ => self.min + norm_clamped * (self.max - self.min),
         };
         if self.round_int {
@@ -259,6 +260,10 @@ impl ParamSpec {
             TAPER_LOG => {
                 let ratio = (self.max / self.min.max(1e-30)).max(1e-30);
                 F64x4::splat(self.min) * math::pow_v4(F64x4::splat(ratio), norm_clamped)
+            }
+            TAPER_QUAD => {
+                F64x4::splat(self.min)
+                    + norm_clamped * norm_clamped * F64x4::splat(self.max - self.min)
             }
             _ => F64x4::splat(self.min) + norm_clamped * F64x4::splat(self.max - self.min),
         };
