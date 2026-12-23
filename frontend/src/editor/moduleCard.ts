@@ -281,6 +281,8 @@ export function controlShown(n: ModuleNode, k: any) {
   return true;
 }
 
+const bodySources = ["string", "cavity", "membrane", "exciter", "additive", "vector", "formant"];
+
 function comboClass(t: string): string {
   if (t === "osc3") return "comboWide ";
   if (t === "envfilter" || t === "envvca") return "comboMid ";
@@ -356,17 +358,7 @@ export function moduleCard(n: ModuleNode) {
   if (n.t === "compin") return renderCompCard(n, d, helpers, subtitleStrip(n));
   if (n.mini)
     return `<article data-id="${n.id}" data-type="${n.t}" class="module narrow ${n.bypass ? "bypassed" : ""}" style="--c:${d.color}">${mini}<div class="jacks">${j("inputs")}${j("outputs")}</div></article>`;
-  const bodyCls = [
-    "string",
-    "cavity",
-    "membrane",
-    "exciter",
-    "additive",
-    "vector",
-    "formant",
-  ].includes(n.t)
-    ? "bodySource "
-    : "";
+  const bodyCls = bodySources.includes(n.t) ? "bodySource " : "";
   const fxCls =
     stereoFx[n.t] || (!n.seq && types[n.t].outputs?.Out === "stereo") ? "stereoFx " : "";
   const modCls = `${n.seq ? "sequencer " + n.t + " " : ""}${bodyCls}${n.t === "sampler" ? "sampler " : ""}${comboClass(n.t)}${fxCls}${expanded ? "feature " : ""}${studioState.sel.includes(n.id) ? "selected" : ""}`;
