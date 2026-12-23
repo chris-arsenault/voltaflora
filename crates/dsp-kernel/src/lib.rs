@@ -734,7 +734,7 @@ mod tests {
             true,
             &roll_inp,
         );
-        assert!(roll_st[20] > 0.5, "expected active tail handoff");
+        assert!(roll_st[41] != 0.0, "expected active tail handoff");
         assert!(roll_rr[1] > 0.5, "expected accumulated roll density");
         assert!(rl.is_finite() && rr_out.is_finite() && rl.abs() > 0.2);
 

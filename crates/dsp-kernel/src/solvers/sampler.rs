@@ -1,6 +1,7 @@
 //! Domain-agnostic cubic-interpolated PCM slab player with zone/layer lookup,
 //! round-robin counter, velocity layer cross-blend, loop crossfade, release tail slab,
-//! tail handoff on retrigger, and hit-density excitation response.
+//! and a stroke model for rolls: overlapping tails, contact damping across voices,
+//! an articulated attack over a ringing body, and hand-to-hand variation.
 
 use alloc::collections::BTreeMap;
 
@@ -8,9 +9,114 @@ use crate::kernel::SampleSlab;
 use crate::math;
 use crate::simd::F64x4;
 
-pub const SAMPLER_STATE_STRIDE: usize = 34;
-pub const SAMPLER_RR_STRIDE: usize = 4;
-pub const SAMPLER_CFG_HEADER: usize = 15;
+pub const SAMPLER_STATE_STRIDE: usize = 72;
+pub const SAMPLER_RR_STRIDE: usize = 10;
+pub const SAMPLER_CFG_HEADER: usize = 17;
+/// `[slab, lo, hi, layer, root, onset_frames, rise_ms, attack_share]`
+pub const SAMPLER_ZONE_STRIDE: usize = 8;
+
+// Voice state cells after the playback cells (0..20).
+const ST_AGE: usize = 20;
+const ST_DIP: usize = 21;
+const ST_LIFT: usize = 22;
+const ST_CONTACT: usize = 23;
+const ST_CONTACT_TARGET: usize = 24;
+const ST_SEEN: usize = 25;
+const ST_ALIVE: usize = 26;
+const ST_DELTA: usize = 27;
+const ST_AMOUNT: usize = 28;
+const ST_HAND: usize = 29;
+const ST_DETUNE: usize = 30;
+const ST_FADE_IN: usize = 31;
+const ST_SEED: usize = 32;
+const ST_NOISE_LP: usize = 33;
+const ST_TILT: usize = 34;
+const ST_TILT_LP: usize = 35; // and 36
+const ST_BLOOM_LP: usize = 37; // and 38
+const ST_WIRES: usize = 39;
+const ST_STROKE_GAIN: usize = 40;
+const ST_TAILS: usize = 41;
+
+const TAIL_COUNT: usize = 4;
+/// `[slab_marker, cursor, lo, hi, delta, gain, target_gain]`; a zero marker is a free slot.
+const TAIL_STRIDE: usize = 7;
+
+// Cells shared by every voice of the module.
+const RR_TAKE: usize = 0;
+const RR_DENSITY: usize = 1;
+const RR_HAND: usize = 2;
+const RR_LAST_ZONE: usize = 3;
+const RR_SERIAL: usize = 4;
+const RR_CONTACT: usize = 5;
+const RR_NOTE: usize = 6;
+const RR_BED: usize = 7;
+const RR_AMOUNT: usize = 8;
+const RR_MASKED: usize = 9;
+
+/// How one family of instruments answers a stroke that lands while it still rings.
+struct StrokeProfile {
+    /// Share of the ringing sound the stick absorbs on contact.
+    damping: f64,
+    /// How far the new stroke's body settles below its attack.
+    dip: f64,
+    /// Extra attack level over a loud bed.
+    lift: f64,
+    attack_tau: f64,
+    /// Seconds the body takes to come back after the stroke.
+    recovery: f64,
+    tail_tau: f64,
+    /// Semitones of head tension added by dense strokes.
+    tension: f64,
+    /// Semitones between hands.
+    hand_detune: f64,
+}
+
+const SNARE: StrokeProfile = StrokeProfile {
+    damping: 0.6,
+    dip: 0.6,
+    lift: 0.5,
+    attack_tau: 0.007,
+    recovery: 0.12,
+    tail_tau: 0.25,
+    tension: 0.25,
+    hand_detune: 0.14,
+};
+const CYMBAL: StrokeProfile = StrokeProfile {
+    damping: 0.5,
+    dip: 0.8,
+    lift: 0.6,
+    attack_tau: 0.007,
+    recovery: 0.25,
+    tail_tau: 1.5,
+    tension: 0.0,
+    hand_detune: 0.12,
+};
+const DRUM: StrokeProfile = StrokeProfile {
+    damping: 0.85,
+    dip: 0.65,
+    lift: 0.6,
+    attack_tau: 0.010,
+    recovery: 0.12,
+    tail_tau: 0.3,
+    tension: 0.2,
+    hand_detune: 0.1,
+};
+
+/// A drum whose recording is a bare tone, with no stick contact of its own.
+const TONE_DRUM: i32 = 4;
+
+fn stroke_profile(id: i32) -> Option<&'static StrokeProfile> {
+    match id {
+        1 => Some(&SNARE),
+        2 => Some(&CYMBAL),
+        3 | TONE_DRUM => Some(&DRUM),
+        _ => None,
+    }
+}
+
+const DENSITY_TAU: f64 = 0.18;
+const BED_TAU: f64 = 0.010;
+const CONTACT_TAU: f64 = 0.0012;
 
 #[inline(always)]
 fn sqrt_s(x: f64) -> f64 {
@@ -25,14 +131,21 @@ fn soft_drive(x: f64, drive: f64) -> f64 {
     (drive * x) / sqrt_s(1.0 + (drive * drive - 1.0) * x * x)
 }
 
+/// Transparent up to full scale, so overlapping strokes keep their attacks.
 #[inline(always)]
 fn soft_glue(x: f64) -> f64 {
     let ax = x.abs();
-    if ax <= 0.85 {
+    if ax <= 1.0 {
         return x;
     }
-    let y = 0.85 + 0.15 * math::tanh_s((ax - 0.85) / 0.15);
+    let y = 1.0 + 0.6 * math::tanh_s((ax - 1.0) / 0.6);
     if x < 0.0 { -y } else { y }
+}
+
+/// Per-sample keep factor of a one-pole decay.
+#[inline(always)]
+fn keep(sr: f64, tau: f64) -> f64 {
+    (1.0 - 1.0 / (sr * tau).max(1.0)).max(0.0)
 }
 
 #[inline(always)]
@@ -81,56 +194,78 @@ fn cubic_slab_sample(slab: &SampleSlab, ch: usize, t: f64, lo: usize, hi: usize)
     b + 0.5 * f * (c - x + f * (2.0 * x - 5.0 * b + 4.0 * c - y + f * (3.0 * (b - c) + y - x)))
 }
 
-fn choose_zone(
-    zones: &[f64],
-    zone_count: usize,
+/// The zones that answer one note and layer, optionally limited to those that speak quickly.
+struct ZoneQuery {
     note: f64,
     layer: f64,
-    take: usize,
-    avoid_idx: Option<usize>,
-) -> usize {
+    max_rise: f64,
+}
+
+impl ZoneQuery {
+    fn covers(&self, z: &[f64; SAMPLER_ZONE_STRIDE]) -> bool {
+        (z[3] - self.layer).abs() < 0.5
+            && z[1] <= self.note
+            && self.note <= z[2]
+            && z[6] <= self.max_rise
+    }
+}
+
+/// During a roll a swell that takes longer than the stroke never sounds, so allow
+/// only takes within a short window of the quickest one.
+fn roll_rise_limit(zones: &[f64], note: f64, layer: f64) -> f64 {
+    let any = ZoneQuery {
+        note,
+        layer,
+        max_rise: f64::INFINITY,
+    };
+    zones
+        .as_chunks::<SAMPLER_ZONE_STRIDE>()
+        .0
+        .iter()
+        .filter(|z| any.covers(z))
+        .fold(f64::INFINITY, |best, z| best.min(z[6]))
+        + 30.0
+}
+
+fn choose_zone(zones: &[f64], query: &ZoneQuery, take: usize, avoid_idx: Option<usize>) -> usize {
     let mut matches = 0_usize;
     let mut best = 0_usize;
     let mut distance = f64::INFINITY;
-    for i in 0..zone_count {
-        let z = &zones[i * 5..i * 5 + 5];
-        let d = (z[1] - note).max(note - z[2]).max(0.0) + (layer - z[3]).abs() * 128.0;
+    for (i, z) in zones
+        .as_chunks::<SAMPLER_ZONE_STRIDE>()
+        .0
+        .iter()
+        .enumerate()
+    {
+        let d = (z[1] - query.note).max(query.note - z[2]).max(0.0)
+            + (query.layer - z[3]).abs() * 128.0;
         if d < distance {
             best = i;
             distance = d;
         }
-        if d == 0.0 {
+        if query.covers(z) {
             matches += 1;
         }
     }
-    if matches <= 1 {
+    if matches == 0 {
         return best;
     }
-    let mut chosen = pick_matching_zone(zones, zone_count, note, layer, take % matches, best);
-    if avoid_idx == Some(chosen) {
-        chosen = pick_matching_zone(zones, zone_count, note, layer, (take + 1) % matches, best);
+    let chosen = pick_matching_zone(zones, query, take % matches, best);
+    if matches > 1 && avoid_idx == Some(chosen) {
+        return pick_matching_zone(zones, query, (take + 1) % matches, best);
     }
     chosen
 }
 
-fn pick_matching_zone(
-    zones: &[f64],
-    zone_count: usize,
-    note: f64,
-    layer: f64,
-    mut pick: usize,
-    fallback: usize,
-) -> usize {
-    for i in 0..zone_count {
-        let z = &zones[i * 5..i * 5 + 5];
-        if (z[3] - layer).abs() < 0.5 && z[1] <= note && note <= z[2] {
-            if pick == 0 {
-                return i;
-            }
-            pick -= 1;
-        }
-    }
-    fallback
+fn pick_matching_zone(zones: &[f64], query: &ZoneQuery, pick: usize, fallback: usize) -> usize {
+    zones
+        .as_chunks::<SAMPLER_ZONE_STRIDE>()
+        .0
+        .iter()
+        .enumerate()
+        .filter(|(_, z)| query.covers(z))
+        .nth(pick)
+        .map_or(fallback, |(i, _)| i)
 }
 
 #[derive(Clone, Copy)]
@@ -163,70 +298,127 @@ pub struct SamplePlayInputs {
     pub p_roll: f64,
 }
 
-/// Decays the cross-voice hit-density envelope once per audio sample.
-pub fn decay_shared_retrig_state(rr: &mut [f64], cfg: &[f64], sr: f64) {
-    if rr.len() < SAMPLER_RR_STRIDE || cfg.len() < SAMPLER_CFG_HEADER {
+/// Decays the cross-voice stroke density and loudness followers once per audio sample.
+pub fn decay_shared_retrig_state(rr: &mut [f64], sr: f64) {
+    if rr.len() < SAMPLER_RR_STRIDE {
         return;
     }
-    if rr[1] > 1e-6 {
-        let profile = math::round_js_s(cfg[13]) as i32;
-        let tau = if profile == 2 { 0.32 } else { 0.16 };
-        let keep = (1.0 - 1.0 / (sr * tau).max(1.0)).max(0.0);
-        rr[1] *= keep;
-        if rr[1] < 1e-6 {
-            rr[1] = 0.0;
+    for (cell, tau) in [(RR_DENSITY, DENSITY_TAU), (RR_BED, BED_TAU)] {
+        rr[cell] *= keep(sr, tau);
+        if rr[cell] < 1e-6 {
+            rr[cell] = 0.0;
         }
     }
 }
 
-fn handoff_active_to_tail(st: &mut [f64], p_roll: f64) {
-    if st[0] <= 0.5 || st[10] <= 0.005 || p_roll <= 0.001 {
+/// Moves the ringing recording to a tail slot, replacing the quietest when all are busy.
+fn handoff_active_to_tail(st: &mut [f64], profile: Option<&StrokeProfile>, p_roll: f64) {
+    let level = st[10]
+        * st[11]
+        * st[ST_STROKE_GAIN]
+        * st[ST_CONTACT]
+        * profile.map_or(1.0, |p| stroke_shape(st, p));
+    if st[0] <= 0.5 || level <= 0.0005 || p_roll <= 0.001 {
         return;
     }
-    st[20] = 1.0;
-    st[21] = st[1];
-    st[22] = st[8];
-    st[23] = st[3];
-    st[24] = st[4];
-    st[25] = if st[27].abs() > 1e-6 { st[27] } else { 1.0 };
-    st[26] = (st[10] * st[11]).min(1.25);
+    let mut slot = ST_TAILS;
+    let mut quietest = f64::INFINITY;
+    for i in 0..TAIL_COUNT {
+        let at = ST_TAILS + i * TAIL_STRIDE;
+        let gain = if st[at] == 0.0 { -1.0 } else { st[at + 5] };
+        if gain < quietest {
+            quietest = gain;
+            slot = at;
+        }
+    }
+    let tail = [st[8], st[1], st[3], st[4], st[ST_DELTA], level, level];
+    st[slot..slot + TAIL_STRIDE].copy_from_slice(&tail);
 }
 
-fn configure_roll_strike(
+/// A stick landing on the instrument absorbs part of whatever is still ringing.
+fn absorb_contact(st: &mut [f64], damping: f64) {
+    let kept = 1.0 - damping;
+    st[ST_CONTACT_TARGET] *= kept;
+    for i in 0..TAIL_COUNT {
+        st[ST_TAILS + i * TAIL_STRIDE + 6] *= kept;
+    }
+}
+
+/// Gain of the current stroke: a full attack, then a body that sits back and recovers.
+fn stroke_shape(st: &[f64], profile: &StrokeProfile) -> f64 {
+    let (dip, height) = (st[ST_DIP], st[ST_LIFT] + st[ST_DIP]);
+    if height <= 0.0 {
+        return 1.0;
+    }
+    let age = st[ST_AGE];
+    1.0 - dip * math::exp_s(-age / profile.recovery)
+        + height * math::exp_s(-age / profile.attack_tau)
+}
+
+/// Sets how this stroke differs from a stroke on a resting instrument.
+/// Returns the roll amount: 0 for an isolated hit, approaching `p_roll` in a dense roll.
+fn configure_stroke(
     st: &mut [f64],
     rr: &mut [f64],
-    profile: i32,
-    v: f64,
-    p_roll: f64,
+    profile: Option<&StrokeProfile>,
+    note: f64,
     is_primary_copy: bool,
+    inp: &SamplePlayInputs,
 ) -> f64 {
-    let prior = rr[1].clamp(0.0, 1.0);
-    let roll_amt = if profile > 0 {
-        (prior * p_roll).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let next_hand = if rr[2] >= 0.0 { -1.0 } else { 1.0 };
+    let v = inp.vel.clamp(0.0, 1.0);
+    let v_gain = 1.0 - inp.p_dynamics * (1.0 - v);
     if is_primary_copy {
-        rr[1] = (rr[1] + 0.38 * (0.4 + 0.6 * v)).min(1.35);
-        rr[2] = next_hand;
+        let density = rr[RR_DENSITY];
+        let same_note = (rr[RR_NOTE] - note).abs() < 0.5;
+        let amount = if same_note && profile.is_some() {
+            inp.p_roll.clamp(0.0, 1.0) * density / (density + 0.12)
+        } else {
+            0.0
+        };
+        let bed = rr[RR_BED];
+        rr[RR_AMOUNT] = amount;
+        rr[RR_MASKED] = (1.7 * amount * bed / (bed + 0.45 * v_gain + 1e-9)).min(1.0);
+        rr[RR_CONTACT] = profile.map_or(0.0, |p| p.damping * amount);
+        rr[RR_DENSITY] = (density + 0.38 * (0.4 + 0.6 * v)).min(1.35);
+        rr[RR_HAND] = if rr[RR_HAND] >= 0.0 { -1.0 } else { 1.0 };
+        rr[RR_NOTE] = note;
+        rr[RR_SERIAL] += 1.0;
     }
-    let hand = if is_primary_copy { next_hand } else { rr[2] };
-    st[28] = roll_amt;
-    st[29] = hand;
-    st[30] = match profile {
-        1 => hand * 0.11 * roll_amt + 0.45 * roll_amt,
-        2 => hand * 0.16 * roll_amt,
-        3 => hand * 0.09 * roll_amt + 0.35 * roll_amt,
-        _ => 0.0,
-    };
-    st[31] = match profile {
-        1 => 2.2 * roll_amt,
-        2 => 8.0 * roll_amt,
-        3 => 2.5 * roll_amt,
-        _ => 0.0,
-    };
-    roll_amt
+    absorb_contact(st, rr[RR_CONTACT]);
+    st[ST_SEEN] = rr[RR_SERIAL];
+
+    let amount = rr[RR_AMOUNT];
+    let masked = rr[RR_MASKED];
+    let hand = rr[RR_HAND];
+    // Seeded from the stroke number, so a pattern renders the same way each time.
+    st[ST_SEED] = rr[RR_SERIAL] * 7919.0 + 17.0;
+    next_noise(&mut st[ST_SEED]);
+    let level_jitter = next_noise(&mut st[ST_SEED]);
+    let tone_jitter = next_noise(&mut st[ST_SEED]);
+    let pitch_jitter = next_noise(&mut st[ST_SEED]);
+
+    st[ST_AGE] = 0.0;
+    st[ST_CONTACT] = 1.0;
+    st[ST_CONTACT_TARGET] = 1.0;
+    st[ST_AMOUNT] = amount;
+    st[ST_HAND] = hand;
+    st[ST_STROKE_GAIN] = 1.0 + amount * (0.09 * hand + 0.08 * level_jitter);
+    st[ST_TILT] = amount * (0.4 * hand + 0.2 * tone_jitter);
+    st[ST_TILT_LP] = 0.0;
+    st[ST_TILT_LP + 1] = 0.0;
+    st[ST_FADE_IN] = 0.0;
+    let (dip, lift, detune) = profile.map_or((0.0, 0.0, 0.0), |p| {
+        (
+            p.dip * masked,
+            p.lift * masked,
+            amount * (p.tension + p.hand_detune * (hand + 0.5 * pitch_jitter)),
+        )
+    });
+    st[ST_DIP] = dip;
+    st[ST_LIFT] = lift;
+    st[ST_DETUNE] = detune;
+    st[ST_WIRES] = amount * v_gain;
+    amount
 }
 
 struct StrikeCtx {
@@ -243,22 +435,33 @@ fn resolve_mapped_zone(
     slabs: &BTreeMap<u32, SampleSlab>,
     strike: StrikeCtx,
     inp: &SamplePlayInputs,
-) -> Option<u32> {
+) -> Option<(u32, f64, f64)> {
     let zone_count = cfg[14] as usize;
-    if zone_count == 0 || cfg.len() < SAMPLER_CFG_HEADER + zone_count * 5 {
+    if zone_count == 0 || cfg.len() < SAMPLER_CFG_HEADER + zone_count * SAMPLER_ZONE_STRIDE {
         return None;
     }
-    let zones = &cfg[SAMPLER_CFG_HEADER..SAMPLER_CFG_HEADER + zone_count * 5];
+    let zones = &cfg[SAMPLER_CFG_HEADER..SAMPLER_CFG_HEADER + zone_count * SAMPLER_ZONE_STRIDE];
     let max_layer = (cfg[1] - 1.0).max(0.0);
     let u = strike.v * max_layer;
     let layer = F64x4::splat(u).round_js().lane(0);
     if strike.is_primary_copy {
-        rr[0] += 1.0;
+        rr[RR_TAKE] += 1.0;
     }
-    let take = (rr[0] as usize).saturating_sub(1);
+    let take = (rr[RR_TAKE] as usize).saturating_sub(1);
     let select_mode = cfg[3] as u32;
-    let avoid = if strike.roll_amt > 0.05 && rr[3] > 0.5 {
-        Some((rr[3] as usize).saturating_sub(1))
+    let rolling = strike.roll_amt > 0.05;
+    let max_rise = if rolling {
+        roll_rise_limit(zones, strike.note, layer)
+    } else {
+        f64::INFINITY
+    };
+    let query = |layer: f64| ZoneQuery {
+        note: strike.note,
+        layer,
+        max_rise,
+    };
+    let avoid = if rolling && rr[RR_LAST_ZONE] > 0.5 {
+        Some((rr[RR_LAST_ZONE] as usize).saturating_sub(1))
     } else {
         None
     };
@@ -271,21 +474,21 @@ fn resolve_mapped_zone(
             .lane(0) as isize)
             .clamp(0, (zone_count - 1) as isize) as usize
     } else {
-        choose_zone(zones, zone_count, strike.note, layer, take, avoid)
+        choose_zone(zones, &query(layer), take, avoid)
     };
     if strike.is_primary_copy && select_mode == 0 {
-        rr[3] = (idx + 1) as f64;
+        rr[RR_LAST_ZONE] = (idx + 1) as f64;
     }
     st[6] = idx as f64;
-    let z = &zones[idx * 5..idx * 5 + 5];
+    let z = &zones[idx * SAMPLER_ZONE_STRIDE..(idx + 1) * SAMPLER_ZONE_STRIDE];
     let slab_id = z[0] as u32;
     st[8] = -(slab_id as f64) - 1.0;
     st[9] = z[4];
 
     if select_mode == 0 && inp.p_blend > 0.0 && max_layer > 0.0 && (u - layer).abs() > 1e-9 {
         let dir = if u > layer { 1.0 } else { -1.0 };
-        let j = choose_zone(zones, zone_count, strike.note, layer + dir, take, None);
-        let z_alt = &zones[j * 5..j * 5 + 5];
+        let j = choose_zone(zones, &query(layer + dir), take, None);
+        let z_alt = &zones[j * SAMPLER_ZONE_STRIDE..(j + 1) * SAMPLER_ZONE_STRIDE];
         let alt_id = z_alt[0] as u32;
         if let Some(alt_slab) = slabs.get(&alt_id)
             && alt_slab.frames > 0
@@ -301,7 +504,7 @@ fn resolve_mapped_zone(
             };
         }
     }
-    Some(slab_id)
+    Some((slab_id, z[5], z[7]))
 }
 
 fn trigger_sample_voice(
@@ -314,10 +517,10 @@ fn trigger_sample_voice(
 ) {
     let v = inp.vel.clamp(0.0, 1.0);
     let note = F64x4::splat(inp.pitch).round_js().lane(0).clamp(0.0, 127.0);
-    let profile = math::round_js_s(cfg[13]) as i32;
+    let profile = stroke_profile(math::round_js_s(cfg[13]) as i32);
 
-    handoff_active_to_tail(st, inp.p_roll);
-    let roll_amt = configure_roll_strike(st, rr, profile, v, inp.p_roll, is_primary_copy);
+    handoff_active_to_tail(st, profile, inp.p_roll);
+    let roll_amt = configure_stroke(st, rr, profile, note, is_primary_copy, inp);
 
     let is_mapped_cfg = cfg[0] > 0.5;
     let lock_slab = math::round_js_s(inp.sample_lock_slab) as i64;
@@ -327,7 +530,7 @@ fn trigger_sample_voice(
     st[6] = -1.0; // zone
     st[17] = 0.0; // damper_slab_id
 
-    let slab_id = if !mapped {
+    let (slab_id, onset, attack_share) = if !mapped {
         let id = if lock_slab >= 0 {
             lock_slab as u32
         } else {
@@ -335,8 +538,12 @@ fn trigger_sample_voice(
         };
         st[8] = (id as f64) + 1.0;
         st[9] = inp.p_root;
-        id
-    } else if let Some(id) = resolve_mapped_zone(
+        if lock_slab >= 0 {
+            (id, 0.0, 1.0)
+        } else {
+            (id, cfg[15], cfg[16])
+        }
+    } else if let Some(zone) = resolve_mapped_zone(
         st,
         cfg,
         rr,
@@ -349,7 +556,7 @@ fn trigger_sample_voice(
         },
         inp,
     ) {
-        id
+        zone
     } else {
         st[0] = 0.0;
         return;
@@ -366,17 +573,15 @@ fn trigger_sample_voice(
     let hi_raw = -(F64x4::splat(-(inp.p_end * len_f)).floor().lane(0)) as usize;
     let hi = hi_raw.max(lo + 1).min(len);
 
-    // On dense rolls with untouched Start, nudge past the raw dead-air stick click.
-    if roll_amt > 0.05 && inp.p_start <= 0.0001 && inp.p_reverse <= 0.5 {
-        let nudge_ms = match profile {
-            1 => 1.4 * roll_amt,
-            2 => 9.0 * roll_amt,
-            3 => 1.2 * roll_amt,
-            _ => 0.0,
-        };
-        let nudge_frames = (slab.sample_rate * nudge_ms * 0.001) as usize;
-        let max_nudge = (hi - lo) / 8;
-        lo = (lo + nudge_frames.min(max_nudge)).min(hi - 1);
+    // A recording that swells past its contact would never speak in a fast roll,
+    // so bring its attack up to the level a sharp recording has.
+    let shortfall = 1.5 * (1.0 / attack_share.clamp(0.25, 1.0) - 1.0);
+    st[ST_LIFT] += rr[RR_MASKED] * shortfall * (1.0 + st[ST_LIFT]);
+
+    // Rolled strokes start at the recorded contact, so they land on the beat.
+    if roll_amt > 0.05 && onset >= 1.0 && inp.p_start <= 0.0001 && inp.p_reverse <= 0.5 {
+        lo = (lo + onset as usize).min(hi - 1);
+        st[ST_FADE_IN] = 0.4;
     }
 
     st[2] = len_f;
@@ -388,6 +593,7 @@ fn trigger_sample_voice(
         lo as f64
     };
     st[0] = 1.0; // playing
+    st[ST_ALIVE] = 1.0;
     st[10] = 0.0; // env
     st[11] = 1.0 - inp.p_dynamics * (1.0 - v);
     st[5] = note;
@@ -418,7 +624,7 @@ fn render_active_sample_voice(
             st[18] = 0.0;
         }
     }
-    let eff_attack = inp.p_attack + st[31];
+    let eff_attack = inp.p_attack + st[ST_FADE_IN];
     let env = if hold {
         (st[10] + 1000.0 / (sr * eff_attack).max(1.0)).min(1.0)
     } else {
@@ -431,9 +637,9 @@ fn render_active_sample_voice(
     let dir = if rev { -1.0 } else { 1.0 };
     let speed = (dir * inp.rate_cv.max(0.001) / sr) * math::exp2_s(inp.p_fine / 1200.0);
     let root = if mapped { st[9] } else { inp.p_root };
-    let pitch_shift = (inp.pitch - root) * inp.p_tracking + st[30];
+    let pitch_shift = (inp.pitch - root) * inp.p_tracking + st[ST_DETUNE];
     let delta = slab.sample_rate * speed * math::exp2_s(pitch_shift / 12.0);
-    st[27] = delta;
+    st[ST_DELTA] = delta;
 
     let fade = if mode == 2 && hold {
         (((hi - lo) as f64) * 0.45).min(slab.sample_rate * inp.p_crossfade * 0.001)
@@ -468,7 +674,7 @@ fn render_active_sample_voice(
             let bl = st[13];
             l += (cubic_slab_sample(alt, 0, alt_t, 0, alt.frames) - l) * bl;
             r += (cubic_slab_sample(alt, 1, alt_t, 0, alt.frames) - r) * bl;
-            let alt_shift = (inp.pitch - st[15]) * inp.p_tracking + st[30];
+            let alt_shift = (inp.pitch - st[15]) * inp.p_tracking + st[ST_DETUNE];
             st[16] = alt_t + speed * alt.sample_rate * math::exp2_s(alt_shift / 12.0);
         }
     }
@@ -496,88 +702,137 @@ fn render_active_sample_voice(
             }
         } else {
             st[0] = 0.0;
+            st[ST_ALIVE] = 0.0;
             end_trig = 1.0;
         }
     }
     (l, r, pos_out, end_trig)
 }
 
-fn mix_handoff_tail(
-    st: &mut [f64],
-    slabs: &BTreeMap<u32, SampleSlab>,
-    sr: f64,
-    profile: i32,
-    p_roll: f64,
-    l: &mut f64,
-    r: &mut f64,
-) {
-    if st[20] <= 0.5 {
-        return;
-    }
-    let (_, slab_id) = decode_slab_marker(st[22]);
-    let Some(slab) = slabs.get(&slab_id).filter(|s| s.frames > 0) else {
-        st[20] = 0.0;
-        return;
-    };
-    let lo = (st[23] as usize).min(slab.frames - 1);
-    let hi = (st[24] as usize).max(lo + 1).min(slab.frames);
-    let cur = st[21];
-    let g = st[26];
-    *l += cubic_slab_sample(slab, 0, cur, lo, hi) * g;
-    *r += cubic_slab_sample(slab, 1, cur, lo, hi) * g;
-
-    let tau = match profile {
-        2 => 0.18 + 0.52 * p_roll,
-        1 => 0.06 + 0.14 * p_roll,
-        3 => 0.035 + 0.085 * p_roll,
-        _ => 0.008,
-    };
-    let next_g = g * (1.0 - 1.0 / (sr * tau).max(1.0)).max(0.0);
-    let next_cur = cur + st[25];
-    st[21] = next_cur;
-    st[26] = next_g;
-    if next_g < 1e-4 || next_cur >= (hi as f64) || next_cur < (lo as f64) {
-        st[20] = 0.0;
-        st[26] = 0.0;
+/// Applies the stroke's attack, contact damping, and hand tone to the active voice.
+fn articulate_stroke(st: &mut [f64], sr: f64, profile: &StrokeProfile, l: &mut f64, r: &mut f64) {
+    let k = 1.0 - keep(sr, CONTACT_TAU);
+    st[ST_CONTACT] += (st[ST_CONTACT_TARGET] - st[ST_CONTACT]) * k;
+    let g = stroke_shape(st, profile) * st[ST_STROKE_GAIN] * st[ST_CONTACT];
+    st[ST_AGE] += 1.0 / sr;
+    let tilt = st[ST_TILT];
+    let split = (core::f64::consts::TAU * 2800.0 / sr).min(0.9);
+    for (ch, x) in [l, r].into_iter().enumerate() {
+        let lp = st[ST_TILT_LP + ch] + split * (*x - st[ST_TILT_LP + ch]);
+        st[ST_TILT_LP + ch] = lp;
+        *x = (*x + tilt * (*x - lp)) * g;
     }
 }
 
-fn mix_retrig_bed(
+fn step_tail(
     st: &mut [f64],
-    rr_energy: f64,
-    profile: i32,
-    p_roll: f64,
+    at: usize,
+    slabs: &BTreeMap<u32, SampleSlab>,
+    glide: f64,
+) -> (f64, f64) {
+    let (_, slab_id) = decode_slab_marker(st[at]);
+    let Some(slab) = slabs.get(&slab_id).filter(|s| s.frames > 0) else {
+        st[at] = 0.0;
+        return (0.0, 0.0);
+    };
+    let lo = (st[at + 2] as usize).min(slab.frames - 1);
+    let hi = (st[at + 3] as usize).max(lo + 1).min(slab.frames);
+    let cur = st[at + 1];
+    let g = st[at + 5];
+    let out = (
+        cubic_slab_sample(slab, 0, cur, lo, hi) * g,
+        cubic_slab_sample(slab, 1, cur, lo, hi) * g,
+    );
+    let next = cur + st[at + 4];
+    st[at + 1] = next;
+    st[at + 5] = g + (st[at + 6] - g) * glide;
+    if st[at + 5] < 1e-4 || next >= (hi as f64) || next < (lo as f64) {
+        st[at] = 0.0;
+    }
+    out
+}
+
+/// Sums the strokes still ringing in this voice. Dense rolls drive the highs of a cymbal harder.
+fn mix_tails(
+    st: &mut [f64],
+    slabs: &BTreeMap<u32, SampleSlab>,
+    sr: f64,
+    profile_id: i32,
+    bloom: f64,
     l: &mut f64,
     r: &mut f64,
 ) {
-    if (profile != 1 && profile != 2) || p_roll <= 0.001 {
-        return;
-    }
-    let roll_env = (rr_energy * p_roll).clamp(0.0, 1.0);
-    if roll_env <= 0.03 {
-        return;
-    }
-    let active_body = (if st[0] > 0.5 { st[10] * st[11] } else { 0.0 } + st[26]).min(1.2);
-    if active_body <= 1e-4 {
-        return;
-    }
-    let n1 = next_noise(&mut st[32]);
-    let n2 = next_noise(&mut st[32]);
-    let lp_coeff = if profile == 1 { 0.25 } else { 0.38 };
-    let lp = st[33] + lp_coeff * (n1 - st[33]);
-    st[33] = lp;
-    let hp_l = n1 - lp;
-    let hp_r = n2 - lp * 0.5;
-    if profile == 1 {
-        let dyn_mod = 0.55 + 0.45 * (l.abs() + r.abs()).min(1.0);
-        let amt = 0.30 * roll_env * roll_env * active_body * dyn_mod;
-        *l += hp_l * amt;
-        *r += (hp_l * 0.55 + hp_r * 0.83) * amt;
+    let choked = st[ST_ALIVE] > 0.5 && st[0] <= 0.5;
+    let tau = if choked {
+        0.004
     } else {
-        let amt = 0.22 * roll_env * roll_env * active_body;
-        *l += hp_l * amt;
-        *r += (hp_l * 0.45 + hp_r * 0.89) * amt;
+        stroke_profile(profile_id).map_or(0.008, |p| p.tail_tau)
+    };
+    let decay = keep(sr, tau);
+    let glide = 1.0 - keep(sr, CONTACT_TAU);
+    let mut ring = [0.0, 0.0];
+    let mut ringing = false;
+    for i in 0..TAIL_COUNT {
+        let at = ST_TAILS + i * TAIL_STRIDE;
+        if st[at] == 0.0 {
+            continue;
+        }
+        ringing = true;
+        st[at + 6] *= decay;
+        let (tl, tr) = step_tail(st, at, slabs, glide);
+        ring[0] += tl;
+        ring[1] += tr;
     }
+    if !ringing {
+        st[ST_BLOOM_LP] = 0.0;
+        st[ST_BLOOM_LP + 1] = 0.0;
+        return;
+    }
+    if profile_id == 2 {
+        let split = (core::f64::consts::TAU * 4500.0 / sr).min(0.9);
+        for (ch, x) in ring.iter_mut().enumerate() {
+            let lp = st[ST_BLOOM_LP + ch] + split * (*x - st[ST_BLOOM_LP + ch]);
+            st[ST_BLOOM_LP + ch] = lp;
+            *x += 0.6 * bloom * (*x - lp);
+        }
+    }
+    *l += ring[0];
+    *r += ring[1];
+}
+
+/// Snare wires slap the head just after each rolled stroke, then settle before the next.
+fn mix_snare_wires(st: &mut [f64], sr: f64, l: &mut f64, r: &mut f64) {
+    let level = st[ST_WIRES];
+    if level < 1e-4 {
+        return;
+    }
+    let age = st[ST_AGE];
+    let env = (1.0 - math::exp_s(-age / 0.0012)) * math::exp_s(-age / 0.016);
+    if age > 0.15 {
+        st[ST_WIRES] = 0.0;
+        return;
+    }
+    let n1 = next_noise(&mut st[ST_SEED]);
+    let n2 = next_noise(&mut st[ST_SEED]);
+    let lp = st[ST_NOISE_LP] + (12_000.0 / sr).min(0.9) * (n1 - st[ST_NOISE_LP]);
+    st[ST_NOISE_LP] = lp;
+    let amt = 0.32 * level * env;
+    *l += (n1 - lp) * amt;
+    *r += (0.7 * n1 + 0.7 * n2 - lp) * amt;
+}
+
+/// The stick's slap on the skin, for drums whose recording lacks one.
+fn mix_skin_slap(st: &mut [f64], sr: f64, l: &mut f64, r: &mut f64) {
+    let age = st[ST_AGE];
+    let level = st[ST_WIRES];
+    if level < 1e-4 || age > 0.05 {
+        return;
+    }
+    let noise = next_noise(&mut st[ST_SEED]);
+    st[ST_NOISE_LP] += (18_000.0 / sr).min(0.9) * (noise - st[ST_NOISE_LP]);
+    let slap = 1.1 * level * st[ST_NOISE_LP] * math::exp_s(-age / 0.005);
+    *l += slap;
+    *r += slap;
 }
 
 fn mix_damper_tail(
@@ -629,7 +884,12 @@ pub fn step_sample_play_lane(
     {
         return (0.0, 0.0, 0.0, 0.0);
     }
-    let profile = math::round_js_s(cfg[13]) as i32;
+    let profile_id = math::round_js_s(cfg[13]) as i32;
+    let profile = stroke_profile(profile_id);
+    if st[ST_SEEN] != rr[RR_SERIAL] {
+        st[ST_SEEN] = rr[RR_SERIAL];
+        absorb_contact(st, rr[RR_CONTACT]);
+    }
     let has_trig = cfg[5] > 0.5;
     let high = inp.trig > 0.0 || (!has_trig && inp.gate > 0.0);
     let prev_high = st[7] > 0.5;
@@ -648,16 +908,23 @@ pub fn step_sample_play_lane(
         if let Some(slab) = slabs.get(&slab_id).filter(|s| s.frames > 0) {
             (l, r, pos_out, end_trig) =
                 render_active_sample_voice(st, cfg, slab, slabs, sr, mapped, inp);
+            if let Some(p) = profile.filter(|_| inp.p_roll > 0.001) {
+                articulate_stroke(st, sr, p, &mut l, &mut r);
+                match profile_id {
+                    1 => mix_snare_wires(st, sr, &mut l, &mut r),
+                    TONE_DRUM => mix_skin_slap(st, sr, &mut l, &mut r),
+                    _ => {}
+                }
+            }
         } else {
             st[0] = 0.0;
         }
     }
 
-    let overlapping = st[20] > 0.5;
-    mix_handoff_tail(st, slabs, sr, profile, inp.p_roll, &mut l, &mut r);
-    mix_retrig_bed(st, rr[1], profile, inp.p_roll, &mut l, &mut r);
-
-    if overlapping || st[28] > 0.05 {
+    let bloom = (rr[RR_DENSITY] * inp.p_roll).clamp(0.0, 1.0);
+    mix_tails(st, slabs, sr, profile_id, bloom, &mut l, &mut r);
+    rr[RR_BED] = rr[RR_BED].max(l.abs()).max(r.abs());
+    if inp.p_roll > 0.001 {
         l = soft_glue(l);
         r = soft_glue(r);
     }
@@ -666,12 +933,7 @@ pub fn step_sample_play_lane(
 
     mix_damper_tail(st, slabs, sr, inp, &mut l, &mut r);
 
-    let hand_pan = match profile {
-        1 => st[29] * 0.10 * st[28],
-        2 => st[29] * 0.14 * st[28],
-        3 => st[29] * 0.08 * st[28],
-        _ => 0.0,
-    };
+    let hand_pan = 0.12 * st[ST_HAND] * st[ST_AMOUNT];
     let pan = (inp.p_pan + hand_pan).clamp(-1.0, 1.0);
     l *= sqrt_s(1.0 - pan);
     r *= sqrt_s(1.0 + pan);

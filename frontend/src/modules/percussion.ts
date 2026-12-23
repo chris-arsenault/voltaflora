@@ -3,6 +3,7 @@ import {
   SAMPLER_CFG_HEADER,
   SAMPLER_RR_STRIDE,
   SAMPLER_STATE_STRIDE,
+  SAMPLER_ZONE_STRIDE,
 } from "../engine/dsp/solvers";
 import type { Expr, ModuleTraceContext, StateBuffer } from "../engine/dsp/types";
 import { portScalar } from "./dspHelpers";
@@ -24,7 +25,7 @@ function bindSamplerStates(ctx: ModuleTraceContext, stBuf: StateBuffer): void {
   ctx.bindState("buffer", stBuf, ["sampleLength", 2]);
 }
 
-const SAMPLER_MAX_CFG_LEN = SAMPLER_CFG_HEADER + 128 * 5;
+const SAMPLER_MAX_CFG_LEN = SAMPLER_CFG_HEADER + 128 * SAMPLER_ZONE_STRIDE;
 
 function traceSampler(ctx: ModuleTraceContext): void {
   const { dsp, p, r, n, connected, upstreamDomains } = ctx;
@@ -109,7 +110,7 @@ const sampler = {
   name: "Sampler",
   color: "#81ded2",
   description:
-    "Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain, Drive adds soft-clipped punch, and Roll adds tail overlap and acoustic roll/ratchet response.",
+    "Play a single recording, a mapped instrument or a layered drum. Select overrides zone choice. Dynamics sets velocity gain, Drive adds soft-clipped punch, and Roll shapes fast repeats like real strokes: clear attacks, damped ringing and alternating hands.",
   pitched: true,
   inputs: { ...inputs, Start: ["cv"], Rate: ["cv"], Select: ["integer", "cv"] },
   defaults: { ...defaults, Rate: 1 },

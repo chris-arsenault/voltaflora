@@ -29,9 +29,10 @@ import type { DspArg, Expr, ModuleTraceContext, SignalExpr, StateBuffer } from "
 export * from "./solversAcoustic";
 
 export const SVF_ZDF_STRIDE = 12;
-export const SAMPLER_STATE_STRIDE = 34;
-export const SAMPLER_RR_STRIDE = 4;
-export const SAMPLER_CFG_HEADER = 15;
+export const SAMPLER_STATE_STRIDE = 72;
+export const SAMPLER_RR_STRIDE = 10;
+export const SAMPLER_CFG_HEADER = 17;
+export const SAMPLER_ZONE_STRIDE = 8;
 
 export function computeFdn8TotalFloats(sr: number): number {
   const preLen = Math.ceil(sr * 0.15) + 2;

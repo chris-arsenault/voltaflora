@@ -1379,7 +1379,7 @@ fn run_sample_play(
     let base = regs.group() * states[d.state_slot].group_stride;
     let (st_data, cfg) = split_two_mut(states, d.state_slot, d.cfg_slot);
     if regs.group() == 0 {
-        sampler::decay_shared_retrig_state(&mut rr, cfg, ctx.sr);
+        sampler::decay_shared_retrig_state(&mut rr, ctx.sr);
     }
     let mut ol = [0.0; 4];
     let mut or_arr = [0.0; 4];
