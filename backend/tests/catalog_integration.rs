@@ -757,7 +757,7 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
         json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/list" }),
     )
     .await;
-    assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 17);
+    assert_eq!(list_tools["result"]["tools"].as_array().unwrap().len(), 18);
 
     // MCP resources (guide, module reference, examples) and full doc URLs in doc tools.
     let (res_list_st, res_list) = mcp_call(
@@ -939,6 +939,19 @@ Hits 1 at 0 8
     let bob_denied = mcp_tool(state, &bob, "get_item", json!({ "id_or_slug": slug })).await;
     assert_eq!(bob_denied["isError"], true);
     assert_eq!(bob_denied["structuredContent"]["code"], "not_found");
+
+    let denied = mcp_tool(state, &bob, "render_mp3", json!({ "id_or_slug": slug })).await;
+    assert_eq!(denied["structuredContent"]["code"], "not_found");
+    for args in [
+        json!({}),
+        json!({"agent_text":project_text, "id_or_slug":slug}),
+        json!({"agent_text":project_text, "mode":"wav"}),
+        json!({"agent_text":"Voltaflora patch 1 \"Bad\"\nAdd bogus"}),
+    ] {
+        let error = mcp_tool(state, &alice, "render_mp3", args).await;
+        assert_eq!(error["isError"], true);
+        assert_eq!(error["structuredContent"]["code"], "invalid_input");
+    }
 
     // Alice reads plain agent_text and a decomposed sub-component.
     let alice_got = mcp_tool(state, &alice, "get_item", json!({ "id_or_slug": slug })).await;
