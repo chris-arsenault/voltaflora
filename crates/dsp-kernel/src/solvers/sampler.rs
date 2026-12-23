@@ -75,7 +75,7 @@ const SNARE: StrokeProfile = StrokeProfile {
     damping: 0.6,
     dip: 0.6,
     lift: 0.5,
-    attack_tau: 0.007,
+    attack_tau: 0.014,
     recovery: 0.12,
     tail_tau: 0.25,
     tension: 0.25,
@@ -83,9 +83,9 @@ const SNARE: StrokeProfile = StrokeProfile {
 };
 const CYMBAL: StrokeProfile = StrokeProfile {
     damping: 0.5,
-    dip: 0.8,
-    lift: 0.6,
-    attack_tau: 0.007,
+    dip: 0.87,
+    lift: 0.95,
+    attack_tau: 0.014,
     recovery: 0.25,
     tail_tau: 1.5,
     tension: 0.0,
@@ -95,7 +95,7 @@ const DRUM: StrokeProfile = StrokeProfile {
     damping: 0.85,
     dip: 0.65,
     lift: 0.6,
-    attack_tau: 0.010,
+    attack_tau: 0.018,
     recovery: 0.12,
     tail_tau: 0.3,
     tension: 0.2,
@@ -116,7 +116,10 @@ fn stroke_profile(id: i32) -> Option<&'static StrokeProfile> {
 
 const DENSITY_TAU: f64 = 0.18;
 const BED_TAU: f64 = 0.010;
-const CONTACT_TAU: f64 = 0.0012;
+/// Slow enough that damping a loud tail is a mute, not a click.
+const CONTACT_TAU: f64 = 0.004;
+/// The attack emphasis swells in behind the natural onset rather than stepping up.
+const EMPHASIS_RISE: f64 = 0.0025;
 
 #[inline(always)]
 fn sqrt_s(x: f64) -> f64 {
@@ -344,15 +347,17 @@ fn absorb_contact(st: &mut [f64], damping: f64) {
     }
 }
 
-/// Gain of the current stroke: a full attack, then a body that sits back and recovers.
+/// Gain of the current stroke. It starts at 1, so the onset is exactly the recorded one,
+/// then emphasis swells behind it before the body sits back and recovers.
 fn stroke_shape(st: &[f64], profile: &StrokeProfile) -> f64 {
-    let (dip, height) = (st[ST_DIP], st[ST_LIFT] + st[ST_DIP]);
-    if height <= 0.0 {
+    let (dip, lift) = (st[ST_DIP], st[ST_LIFT]);
+    if dip <= 0.0 && lift <= 0.0 {
         return 1.0;
     }
     let age = st[ST_AGE];
-    1.0 - dip * math::exp_s(-age / profile.recovery)
-        + height * math::exp_s(-age / profile.attack_tau)
+    let settle = math::exp_s(-age / profile.attack_tau);
+    1.0 - dip * math::exp_s(-age / profile.recovery) * (1.0 - settle)
+        + lift * (settle - math::exp_s(-age / EMPHASIS_RISE))
 }
 
 /// Sets how this stroke differs from a stroke on a resting instrument.
@@ -403,7 +408,7 @@ fn configure_stroke(
     st[ST_AMOUNT] = amount;
     st[ST_HAND] = hand;
     st[ST_STROKE_GAIN] = 1.0 + amount * (0.09 * hand + 0.08 * level_jitter);
-    st[ST_TILT] = amount * (0.4 * hand + 0.2 * tone_jitter);
+    st[ST_TILT] = amount * (0.25 * hand + 0.15 * tone_jitter);
     st[ST_TILT_LP] = 0.0;
     st[ST_TILT_LP + 1] = 0.0;
     st[ST_FADE_IN] = 0.0;
@@ -581,7 +586,7 @@ fn trigger_sample_voice(
     // Rolled strokes start at the recorded contact, so they land on the beat.
     if roll_amt > 0.05 && onset >= 1.0 && inp.p_start <= 0.0001 && inp.p_reverse <= 0.5 {
         lo = (lo + onset as usize).min(hi - 1);
-        st[ST_FADE_IN] = 0.4;
+        st[ST_FADE_IN] = 2.0;
     }
 
     st[2] = len_f;
@@ -807,7 +812,7 @@ fn mix_snare_wires(st: &mut [f64], sr: f64, l: &mut f64, r: &mut f64) {
         return;
     }
     let age = st[ST_AGE];
-    let env = (1.0 - math::exp_s(-age / 0.0012)) * math::exp_s(-age / 0.016);
+    let env = (1.0 - math::exp_s(-age / 0.003)) * math::exp_s(-age / 0.016);
     if age > 0.15 {
         st[ST_WIRES] = 0.0;
         return;
@@ -816,7 +821,7 @@ fn mix_snare_wires(st: &mut [f64], sr: f64, l: &mut f64, r: &mut f64) {
     let n2 = next_noise(&mut st[ST_SEED]);
     let lp = st[ST_NOISE_LP] + (12_000.0 / sr).min(0.9) * (n1 - st[ST_NOISE_LP]);
     st[ST_NOISE_LP] = lp;
-    let amt = 0.32 * level * env;
+    let amt = 0.12 * level * env;
     *l += (n1 - lp) * amt;
     *r += (0.7 * n1 + 0.7 * n2 - lp) * amt;
 }
@@ -829,8 +834,9 @@ fn mix_skin_slap(st: &mut [f64], sr: f64, l: &mut f64, r: &mut f64) {
         return;
     }
     let noise = next_noise(&mut st[ST_SEED]);
-    st[ST_NOISE_LP] += (18_000.0 / sr).min(0.9) * (noise - st[ST_NOISE_LP]);
-    let slap = 1.1 * level * st[ST_NOISE_LP] * math::exp_s(-age / 0.005);
+    st[ST_NOISE_LP] += (9_000.0 / sr).min(0.9) * (noise - st[ST_NOISE_LP]);
+    let env = (1.0 - math::exp_s(-age / 0.0015)) * math::exp_s(-age / 0.007);
+    let slap = 0.7 * level * st[ST_NOISE_LP] * env;
     *l += slap;
     *r += slap;
 }

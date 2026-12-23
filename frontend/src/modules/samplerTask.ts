@@ -87,7 +87,7 @@ export function measureAttack(rec: Recording | undefined): Attack {
   const first = reach(0.1);
   const rise = reach(0.7);
   // Shakes have no stick contact, so start them just before their loudest moment.
-  const startMs = first > 8 ? Math.max(first, rise - SHAKE_LEAD_MS) : first - 0.5;
+  const startMs = first > 8 ? Math.max(first, rise - SHAKE_LEAD_MS) : first - 2;
   const from = Math.max(0, Math.round(startMs * 2));
   const spoken = levels.slice(from, from + ATTACK_MS * 2).reduce((a, b) => Math.max(a, b), 0);
   const attack = {

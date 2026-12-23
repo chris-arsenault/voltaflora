@@ -43,13 +43,18 @@ interface Stroke {
   readonly kept: Expr;
   /** Share that survives a stroke played by another voice of the same drum. */
   readonly absorbed: Expr;
-  /** Full attack over a body that sits back, then recovers. */
-  readonly shape: Expr;
+  /**
+   * Shapes a level into this stroke: natural onset, emphasis, then a body that sits back and
+   * recovers. Follows it without steps while the voice still rings.
+   */
+  readonly drive: (tag: string, level: Expr) => Expr;
   /** Short stick-contact envelope, present only over a ringing body. */
   readonly stick: Expr;
 }
 
-const STICK_TAU = 0.004;
+const STICK_TAU = 0.007;
+const STICK_RISE = 0.0015;
+const EMPHASIS_RISE = 0.0025;
 
 /**
  * `ringing` is the voice's level just before this sample. Pads alternate voices, so the
@@ -110,8 +115,18 @@ function traceStroke(
   const t = dsp`${edge} > 0.5 ? 0 : ${ageSt.read()}`;
   ageSt.write(dsp`min(20, ${t} + ${1 / sr})`);
 
-  const body = dsp`1 - ${spec.dip} * ${masked} * exp(${-1 / spec.recovery} * ${t})`;
-  const attack = dsp`${spec.dip + spec.lift} * ${masked} * exp(${-1 / spec.attack} * ${t})`;
+  const settle = dsp`exp(${-1 / spec.attack} * ${t})`;
+  const body = dsp`1 - ${spec.dip} * ${masked} * exp(${-1 / spec.recovery} * ${t}) * (1 - ${settle})`;
+  const emphasis = dsp`${spec.lift} * ${masked} * (${settle} - exp(${-1 / EMPHASIS_RISE} * ${t}))`;
+  // A stroke on a moving head pushes it to the new level; only a resting head starts at once.
+  const glide = dsp`lerp(1, ${1 - Math.exp(-1 / (sr * 0.0012))}, min(1, 8 * ${masked}))`;
+  const shape = dsp`(${body} + ${emphasis}) * (1 + 0.09 * ${hand})`;
+  const drive = (tag: string, level: Expr) => {
+    const st = ctx.state(`${prefix}${tag}`, 0, null);
+    const next = dsp`${st.read()} + ${glide} * (${level} * ${shape} - ${st.read()})`;
+    st.write(next);
+    return next;
+  };
   return {
     edge,
     vel,
@@ -120,8 +135,8 @@ function traceStroke(
     hand,
     kept: dsp`1 - ${spec.damping} * ${amount}`,
     absorbed: dsp`${struck} > 0.5 ? (${edge} > 0.5 ? 1 : 1 - ${spec.damping} * ${amount}) : 1`,
-    shape: dsp`(${body} + ${attack}) * (1 + 0.09 * ${hand})`,
-    stick: dsp`${masked} * ${vel} * exp(${-1 / STICK_TAU} * ${t})`,
+    drive,
+    stick: dsp`${masked} * ${vel} * (1 - exp(${-1 / STICK_RISE} * ${t})) * exp(${-1 / STICK_TAU} * ${t})`,
   };
 }
 
@@ -139,7 +154,7 @@ function traceKick(ctx: ModuleTraceContext): void {
     damping: 0.7,
     dip: 0.6,
     lift: 0.25,
-    attack: 0.014,
+    attack: 0.02,
   });
   const t = dsp`${ex.edge} > 0.5 ? 0 : ${ageSt.read()}`;
   const reEnv = dsp`min(1.25, ${prevEnv} * ${p.Roll} * ${ex.kept} * 0.6 + ${ex.vel})`;
@@ -159,8 +174,11 @@ function traceKick(ctx: ModuleTraceContext): void {
   const nextPh = dsp`${active} > 0.5 ? (${ph0} + min(0.45, ${instHz} / ${sr})) % 1 : ${ph0}`;
   phaseSt.write(nextPh);
 
-  const beater = dsp`0.22 * ${clickSt.noise()} * ${ex.stick}`;
-  const body = dsp`sinTurns(${nextPh}) * ${env0} * ${ex.shape} + ${beater}`;
+  const thumpSt = ctx.state("kThump", 0, null);
+  const thump = dsp`${thumpSt.read()} + 0.12 * (${clickSt.noise()} - ${thumpSt.read()})`;
+  thumpSt.write(thump);
+  const beater = dsp`0.35 * ${thump} * ${ex.stick}`;
+  const body = dsp`sinTurns(${nextPh}) * ${ex.drive("Level", env0)} + ${beater}`;
   ctx.setOutput("Out", dsp`${active} > 0.5 ? tanh(${p.Drive} * ${body}) : 0`);
 }
 
@@ -180,8 +198,8 @@ function traceSnare(ctx: ModuleTraceContext): void {
     recovery: 0.12,
     damping: 0.6,
     dip: 0.65,
-    lift: 0.45,
-    attack: 0.008,
+    lift: 0.7,
+    attack: 0.015,
   });
   const t = dsp`${ex.edge} > 0.5 ? 0 : ${ageSt.read()}`;
   const reShell = dsp`min(1.3, ${prevShell} * ${p.Roll} * ${ex.kept} * 0.6 + ${ex.vel})`;
@@ -212,9 +230,9 @@ function traceSnare(ctx: ModuleTraceContext): void {
   const toneMix = dsp`clamp(0.3 * ${ex.amount} + 0.25 * ${ex.hand}, 0, 0.75)`;
   const wireSig = dsp`lerp(${noise}, ${hp} * 1.3, ${toneMix})`;
   const rim = dsp`sinTurns(${t} * 185 * 1.59) * (0.5 + 0.3 * ${ex.hand})`;
-  const crack = dsp`(0.55 * ${hp} + 0.6 * ${rim}) * ${ex.stick}`;
-  const body = dsp`0.7 * ${wireSig} * ${wire} + 0.27 * sinTurns(${nextPh}) * ${shell}`;
-  const raw = dsp`${body} * ${ex.shape} + ${crack}`;
+  const crack = dsp`(0.3 * ${hp} + 0.6 * ${rim}) * ${ex.stick}`;
+  const body = dsp`0.7 * ${wireSig} * ${ex.drive("WireLevel", wire)} + 0.27 * sinTurns(${nextPh}) * ${ex.drive("ShellLevel", shell)}`;
+  const raw = dsp`${body} + ${crack}`;
   ctx.setOutput("Out", dsp`${active} > 0.5 ? tanh(${p.Drive} * ${raw}) : 0`);
 }
 
@@ -233,7 +251,7 @@ function traceMetal(ctx: ModuleTraceContext): void {
     damping: 0.5,
     dip: 0.65,
     lift: 0.6,
-    attack: 0.006,
+    attack: 0.013,
   });
   const t = dsp`${ex.edge} > 0.5 ? 0 : ${ageSt.read()}`;
   const reEnv = dsp`min(1.35, ${prevEnv} * ${p.Roll} * ${ex.kept} * 0.7 + ${ex.vel})`;
@@ -259,7 +277,7 @@ function traceMetal(ctx: ModuleTraceContext): void {
   const prod = dsp`sinTurns(${nextA}) * sinTurns(${nextB})`;
   const sgn = dsp`${prod} > 0 ? 1 : (${prod} < 0 ? -1 : 0)`;
   const noise = rngSt.noise();
-  const raw = dsp`(0.29 * ${noise} + (0.08 + 0.06 * ${ex.amount} + 0.05 * ${ex.hand}) * ${sgn}) * ${env0} * ${ex.shape}`;
+  const raw = dsp`(0.29 * ${noise} + (0.08 + 0.06 * ${ex.amount} + 0.05 * ${ex.hand}) * ${sgn}) * ${ex.drive("Level", env0)}`;
   ctx.setOutput("Out", dsp`${active} > 0.5 ? tanh(${p.Drive} * ${raw}) : 0`);
 }
 
@@ -283,9 +301,9 @@ function traceCrash(ctx: ModuleTraceContext): void {
     memory: 0.24,
     recovery: 0.25,
     damping: 0.4,
-    dip: 0.72,
-    lift: 0.6,
-    attack: 0.008,
+    dip: 0.85,
+    lift: 1,
+    attack: 0.015,
   });
   const t = dsp`${ex.edge} > 0.5 ? 0 : ${ageSt.read()}`;
   const swellSec = dsp`${p.Swell} / 1000`;
@@ -328,7 +346,7 @@ function traceCrash(ctx: ModuleTraceContext): void {
 
   const swellU = dsp`clamp(${t} / max(0.002, ${swellSec}), 0, 1)`;
   const swellEnv = dsp`(${t} < ${swellSec} ? ${swellU} * ${swellU} * ${swellU} : exp((-5.2 * (${t} - ${swellSec})) / ${decaySec})) * ${ex.vel}`;
-  const hitEnv = dsp`${hitPlate} * ${ramp} * ${ex.shape}`;
+  const hitEnv = ex.drive("Level", dsp`${hitPlate} * ${ramp}`);
   const env = dsp`${hasSwell} > 0.5 ? ${swellEnv} : ${hitEnv}`;
 
   ctx.setOutput("Out", dsp`${active} > 0.5 ? tanh(1.4 * ${filtered} * ${env}) : 0`);
