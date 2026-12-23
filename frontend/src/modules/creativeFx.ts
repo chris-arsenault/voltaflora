@@ -193,9 +193,15 @@ function traceShimmerWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Ex
     traceBiquadLowpassCoeffs(dsp, sr, dsp`14000 * pow(0.14, ${p.Damp})`, 0.7)
   );
 
-  const feedL = dsp`tanh(${inL} + ${fbLSt.read()} * ${p.Shimmer} * 0.58)`;
-  const feedR = dsp`tanh(${inR} + ${fbRSt.read()} * ${p.Shimmer} * 0.58)`;
-  const dampAlpha = dsp`clamp(0.08 + ${p.Damp} * 0.62, 0.05, 0.85)`;
+  // A longer decay stores more energy in the tank. Scale the pitched feedback down
+  // by the tank's energy gain so the loop fades at every Decay and Shimmer setting.
+  // 0.859 = 6 * log2(10) * the mean 43 ms line time.
+  // Near unison the same resonances line up on every pass, so the loop needs more margin.
+  const unisonGain = dsp`min(1, 0.35 + abs(${p.Shift}))`;
+  const loopGain = dsp`0.58 * ${unisonGain} * min(1, sqrt(2 * (1 - exp2(-0.859 / ${p.Decay}))))`;
+  const feedL = dsp`tanh(${inL} + ${fbLSt.read()} * ${p.Shimmer} * ${loopGain})`;
+  const feedR = dsp`tanh(${inR} + ${fbRSt.read()} * ${p.Shimmer} * ${loopGain})`;
+  const dampAlpha = dsp`0.7 - ${p.Damp} * 0.62`;
   const preMs = dsp`8 + ${p.Size} * 42`;
   const tank = emitFdn8(ctx, "shTank", {
     inL: feedL,
@@ -215,8 +221,16 @@ function traceShimmerWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Ex
 
   const shL = emitBiquad(ctx, "shLpL", tracePitchPair(ctx, psL, ph, grain), lpCf);
   const shR = emitBiquad(ctx, "shLpR", tracePitchPair(ctx, psR, ph, grain), lpCf);
-  fbLSt.write(dsp`tanh(${shL})`);
-  fbRSt.write(dsp`tanh(${shR})`);
+  // Pitch shifting cannot move energy near DC, so cut the lows before they recirculate.
+  const lowAlpha = 1 - Math.exp((-2 * Math.PI * 120) / sr);
+  const cutLows = (tag: string, x: Expr) => {
+    const lowSt = ctx.state(tag, 0, null);
+    const low = dsp`lerp(${lowSt.read()}, ${x}, ${lowAlpha})`;
+    lowSt.write(low);
+    return dsp`${x} - ${low}`;
+  };
+  fbLSt.write(dsp`tanh(${cutLows("shLowL", shL)})`);
+  fbRSt.write(dsp`tanh(${cutLows("shLowR", shR)})`);
 
   return {
     l: dsp`${tank.outL} * (1 - ${p.Shimmer} * 0.25) + ${shL} * ${p.Shimmer} * 0.55`,

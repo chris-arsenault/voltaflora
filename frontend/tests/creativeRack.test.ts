@@ -189,3 +189,38 @@ test("Déjà Vu, Chord Voice, and Subharmonic generators produce musical signals
     expect(parsed.nodes.some((n: ModuleNode) => n.t === slug)).toBe(true);
   }
 });
+
+test("Shimmer tails fade at every decay, shift and damping extreme", () => {
+  const sr = 24000;
+  for (const Decay of [0, 0.5, 1])
+    for (const Shift of [0, 1 / 3, 1])
+      for (const Damp of [0, 1]) {
+        const osc = make("osc", "osc");
+        const env = make("env", "env");
+        const vca = make("vca", "vca");
+        const fx = make("shimmer", "fx");
+        Object.assign(env.p, { Attack: 0, Decay: 0.1, Sustain: 0, Release: 0.05 });
+        Object.assign(fx.p, { Decay, Shift, Damp, Shimmer: 1, Mix: 1 });
+        const g = makeRack(
+          [osc, env, vca, fx],
+          [
+            ["note.Pitch", "osc.Pitch"],
+            ["note.Gate", "env.Gate"],
+            ["osc.Out", "vca.In"],
+            ["env.Env", "vca.CV"],
+            ["vca.Out", "fx.In"],
+            ["fx.Out", "strips.Main"],
+          ]
+        );
+        g.nodes.push(...bloom().nodes.filter((n) => n.t === "note"));
+        g.bars = 8;
+        g.notes = [[[0, 60, 1, 0.8]], []];
+        for (const row of g.drums) row.hits = [];
+        const { left } = renderStereo(g, sr * 12, sr);
+        const early = rms(left.subarray(0, sr));
+        const late = rms(left.subarray(sr * 11));
+        const label = `Decay ${Decay}, Shift ${Shift}, Damp ${Damp}`;
+        expect(early, label).toBeGreaterThan(1e-3);
+        expect(late / early, label).toBeLessThan(0.1);
+      }
+}, 60000);

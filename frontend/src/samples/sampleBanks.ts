@@ -1,4 +1,4 @@
-import type { Session, Patch, ModuleNode } from "../engine/model";
+import type { Session } from "../engine/model";
 import { banks } from "./banks";
 export { banks };
 import type { Recording, RackConnection } from "../audio/protocol";
@@ -88,7 +88,8 @@ async function load(key: string, work?: RackConnection, sampleBaseUrl?: string) 
   }
 }
 
-export function loadBanks(g: Session, work?: RackConnection, options?: { sampleBaseUrl?: string }) {
+/** Every bank a session plays: its own rack, layers, kit pads and kit bus. */
+function neededBanks(g: Session): Set<string> {
   const needed = new Set<string>();
   for (const rack of [
     g,
@@ -102,6 +103,11 @@ export function loadBanks(g: Session, work?: RackConnection, options?: { sampleB
         if (n.sample.bank === "grand") needed.add("release");
       }
   }
+  return needed;
+}
+
+export function loadBanks(g: Session, work?: RackConnection, options?: { sampleBaseUrl?: string }) {
+  const needed = neededBanks(g);
   activeKeys = needed;
   const serial = ++selection;
   return Promise.all([...needed].map((k) => load(k, work, options?.sampleBaseUrl))).then(() => {
@@ -127,9 +133,8 @@ export function mapping(sample: any) {
 
 // A short preview can share loaded PCM without evicting the active instrument.
 const previews = new Map<string, number>();
-export async function previewBanks(g: Patch, options?: { sampleBaseUrl?: string }) {
-  const keys = [...new Set(g.nodes.map((n: ModuleNode) => n.sample?.bank).filter(Boolean))];
-  if (keys.includes("grand")) keys.push("release");
+export async function previewBanks(g: Session, options?: { sampleBaseUrl?: string }) {
+  const keys = [...neededBanks(g)];
   for (const k of keys) previews.set(k, (previews.get(k) || 0) + 1);
   const done = () => {
     let evicted = false;

@@ -1,7 +1,14 @@
 import ffmpeg from "@ffmpeg-installer/ffmpeg";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { banks, asset, installBank } from "../src/samples/sampleBanks";
+import {
+  banks,
+  asset,
+  installBank,
+  previewBanks,
+  ready,
+  releaseUnused,
+} from "../src/samples/sampleBanks";
 import { make } from "../src/modules/modules";
 import { blankRack, prepare } from "../src/documents/documents";
 import { readDocument, describe } from "../src/documents/recipe";
@@ -102,4 +109,39 @@ test("sample-check", async () => {
     }
   }
   console.log("Passed", total, "recorded zones in", Object.keys(banks).length, "banks. Peak", peak);
+});
+
+test("previews load the recordings in layers, kit pads and the kit bus", async () => {
+  releaseUnused([]);
+  const keys = Object.keys(banks)
+    .filter((key) => key !== "grand" && key !== "release")
+    .slice(0, 4);
+  assert.equal(keys.length, 4);
+  const rack = (bank: string) => {
+    const g = blankRack();
+    const n = make("sampler");
+    n.sample = { bank, name: banks[bank].name, version: 1 };
+    g.nodes.push(n);
+    return g;
+  };
+  const g = rack(keys[0]);
+  g.layers = [rack(keys[1])];
+  g.kit = { pads: [{ patch: rack(keys[2]) }], bus: rack(keys[3]) };
+
+  const pcm = new Float32Array(8);
+  vi.stubGlobal("fetch", async () => new Response(new ArrayBuffer(8)));
+  vi.stubGlobal(
+    "OfflineAudioContext",
+    class {
+      decodeAudioData = async () => ({ numberOfChannels: 1, getChannelData: () => pcm });
+    }
+  );
+  try {
+    const release = await previewBanks(g);
+    assert.deepEqual(keys.filter(ready), keys);
+    release();
+    assert.deepEqual(keys.filter(ready), []);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

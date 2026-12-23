@@ -181,7 +181,8 @@ pub fn step_fdn8_lane(
     if st[0] == 0.0 {
         st[0] = 1.0;
         st[2] = (pre_ms * sr) * 0.001;
-        st[23] = f64::NAN;
+        // No real decay is negative, so the first update always fills the line gains.
+        st[23] = -1.0;
     }
     update_fdn8_decay_gains(st, sr, layout, decay_s);
 
@@ -247,4 +248,45 @@ pub fn step_fdn8_lane(
     let mid = (wl + wr) * 0.25;
     let side = (wl - wr) * 0.25 * width;
     (mid + side, mid - side)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Seconds until the undamped tail's remaining energy falls 60 dB.
+    fn measured_t60(decay_s: f64) -> f64 {
+        let sr = 48_000.0;
+        let layout = compute_fdn8_layout(sr);
+        let mut st = vec![0.0; layout.total_f64];
+        let frames = (sr * decay_s * 2.0) as usize;
+        let energy: Vec<f64> = (0..frames)
+            .map(|n| {
+                let x = if n == 0 { 1.0 } else { 0.0 };
+                let (l, r) = step_fdn8_lane(&mut st, sr, &layout, x, x, 0.0, decay_s, 1.0, 1.0);
+                l * l + r * r
+            })
+            .collect();
+        let floor = energy.iter().sum::<f64>() * 1e-6;
+        let mut rest = 0.0;
+        let last = energy
+            .iter()
+            .rposition(|e| {
+                rest += e;
+                rest > floor
+            })
+            .unwrap();
+        last as f64 / sr
+    }
+
+    #[test]
+    fn fdn8_tail_lasts_for_the_decay_time() {
+        for decay in [0.5, 2.8, 6.0] {
+            let t60 = measured_t60(decay);
+            assert!(
+                (t60 / decay - 1.0).abs() < 0.15,
+                "decay {decay} s measured {t60} s"
+            );
+        }
+    }
 }
