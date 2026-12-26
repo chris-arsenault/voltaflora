@@ -83,7 +83,7 @@ importers:
         version: 3.5.0
       olos:
         specifier: git+https://github.com/chris-arsenault/olos.git#main
-        version: https://codeload.github.com/chris-arsenault/olos/tar.gz/256be657349b102b01f01e2b1ae0f619f77ea3f1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1))
+        version: https://codeload.github.com/chris-arsenault/olos/tar.gz/d6979f5b733278f5f1831030363d43669be54350(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1))
       playwright:
         specifier: 1.61.1
         version: 1.61.1
@@ -1738,8 +1738,8 @@ packages:
     resolution: {integrity: sha512-l2q8l9CTCTOlbX+AnK4p3M+4CEpKpyQhle6blQkdFhm0IsBqsxm15bYaSa11G7pWdsYr6epdsRZxJpCyCRbT8A==}
     engines: {node: '>=18'}
 
-  olos@https://codeload.github.com/chris-arsenault/olos/tar.gz/256be657349b102b01f01e2b1ae0f619f77ea3f1:
-    resolution: {tarball: https://codeload.github.com/chris-arsenault/olos/tar.gz/256be657349b102b01f01e2b1ae0f619f77ea3f1}
+  olos@https://codeload.github.com/chris-arsenault/olos/tar.gz/d6979f5b733278f5f1831030363d43669be54350:
+    resolution: {tarball: https://codeload.github.com/chris-arsenault/olos/tar.gz/d6979f5b733278f5f1831030363d43669be54350}
     version: 0.1.0
     peerDependencies:
       react: ^19.0.0
@@ -3894,7 +3894,7 @@ snapshots:
     dependencies:
       jwt-decode: 4.0.0
 
-  olos@https://codeload.github.com/chris-arsenault/olos/tar.gz/256be657349b102b01f01e2b1ae0f619f77ea3f1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1)):
+  olos@https://codeload.github.com/chris-arsenault/olos/tar.gz/d6979f5b733278f5f1831030363d43669be54350(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@24.19.5)(yaml@2.9.1)):
     dependencies:
       esbuild: 0.25.12
       react: 19.3.1
