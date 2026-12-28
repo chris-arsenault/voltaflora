@@ -29,6 +29,7 @@ import {
 import { defaults, Ensemble } from "../engine/ensemble";
 import { checkProject } from "./validation";
 import { anchorAutomation } from "../sequencing/automation";
+import { attachValidatedRig, serializeRigField, validateDocumentRig } from "../rig/model";
 
 export const labels: Record<string, string> = {
   patch: "Patch",
@@ -178,6 +179,7 @@ export function documentOf(
     if (Array.isArray(g.layers) && g.layers.length > 0) {
       d.instruments = serializeExtraInstruments(g.layers, piece);
     }
+    serializeRigField(d, g.rig);
   } else {
     d[kind] = piece(targetSource, kind);
     if (kind === "notes" || kind === "drums") Object.assign(d, pick(g, fields.time));
@@ -298,6 +300,7 @@ export function decodeJSON(text: string) {
     (d.kind === "project" ? !d.patch || !d.sketch : !d[d.kind])
   )
     throw Error("Unsupported Voltaflora file");
+  validateDocumentRig(d);
   return d;
 }
 function replace(g: any, k: any, payload: any) {
@@ -395,6 +398,7 @@ export function prepare(
         alternate = patchOf(other);
       }
     }
+    attachValidatedRig(g, d.rig);
   }
   preflight(g);
   return k === "notes" && instrumentIndex !== null

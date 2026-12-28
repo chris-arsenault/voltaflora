@@ -1,5 +1,6 @@
 use crate::agent_text::{ModuleSchema, ParamSchema, agent_registry, kind_code};
 use crate::error::{Error, Result};
+use crate::rig_parser::{self, ParsedRig, RigLineEntry};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -80,6 +81,7 @@ pub struct ParsedSections {
     pub kit_name: Option<String>,
     pub kit_pads: Vec<PadSection>,
     pub kit_bus: Option<RackSection>,
+    pub rig: Option<ParsedRig>,
     pub bars: u8,
     pub meter: String,
 }
@@ -2041,7 +2043,15 @@ impl DocParser {
         Ok(())
     }
 
-    fn finish(mut self, normalized_text: String) -> Result<ParsedDocument> {
+    fn can_start_rig(&self) -> bool {
+        self.kind == "project" && self.has_sketch
+    }
+
+    fn finish(
+        mut self,
+        normalized_text: String,
+        rig_entries: &[RigLineEntry],
+    ) -> Result<ParsedDocument> {
         if matches!(self.phase, DocPhase::Header) {
             return Err(Error::BadRequest(
                 "Paste a Voltaflora document first.".into(),
@@ -2060,6 +2070,9 @@ impl DocParser {
         }
         if self.has_kit && (self.sections.kit_pads.is_empty() || self.sections.kit_bus.is_none()) {
             return Err(Error::BadRequest("A kit needs pads and a Kit bus".into()));
+        }
+        if !rig_entries.is_empty() {
+            self.sections.rig = Some(rig_parser::parse_and_validate_rig(rig_entries)?);
         }
         Ok(ParsedDocument {
             kind: self.kind,
@@ -2082,9 +2095,21 @@ pub fn parse_and_validate_agent_text(raw: &str) -> Result<ParsedDocument> {
     }
     let stripped = strip_markdown_fence(raw.trim());
     let mut parser = DocParser::new();
+    let mut rig_entries = Vec::new();
+    let mut in_rig = false;
     for (idx, raw_line) in stripped.lines().enumerate() {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if !in_rig && parser.can_start_rig() && rig_parser::is_rig_header(line) {
+            in_rig = true;
+        }
+        if in_rig {
+            rig_entries.push(RigLineEntry {
+                line_num: idx + 1,
+                text: line.to_owned(),
+            });
             continue;
         }
         parser
@@ -2095,7 +2120,7 @@ pub fn parse_and_validate_agent_text(raw: &str) -> Result<ParsedDocument> {
     if !normalized.ends_with('\n') {
         normalized.push('\n');
     }
-    parser.finish(normalized)
+    parser.finish(normalized, &rig_entries)
 }
 
 // ── Shared parsing helpers ──────────────────────────────────────────────────
@@ -2619,5 +2644,141 @@ Connect subharm.Out to vocoder.Mod
 Connect vocoder.Out to instrument
 ";
         assert!(parse_and_validate_agent_text(creative).is_ok());
+    }
+
+    #[test]
+    fn parses_project_with_rig_sections_after_sketch_and_after_kit() {
+        let project_with_kit_and_rig = "\
+Voltaflora project 1 \"Dynamic Rig Song\"
+Master volume 0.7
+Active bank A
+
+Patch \"Main\"
+Voices 4
+Add osc
+Add env
+Add vca
+Connect note.Pitch to osc.Pitch
+Connect note.Gate to env.Gate
+Connect osc.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+
+Sketch \"Main Seq\"
+Tempo 120
+Bars 2
+Meter 4/4
+Play C4 at 0 for 4
+
+Kit \"Club\"
+Pad 1 {\"name\":\"Kick\"}
+Add osc
+Connect osc.Out to instrument
+Kit bus \"Glue\"
+Voices 1
+Add reverb
+Clear connections
+Connect kit.Pair to reverb.In
+Connect reverb.Out to instrument
+
+Bench patch \"lead_alt\"
+Voices 4
+Add osc
+Connect osc.Out to instrument
+
+Bench fx \"dub_a\"
+Add reverb
+Connect fxin.Stereo to reverb.In
+Connect reverb.Out to fxout.In
+
+Transition \"drop_in\" {\"quantize\":\"bar\",\"fade\":1.0,\"steps\":[{\"atBar\":0,\"apply\":[\"set\",\"fxA\"]}]}
+State \"drop\" {\"transition\":\"drop_in\",\"tempo\":128,\"inst\":{\"1\":{\"patch\":\"lead_alt\"}},\"fx\":{\"A\":\"dub_a\"},\"set\":{\"osc.Tune\":0.5}}
+Cue \"riser\" {\"fade\":0.5,\"set\":{\"osc.Tune\":0.8}}
+Layer \"wash\" {\"fx\":{\"A\":\"dub_a\"}}
+";
+        let parsed =
+            parse_and_validate_agent_text(project_with_kit_and_rig).expect("valid rig project");
+        assert_eq!(parsed.kind, "project");
+        assert!(parsed.sections.kit_bus.is_some());
+        let rig = parsed.sections.rig.as_ref().expect("parsed rig");
+        assert!(rig.states.contains_key("drop"));
+        assert!(rig.transitions.contains_key("drop_in"));
+        assert!(rig.cues.contains_key("riser"));
+        assert!(rig.layers.contains_key("wash"));
+        assert!(parsed.normalized_text.contains("Bench patch \"lead_alt\""));
+        assert!(parsed.normalized_text.contains("Layer \"wash\""));
+
+        let project_without_kit = "\
+Voltaflora project 1 \"No Kit Rig\"
+Patch \"Main\"
+Add osc
+Connect osc.Out to instrument
+Sketch \"Seq\"
+Tempo 118
+Bars 1
+Meter 4/4
+Play C4 at 0 for 4
+State \"calm\" {\"tempo\":110,\"loop\":[1,2]}
+";
+        let parsed_no_kit =
+            parse_and_validate_agent_text(project_without_kit).expect("valid no-kit rig");
+        assert!(parsed_no_kit.sections.rig.is_some());
+        assert!(parsed_no_kit.normalized_text.contains("State \"calm\""));
+    }
+
+    #[test]
+    fn rejects_rig_in_wrong_position_or_non_project_or_broken_bench() {
+        let rig_in_patch = "\
+Voltaflora patch 1 \"Not Project\"
+Add osc
+Connect osc.Out to instrument
+State \"bad\" {\"tempo\":120}
+";
+        assert!(parse_and_validate_agent_text(rig_in_patch).is_err());
+
+        let rig_before_sketch = "\
+Voltaflora project 1 \"Too Early\"
+Patch \"Main\"
+Add osc
+Connect osc.Out to instrument
+State \"early\" {\"tempo\":120}
+Sketch \"Seq\"
+Play C4 at 0 for 4
+";
+        assert!(parse_and_validate_agent_text(rig_before_sketch).is_err());
+
+        let incomplete_kit_before_rig = "\
+Voltaflora project 1 \"Missing Bus\"
+Patch \"Main\"
+Add osc
+Connect osc.Out to instrument
+Sketch \"Seq\"
+Play C4 at 0 for 4
+Kit \"Broken\"
+Pad 1 {\"name\":\"Kick\"}
+Add osc
+Connect osc.Out to instrument
+State \"after\" {\"tempo\":120}
+";
+        assert!(
+            parse_and_validate_agent_text(incomplete_kit_before_rig)
+                .unwrap_err()
+                .to_string()
+                .contains("Kit bus")
+        );
+
+        let malformed_bench = "\
+Voltaflora project 1 \"Bad Bench\"
+Patch \"Main\"
+Add osc
+Connect osc.Out to instrument
+Sketch \"Seq\"
+Play C4 at 0 for 4
+Bench patch \"broken\"
+Add nonexistent_mod
+";
+        let err = parse_and_validate_agent_text(malformed_bench).unwrap_err();
+        assert!(err.to_string().contains("Line 7"), "{err}");
+        assert!(err.to_string().contains("nonexistent_mod"), "{err}");
     }
 }

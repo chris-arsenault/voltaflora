@@ -1,3 +1,5 @@
+import type { ProjectRig } from "../rig/model";
+
 // Socket names and module IDs belong to the document format. Plugin data is
 // extensible, while the graph edges and normalized controls have fixed shapes.
 export type Wire = [source: string, destination: string];
@@ -49,6 +51,7 @@ export interface Session extends Patch {
   notes: Note[][];
   layers: Session[];
   drums: DrumRow[];
+  rig?: ProjectRig;
 }
 export type Note = [
   start: number,

@@ -19,6 +19,7 @@ function instrument(t: any) {
     projectName,
     notesName,
     drumsName,
+    rig,
     ...a
   } = t;
   a.nodes = t.nodes

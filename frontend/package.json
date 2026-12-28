@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.29.3",
   "exports": {
     "./engine": "./src/engine/synth.ts",
+    "./rig": "./src/rig/index.ts",
     "./embed": "./src/embed/index.ts",
     "./embed.css": "./src/embed/embed.css",
     "./vite": {

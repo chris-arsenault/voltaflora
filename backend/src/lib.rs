@@ -12,6 +12,7 @@ pub mod mcp_docs;
 pub mod models;
 pub mod module_flags;
 pub mod render;
+pub mod rig_parser;
 pub mod store;
 pub mod store_categories;
 pub mod store_documents;

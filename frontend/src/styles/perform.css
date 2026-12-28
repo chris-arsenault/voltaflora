@@ -1,0 +1,577 @@
+/* Perform tab: live modular rig Bench + States / Cues / Layers / Transitions deck */
+.performView {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0 18px;
+}
+
+.perfStatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 8px 12px;
+  background: #171b1d;
+  border: 1px solid #353c3e;
+  border-radius: 8px;
+}
+
+.perfStatusGroup,
+.perfSwapDefaults,
+.perfHeadActions,
+.perfFormActions,
+.perfInlineRow,
+.perfPanelTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.perfStat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: #101415;
+  border: 1px solid #2e3638;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+}
+
+.perfStat small {
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 0.08em;
+}
+
+.perfStat strong {
+  color: var(--mint);
+  font-weight: 600;
+}
+
+.perfMiniField {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #b7c4c1;
+}
+
+.perfMiniField input[type="number"] {
+  width: 68px;
+  background: #14191b;
+  border-color: #374043;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+}
+
+.perfMiniField select {
+  background: #14191b;
+  border-color: #374043;
+  font-size: 12px;
+}
+
+.perfGrid {
+  display: grid;
+  grid-template-columns: minmax(290px, 38%) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.perfDeckStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.perfPanel {
+  background:
+    radial-gradient(#303538 1px, transparent 1px) 0 0 / 13px 13px,
+    #101315;
+  border: 1px solid #353a3c;
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.perfPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 11px;
+  background: #1d2123;
+  border-bottom: 1px solid #353a3c;
+}
+
+.perfPanelTitle h3 {
+  margin: 0;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #eef5f2;
+}
+
+.perfPanelTitle small {
+  color: #8fa19e;
+  font-size: 11px;
+}
+
+.perfPanelHead button {
+  min-height: 26px;
+  font-size: 12px;
+  padding: 2px 9px;
+}
+
+.perfEmpty {
+  margin: 0;
+  padding: 14px 12px;
+  color: #93a3a1;
+  font-size: 12.5px;
+  grid-column: 1 / -1;
+}
+
+/* Inline authoring forms */
+.perfForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 12px;
+  background: #161b1d;
+  border-bottom: 1px solid #353d40;
+}
+
+.perfFormGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 10px;
+}
+
+.perfField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #b7c5c2;
+}
+
+.perfField input,
+.perfField select,
+.perfField textarea {
+  width: 100%;
+  max-width: none;
+  background: #14191b;
+  border: 1px solid #374043;
+  border-radius: 5px;
+  color: #eaf2ef;
+  font-size: 12.5px;
+  padding: 5px 8px;
+}
+
+.perfField textarea {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.perfField input:focus,
+.perfField select:focus,
+.perfField textarea:focus {
+  outline: none;
+  border-color: var(--mint);
+}
+
+.perfCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #d6e4e0;
+  cursor: pointer;
+}
+
+.perfFormNote {
+  margin: 0;
+  font-size: 12px;
+  color: #98aca8;
+}
+
+.perfSubBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #121719;
+  border: 1px solid #2d3639;
+}
+
+.perfSubHead {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9bb0ac;
+}
+
+.perfInlineRow select {
+  flex: 1 1 160px;
+  max-width: none;
+  background: #14191b;
+  border-color: #374043;
+  font-size: 12px;
+}
+
+.perfInlineRow input[type="number"] {
+  width: 74px;
+  background: #14191b;
+  border-color: #374043;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+}
+
+.perfChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.perfChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 7px;
+  border-radius: 5px;
+  background: #1e2629;
+  border: 1px solid #394649;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  color: #d8f2e5;
+}
+
+.perfChipRm {
+  min-height: 18px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: #aebcb9;
+}
+
+/* Bench cards */
+.benchList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+}
+
+.benchGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.benchGroupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9ab0ac;
+}
+
+.benchCards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.benchCard {
+  --ink: var(--mint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 7px 9px;
+  background: linear-gradient(115deg, #25292c, #1d2123 75%);
+  border: 1px solid #394043;
+  border-left: 3px solid var(--ink);
+  border-radius: 6px;
+}
+
+.benchCard.kind-patch {
+  --ink: #95e8be;
+}
+.benchCard.kind-fx {
+  --ink: #95ceff;
+}
+.benchCard.kind-drums,
+.benchCard.kind-kit {
+  --ink: #ffb583;
+}
+.benchCard.kind-notes,
+.benchCard.kind-sketch {
+  --ink: #d6a7ff;
+}
+
+.benchCardHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 120px;
+}
+
+.benchKindBadge {
+  flex: none;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #14191b;
+  border: 1px solid color-mix(in srgb, var(--ink) 40%, #374043);
+  color: var(--ink);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+
+.benchCardName {
+  font-size: 13px;
+  color: #eff6f3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.benchCardActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.benchTarget {
+  min-height: 25px;
+  padding: 0 5px;
+  background: #14191b;
+  border-color: #374043;
+  font-size: 11.5px;
+}
+
+.benchTargetTag {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #14191b;
+  border: 1px solid #2e3638;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 10.5px;
+  color: #a6b7b4;
+}
+
+.benchSwapBtn {
+  min-height: 25px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 45%, #374043);
+  background: #192222;
+}
+
+.benchSwapBtn:hover {
+  background: color-mix(in srgb, var(--ink) 20%, #1d2525);
+  color: #ffffff;
+}
+
+.benchDelBtn {
+  min-height: 24px;
+  padding: 0 5px;
+  color: #9ba8a8;
+}
+
+/* Tactile performance pads & transitions */
+.perfPadGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+  padding: 10px;
+}
+
+.perfCard {
+  --ink: #95e8be;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(135deg, #24292c, #1a1e20 80%);
+  border: 1px solid #394043;
+  border-radius: 7px;
+  overflow: hidden;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+.perfCard.kind-cue {
+  --ink: #ffd089;
+}
+.perfCard.kind-layer {
+  --ink: #9df4bb;
+}
+
+.perfCard.active {
+  border-color: var(--ink);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent),
+    inset 0 1px color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+.perfPad {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  min-height: 68px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}
+
+.perfPad:hover {
+  background: #ffffff09;
+}
+
+.perfPad.active {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: #f4faf7;
+}
+
+.perfPadTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.perfPadTop strong {
+  font-size: 13.5px;
+  color: #f1f7f5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.perfBadge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9fb0ad;
+  background: #14191b;
+  border: 1px solid #374043;
+}
+
+.perfBadge.on {
+  color: #10241b;
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.perfPadTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.perfTag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #14191b;
+  border: 1px solid #2d3538;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 10px;
+  color: #c2d1ce;
+}
+
+.perfTag.dim {
+  color: #889997;
+}
+
+.perfCardTools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 2px 5px;
+  background: #15191b;
+  border-top: 1px solid #2b3235;
+}
+
+.perfCardTools button {
+  min-height: 22px;
+  padding: 0 5px;
+  font-size: 11.5px;
+  color: #95a5a4;
+}
+
+.trList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+}
+
+.trCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  background: #181d1f;
+  border: 1px solid #353d40;
+  border-left: 3px solid #95ceff;
+  border-radius: 6px;
+}
+
+.trCardInfo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trCardInfo strong {
+  font-size: 13px;
+  color: #edf5f3;
+}
+
+.trCard .perfCardTools {
+  background: transparent;
+  border-top: 0;
+  padding: 0;
+}
+
+@media (max-width: 980px) {
+  .perfGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .perfPadGrid {
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  }
+  .perfStatus {
+    padding: 7px 9px;
+  }
+}

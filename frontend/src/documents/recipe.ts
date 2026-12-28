@@ -14,6 +14,7 @@ import { patchOf, parseJSON, documentOf, blankRack, decodeJSON, labels, nameOf }
 import { upgradeDelayText } from "./delayUpgrade";
 import { writeRack, rackReader, literal, number } from "./rackText";
 import { writeMusic, musicReader } from "./musicText";
+import { collectRigEntries, isRigHeader, parseRigLines, writeRigSections } from "./rigText";
 
 function emptyPureInstrument(name: string): Patch {
   return {
@@ -117,6 +118,7 @@ export function describe(
   } else if (kind === "patch") lines.push(...writeInstrument(targetSource));
   else if (kind !== "kit") lines.push(...writeMusic(targetSource, kind));
   writeKitRecipeLines(lines, g, kind);
+  if (kind === "project") writeRigSections(lines, g.rig);
   return lines.join("\n") + "\n";
 }
 function initDocumentTarget(
@@ -200,7 +202,8 @@ export function readDocument(text: string) {
     music,
     alternate: Patch | null = null,
     bank = "A",
-    hasSketch = false;
+    hasSketch = false,
+    rigStartIndex = -1;
   const lines = upgradeDelayText(src).split(/\r?\n/);
   for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
@@ -219,6 +222,10 @@ export function readDocument(text: string) {
           throw Error("Use a name with 1–96 characters");
         ({ g, part, readRack, music } = initDocumentTarget(kind, name));
         continue;
+      }
+      if (kind === "project" && hasSketch && isRigHeader(line)) {
+        rigStartIndex = index;
+        break;
       }
       if (kind === "project" && hasSketch && !g.kit && (m = /^Kit (".+")$/i.exec(line))) {
         g.kit = { kitName: literal(m[1]), pads: [] };
@@ -300,6 +307,9 @@ export function readDocument(text: string) {
     if (!g.kit.bus || !g.kit.pads.length) throw Error("A kit needs pads and a Kit bus");
     for (const pad of g.kit.pads) pad.patch = patchOf(pad.patch);
     g.kit.bus = patchOf(g.kit.bus);
+  }
+  if (rigStartIndex >= 0) {
+    g.rig = parseRigLines(collectRigEntries(lines, rigStartIndex), readDocument);
   }
   return documentOf(g, kind!, name, alternate, bank);
 }

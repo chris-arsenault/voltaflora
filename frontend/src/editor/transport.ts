@@ -16,7 +16,7 @@ const visualizer = {
     studioState.run || Boolean(studioState.display.preview) || studioState.auditions.length > 0,
 };
 
-export const tabs = ["Rack", "Composer"];
+export const tabs = ["Rack", "Composer", "Perform"];
 
 function changeSwing(feel: string, amount: number) {
   studioState.g.swing = { feel, amount };

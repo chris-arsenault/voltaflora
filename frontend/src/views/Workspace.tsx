@@ -90,6 +90,12 @@ export function Header({ tab }: Pick<WorkspaceProps, "tab">) {
           icon="Composer"
           className={tab === "Composer" ? "here" : ""}
         />
+        <Action
+          cmd="Perform"
+          label="Perform"
+          icon="Perform"
+          className={tab === "Perform" ? "here" : ""}
+        />
       </nav>
       <div className="row">
         <Action cmd="variations" label="A/B" title="Variations" />

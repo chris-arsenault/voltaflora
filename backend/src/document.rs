@@ -4,6 +4,7 @@
 //! parts that can be loaded on their own.
 
 use crate::agent_parser::{parse_literal, strip_ci_prefix};
+use crate::rig_parser::is_rig_header;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const BUSES: [char; 3] = ['A', 'B', 'C'];
@@ -38,6 +39,7 @@ struct Section {
 struct Sections {
     directives: Vec<String>,
     sections: Vec<Section>,
+    rig: Vec<String>,
 }
 
 pub fn quoted(name: &str) -> String {
@@ -144,11 +146,19 @@ fn section_start(line: &str, open: Option<&str>) -> Option<(String, String)> {
 
 fn read_sections(body: &str) -> Sections {
     let mut out = Sections::default();
+    let mut in_rig = false;
     for raw in body.lines() {
         let line = raw.trim();
         let open = out.sections.last().map(|s| s.part.as_str());
         let in_music = matches!(open, Some("sketch"));
         let in_kit = matches!(open, Some("kit"));
+        if !in_rig && (in_music || in_kit) && is_rig_header(line) {
+            in_rig = true;
+        }
+        if in_rig {
+            out.rig.push(line.to_owned());
+            continue;
+        }
         if let Some((part, name)) = section_start(line, open) {
             out.sections.push(Section {
                 part,
@@ -166,6 +176,7 @@ fn read_sections(body: &str) -> Sections {
     for section in &mut out.sections {
         section.lines = trim_blank(&section.lines);
     }
+    out.rig = trim_blank(&out.rig);
     out
 }
 
@@ -480,6 +491,10 @@ pub fn split_project(body: &str) -> Option<SplitProject> {
             parts.push(part);
         }
     }
+    if !read.rig.is_empty() {
+        lines.push(String::new());
+        lines.extend(read.rig);
+    }
     let split = SplitProject {
         body: join_lines(&lines),
         parts,
@@ -496,6 +511,7 @@ fn sorted_sections(body: &str) -> Sections {
             section.lines.sort();
         }
     }
+    read.rig.retain(|l| !l.is_empty());
     read
 }
 
@@ -786,7 +802,9 @@ fn scope_start(line: &str) -> Option<NameScope> {
     let starts = |prefixes: &[&str]| prefixes.iter().any(|p| line.starts_with(p));
     if starts(&["Voltaflora ", "Patch "]) {
         Some(NameScope::MainPatch)
-    } else if starts(&["Alternate ", "Instrument ", "Pad ", "Kit bus "]) {
+    } else if starts(&["Alternate ", "Instrument ", "Pad ", "Kit bus "])
+        || is_rig_header(line.trim())
+    {
         Some(NameScope::OtherRack)
     } else {
         starts(&["Sketch "]).then_some(NameScope::Sequence)
@@ -819,7 +837,10 @@ pub(crate) fn rack_sections<'a, 'b>(lines: &'b [&'a str]) -> Vec<(NameScope, &'b
         // Rows of the sequence start with the same words as racks do.
         let next = lines[start + 1..].iter().position(|l| {
             scope_start(l).is_some()
-                && (scope != NameScope::Sequence || is_pad_rack(l) || l.starts_with("Kit bus "))
+                && (scope != NameScope::Sequence
+                    || is_pad_rack(l)
+                    || l.starts_with("Kit bus ")
+                    || is_rig_header(l.trim()))
         });
         let end = next.map_or(lines.len(), |i| start + 1 + i);
         sections.push((scope, &lines[start..end]));
@@ -991,6 +1012,176 @@ Connect reverb.Out to instrument
             let text = compose_text(part.kind, &part.name, &part.body);
             parse_and_validate_agent_text(&text)
                 .unwrap_or_else(|e| panic!("{} is not valid: {e}\n{text}", part.part));
+        }
+    }
+
+    #[test]
+    fn project_with_kit_and_rig_round_trips_through_split_and_join() {
+        let project_with_rig = format!(
+            "{}\n\
+# Rig section
+Bench patch \"lead_bright\"
+Voices 4
+Add osc
+Connect osc.Out to instrument
+
+Bench fx \"dub_space\"
+Add reverb
+Connect fxin.Stereo to reverb.In
+Connect reverb.Out to fxout.In
+
+Transition \"build\" {{\"quantize\":\"bar\",\"fade\":1.5,\"steps\":[{{\"atBar\":0,\"apply\":[\"set\",\"fxA\"]}}]}}
+State \"drop\" {{\"transition\":\"build\",\"tempo\":128,\"inst\":{{\"1\":{{\"patch\":\"lead_bright\"}}}},\"fx\":{{\"A\":\"dub_space\"}},\"set\":{{\"osc.Tune\":0.5}}}}
+Cue \"fill\" {{\"quantize\":\"beat\",\"fade\":0.25,\"set\":{{\"osc.Tune\":0.7}}}}
+Layer \"wash\" {{\"fx\":{{\"A\":\"dub_space\"}}}}
+",
+            PROJECT
+        );
+
+        let split = split_project(&project_with_rig).expect("reversible with rig");
+        let names: Vec<&str> = split.parts.iter().map(|p| p.part.as_str()).collect();
+        assert_eq!(
+            names,
+            ["instrument-1", "send-a", "instrument-2", "sketch", "kit"]
+        );
+        // Kit part must not contain rig lines.
+        let kit_part = split.parts.iter().find(|p| p.part == "kit").unwrap();
+        assert!(!kit_part.body.contains("Bench patch"));
+        assert!(!kit_part.body.contains("State \"drop\""));
+        // Rebuilt text preserves rig lines and is idempotent on second round-trip.
+        let whole = join_project(&split.body, &split.parts);
+        assert_eq!(sorted_sections(&whole), sorted_sections(&project_with_rig));
+        assert!(whole.contains("Bench patch \"lead_bright\""));
+        assert!(whole.contains("Transition \"build\""));
+        assert!(whole.contains("State \"drop\""));
+        assert!(whole.contains("Cue \"fill\""));
+        assert!(whole.contains("Layer \"wash\""));
+
+        let again = split_project(&whole).expect("idempotent second split");
+        assert_eq!(join_project(&again.body, &again.parts), whole);
+
+        // Rig project without Kit also round-trips cleanly and keeps sketch part valid.
+        let no_kit_rig = "\
+Voltaflora project 1 \"Rig Only\"
+Master volume 0.6
+Active bank A
+
+Patch \"Main\"
+Voices 4
+Add osc
+Connect osc.Out to instrument
+
+Sketch \"Seq\"
+Tempo 120
+Bars 1
+Meter 4/4
+Play C4 at 0 for 4
+
+Bench fx \"space\"
+Add reverb
+Connect fxin.Stereo to reverb.In
+Connect reverb.Out to fxout.In
+
+State \"open\" {\"tempo\":124,\"fx\":{\"A\":\"space\"}}
+";
+        let body = body_of(no_kit_rig);
+        let split_nk = split_project(&body).expect("reversible without kit");
+        let rebuilt_nk = compose_text(
+            "project",
+            "Rig Only",
+            &join_project(&split_nk.body, &split_nk.parts),
+        );
+        parse_and_validate_agent_text(&rebuilt_nk).expect("rebuilt rig project is valid");
+        for part in loadable_parts("project", &body) {
+            let text = compose_text(part.kind, &part.name, &part.body);
+            parse_and_validate_agent_text(&text)
+                .unwrap_or_else(|e| panic!("{} invalid: {e}\n{text}", part.part));
+        }
+
+        // Bench kit, bench sketch, bench notes, and bench drums stay isolated both with and without a top-level Kit.
+        let bench_heavy_tail = "\
+Bench kit \"alt_kit\"
+Pad 1 {\"name\":\"BenchKick\"}
+Add osc
+Connect osc.Out to instrument
+Kit bus \"BenchGlue\"
+Voices 1
+Add reverb
+Clear connections
+Connect kit.Pair to reverb.In
+Connect reverb.Out to instrument
+
+Bench sketch \"alt_seq\"
+Tempo 142
+Bars 2
+Meter 4/4
+Play D4 at 0 for 4
+
+Bench notes \"alt_notes\"
+Bars 1
+Meter 4/4
+Play E4 at 0 for 4
+
+Bench drums \"alt_drums\"
+Bars 1
+Meter 4/4
+Pad 1 plays kick on 1/16
+Hit 1 at 0
+
+State \"alt\" {\"sequence\":\"alt_seq\",\"inst\":{\"1\":{\"notes\":\"alt_notes\"}},\"drums\":{\"beat\":\"alt_drums\",\"kit\":\"alt_kit\"}}
+";
+        // With top-level Kit:
+        let with_top_kit = format!("{PROJECT}\n{bench_heavy_tail}");
+        let split_wk = split_project(&with_top_kit).expect("split with kit + bench kit");
+        let rebuilt_wk = join_project(&split_wk.body, &split_wk.parts);
+        assert_eq!(sorted_sections(&rebuilt_wk), sorted_sections(&with_top_kit));
+        let parts_wk = loadable_parts("project", &with_top_kit);
+        assert!(
+            parts_wk
+                .iter()
+                .all(|p| p.name != "BenchKick" && p.name != "BenchGlue")
+        );
+        assert_eq!(parts_wk.iter().filter(|p| p.part == "kit").count(), 1);
+        assert_eq!(parts_wk.iter().filter(|p| p.part == "kit-bus").count(), 1);
+
+        // Without top-level Kit:
+        let without_top_kit = format!(
+            "\
+Voltaflora project 1 \"Bench Heavy No Kit\"
+Master volume 0.6
+Active bank A
+
+Patch \"Main\"
+Voices 4
+Add osc
+Connect osc.Out to instrument
+
+Sketch \"Base Seq\"
+Tempo 120
+Bars 1
+Meter 4/4
+Play C4 at 0 for 4
+
+{bench_heavy_tail}"
+        );
+        let body_ntk = body_of(&without_top_kit);
+        let split_ntk = split_project(&body_ntk).expect("split without kit + bench kit");
+        let rebuilt_ntk = compose_text(
+            "project",
+            "Bench Heavy No Kit",
+            &join_project(&split_ntk.body, &split_ntk.parts),
+        );
+        parse_and_validate_agent_text(&rebuilt_ntk).expect("rebuilt bench-heavy project valid");
+        let parts_ntk = loadable_parts("project", &body_ntk);
+        assert!(
+            parts_ntk
+                .iter()
+                .all(|p| p.part != "kit" && p.part != "kit-bus" && p.part != "drums")
+        );
+        for part in parts_ntk {
+            let text = compose_text(part.kind, &part.name, &part.body);
+            parse_and_validate_agent_text(&text)
+                .unwrap_or_else(|e| panic!("{} invalid: {e}\n{text}", part.part));
         }
     }
 }

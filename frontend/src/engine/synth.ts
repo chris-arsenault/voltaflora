@@ -173,11 +173,13 @@ class HeadlessSynth implements Synth {
     const parsed = parseDocKind(projectDoc, ["project", "patch"]);
     const nextSession: Session = prepare(blankRack(), parsed).g;
     this.transposeBySlot.fill(0);
+    const audioSession = { ...nextSession };
+    delete audioSession.rig;
     this.commitSwap(nextSession, {
       scope: "project",
       fade,
       quantize,
-      g: structuredClone(nextSession),
+      g: structuredClone(audioSession),
     });
   }
 

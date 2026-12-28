@@ -156,7 +156,11 @@ impl TextMetrics {
     pub fn measure(kind: &str, text: &str) -> Self {
         let mut metrics = Self::default();
         for line in text.lines() {
-            parse_line_into_metrics(line.trim(), &mut metrics);
+            let trimmed = line.trim();
+            if kind == "project" && crate::rig_parser::is_rig_header(trimmed) {
+                break;
+            }
+            parse_line_into_metrics(trimmed, &mut metrics);
         }
         if matches!(kind, "project" | "patch") {
             metrics.instrument_count = metrics.instrument_count.max(1);
@@ -233,4 +237,61 @@ fn parse_line_into_metrics(line: &str, m: &mut TextMetrics) {
     };
     parse_rack_line(cmd, rest, m);
     parse_music_line(cmd, rest, m);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_metrics_stop_at_rig_boundary() {
+        let body = "\
+Master volume 0.7
+Active bank A
+
+Patch \"Main\"
+Voices 4
+Add osc
+Connect osc.Out to instrument
+
+Sketch \"Main Seq\"
+Tempo 120
+Bars 4
+Meter 4/4
+Pad 1 plays kick on 1/16
+Hit 1 at 0
+
+Bench drums \"fill\"
+Bars 1
+Meter 3/4
+Pad 1 plays snare on 1/16
+Pad 2 plays hat on 1/16
+Hit 1 at 0
+
+Bench sketch \"fast_bridge\"
+Tempo 150
+Bars 2
+Meter 7/8
+Play C4 at 0 for 4
+
+Bench kit \"alt_kit\"
+Pad 1 {\"name\":\"Sub\"}
+Voices 8
+Add osc
+Connect osc.Out to instrument
+Kit bus \"Glue\"
+Voices 1
+Add reverb
+Connect kit.Pair to reverb.In
+Connect reverb.Out to instrument
+
+State \"drop\" {\"tempo\":150}
+";
+        let m = TextMetrics::measure("project", body);
+        assert_eq!(m.bars, 4);
+        assert_eq!(m.bpm_x100, 12000);
+        assert_eq!(m.meter_packed, i16::from_be_bytes([4, 4]));
+        assert_eq!(m.pad_count, 1);
+        assert_eq!(m.voice_count, 4);
+    }
 }

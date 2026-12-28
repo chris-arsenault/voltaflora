@@ -9,8 +9,8 @@ The companion files for authoring are listed below.
 
 - [agent-reference.md](agent-reference.md) lists every module with its sockets, controls and
   options, and every name list. Read it together with this guide.
-- [example.patch.md](example.patch.md) and [example.project.md](example.project.md) each hold one
-  complete, commented document.
+- [example.patch.md](example.patch.md), [example.project.md](example.project.md) and
+  [example.rig.md](example.rig.md) each hold one complete, commented document.
 
 Authoring a document requires only these files.
 
@@ -32,8 +32,9 @@ Sections:
 7. Rack sequencers
 8. Music commands
 9. Kits
-10. Import errors
-11. Final check
+10. Dynamic rigs (Bench, Transitions, States, Cues & Layers)
+11. Import errors
+12. Final check
 
 ## 1. Output contract
 
@@ -79,7 +80,7 @@ The `1` is the format version. The name has 1 to 96 characters.
 | `drums` | `Bars`, `Meter` and drum commands (section 8) | the drum row |
 | `sketch` | timing, 1..4 melody rows, drums and scratchpad (section 8) | all music and timing; the app calls this a Sequence |
 | `kit` | pad racks and a kit bus (section 9) | pad sounds, balance, choke groups and the kit bus |
-| `project` | 1..4 instruments with A/B banks, session sends/mixer, one sketch and an optional kit | the entire session |
+| `project` | 1..4 instruments with A/B banks, session sends/mixer, one sketch, an optional kit and optional dynamic rig sections (Bench, Transitions, States, Cues, Layers) | the entire session |
 
 Where to find common requests:
 
@@ -109,17 +110,19 @@ Sketch "<Name>"
 <music commands>
 Kit "<Name>"
 <pad sections and the kit bus>
+<optional Bench, Transition, State, Cue and Layer sections (section 10)>
 ```
 
 - `Patch` and `Sketch` are required, once each, in that order.
 - `Master volume` (default 0.64), `Active bank` (default A), `Instruments` (default 1, up to 4),
-  `Alternate patch`, `Instrument 2..4` sections and `Kit` are optional.
+  `Alternate patch`, `Instrument 2..4` sections, `Kit` and dynamic rig sections are optional.
 - `Active bank` names the bank that holds `Patch`. `Alternate patch` is the sound in the other
   bank. Each extra instrument `2..4` has its own optional `Instrument <n> bank <A|B>` and
   `Alternate instrument <n> "<Name>"`.
 - Effect sends (`Send A|B|C`) and the session mixer are compositional and live on `Patch`. Place
   instrument-specific delays or effects inline inside that instrument's rack before `instrument`.
-- `Kit` comes after all music commands.
+- `Kit` comes after all music commands. Dynamic rig sections (`Bench`, `Transition`, `State`,
+  `Cue`, `Layer`; section 10) come at the end of the project after `Sketch` and any `Kit`.
 
 ## 3. The basic voice
 
@@ -796,7 +799,133 @@ Kit bus "<Name>"
   through effects if wanted.
 - A kit document replaces existing pad sounds. `Pad` lines in the music set patterns and mix.
 
-## 10. Import errors
+## 10. Dynamic rigs
+
+A `Voltaflora project 1` document can append optional dynamic rig sections after `Sketch` (and
+after `Kit` when present). A single project file then holds both the live stage and everything
+needed to adapt it at runtime: unloaded `Bench` components, named `Transition` profiles, full
+`State` resets, partial `Cue` deltas, and reversible `Layer` overlays. See
+[example.rig.md](example.rig.md) for a complete, playable rig project and
+[INTEGRATION.md](INTEGRATION.md) for the browser `createRig` runtime API.
+
+### Modular-first authoring philosophy
+
+Design adaptive rigs from the inside out, reaching for heavier changes only when lighter ones
+cannot express the musical shift:
+
+1. *Modulate inside a single voice first.* Instead of building separate "soft" and "hard"
+   patches, build one expressive patch with a `macro` (for example `hardness` or `space`)
+   mapped to `drive`, `filter.Cutoff`, envelope `Decay`/`Release`, and send levels with smooth
+   `slew`. Moving a macro morphs timbre continuously with zero DSP recompile and zero audio dip.
+2. *Shift the live rig second.* Move mixer faders (`strips.*Vol`), send amounts
+   (`strips.*SendA/B/C`), authored bar patterns (`pattern`), `tempo`, `transpose`, and `loop`.
+   Every one of these runs live with zero DSP recompile.
+3. *Hot-swap components from the Bench third.* Put alternate `patch`, `fx`, `notes`, `drums`,
+   `sketch`, or `kit` parts on the `Bench` only when a slot genuinely needs a different
+   synthesis circuit, drum engine, effect rack, or sequence cell while the rest of the rig
+   keeps breathing.
+4. *Use full `State`s for clean resets and levels, and partial `Cue`s or reversible `Layer`s
+   for orthogonal, composable dimensions* (for example, Biome x Threat x Condition).
+
+### Bench
+
+```
+Bench <patch|fx|notes|drums|sketch|kit> "<id>"
+<document body lines without the Voltaflora header>
+```
+
+- `Bench` stores unloaded alternate components that sit ready until a `State`, `Cue`, `Layer`,
+  or runtime `apply()` swaps them onto the live stage.
+- Omit the `Voltaflora <kind> 1 "<Name>"` header inside a `Bench` block; the reader synthesizes
+  it from `<kind>` and `"<id>"`.
+- Body lines must parse as a valid document of `<kind>` and must not contain nested rig headers
+  (`Bench`, `Transition`, `State`, `Cue`, `Layer`).
+- `<id>` must be 1..64 trimmed characters, unique within its `<kind>`, cannot be `"$base"`, and
+  cannot be a forbidden prototype key (`"__proto__"`, `"prototype"`, `"constructor"`).
+- Shared-macro best practice: keep the same `macro` module ID (such as `rig.A`/`rig.B`) across
+  bench patches that swap into a macro-driven slot, so existing `set` targets in cues, layers,
+  and host code keep modulating the new voice seamlessly.
+
+### Transitions
+
+```
+Transition "<name>" {"quantize":"bar","fade":0.6}
+Transition "<name>" {"quantize":"bar","fade":0.5,"steps":[{"atBar":0,"apply":["set","fxA"],"fade":0.8},{"atBar":1,"apply":["drums","tempo"],"fade":0.6,"quantize":"bar"},{"atBar":2,"apply":["inst1","inst2"],"fade":0.8,"quantize":"bar"}]}
+```
+
+A `Transition` defines timing and optional multi-bar choreography for any state, cue, or layer
+that names it:
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `quantize` | `"immediate"`, `"beat"`, `"bar"`, or `"loop"` | default boundary alignment (default `"immediate"`) |
+| `fade` | finite number `>= 0` (seconds) | dip duration for slot swaps (`fade/2` down, swap at silence, `fade/2` up) and ramp time for `set` (default `0`) |
+| `steps` | non-empty array of step objects | optional multi-bar staggered schedule |
+
+Each entry in `steps` takes:
+
+- `atBar`: non-negative integer (`0` runs at the initial trigger or first quantized bar, `1`
+  runs one bar later, and so on).
+- `apply`: non-empty array chosen from the 15 transition targets: `tempo`, `transpose`, `loop`,
+  `sequence`, `drums`, `fx`, `fxA`, `fxB`, `fxC`, `inst`, `inst1`, `inst2`, `inst3`, `inst4`,
+  `set`.
+- Optional `fade` (finite number `>= 0`) and `quantize` overrides for that step.
+
+Any action in a rig diff not matched by a step's `apply` runs at `atBar: 0` with the profile's
+default `fade` and `quantize`.
+
+### States, Cues and Layers
+
+```
+State "<name>" {<rig patch JSON>}
+Cue "<name>" {<rig patch JSON>}
+Layer "<name>" {<rig patch JSON>}
+```
+
+- `State`: full scene reset. Entering a state replaces the previous state, clears applied cues,
+  clears active layers (unless runtime passes `keepLayers: true`), and returns every omitted
+  slot and knob to the project's `"$base"` baseline. Entering `"$base"` resets the entire stage
+  to the base project.
+- `Cue`: partial additive delta applied on top of the active state. Unmentioned slots, knobs,
+  and layers keep their current values.
+- `Layer`: reversible named overlay toggled on or off (`layer(name, true|false)`). Active
+  layers compose in activation order; turning a layer off restores the underlying state, cue,
+  or `"$base"` values it covered.
+
+Every `State`, `Cue`, and `Layer` takes a JSON object with any subset of these fields:
+
+| Field | Accepts | Meaning |
+| --- | --- | --- |
+| `transition` | string | name of a declared `Transition` profile |
+| `fade` | finite number `>= 0` | fade override in seconds |
+| `quantize` | `"immediate"`, `"beat"`, `"bar"`, or `"loop"` | quantize override |
+| `tempo` | finite number `35..250` | project tempo in BPM |
+| `transpose` | number `-48..48`, or `{"1".."4": -48..48}` | global or per-instrument semitone transpose |
+| `loop` | `null`, or `[first, last]` integers with `1 <= first <= last <= 16` | clear or set 1-indexed inclusive loop bars |
+| `sequence` | bench `sketch` id or `"$base"` | hot-swap the arrangement sequence |
+| `inst` | `{"1".."4": {"patch"?, "notes"?, "pattern"?}}` | per-slot bench `patch` id, bench `notes` id, or `"$base"`; `pattern` is an integer `0..16` or non-empty array of `0..16` (`0` is rest) |
+| `drums` | `{"beat"?, "kit"?, "pattern"?}` | bench `drums` id (`beat`), bench `kit` id (`kit`), or `"$base"`; `pattern` is `0..16` or non-empty array of `0..16` |
+| `fx` | `{"A"|"B"|"C": <bench fx id or "$base">}` | hot-swap a send return effect rack |
+| `set` | `{"<address>": <0..1>}` | normalized `0..1` finite knob targets (`<module>.<Control>`, `2/<module>.<Control>`, `strips.*`, `summer.*`) |
+
+### Baseline references and validation rules
+
+- Use `"$base"` in any bench slot (`sequence`, `inst.<n>.patch`, `inst.<n>.notes`,
+  `drums.beat`, `drums.kit`, `fx.<bus>`) to return that slot to the base project's original
+  document. Do not name a `State` `"$base"`; that name is reserved for resetting the stage to
+  the base project.
+- Slot keys `"2".."4"` in `inst` and per-instrument `transpose` require `Instruments <n>` on
+  the project with `n` at least that slot number.
+- Every name (`Bench` id, `Transition`, `State`, `Cue`, `Layer`) must be 1..64 trimmed
+  characters, unique within its section, and must not be `"__proto__"`, `"prototype"`, or
+  `"constructor"`. Those three prototype keys are also forbidden as JSON keys anywhere inside
+  rig JSON.
+- Unknown fields in transition profiles, steps, or rig patches are rejected.
+- Every referenced `transition` name and bench id (other than `"$base"`) must be declared in
+  the same project document.
+- Rig sections are only valid on `project` documents.
+
+## 11. Import errors
 
 An error that starts with `Line <n>` quotes its cause. Fix that line. These messages come
 without a line number or need translating:
@@ -818,7 +947,7 @@ without a line number or need translating:
 | A project needs both Patch and Sketch | add the missing section header |
 | A kit needs pads and a Kit bus | add the `Kit bus` section after the pads |
 
-## 11. Final check
+## 12. Final check
 
 Confirm each point before you return the document:
 
@@ -838,3 +967,5 @@ Confirm each point before you return the document:
 10. In music, each order has one entry per bar, every nonzero entry has its `Pattern` or
     `Beat`, and times count sixteenth notes.
 11. An edited export still contains every line you were not asked to change.
+12. For dynamic rigs, omit `Voltaflora` headers inside `Bench` blocks, declare every referenced
+    Bench ID and `Transition`, and keep every `set` value in `0..1`.

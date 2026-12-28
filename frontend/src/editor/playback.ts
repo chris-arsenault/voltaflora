@@ -17,6 +17,26 @@ ensureWasmReadySyncOrPreload();
 
 export const publisher = new Publisher();
 
+type WorkletTickListener = (work: AudioWorkletNode, phase: number, bar: number) => void;
+type PlayStateListener = (running: boolean, reset: boolean) => void;
+const tickListeners = new Set<WorkletTickListener>();
+const playStateListeners = new Set<PlayStateListener>();
+
+export function onWorkletTick(fn: WorkletTickListener): () => void {
+  tickListeners.add(fn);
+  return () => tickListeners.delete(fn);
+}
+
+export function onPlayStateChange(fn: PlayStateListener): () => void {
+  playStateListeners.add(fn);
+  return () => playStateListeners.delete(fn);
+}
+
+function notifyWorkletTicks(): void {
+  if (!studioState.run || !studioState.work || studioState.mode !== 0) return;
+  for (const fn of tickListeners) fn(studioState.work, studioState.phase, studioState.elapsed);
+}
+
 export async function ensureAudio() {
   if (!studioState.audioReady)
     studioState.audioReady = (async () => {
@@ -36,6 +56,7 @@ export async function ensureAudio() {
         studioState.ctx = undefined;
         void failedCtx?.close().catch(() => {});
         reportProcessorCrash();
+        for (const fn of playStateListeners) fn(false, true);
         transport();
       });
       studioState.work.connect(studioState.ctx.destination);
@@ -56,6 +77,7 @@ export async function ensureAudio() {
         studioState.display = e.data[13] || {};
         studioState.modActivity = e.data[12] || {};
         if (studioState.cableWatch) refreshCable(e.data[11]);
+        notifyWorkletTicks();
       };
       studioState.requestKey = "";
       requestDisplay();
@@ -88,6 +110,7 @@ export async function play(reset = false) {
       healthMonitor.clearFault("suspended");
     }
     studioState.work!.port.postMessage({ mode: studioState.mode, run: studioState.run, reset });
+    for (const fn of playStateListeners) fn(studioState.run, reset);
     transport();
   } catch (e: any) {
     studioState.run = false;

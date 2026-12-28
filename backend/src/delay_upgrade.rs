@@ -298,13 +298,18 @@ fn added_settings(lines: &[&str], names: &Names) -> Vec<String> {
 /// Rewrites agent text. Text without the old modules comes back unchanged.
 pub fn upgrade_delays(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
+    let rig_start = lines
+        .iter()
+        .position(|l| crate::rig_parser::is_rig_header(l.trim()))
+        .unwrap_or(lines.len());
+    let (head, tail) = lines.split_at(rig_start);
     let is_old = |l: &&str| added(l).is_some_and(|(kind, ..)| RULES.iter().any(|r| r.kind == kind));
-    if !lines.iter().any(is_old) {
+    if !head.iter().any(is_old) {
         return text.to_owned();
     }
     let mut out = Vec::with_capacity(lines.len() + 8);
     let mut main_names = Names::new();
-    for (scope, section) in rack_sections(&lines) {
+    for (scope, section) in rack_sections(head) {
         if scope == NameScope::Sequence {
             out.extend(section.iter().map(|l| upgrade_line(l, &main_names)));
             continue;
@@ -321,6 +326,7 @@ pub fn upgrade_delays(text: &str) -> String {
             main_names.extend(names);
         }
     }
+    out.extend(tail.iter().map(|l| (*l).to_owned()));
     out.iter().map(|line| format!("{line}\n")).collect()
 }
 
@@ -413,5 +419,62 @@ mod tests {
         assert_eq!(upgrade_delays(old), new);
         assert_eq!(upgrade_delays(new), new);
         Document::checked(new).unwrap();
+    }
+
+    #[test]
+    fn upgrade_delays_stops_before_rig_sections() {
+        let legacy_with_rig = "\
+Voltaflora project 1 \"Legacy Rig\"
+Patch \"Main\"
+Add osc
+Add echo
+Connect osc.Out to echo.In
+Connect echo.Out to instrument
+
+Sketch \"Verse\"
+Tempo 120
+Bars 1
+Meter 4/4
+Play C4 at 0 for 4
+
+Bench patch \"alt\"
+Add osc
+Connect osc.Out to instrument
+
+State \"drop\" {\"set\":{\"echo.Mix\":0.5}}
+";
+        let upgraded = upgrade_delays(legacy_with_rig);
+        assert!(upgraded.contains("Add delay\n"), "{upgraded}");
+        assert!(!upgraded.contains("Add echo"), "{upgraded}");
+        assert!(upgraded.contains("Bench patch \"alt\""));
+        assert!(upgraded.contains("State \"drop\" {\"set\":{\"echo.Mix\":0.5}}"));
+        Document::checked(&upgraded).expect("upgraded legacy project with rig is valid");
+
+        let legacy_with_bench_echo = "\
+Voltaflora project 1 \"Legacy Bench Echo\"
+Patch \"Main\"
+Add osc
+Add echo
+Connect osc.Out to echo.In
+Connect echo.Out to instrument
+
+Sketch \"Verse\"
+Tempo 120
+Bars 1
+Meter 4/4
+Play C4 at 0 for 4
+
+Bench patch \"untouched_bench\"
+Add echo
+Connect echo.Out to instrument
+";
+        let upgraded_bench = upgrade_delays(legacy_with_bench_echo);
+        assert!(upgraded_bench.contains("Add delay\n"), "{upgraded_bench}");
+        assert!(
+            upgraded_bench.contains(
+                "Bench patch \"untouched_bench\"\nAdd echo\nConnect echo.Out to instrument\n"
+            ),
+            "{upgraded_bench}"
+        );
     }
 }

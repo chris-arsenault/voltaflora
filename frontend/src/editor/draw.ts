@@ -8,6 +8,7 @@ import { $ } from "./dom";
 import { transport } from "./transport";
 import { rack } from "./rack";
 import { composer, refreshUsage, rollPlot } from "./scratchpad";
+import { perform } from "../views/performUi";
 import { requestDisplay } from "./samplePanel";
 import { paint } from "./animation";
 
@@ -30,6 +31,7 @@ export function draw() {
   transport();
   if (studioState.tab === "Rack") rack();
   if (studioState.tab === "Composer") composer();
+  if (studioState.tab === "Perform") perform();
   refreshUsage();
   if (studioState.scratch) rollPlot(1);
   if ($("#board")) $("#board").scrollLeft = scroll;

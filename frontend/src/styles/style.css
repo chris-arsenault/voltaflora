@@ -1,3 +1,4 @@
+@import "./perform.css";
 *{box-sizing:border-box}body{margin:0;background:#101213;color:#e6e9e8;font:14px Arial,Helvetica,sans-serif;--mint:#9df4bb;--line:#34383a;--dim:#a2abac;--panel:#202325;color-scheme:dark}
 button,input,select{font:inherit;color:inherit;accent-color:var(--mint)}
 button,select,input:not([type=range]){border:1px solid #3a3e40;border-radius:6px;background:#25292b;min-height:28px;padding:0 8px}

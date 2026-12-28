@@ -71,7 +71,7 @@ async function buildHostedEngine(): Promise<void> {
   await writeFile(`${OUT_DIR}/${workletFile}`, workletBytes);
 
   await build({
-    entryPoints: ["src/engine/synth.ts"],
+    entryPoints: ["src/engine/hostedEntry.ts"],
     outfile: `${OUT_DIR}/engine.js`,
     bundle: true,
     minify: true,

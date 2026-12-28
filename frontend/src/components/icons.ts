@@ -21,6 +21,8 @@ export const paths: Record<string, string> = {
   pads: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   layers: "M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5",
   Rack: "M3 4h18v7H3z M3 14h18v6H3z M7 7h1m3 0h1m-5 10h1m3 0h1",
+  Perform:
+    "M3 4h7v6H3z M14 4h7v6h-7z M3 14h7v6H3z M14 14h7v6h-7z M6.5 7h.1 M17.5 7h.1 M6.5 17h.1 M17.5 17h.1",
   Modulation: "M2 12Q7 -4 12 12T22 12",
   Automation: "M3 18L10 7l5 7 6-10 M1 16h4v4H1z M8 5h4v4H8z M13 12h4v4h-4z",
   Composer: "M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3h3M21 16a3 3 0 1 1-3-3h3",

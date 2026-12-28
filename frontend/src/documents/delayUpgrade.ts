@@ -179,6 +179,7 @@ function addedSettings(lines: string[], names: Names): string[] {
 const RACK_START = /^(Voltaflora |Patch |Alternate |Instrument |Pad |Kit bus |Sketch )/;
 // Rows of the sequence start with the same words as racks do.
 const AFTER_SEQUENCE = /^(Pad .*"name"|Kit bus )/;
+const RIG_SECTION_START = /^(?:Bench|Transition|State|Cue|Layer)(?:\s|$)/i;
 
 function sectionEnd(lines: string[], start: number, sequence: boolean): number {
   const next = sequence ? AFTER_SEQUENCE : RACK_START;
@@ -186,9 +187,15 @@ function sectionEnd(lines: string[], start: number, sequence: boolean): number {
   return end < 0 ? lines.length : end;
 }
 
+function splitRigSuffix(rawLines: string[]): [string[], string[]] {
+  const rigStart = rawLines.findIndex((line) => RIG_SECTION_START.test(line.trim()));
+  if (rigStart < 0) return [rawLines.map((line) => line.trim()), []];
+  return [rawLines.slice(0, rigStart).map((line) => line.trim()), rawLines.slice(rigStart)];
+}
+
 /** Rewrites agent text. Text without the old modules comes back unchanged. */
 export function upgradeDelayText(text: string): string {
-  const lines = text.split(/\r?\n/).map((line) => line.trim());
+  const [lines, rigTail] = splitRigSuffix(text.split(/\r?\n/));
   if (!lines.some((line) => rulesFor(added(line)?.t ?? ""))) return text;
   const out: string[] = [];
   let mainNames: Names = new Map();
@@ -209,7 +216,7 @@ export function upgradeDelayText(text: string): string {
     // The sequence plays the main patch, so its automation uses those names.
     if (/^(Voltaflora|Patch) /.test(lines[start])) mainNames = new Map([...mainNames, ...names]);
   }
-  return out.join("\n");
+  return [...out, ...rigTail].join("\n");
 }
 
 function upgradeNode(n: ModuleNode, rules: Rules, stereo: boolean): void {

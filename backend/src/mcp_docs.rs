@@ -6,6 +6,7 @@ const AGENT_GUIDE_MD: &str = include_str!("../../frontend/public/agent-guide.md"
 const AGENT_REFERENCE_MD: &str = include_str!("../../frontend/public/agent-reference.md");
 const EXAMPLE_PATCH_MD: &str = include_str!("../../frontend/public/example.patch.md");
 const EXAMPLE_PROJECT_MD: &str = include_str!("../../frontend/public/example.project.md");
+const EXAMPLE_RIG_MD: &str = include_str!("../../frontend/public/example.rig.md");
 
 struct DocResource {
     file: &'static str,
@@ -18,7 +19,7 @@ const DOC_RESOURCES: &[DocResource] = &[
     DocResource {
         file: "agent-guide.md",
         title: "Voltaflora 1 authoring guide",
-        description: "Plain-text authoring guide covering document kinds, rack commands, signals, sequencers, music, drums, kits, and import rules.",
+        description: "Plain-text authoring guide covering document kinds, rack commands, signals, sequencers, music, drums, kits, dynamic rigs (Bench, Transitions, States, Cues, Layers), and import rules.",
         content: AGENT_GUIDE_MD,
     },
     DocResource {
@@ -40,9 +41,15 @@ const DOC_RESOURCES: &[DocResource] = &[
         content: EXAMPLE_PROJECT_MD,
     },
     DocResource {
+        file: "example.rig.md",
+        title: "Voltaflora 1 example dynamic rig",
+        description: "Complete, commented Voltaflora 1 project demonstrating Bench, Transitions, States, Cues, and Layers.",
+        content: EXAMPLE_RIG_MD,
+    },
+    DocResource {
         file: "INTEGRATION.md",
         title: "Voltaflora browser integration guide",
-        description: "Use the headless engine or embed a React rack. Includes Vite setup, live knob bindings, Seedbank loading and standalone HTML.",
+        description: "Use the headless synth (createSynth), dynamic modular rigs (createRig), zero-build hosted ES module, or embedded React rack. Includes Vite setup, live knob bindings, Seedbank loading, and standalone HTML.",
         content: INTEGRATION_MD,
     },
 ];
@@ -109,6 +116,7 @@ pub fn read_guide(topic: Option<&str>, app_base_url: &str) -> Result<Value> {
             "example.project.md",
             EXAMPLE_PROJECT_MD.to_owned(),
         ),
+        "example_rig" => ("example_rig", "example.rig.md", EXAMPLE_RIG_MD.to_owned()),
         "overview" => (
             "overview",
             "agent-guide.md",
@@ -172,14 +180,19 @@ pub fn read_guide(topic: Option<&str>, app_base_url: &str) -> Result<Value> {
             "agent-guide.md",
             slice_h2(AGENT_GUIDE_MD, "## 9. Kits"),
         ),
+        "rig" => (
+            "rig",
+            "agent-guide.md",
+            slice_h2(AGENT_GUIDE_MD, "## 10. Dynamic rigs"),
+        ),
         "errors" => (
             "errors",
             "agent-guide.md",
-            slice_sections(AGENT_GUIDE_MD, "## 10. Import errors", None),
+            slice_sections(AGENT_GUIDE_MD, "## 11. Import errors", None),
         ),
         other => {
             return Err(Error::BadRequest(format!(
-                "Unknown guide topic '{other}'. Valid topics: overview, kinds, voice, rack, signals, sources, sequencers, music, drums, kits, errors, example_patch, example_project, integration, all."
+                "Unknown guide topic '{other}'. Valid topics: overview, kinds, voice, rack, signals, sources, sequencers, music, drums, kits, rig, errors, example_patch, example_project, example_rig, integration, all."
             )));
         }
     };
@@ -308,4 +321,70 @@ fn slice_h3_module(doc: &str, code: &str) -> Option<String> {
         (None, None) => tail.len(),
     };
     Some(doc[start..start + 4 + rel_end].trim_end().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extract_voltaflora_block(md: &str) -> &str {
+        let start =
+            md.find("```voltaflora\n").expect("voltaflora fenced block") + "```voltaflora\n".len();
+        let rest = &md[start..];
+        let end = rest.find("\n```").expect("closing fence");
+        &rest[..end]
+    }
+
+    #[test]
+    fn rig_and_errors_topics_return_expected_sections() {
+        let base = "https://voltaflora.ahara.io/";
+        let rig = read_guide(Some("rig"), base).expect("rig topic");
+        assert_eq!(rig["topic"], "rig");
+        assert_eq!(rig["url"], "https://voltaflora.ahara.io/agent-guide.md");
+        let rig_md = rig["markdown"].as_str().expect("rig markdown");
+        assert!(rig_md.starts_with("## 10. Dynamic rigs"), "{rig_md}");
+        for needle in [
+            "Modular-first authoring philosophy",
+            "Bench",
+            "Transition",
+            "State",
+            "Cue",
+            "Layer",
+            "$base",
+            "https://voltaflora.ahara.io/example.rig.md",
+            "https://voltaflora.ahara.io/INTEGRATION.md",
+        ] {
+            assert!(rig_md.contains(needle), "missing {needle} in:\n{rig_md}");
+        }
+        assert!(!rig_md.contains("## 11. Import errors"));
+
+        let errors = read_guide(Some("errors"), base).expect("errors topic");
+        assert_eq!(errors["topic"], "errors");
+        let err_md = errors["markdown"].as_str().expect("errors markdown");
+        assert!(err_md.starts_with("## 11. Import errors"), "{err_md}");
+        assert!(
+            err_md.contains("A project needs both Patch and Sketch"),
+            "{err_md}"
+        );
+        assert!(err_md.contains("## 12. Final check"), "{err_md}");
+    }
+
+    #[test]
+    fn example_rig_topic_parses_cleanly_in_rust() {
+        let base = "https://voltaflora.ahara.io/";
+        let example = read_guide(Some("example_rig"), base).expect("example_rig topic");
+        assert_eq!(example["topic"], "example_rig");
+        assert_eq!(example["url"], "https://voltaflora.ahara.io/example.rig.md");
+        let md = example["markdown"].as_str().expect("example_rig markdown");
+        assert!(md.contains("(https://voltaflora.ahara.io/agent-guide.md)"));
+        assert!(md.contains("(https://voltaflora.ahara.io/agent-reference.md)"));
+        assert!(!md.contains("](agent-guide.md)"));
+        assert!(!md.contains("](agent-reference.md)"));
+
+        let doc_text = extract_voltaflora_block(md);
+        let parsed = crate::agent_parser::parse_and_validate_agent_text(doc_text)
+            .expect("example.rig.md should parse cleanly");
+        assert_eq!(parsed.kind, "project");
+        assert_eq!(parsed.name, "Signal Basin");
+    }
 }

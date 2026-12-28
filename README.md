@@ -1,6 +1,6 @@
 # Voltaflora
 
-Voltaflora is a browser-based modular synthesizer for building sounds and sketching short patterns, paired with an integrated Soundware Marketplace (`https://voltaflora.ahara.io/market`) and right-hand Studio browser drawer. Play a phrase on repeat while you patch, let a sequencer inside the rack drive the instrument, route parallel Send A/B/C or Kit Bus effect racks, or pair a piano roll with a kit whose pads each have their own synthesis graph.
+Voltaflora is a browser-based modular synthesizer for building sounds, sketching patterns, and authoring dynamic modular rigs in the **Perform** tab (Bench components, named Transitions, States, Cues, and reversible Layers), paired with an integrated Soundware Marketplace (`https://voltaflora.ahara.io/market`) and right-hand Studio browser drawer. Play a phrase on repeat while you patch, let a sequencer inside the rack drive the instrument, route parallel Send A/B/C or Kit Bus effect racks, or pair a piano roll with a kit whose pads each have their own synthesis graph.
 
 [Playing and patching](docs/playing.md) · [Engine and development](docs/architecture.md) · [Sample credits and licenses](frontend/public/audio/credits.txt)
 
@@ -19,26 +19,32 @@ Vite bundles the unified code-split React and TypeScript workspace + Marketplace
 
 ## Drive a synth from another browser application
 
-See the [browser integration guide](INTEGRATION.md) for runnable headless and React
+See the [browser integration guide](INTEGRATION.md) for runnable headless, dynamic rig, and React
 examples, Seedbank loading, offline HTML exports and dependency updates. Agents
 can also call `get_guide(topic="integration")` through MCP.
 
-Install `github:chris-arsenault/voltaflora#main&path:/frontend` as `voltaflora` and add
-`voltaflora()` from `voltaflora/vite` to the host's Vite plugins. The plugin bundles
-the worklet and WASM, including inline assets for a single-file Vite library build.
+For plain HTML/JS pages with zero build setup, import `createSynth` or `createRig` directly from
+the hosted ES module at `https://voltaflora.ahara.io/engine/v1/engine.js`. For bundled Vite apps,
+install `github:chris-arsenault/voltaflora#main&path:/frontend` as `voltaflora` and add
+`voltaflora()` from `voltaflora/vite` to the host's Vite plugins—importing from `voltaflora/engine`
+(`createSynth`), `voltaflora/rig` (`createRig`), or `voltaflora/embed` (`EmbeddedRack`). The plugin
+bundles the worklet and WASM, including inline assets for a single-file Vite library build.
 
 ```ts
 import { createSynth } from "voltaflora/engine";
+import { createRig } from "voltaflora/rig";
 
 const synth = createSynth({ document: projectText });
 synth.set({ "filter.Cutoff": 0.35 });
 playButton.onclick = () => synth.play({ fade: 0.6 });
 stopButton.onclick = () => synth.stop({ fade: 0.6 });
 
-// Smooth knob ramps, musical transport changes, and per-slot dip-swaps
-synth.set({ "filter.Cutoff": brightness, "2/space.A": motion }, { fade: 1.5 });
-synth.setTempo(112, { quantize: "bar" });
-synth.instrument(2).set(bossPatchText, { fade: 4, quantize: "bar" });
+// Or drive a self-contained dynamic modular rig (Bench, States, Cues, Layers, Transitions):
+const rig = createRig({ document: rigProjectText });
+await rig.play("explore", { fade: 0.6 });
+rig.cue("tension_up");
+rig.layer("submerged", true);
+rig.state("combat");
 ```
 
 Pass Voltaflora 1 project text for a full arrangement, or patch text for a

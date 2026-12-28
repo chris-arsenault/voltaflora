@@ -4,8 +4,8 @@ Voltaflora can be integrated in two ways:
 
 | Integration | Entry point | Best for |
 | --- | --- | --- |
-| **Hosted ES module (zero build)** | `https://voltaflora.ahara.io/engine/v1/engine.js` | Plain HTML/JS pages, games, prototypes, or any site that wants headless synthesis (`createSynth`) without a bundler, package install, or authentication. |
-| **Bundled Vite package** | `voltaflora/engine`, `voltaflora/embed`, `voltaflora/vite` | Bundled web apps, single-file offline builds, or interactive React 19 rack embeds (`EmbeddedRack`). |
+| **Hosted ES module (zero build)** | `https://voltaflora.ahara.io/engine/v1/engine.js` | Plain HTML/JS pages, games, prototypes, or any site that wants headless synthesis (`createSynth`) or dynamic modular rigs (`createRig`) without a bundler, package install, or authentication. |
+| **Bundled Vite package** | `voltaflora/engine`, `voltaflora/rig`, `voltaflora/embed`, `voltaflora/vite` | Bundled web apps, single-file offline builds, or interactive React 19 rack embeds (`EmbeddedRack`). |
 
 For Voltaflora 1 document syntax, see the [authoring guide](https://voltaflora.ahara.io/agent-guide.md). For exact module codes, socket names, and parameter ranges, see the [module reference](https://voltaflora.ahara.io/agent-reference.md) (or call `get_module_reference` via MCP). This guide is also available via MCP with `get_guide(topic="integration")`.
 
@@ -288,6 +288,95 @@ async function crossfadeTo(nextDocument: string, seconds = 2.8) {
 
 ---
 
+## Dynamic Modular Rigs (`createRig`)
+
+For interactive soundtracks authored as a single project document with `Bench`, `Transition`, `State`, `Cue`, and `Layer` sections (see [agent-guide.md](https://voltaflora.ahara.io/agent-guide.md) Section 10 and [example.rig.md](https://voltaflora.ahara.io/example.rig.md)), use `createRig` instead of hand-orchestrating `createSynth` calls. `createRig` tracks active states, cues, and layers, computes minimal diffs, schedules multi-bar staggered transitions, and restores baseline (`"$base"`) parts automatically.
+
+### Modular-First Hierarchy
+
+Author and drive dynamic rigs in three tiers from lightest to heaviest:
+
+1. **Macros first (`rig.set` / `set`):** morph timbre continuously inside one voice (`drive`, `filter.Cutoff`, envelope decay, send levels) with zero DSP recompile and zero dip.
+2. **Musical & mixer shifts second:** change `tempo`, `transpose`, `loop`, authored `pattern`s, and mixer faders (`strips.*`) with zero DSP recompile.
+3. **Bench hot-swaps third:** swap in an unloaded `Bench` `patch`, `fx`, `notes`, `drums`, `kit`, or `sketch` only when a slot genuinely needs a different synthesis circuit, effect rack, or rhythm while the rest of the rig keeps breathing.
+
+Use full **`State`** transitions for clean level or mood resets, partial **`Cue`** triggers for orthogonal deltas, and reversible **`Layer`** toggles for stackable conditions.
+
+### Importing `createRig`
+
+**Zero-build hosted ES module** (plain HTML/JS):
+
+```js
+import { createRig } from "https://voltaflora.ahara.io/engine/v1/engine.js";
+```
+
+**Bundled Vite application:**
+
+```ts
+import { createRig } from "voltaflora/rig";
+import rigProject from "./soundtrack.vf?raw";
+```
+
+### Usage Example
+
+```ts
+import { createRig } from "voltaflora/rig";
+import rigProject from "./signal-basin.vf?raw";
+
+const rig = createRig({
+  document: rigProject,
+  context,
+  destination: musicBus,
+});
+
+// Inspect declared bench items, transitions, states, cues, and layers.
+console.log(rig.list());
+
+// Start playback directly in a named state (from a user gesture).
+await rig.play("explore", { fade: 0.5 });
+
+// Tier 1: smooth continuous macro control (zero DSP recompile).
+rig.set({ "rig.A": 0.45 }, { fade: 1.0 });
+
+// Orthogonal cue layered on top of the active state.
+rig.cue("tension_up");
+
+// Reversible condition layer: toggle on, then off to restore underlying state/cues.
+rig.layer("submerged", true);
+rig.layer("submerged", false);
+
+// Full state transition (uses its authored staggered Transition profile).
+rig.state("combat");
+
+// Ad-hoc partial rig patch (same schema as State/Cue/Layer JSON).
+rig.apply({ tempo: 134, set: { "2/low.Cutoff": 0.8 } }, { quantize: "bar", fade: 0.5 });
+
+// Read current live state, layers, tempo, loop, and loaded bench slots.
+const status = rig.snapshot();
+
+// Pause or release resources when leaving the scene.
+rig.stop({ fade: 0.6 });
+rig.dispose();
+```
+
+### `Rig` API Reference
+
+| Operation | Contract |
+| --- | --- |
+| `createRig({ document, context?, destination?, sampleBaseUrl?, onStatusChange?, onBar? })` | Synchronous. Requires a Voltaflora 1 `project` document (with or without rig sections). Accepts the same options as `createSynth`. Exposes the underlying `Synth` on `rig.synth`. |
+| `await rig.play(initialState?, { fade? })` | Call from a user gesture. Starts or resumes playback, optionally applying `initialState` cleanly before starting (or transitioning into it if already playing). |
+| `rig.state(name, { transition?, fade?, quantize?, steps?, keepLayers? })` | Transitions to a declared `State` (or `"$base"` to reset the whole stage). Clears applied cues and active layers unless `keepLayers: true`. |
+| `rig.cue(name, { transition?, fade?, quantize?, steps? })` | Applies a declared partial `Cue` on top of the active state without resetting unmentioned slots or layers. |
+| `rig.layer(name, active, { transition?, fade?, quantize?, steps? })` | Toggles a declared reversible `Layer` on (`true`) or off (`false`). Active layers compose in order; turning one off restores underlying state/cue/base values. |
+| `rig.apply(patch, { transition?, fade?, quantize?, steps? })` | Validates and applies an ad-hoc `RigPatch` (`tempo`, `transpose`, `loop`, `sequence`, `inst`, `drums`, `fx`, `set`) using the same diff and transition scheduler. |
+| `rig.set(values, { fade? })` | Smoothly sets normalized `0..1` knob values directly on the audio thread and keeps the rig's live knob cache in sync. |
+| `rig.snapshot()` | Returns `{ activeState, activeLayers, playing, tempo, loop, slots }` describing what is currently live on stage. |
+| `rig.list()` | Returns `{ bench, transitions, states, cues, layers }` listing every declared id/name in the project. |
+| `rig.stop({ fade? })` | Cancels pending staggered transition steps and stops transport (optionally fading out over `fade` seconds). |
+| `rig.dispose()` | Cancels pending transitions and disposes the underlying synth. Only closes `AudioContext` if Voltaflora created it. |
+
+---
+
 ## Embedded Interactive Rack (`voltaflora/embed`)
 
 For interactive tutorials or constrained editors, mount `EmbeddedRack` in a React 19 application. Add `react@19`, `react-dom@19`, and `@vitejs/plugin-react` to your host, and enable both `voltaflora()` and `react()` in `vite.config.ts`.
@@ -341,7 +430,7 @@ export async function loadSound(slug: string, signal?: AbortSignal): Promise<str
 }
 ```
 
-Pass `sampleBaseUrl` (for example `"https://voltaflora.ahara.io"`) to `createSynth` or `EmbeddedRack` in bundled apps whenever a document uses recorded `sampler` banks. When using the hosted module (`https://voltaflora.ahara.io/engine/v1/engine.js`), sample banks default to `https://voltaflora.ahara.io` automatically. Pure-synth documents (including synthesized drums) require no external audio files.
+Pass `sampleBaseUrl` (for example `"https://voltaflora.ahara.io"`) to `createSynth`, `createRig`, or `EmbeddedRack` in bundled apps whenever a document uses recorded `sampler` banks. When using the hosted module (`https://voltaflora.ahara.io/engine/v1/engine.js`), sample banks default to `https://voltaflora.ahara.io` automatically. Pure-synth documents (including synthesized drums) require no external audio files.
 
 ---
 

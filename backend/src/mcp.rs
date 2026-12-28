@@ -27,6 +27,9 @@ All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are aut
 Every project and sketch has a drum machine: up to 32 pads with built-in kick, snare, hats, clap, tom and rim, \
 programmed as hits. No kit, patch or recording is needed. Call get_guide with topic='drums' for beats, kits and drums that play themselves, \
 and topic='sequencers' for bass lines and melodies that play themselves. \
+Projects can also declare dynamic modular rigs (Bench, Transitions, States, Cues, Layers) for adaptive or interactive music. \
+Follow the modular-first philosophy: modulate via macros first, shift patterns/tempo/mixer second, and hot-swap bench components third. \
+Call get_guide with topic='rig' for rig syntax and validation rules, and topic='example_rig' for a complete playable example. \
 For browser integration, call get_guide with topic='integration' or read {integration_url} for Vite setup, headless playback, live knob bindings and React rack exercises. \
 Before creating or editing content, call get_guide (for syntax/examples), get_module_reference (by module code or family) \
 for exact module codes, sockets, and control ranges, list_categories for valid categories per document kind, \
@@ -104,17 +107,17 @@ fn doc_and_validation_tools() -> Vec<Value> {
     vec![
         tool(
             "get_guide",
-            "Read the browser integration guide, Voltaflora 1 authoring guide or complete examples, with public documentation URLs.",
+            "Read the browser integration guide, Voltaflora 1 authoring guide (including dynamic modular rigs), or complete examples, with public documentation URLs.",
             schema(
                 json!({
                     "topic": {
                         "type": "string",
                         "enum": [
                             "overview", "kinds", "voice", "rack", "signals",
-                            "sources", "sequencers", "music", "drums", "kits", "errors",
-                            "example_patch", "example_project", "integration", "all"
+                            "sources", "sequencers", "music", "drums", "kits", "rig", "errors",
+                            "example_patch", "example_project", "example_rig", "integration", "all"
                         ],
-                        "description": "Choose integration for browser apps, headless synth control and React embeds. Default: overview. drums: the drum machine, kits and self-playing drums. music: timing, melody and drum commands. sequencers: rack sequencers and music that plays itself."
+                        "description": "Choose integration for browser apps, headless synth control and React embeds, or rig for dynamic modular rigs (Bench, Transitions, States, Cues, Layers). Default: overview. drums: the drum machine, kits and self-playing drums. music: timing, melody and drum commands. sequencers: rack sequencers and music that plays itself."
                     }
                 }),
                 &[],
@@ -1301,9 +1304,11 @@ mod tests {
         assert!(full_md.contains("(https://voltaflora.ahara.io/agent-reference.md)"));
         assert!(full_md.contains("(https://voltaflora.ahara.io/example.patch.md)"));
         assert!(full_md.contains("(https://voltaflora.ahara.io/example.project.md)"));
+        assert!(full_md.contains("(https://voltaflora.ahara.io/example.rig.md)"));
         assert!(!full_md.contains("](agent-reference.md)"));
         assert!(!full_md.contains("](example.patch.md)"));
         assert!(!full_md.contains("](example.project.md)"));
+        assert!(!full_md.contains("](example.rig.md)"));
 
         let drums = read_guide(Some("drums"), base).expect("drums");
         let drums_md = drums["markdown"].as_str().unwrap();
@@ -1337,6 +1342,18 @@ mod tests {
         );
         assert!(
             project_example["markdown"]
+                .as_str()
+                .unwrap()
+                .contains("(https://voltaflora.ahara.io/agent-reference.md)")
+        );
+
+        let rig_example = read_guide(Some("example_rig"), base).expect("example_rig");
+        assert_eq!(
+            rig_example["url"],
+            "https://voltaflora.ahara.io/example.rig.md"
+        );
+        assert!(
+            rig_example["markdown"]
                 .as_str()
                 .unwrap()
                 .contains("(https://voltaflora.ahara.io/agent-reference.md)")
@@ -1401,6 +1418,39 @@ mod tests {
                 .contains(&json!("integration"))
         );
         assert!(
+            tool["inputSchema"]["properties"]["topic"]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("rig"))
+        );
+        assert!(
+            tool["inputSchema"]["properties"]["topic"]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("example_rig"))
+        );
+        let rig_args = Map::from_iter([("topic".into(), json!("rig"))]);
+        let rig_guide = call_get_guide(&rig_args, base).unwrap();
+        assert_eq!(rig_guide["topic"], "rig");
+        assert!(
+            rig_guide["markdown"]
+                .as_str()
+                .unwrap()
+                .starts_with("## 10. Dynamic rigs")
+        );
+        let example_rig_args = Map::from_iter([("topic".into(), json!("example_rig"))]);
+        let example_rig = call_get_guide(&example_rig_args, base).unwrap();
+        assert_eq!(example_rig["topic"], "example_rig");
+        assert!(
+            example_rig["markdown"]
+                .as_str()
+                .unwrap()
+                .contains("Voltaflora project 1")
+        );
+        assert!(server_instructions(base).contains("topic='rig'"));
+        assert!(server_instructions(base).contains("topic='example_rig'"));
+        assert!(server_instructions(base).contains("modular-first"));
+        assert!(
             read_guide(None, base).unwrap()["markdown"]
                 .as_str()
                 .unwrap()
@@ -1442,6 +1492,7 @@ mod tests {
                 "https://voltaflora.ahara.io/agent-reference.md",
                 "https://voltaflora.ahara.io/example.patch.md",
                 "https://voltaflora.ahara.io/example.project.md",
+                "https://voltaflora.ahara.io/example.rig.md",
                 "https://voltaflora.ahara.io/INTEGRATION.md",
             ]
         );
@@ -1459,6 +1510,7 @@ mod tests {
             assert!(!text.contains("](agent-reference.md)"));
             assert!(!text.contains("](example.patch.md)"));
             assert!(!text.contains("](example.project.md)"));
+            assert!(!text.contains("](example.rig.md)"));
         }
 
         let ref_res = read_resource("https://voltaflora.ahara.io/agent-reference.md", base)
@@ -1491,5 +1543,75 @@ mod tests {
         );
         let err = call_validate_document(&bad_args).expect_err("invalid patch");
         assert!(err.to_string().contains("Line 2"));
+
+        let rig_project = "\
+Voltaflora project 1 \"Rig MCP Test\"
+Master volume 0.7
+Active bank A
+
+Patch \"Main\"
+Voices 4
+Add osc
+Add env
+Add vca
+Connect note.Pitch to osc.Pitch
+Connect note.Gate to env.Gate
+Connect osc.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+
+Sketch \"Main Seq\"
+Tempo 120
+Bars 4
+Meter 4/4
+Play C4 at 0 for 4
+
+Bench drums \"fill\"
+Bars 1
+Meter 4/4
+Pad 1 plays kick on 1/16
+Hit 1 at 0
+
+Bench sketch \"bridge\"
+Tempo 150
+Bars 2
+Meter 4/4
+Play G4 at 0 for 4
+
+State \"drop\" {\"sequence\":\"bridge\",\"drums\":{\"beat\":\"fill\"},\"set\":{\"osc.Tune\":0.5}}
+";
+        let mut rig_ok = Map::new();
+        rig_ok.insert("agent_text".into(), json!(rig_project));
+        let rig_res = call_validate_document(&rig_ok).expect("valid rig project");
+        assert_eq!(rig_res["valid"], true);
+        assert_eq!(rig_res["kind"], "project");
+        assert_eq!(rig_res["metrics"]["bars"], 4);
+        assert_eq!(rig_res["metrics"]["bpm"], 120.0);
+        assert_eq!(rig_res["metrics"]["padCount"], 0);
+        let part_names: Vec<&str> = rig_res["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["part"].as_str().unwrap())
+            .collect();
+        assert_eq!(part_names, vec!["instrument-1", "sketch", "notes-1"]);
+
+        let bad_rig = "\
+Voltaflora project 1 \"Bad Rig\"
+Patch \"Main\"
+Add osc
+Connect osc.Out to instrument
+Sketch \"Seq\"
+Play C4 at 0 for 4
+State \"oops\" {\"transition\":\"nonexistent\"}
+";
+        let mut rig_bad = Map::new();
+        rig_bad.insert("agent_text".into(), json!(bad_rig));
+        let rig_err = call_validate_document(&rig_bad).expect_err("invalid rig project");
+        assert!(rig_err.to_string().contains("Line 7"), "{rig_err}");
+        assert!(
+            rig_err.to_string().contains("Unknown transition"),
+            "{rig_err}"
+        );
     }
 }
