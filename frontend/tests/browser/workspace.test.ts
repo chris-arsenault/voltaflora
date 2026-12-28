@@ -260,7 +260,7 @@ test("knob-like controls follow both drag axes and faders only the vertical one"
       .click({ position: { x: 200, y: 80 } });
     const point = page.locator("[data-edit=point]");
     const value = Number(await point.inputValue());
-    await dragGrip(page, "[data-edit=point]", value > 0.5 ? -30 : 30, 0);
+    await dragGrip(page, ".auDial", value > 0.5 ? -30 : 30, 0);
     expect(Math.abs(Number(await point.inputValue()) - value)).toBeCloseTo(30 / 145, 2);
     await page.locator(".auDial").dblclick();
     // The first target is Oscillator Wave, which defaults to 1 of 0-3.

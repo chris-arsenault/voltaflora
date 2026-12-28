@@ -941,7 +941,7 @@
   },
   "src/views/automationUi.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 58
+      "count": 57
     },
     "complexity": {
       "count": 6

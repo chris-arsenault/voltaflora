@@ -196,7 +196,7 @@ export function mountAutomation(api: any, container: any) {
     <div class="auBottom"><span data-selection ${help({ title: "Time selection", body: "Drag the ruler to select bars. Hold Shift to select grid divisions. Alt-drag in the graph to move the selected points." })}></span><span>Drag ruler to select · Right-drag to bend · Shift-click to remove</span></div></div>
     <aside class="auInspector"><div><button data-au="target" aria-label="Change automation target" title="Change automation target">${name(l.dest)} ↗</button>${btn("trash", "Remove automation lane")}</div>
     <output data-live></output>
-    <label class="auDial"><input type="range" data-edit="point" aria-label="Point value" min="0" max="1" step=".001"><i></i></label>
+    <span class="auDial"><input type="range" data-edit="point" aria-label="Point value" min="0" max="1" step=".001"><i></i></span>
     <small data-point></small>
     ${["Low", "High", "Tension"].map((k, i) => `<label class="auSlider">${k}<b></b><input aria-label="${k}" type="range" data-edit="${i}" min="${i === 2 ? -3 : 0}" max="${i === 2 ? 3 : 1}" step=".001"></label>`).join("")}
     </aside>`);
@@ -636,19 +636,27 @@ export function mountAutomation(api: any, container: any) {
     if (e.target.matches("[data-rack]")) api.switchRack(e.target.value);
   };
   container.onpointerdown = (e: any) => {
+    const dial = (e.target as Element).closest?.(".auDial") as HTMLElement | null;
+    if (dial && !e.button) {
+      const input = dial.querySelector<HTMLInputElement>("[data-edit=point]");
+      if (!input || input.disabled) return;
+      checkpoint();
+      e.preventDefault();
+      e.stopPropagation();
+      input.focus({ preventScroll: true });
+      dial.setPointerCapture(e.pointerId);
+      const drag = knobDrag(e, +input.value);
+      dial.onpointermove = (ev: PointerEvent) => {
+        if (!dial.hasPointerCapture(ev.pointerId)) return;
+        input.value = String(drag.move(ev));
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      dial.onlostpointercapture = () => (dial.onpointermove = null);
+      return;
+    }
     const input = e.target;
     if (e.button || !input.matches("[data-edit]")) return;
     checkpoint();
-    if (input.dataset.edit !== "point") return;
-    e.preventDefault();
-    input.setPointerCapture(e.pointerId);
-    input.focus({ preventScroll: true });
-    const drag = knobDrag(e, +input.value);
-    input.onpointermove = (ev: any) => {
-      input.value = drag.move(ev);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-    input.onpointerup = input.onpointercancel = () => (input.onpointermove = null);
   };
   container.ondblclick = (e: MouseEvent) => {
     const input = (e.target as Element)
