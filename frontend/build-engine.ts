@@ -4,7 +4,6 @@ import { build, type Plugin } from "esbuild";
 
 const OUT_DIR = "dist/engine/v1";
 const WASM_SRC = "src/audio/wasm/dsp_kernel.wasm";
-const TYPES_SRC = "src/engine/synthTypes.ts";
 
 function shortHash(content: Uint8Array | string): string {
   return createHash("sha256").update(content).digest("hex").slice(0, 8);
@@ -87,13 +86,6 @@ async function buildHostedEngine(): Promise<void> {
     },
     plugins: [engineAssetUrlsPlugin(workletFile, wasmFile)],
   });
-
-  const typesSource = await readFile(TYPES_SRC, "utf8");
-  const dts =
-    typesSource.trimEnd() +
-    "\n\n/** Headless Voltaflora synth with smooth parameter fades, quantized musical controls, and dip-swaps. */\n" +
-    "export declare function createSynth(options: SynthOptions): Synth;\n";
-  await writeFile(`${OUT_DIR}/engine.d.ts`, dts);
 }
 
 await buildHostedEngine();

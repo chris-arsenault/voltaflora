@@ -67,7 +67,7 @@ If you prefer a bare specifier across multiple scripts in plain HTML, map it wit
 </script>
 ```
 
-Serve your page over HTTPS or `localhost` (browsers restrict `AudioWorklet` to secure contexts). TypeScript definitions are published alongside the module at `https://voltaflora.ahara.io/engine/v1/engine.d.ts`.
+Serve your page over HTTPS or `localhost` (browsers restrict `AudioWorklet` to secure contexts).
 
 ---
 
