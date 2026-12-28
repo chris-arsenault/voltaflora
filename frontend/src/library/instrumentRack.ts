@@ -1,3 +1,4 @@
+import { cloneData } from "../engine/clone";
 import type { Lane, Mapping, ModuleNode, Patch, Session, Wire } from "../engine/model";
 import { isExpression } from "../engine/expression";
 import { defaults as voiceDefaults } from "../engine/ensemble";
@@ -91,25 +92,25 @@ function filterModsForNodes(mods: Mapping[], synthIds: Set<string>): Mapping[] {
   return mods
     .filter((m) => synthIds.has(owner(m.dest)) && validSourceForNodes(m.src, synthIds))
     .map((m) =>
-      m.via && !validSourceForNodes(m.via, synthIds) ? { ...m, via: "" } : structuredClone(m)
+      m.via && !validSourceForNodes(m.via, synthIds) ? { ...m, via: "" } : cloneData(m)
     );
 }
 
 function filterLanesForNodes(lanes: Lane[][], targetIds: Set<string>): Lane[][] {
   return [0, 1].map((mode) =>
-    (lanes?.[mode] ?? []).filter((l) => targetIds.has(owner(l.dest))).map((l) => structuredClone(l))
+    (lanes?.[mode] ?? []).filter((l) => targetIds.has(owner(l.dest))).map((l) => cloneData(l))
   );
 }
 
 function copyPatchMetadata(from: Patch, to: Patch): void {
   for (const key of PATCH_META_KEYS) {
-    if (from[key] !== undefined) to[key] = structuredClone(from[key]);
+    if (from[key] !== undefined) to[key] = cloneData(from[key]);
     else delete to[key];
   }
   to.name ??= "Instrument";
   to.label ??= to.name;
   to.groups ??= [];
-  to.settings = structuredClone(from.settings ?? { ...voiceDefaults });
+  to.settings = cloneData(from.settings ?? { ...voiceDefaults });
   to.generator ??= {};
 }
 
@@ -141,7 +142,7 @@ export function instrumentView(raw: Patch): Patch {
 
 export function normalizePureInstrument(raw: Patch): Patch {
   const patch = instrumentView(raw);
-  patch.nodes = structuredClone(patch.nodes);
+  patch.nodes = cloneData(patch.nodes);
   if (!patch.wires.some(([, dst]) => dst === "instout.In")) {
     const legacyOut = findTypeNode(patch, "out");
     if (legacyOut) patch.wires.push([legacyOut.id + ".Pair", "instout.In"]);
@@ -160,7 +161,7 @@ export function extractInstrument(g: Session, index = 0): Patch {
 function replaceMainInstrument(g: Session, clean: Patch): void {
   const consoleNodes = g.nodes.filter(isConsoleNode);
   const consoleIds = new Set(consoleNodes.map((n) => n.id));
-  const synthNodes = clean.nodes.filter((n) => n.t !== "instout").map((n) => structuredClone(n));
+  const synthNodes = clean.nodes.filter((n) => n.t !== "instout").map((n) => cloneData(n));
   const instout = findTypeNode(clean, "instout");
   const stripNode = consoleNodes.find((n) => n.t === "strips");
   if (stripNode && Number.isInteger(instout?.rackSlot)) stripNode.rackSlot = instout!.rackSlot;
@@ -179,7 +180,7 @@ function replaceMainInstrument(g: Session, clean: Patch): void {
 
   g.nodes = [...synthNodes, ...consoleNodes];
   g.wires = [...synthWires, ...keptConsoleWires];
-  g.mods = [...clean.mods.map((m) => structuredClone(m)), ...keptConsoleMods];
+  g.mods = [...clean.mods.map((m) => cloneData(m)), ...keptConsoleMods];
   g.lanes = [
     [...clean.lanes[0], ...keptConsoleLanes[0]],
     [...clean.lanes[1], ...keptConsoleLanes[1]],
@@ -211,12 +212,12 @@ export function replaceInstrument(g: Session, index: number, incoming: Patch): v
   }
   const layer = g.layers[index - 1];
   if (!layer) throw Error("Instrument slot unavailable");
-  layer.nodes = structuredClone(clean.nodes);
-  layer.wires = structuredClone(clean.wires);
-  layer.mods = structuredClone(clean.mods);
-  layer.lanes = structuredClone(clean.lanes);
+  layer.nodes = cloneData(clean.nodes);
+  layer.wires = cloneData(clean.wires);
+  layer.mods = cloneData(clean.mods);
+  layer.lanes = cloneData(clean.lanes);
   copyPatchMetadata(clean, layer);
-  layer.locks = structuredClone(clean.locks ?? []);
+  layer.locks = cloneData(clean.locks ?? []);
   if (clean.lockInit !== undefined) layer.lockInit = clean.lockInit;
 }
 

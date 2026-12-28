@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { blankRack, prepare } from "../src/documents/documents";
 import { readDocument } from "../src/documents/recipe";
+import { deepCloneFallback } from "../src/engine/clone";
 import { consoleTrack } from "../src/engine/consoleSplit";
 import { Ensemble } from "../src/engine/ensemble";
 import type { ModuleNode } from "../src/engine/model";
@@ -293,4 +294,23 @@ test("faded stop ramps master gain to zero and invokes onStopped", () => {
   expect(stopped).toBe(true);
   expect(engine.running).toBe(false);
   expect(engine.transitions.master.value).toBe(1);
+});
+
+test("deepCloneFallback clones nested session structures and typed arrays without structuredClone", () => {
+  const sample = new Float32Array([0.25, -0.5, 0.75]);
+  const src = {
+    name: "Patch",
+    meter: [4, 4],
+    nodes: [{ id: "osc", p: { Level: 0.8 }, data: sample }],
+    tags: new Set(["warm", "pad"]),
+    map: new Map([["a", { x: 1 }]]),
+  };
+  const copy = deepCloneFallback(src);
+  expect(copy).toEqual(src);
+  expect(copy).not.toBe(src);
+  expect(copy.nodes[0]).not.toBe(src.nodes[0]);
+  expect(copy.nodes[0].data).toBeInstanceOf(Float32Array);
+  expect(copy.nodes[0].data).not.toBe(sample);
+  copy.nodes[0].data[0] = 0;
+  expect(sample[0]).toBe(0.25);
 });

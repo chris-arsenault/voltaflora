@@ -7,6 +7,7 @@ import {
 } from "../library/multiInstrument";
 import { expand, resizeSong } from "../sequencing/patterns";
 import { seconds } from "../sequencing/rhythm";
+import { cloneData } from "./clone";
 import type { Ensemble } from "./ensemble";
 import type { Session } from "./model";
 import { owner } from "./voices";
@@ -127,14 +128,14 @@ function applyInstNotes(
 ): void {
   const target = slot === 0 ? g : g.layers[slot - 1];
   if (!target) return;
-  if (instNotes.meter) g.meter = structuredClone(instNotes.meter);
+  if (instNotes.meter) g.meter = cloneData(instNotes.meter);
   const nextBars = Math.max(g.bars, instNotes.bars ?? g.bars);
   if (instNotes.patterns) {
-    target.patterns = structuredClone(instNotes.patterns);
+    target.patterns = cloneData(instNotes.patterns);
     target.notes[0] = [];
   } else if (instNotes.notes) {
     delete target.patterns;
-    target.notes[0] = structuredClone(instNotes.notes);
+    target.notes[0] = cloneData(instNotes.notes);
   }
   copyInstNoteMeta(target, instNotes);
   resizeSong(g, nextBars);
@@ -146,12 +147,12 @@ function setClonedOptional<K extends keyof Session>(
   key: K,
   value: Session[K] | undefined
 ): void {
-  setOptionalField(target, key, value ? structuredClone(value) : undefined);
+  setOptionalField(target, key, value ? cloneData(value) : undefined);
 }
 
 function applyDrumsSwap(g: Session, payload: NonNullable<SwapPayload["drums"]>): void {
-  if (payload.meter) g.meter = structuredClone(payload.meter);
-  if (payload.drums) g.drums = structuredClone(payload.drums);
+  if (payload.meter) g.meter = cloneData(payload.meter);
+  if (payload.drums) g.drums = cloneData(payload.drums);
   if (payload.drumPatterns !== undefined)
     setClonedOptional(g, "drumPatterns", payload.drumPatterns);
   if (payload.kit !== undefined) setClonedOptional(g, "kit", payload.kit);
@@ -162,7 +163,7 @@ function applyDrumsSwap(g: Session, payload: NonNullable<SwapPayload["drums"]>):
 
 function applySequenceTrack(tr: Session, g: Session, incoming: SeqTrack | undefined): void {
   tr.bars = g.bars;
-  tr.meter = structuredClone(g.meter);
+  tr.meter = cloneData(g.meter);
   tr.bpm = g.bpm;
   if (!incoming) {
     tr.patterns = { order: Array.from({ length: g.bars }, () => 0), bank: {} };
@@ -171,12 +172,12 @@ function applySequenceTrack(tr: Session, g: Session, incoming: SeqTrack | undefi
     return;
   }
   if (incoming.patterns) {
-    tr.patterns = structuredClone(incoming.patterns);
+    tr.patterns = cloneData(incoming.patterns);
     tr.notes[0] = [];
     expand(tr);
   } else {
     delete tr.patterns;
-    tr.notes[0] = structuredClone(incoming.notes);
+    tr.notes[0] = cloneData(incoming.notes);
   }
   tr.clip = incoming.clip;
   if (incoming.offset !== undefined) tr.offset = incoming.offset;
@@ -187,15 +188,11 @@ function applySequenceTrack(tr: Session, g: Session, incoming: SeqTrack | undefi
 function applySequenceSwap(g: Session, seq: NonNullable<SwapPayload["sequence"]>): void {
   g.bpm = seq.bpm;
   g.bars = seq.bars;
-  g.meter = structuredClone(seq.meter);
-  setOptionalField(g, "swing", seq.swing ? structuredClone(seq.swing) : undefined);
-  setOptionalField(g, "loop", seq.loop ? structuredClone(seq.loop) : undefined);
-  g.drums = structuredClone(seq.drums);
-  setOptionalField(
-    g,
-    "drumPatterns",
-    seq.drumPatterns ? structuredClone(seq.drumPatterns) : undefined
-  );
+  g.meter = cloneData(seq.meter);
+  setOptionalField(g, "swing", seq.swing ? cloneData(seq.swing) : undefined);
+  setOptionalField(g, "loop", seq.loop ? cloneData(seq.loop) : undefined);
+  g.drums = cloneData(seq.drums);
+  setOptionalField(g, "drumPatterns", seq.drumPatterns ? cloneData(seq.drumPatterns) : undefined);
   while (g.layers.length < seq.tracks.length - 1) addInstrument(g);
   const allTracks = [g, ...g.layers];
   for (let i = 0; i < allTracks.length; i++) {

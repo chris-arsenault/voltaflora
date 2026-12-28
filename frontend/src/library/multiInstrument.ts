@@ -1,3 +1,4 @@
+import { cloneData } from "../engine/clone";
 import type { Lane, Mapping, Patch, Session, Wire } from "../engine/model";
 import { heldInstrumentIndex, heldPrefix, isHeldPrefix } from "../engine/laneSignals";
 import { faderPosition } from "../engine/values";
@@ -58,14 +59,14 @@ export function trackName(index: number): string {
 function createEmptyTrackFromPatch(g: Session, patch: Patch, index: number): Session {
   const bars = g.bars || 1;
   return {
-    ...structuredClone(patch),
+    ...cloneData(patch),
     track: trackName(index),
     bpm: g.bpm,
     volume: g.volume,
     bars,
-    meter: structuredClone(g.meter),
+    meter: cloneData(g.meter),
     clip: true,
-    notes: [[], structuredClone(g.notes[1] ?? [])],
+    notes: [[], cloneData(g.notes[1] ?? [])],
     patterns: { order: Array.from({ length: bars }, () => 0), bank: {} },
     layers: [],
     drums: [],
@@ -142,12 +143,12 @@ export function duplicateInstrument(
   const newIdx = addInstrument(g, basePatch);
   const srcTrack = instrumentAt(g, sourceIdx);
   const dstTrack = instrumentAt(g, newIdx);
-  if (srcTrack.gen) dstTrack.gen = structuredClone(srcTrack.gen);
+  if (srcTrack.gen) dstTrack.gen = cloneData(srcTrack.gen);
   dstTrack.clip = srcTrack.clip;
   copyStripSettings(g, sourceIdx, newIdx);
   if (rootSlot) {
     const slot = getVariationSlot(g, sourceIdx, rootSlot);
-    setVariationSlot(g, newIdx, structuredClone(slot), rootSlot);
+    setVariationSlot(g, newIdx, cloneData(slot), rootSlot);
   }
   return newIdx;
 }
@@ -275,7 +276,7 @@ function applyMusicSnapshot(
 ): void {
   setOptional(target, "notesName", snap.notesName);
   setOptional(target, "patterns", snap.patterns);
-  target.notes = [snap.notes0, structuredClone(scratch)];
+  target.notes = [snap.notes0, cloneData(scratch)];
   target.clip = snap.clip;
   setOptional(target, "gen", snap.gen);
   setOptional(target, "offset", snap.offset);
@@ -311,7 +312,7 @@ function collectSurvivors(
     const tr = instrumentAt(g, i);
     const patch = extractInstrument(g, i);
     remapHeldInPatch(patch, removeIdx);
-    const variation = structuredClone(getVariationSlot(g, i, rootSlot));
+    const variation = cloneData(getVariationSlot(g, i, rootSlot));
     if (variation.alternate) remapHeldInPatch(variation.alternate, removeIdx);
     survivors.push({
       trackId: tr.track,
@@ -319,10 +320,10 @@ function collectSurvivors(
       variation,
       stripValues: readStripSnapshot(g, i),
       notesName: tr.notesName,
-      patterns: structuredClone(tr.patterns),
-      notes0: structuredClone(tr.notes[0] ?? []),
+      patterns: cloneData(tr.patterns),
+      notes0: cloneData(tr.notes[0] ?? []),
       clip: tr.clip,
-      gen: structuredClone(tr.gen),
+      gen: cloneData(tr.gen),
       offset: tr.offset,
       repeats: tr.repeats,
       muted: tr.muted,
@@ -358,7 +359,7 @@ export function removeInstrument(
     for (const pad of g.kit.pads) remapHeldInPatch(pad.patch, removeIdx);
   }
 
-  const scratch = structuredClone(g.notes[1] ?? []);
+  const scratch = cloneData(g.notes[1] ?? []);
   replaceInstrument(g, 0, survivors[0].patch);
   applyMusicSnapshot(g, survivors[0], scratch);
   rootSlot.bank = survivors[0].variation.bank;
