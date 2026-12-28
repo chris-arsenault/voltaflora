@@ -5,6 +5,7 @@ import { macroAlias } from "./studioController";
 import { cardinality } from "./moduleCard";
 import { studioState } from "./state";
 import { dlg, btn, modal, icon } from "./dom";
+import { defaultPosition } from "../engine/values";
 import { help } from "../components/hints";
 import { signalType } from "../views/views";
 import { dressPanel } from "../components/panelControls";
@@ -50,7 +51,7 @@ export function mods(
   const title = key ? nice(key) : "Modulation routes";
   const value = key ? node(key.split(".")[0]).p[key.split(".")[1]] : 0;
   const base = key
-    ? `<div class="modBase"><small>${cardinality(key)}</small><label>Base <input id="baseline" type="range" value="${value}" min="0" step="0.001" max="1"></label><b id="val">${val(param(key), value)}</b><div class="grow"></div>${btn("automate", "Automate", "Automation")}${btn("routes", "All routes", "Modulation")}</div>`
+    ? `<div class="modBase"><small>${cardinality(key)}</small><label>Base <input id="baseline" data-default="${defaultPosition(param(key))}" type="range" value="${value}" min="0" step="0.001" max="1"></label><b id="val">${val(param(key), value)}</b><div class="grow"></div>${btn("automate", "Automate", "Automation")}${btn("routes", "All routes", "Modulation")}</div>`
     : "";
   const list = indices
     .map((j: any) => {
@@ -62,8 +63,15 @@ export function mods(
   if (m) {
     const type = out[m.src],
       [a, b] = routeRange(m, type);
-    const number = (field: any, title: string, v: any, min: number, max: number) =>
-      `<label>${title}<input type="number" data-field="${field}" min="${min}" max="${max}" value="${v}"></label>`;
+    const number = (
+      field: string,
+      title: string,
+      v: number,
+      reset: number,
+      min: number,
+      max: number
+    ) =>
+      `<label>${title}<input type="number" data-field="${field}" data-default="${reset}" min="${min}" max="${max}" value="${v}"></label>`;
     const menu = (field: any, title: string, items: any, current: any) =>
       `<label>${title}<select data-field="${field}">${Object.entries<any>(items)
         .map(
@@ -73,10 +81,11 @@ export function mods(
         .join("")}</select></label>`;
     const range =
       type === "pitch"
-        ? number("center", "Center · MIDI", a, 0, 127) + number("span", "Span · ± st", b, 1, 127)
+        ? number("center", "Center · MIDI", a, 60, 0, 127) +
+          number("span", "Span · ± st", b, 60, 1, 127)
         : type === "velocity"
-          ? number("low", "Min velocity", Math.round(127 * a), 0, 126) +
-            number("high", "Max velocity", Math.round(127 * b), 1, 127)
+          ? number("low", "Min velocity", Math.round(127 * a), 0, 0, 126) +
+            number("high", "Max velocity", Math.round(127 * b), 127, 1, 127)
           : "";
     const depth = Math.round(m.depth * 100);
     editor = `<div class="lane modEdit" data-mod="${i}" style="--src:${wireColor(m.src)}">
@@ -90,7 +99,7 @@ export function mods(
     <div class="modFields">${menu("curve", "Curve", { 1: "Linear", 2: "Quadratic", 3: "Cubic", 0.5: "Square root", ...(m.transfer ? { drawn: "Drawn" } : {}) }, m.transfer ? "drawn" : m.curve)}
     ${menu("polarity", "Polarity", { native: "Native", positive: "Unipolar", bipolar: "Bipolar" }, m.polarity ?? "native")}
     <label ${help({ title: "Depth multiplier", body: "Multiply the route depth by a second signal." })}>Depth multiplier<select data-field="via"><option value="">Constant</option>${options("outputs", m.via)}</select></label></div></div>
-    <div class="modLimits">${range}${number("slew", "Slew · ms", m.slew ?? 0, 0, 3000)}</div>
+    <div class="modLimits">${range}${number("slew", "Slew · ms", m.slew ?? 0, 0, 0, 3000)}</div>
     <div class="modRead">${cardinality(m.dest)}<output data-polyread="${m.dest}"></output></div></div>`;
   }
   modal(

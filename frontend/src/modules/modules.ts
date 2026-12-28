@@ -14,7 +14,7 @@ import { checkRoute, register } from "../engine/bindings";
 import { kernelTraces } from "./kernels";
 import { portScalar } from "./dspHelpers";
 import { terrain } from "./terrain";
-import { norm } from "../engine/values";
+import { defaultPosition } from "../engine/values";
 export * from "../engine/values";
 // Input signatures are sets of accepted wire types. Units and transfer functions
 // belong to parameters. All continuous signals run at the sample rate.
@@ -258,7 +258,7 @@ bindDisplays(definitions);
 export const types: Readonly<Record<string, ModuleDefinition>> = register(definitions);
 export function make(t: string, id = t): ModuleNode {
   const p: Record<string, number> = {};
-  for (const [k, d] of Object.entries(types[t].params)) p[k] = norm(d, d[2]);
+  for (const [k, d] of Object.entries(types[t].params)) p[k] = defaultPosition(d);
   return {
     t,
     id,

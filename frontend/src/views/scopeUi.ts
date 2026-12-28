@@ -133,7 +133,7 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
         [1, 2, 3, 4, 5, 6, 7, 8]
       );
       if ((n.local?.count ?? 1) > 1)
-        inputs += `<label>Detune ± ct<input data-setting="scope.cents" type="number" min="0" max="100" value="${n.local.cents}"></label>`;
+        inputs += `<label>Detune ± ct<input data-setting="scope.cents" data-default="10" type="number" min="0" max="100" value="${n.local.cents}"></label>`;
     }
   }
   const showVoice = Boolean(inputs) || isAutoSumAnalysis(n.t) || isBoundary(n);

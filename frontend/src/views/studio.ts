@@ -1,9 +1,11 @@
 import type { Patch, ModuleNode } from "../engine/model";
 import { shape, lfoValue, cycles, syncNames } from "../modules/synthesis";
 import { clamp, types } from "../modules/modules";
+import { defaultPosition } from "../engine/values";
 import { getTracedRegistry } from "../engine/dsp/partSignals";
 import { TracedGraphRuntime } from "../engine/dsp/runtime";
 import { canInstantiateWasmSync } from "../audio/wasmInstance";
+import { defaults } from "../engine/ensemble";
 import { isConsoleNode } from "../library/instrumentRack";
 export const safe = (x: any) =>
   String(x)
@@ -38,7 +40,16 @@ export function select(label: string, key: string, current: any, options: any) {
     "</select></label>"
   );
 }
-function slide(label: string, key: string, v: any, min: number, max: number, step = 1) {
+/** `reset` is the value a double-click returns to. */
+function slide(
+  label: string,
+  key: string,
+  v: any,
+  reset: number,
+  min: number,
+  max: number,
+  step = 1
+) {
   return (
     '<label class="fader">' +
     label +
@@ -48,6 +59,8 @@ function slide(label: string, key: string, v: any, min: number, max: number, ste
     key +
     '" type="range" value="' +
     v +
+    '" data-default="' +
+    reset +
     '" min="' +
     min +
     '" max="' +
@@ -80,10 +93,10 @@ export function settings(g: any, btn: any) {
       [true, "Sleep after release"],
     ]) +
     select("Unison", "settings.unison", v.unison, [1, 2, 3, 4]) +
-    slide("Glide ms", "settings.glide", v.glide, 0, 500) +
-    slide("Detune ct", "settings.detune", v.detune, 0, 60) +
-    slide("Stereo width", "settings.width", v.width, 0, 1, 0.01) +
-    slide("Phase spread", "settings.phase", v.phase, 0, 1, 0.01) +
+    slide("Glide ms", "settings.glide", v.glide, defaults.glide, 0, 500) +
+    slide("Detune ct", "settings.detune", v.detune, defaults.detune, 0, 60) +
+    slide("Stereo width", "settings.width", v.width, defaults.width, 0, 1, 0.01) +
+    slide("Phase spread", "settings.phase", v.phase, defaults.phase, 0, 1, 0.01) +
     '</div><p>Voices follow piano roll and scratchpad notes. Unison stacks copies of each voice. Released voices are reused before held notes. Sleep pauses silent voice modules after release. Keep free-running for drones and self-playing patches. Slurs connect adjacent gates.</p><div class="row wrap">' +
     btn("close", "Done", "", "primary") +
     "</div>"
@@ -97,7 +110,7 @@ export function mutation(g: Patch, amount: number, btn: any) {
       "Up",
       "Down",
     ]) +
-    slide("Variation %", "variation", amount, 1, 100) +
+    slide("Variation %", "variation", amount, 8, 1, 100) +
     '<p>Checked controls stay fixed. Output gain and tuning start locked. Automation and cables stay intact.</p><div class="locklist">' +
     g.nodes
       .filter((n: ModuleNode) => !isConsoleNode(n) && Object.keys(n.p).length > 0)
@@ -313,12 +326,20 @@ export function editor(n: ModuleNode, btn: any, mode: any, sel: any) {
         [false, "East"],
         [true, "East + voice index"],
       ]) +
-      slide("Link motion", "node.evolve", n.evolve || 0, 0, 1, 0.01) +
-      slide("Node " + (idx + 1) + " semitones", "tune." + idx, n.tuning?.[idx] || 0, -24, 24, 0.1) +
+      slide("Link motion", "node.evolve", n.evolve || 0, 0, 0, 1, 0.01) +
+      slide(
+        "Node " + (idx + 1) + " semitones",
+        "tune." + idx,
+        n.tuning?.[idx] || 0,
+        0,
+        -24,
+        24,
+        0.1
+      ) +
       n.edges
         .map(([a, b, w]: any, i: any) =>
           a === idx || b === idx
-            ? slide("Weight " + (a + 1) + " ↔ " + (b + 1), "weight." + i, w ?? 1, -3, 3, 0.01)
+            ? slide("Weight " + (a + 1) + " ↔ " + (b + 1), "weight." + i, w ?? 1, 1, -3, 3, 0.01)
             : ""
         )
         .join("") +
@@ -341,8 +362,8 @@ export function editor(n: ModuleNode, btn: any, mode: any, sel: any) {
             syncNames.map((name, i) => [i, name])
           )
         : "") +
-      slide("Phase", "node.phase", n.phase, 0, 1, 0.01) +
-      slide("Bend / width", "node.bend", n.bend, 0.01, 0.99, 0.01) +
+      slide("Phase", "node.phase", n.phase, 0, 0, 1, 0.01) +
+      slide("Bend / width", "node.bend", n.bend, 0.5, 0.01, 0.99, 0.01) +
       "</div>";
   if (n.t === "lfo")
     ui +=
@@ -392,7 +413,7 @@ export function editor(n: ModuleNode, btn: any, mode: any, sel: any) {
       select("Hold / end", "node.sustain", n.sustain, options.slice(1, -1)) +
       select("Loop start", "node.loop", n.loop, options.slice(0, n.sustain)) +
       (sel > 0
-        ? slide("Curve " + (sel + 1), "curve.value", n.points[sel][2] ?? 1, 0.15, 5, 0.05)
+        ? slide("Curve " + (sel + 1), "curve.value", n.points[sel][2] ?? 1, 1, 0.15, 5, 0.05)
         : "") +
       "</div>" +
       (sel > 0 && sel < n.points.length - 1 ? btn("dropPoint", "Remove point", "trash", "") : "");
@@ -409,16 +430,18 @@ export function editor(n: ModuleNode, btn: any, mode: any, sel: any) {
         "Phase",
         "Exponential",
       ]) +
-      slide("Feedback FM", "node.back", n.back || 0, -3, 3, 0.01) +
-      slide("Tune st", "node.tune", n.tune || 0, -24, 24, 0.01) +
-      slide("Mod offset st", "node.modTune", n.modTune || 0, -24, 24, 0.01) +
+      slide("Feedback FM", "node.back", n.back || 0, 0, -3, 3, 0.01) +
+      slide("Tune st", "node.tune", n.tune || 0, 0, -24, 24, 0.01) +
+      slide("Mod offset st", "node.modTune", n.modTune || 0, 0, -24, 24, 0.01) +
       "</div>";
   }
   return (
     ui +
     '<div class="formGrid">' +
     Object.keys(n.p)
-      .map((k, i) => slide(n.names?.[i] ?? k, "param." + k, n.p[k], 0, 1, 0.001))
+      .map((k, i) =>
+        slide(n.names?.[i] ?? k, "param." + k, n.p[k], defaultPosition(def.params[k]), 0, 1, 0.001)
+      )
       .join("") +
     "</div>"
   );

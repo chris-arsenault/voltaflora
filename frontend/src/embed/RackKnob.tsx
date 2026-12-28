@@ -12,6 +12,7 @@ import { DEPTH_RANGE } from "../components/modRings";
 import { knobDrag, knobKey, type ValueDrag } from "../components/valueControl";
 import type { Mapping, Parameter, Session } from "../engine/model";
 import { formatParamValue } from "../modules/formatValue";
+import { defaultPosition } from "../engine/values";
 import { actual, clamp, norm } from "../modules/modules";
 import { divisions as delayTimes } from "../modules/divisions";
 import { labels as toneLabels } from "../modules/tone";
@@ -153,7 +154,7 @@ function KnobDialSvg({ paramId, value, access, mods }: KnobDialSvgProps) {
   );
 }
 
-function useKnobDomEvents(
+function useDoubleClickReset(
   controlRef: RefObject<HTMLDivElement | null>,
   def: Parameter,
   access: ParamAccess,
@@ -165,20 +166,12 @@ function useKnobDomEvents(
   useEffect(() => {
     const el = controlRef.current;
     if (!el || !access.editable) return undefined;
-    const onWheel = (ev: WheelEvent) => {
-      ev.preventDefault();
-      const step = ev.shiftKey ? 0.004 : 0.02;
-      const next = clamp(value + (ev.deltaY < 0 ? step : -step), access.min, access.max);
-      if (Math.abs(next - value) > 1e-6) onParamChange(nodeId, paramKey, next);
-    };
     const onDblClick = () => {
-      const resetVal = clamp(norm(def, def[2]), access.min, access.max);
+      const resetVal = clamp(defaultPosition(def), access.min, access.max);
       if (Math.abs(resetVal - value) > 1e-6) onParamChange(nodeId, paramKey, resetVal);
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("dblclick", onDblClick);
     return () => {
-      el.removeEventListener("wheel", onWheel);
       el.removeEventListener("dblclick", onDblClick);
     };
   }, [
@@ -294,7 +287,7 @@ export function RackKnob(props: RackKnobProps) {
   const editableMod = mods.find((m) => m.editable);
   const choices = access.editable ? buildChoiceOptions(def, access) : null;
 
-  useKnobDomEvents(controlRef, def, access, value, nodeId, paramKey, onParamChange);
+  useDoubleClickReset(controlRef, def, access, value, nodeId, paramKey, onParamChange);
 
   const commit = useCallback(
     (raw: number) => {

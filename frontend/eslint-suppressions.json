@@ -558,7 +558,7 @@
   },
   "src/editor/routes.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 14
+      "count": 12
     },
     "complexity": {
       "count": 1
@@ -1138,14 +1138,8 @@
     "sonarjs/cognitive-complexity": {
       "count": 2
     },
-    "sonarjs/no-dead-store": {
-      "count": 1
-    },
     "sonarjs/no-nested-conditional": {
       "count": 3
-    },
-    "sonarjs/no-unused-vars": {
-      "count": 1
     },
     "sonarjs/unused-import": {
       "count": 1

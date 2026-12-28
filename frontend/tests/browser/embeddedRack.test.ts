@@ -226,6 +226,11 @@ test("enforces default-locked controls, clamped parameter sweeps, reset, cables,
     expect(clampedHz).toBeCloseTo(maxHz, 0);
     expect(clampedHz).toBeLessThan(18000);
 
+    await cutoff.hover();
+    await page.mouse.wheel(0, -200);
+    expect(Number(await cutoff.getAttribute("aria-valuenow"))).toBeCloseTo(clampedHz, 0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+
     const dial = (await cutoff.locator("svg").boundingBox())!;
     const [x, y] = [dial.x + dial.width / 2, dial.y + dial.height / 2];
     await page.mouse.move(x, y);

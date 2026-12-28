@@ -39,6 +39,8 @@ export const roots = "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split(" "),
   ];
 // A fourth-power taper gives finer resolution near unity and a true off stop.
 export const faderSpec: Parameter = [0, 10 ** (6 / 20), 1, "fader"];
+/** Knob position of a parameter's default value. */
+export const defaultPosition = (d: Parameter) => norm(d, d[2]);
 export const faderPosition = (gain: number) => clamp(norm(faderSpec, gain));
 export function faderLabel(x: number) {
   if (x <= 0) return "−∞ dB";

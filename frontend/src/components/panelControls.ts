@@ -1,3 +1,4 @@
+import { clamp } from "../engine/values";
 import { knobDrag, knobKey } from "./valueControl";
 
 const emit = (el: any, type: string) => el.dispatchEvent(new Event(type, { bubbles: true }));
@@ -50,6 +51,15 @@ function segments(el: any) {
   el.hidden = true;
   box.append(group, el);
 }
+/** Number fields record their own undo step when they change. */
+function resetDial(el: HTMLInputElement, checkpoint: (() => void) | null) {
+  const reset = clamp(+el.dataset.default!, +el.min, +el.max);
+  if (+el.value === reset) return;
+  checkpoint?.();
+  el.value = String(reset);
+  emit(el, "input");
+  emit(el, "change");
+}
 function dial(el: any, { format, checkpoint }: any) {
   const label = el.closest("label"),
     name = label.firstChild.textContent.trim();
@@ -94,6 +104,7 @@ function dial(el: any, { format, checkpoint }: any) {
   }
   paint();
   el.addEventListener("input", paint);
+  face.ondblclick = () => resetDial(el, real ? null : checkpoint);
   face.onpointerdown = (e) => {
     if (e.button) return;
     e.preventDefault();

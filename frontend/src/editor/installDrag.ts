@@ -8,7 +8,8 @@ import { moveCable, setKnob, cell, finishMove, connect, cancelPatchDrag } from "
 import { cables } from "./connections";
 import { detailMove, showDetail } from "./studioController";
 import { checkpoint, sync } from "./history";
-import { clamp, norm } from "../modules/modules";
+import { defaultPosition } from "../engine/values";
+import { clamp } from "../modules/modules";
 import { count } from "../sequencing/rhythm";
 import { base, rows, rollPlot } from "./scratchpad";
 import { nearestJack } from "./cables";
@@ -131,8 +132,7 @@ export function installDrag() {
     }
     const k = (e.target as HTMLElement).closest<HTMLElement>("[data-knob]")?.dataset.knob;
     if (k) {
-      const d = param(k);
-      setKnob(k, norm(d, d[2]));
+      setKnob(k, defaultPosition(param(k)));
     }
   };
 

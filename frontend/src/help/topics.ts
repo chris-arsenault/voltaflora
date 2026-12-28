@@ -88,7 +88,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       {
         keys: ["Double-click knob / fader"],
         label: "Reset to default",
-        detail: "Return a rack parameter to its default or a mixer fader to unity (0 dB).",
+        detail: "Return a knob or dial to its default, or a mixer fader to unity (0 dB).",
       },
     ],
   },

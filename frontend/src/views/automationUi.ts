@@ -1,6 +1,7 @@
 import type { ModuleNode, Lane } from "../engine/model";
 import { count, beat } from "../sequencing/rhythm";
 import { q, unit, grids } from "../sequencing/music";
+import { defaultPosition } from "../engine/values";
 import { clamp, ports, types } from "../modules/modules";
 import { safe } from "./studio";
 import { instrumentTracks } from "../library/multiInstrument";
@@ -648,6 +649,14 @@ export function mountAutomation(api: any, container: any) {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     input.onpointerup = input.onpointercancel = () => (input.onpointermove = null);
+  };
+  container.ondblclick = (e: MouseEvent) => {
+    const input = e.target as HTMLInputElement;
+    if (!input.matches("[data-edit=point]")) return;
+    const [low, high] = l.motion?.range || [0, 1];
+    checkpoint();
+    input.value = String(clamp((defaultPosition(params[l.dest]) - low) / (high - low)));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
   };
   container.onkeydown = (e: any) => {
     if (e.target.matches("[data-edit]") && !e.repeat && /^(Arrow|Home|End|Page)/.test(e.key))

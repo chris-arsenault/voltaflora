@@ -235,6 +235,16 @@ test("knob-like controls follow both drag axes and faders only the vertical one"
     const before = Number(await base.inputValue());
     await dragGrip(page, ".panelDial:has(#baseline) .dialFace", -30, 0);
     expect(Number(await base.inputValue())).toBeLessThan(before);
+    await page.locator(".panelDial:has(#baseline) .dialFace").dblclick();
+    expect(Number(await base.inputValue())).toBeCloseTo(
+      Number(await base.getAttribute("data-default")),
+      3
+    );
+    await dragGrip(page, ".panelDial:has([data-field=slew]) .dialFace", 30, 0);
+    const slew = page.locator("[data-field=slew]");
+    expect(Number(await slew.inputValue())).toBeGreaterThan(0);
+    await page.locator(".panelDial:has([data-field=slew]) .dialFace").dblclick();
+    expect(await slew.inputValue()).toBe("0");
     await page.keyboard.press("Escape");
 
     await page.click("[data-do=Composer]");
@@ -252,6 +262,9 @@ test("knob-like controls follow both drag axes and faders only the vertical one"
     const value = Number(await point.inputValue());
     await dragGrip(page, "[data-edit=point]", value > 0.5 ? -30 : 30, 0);
     expect(Math.abs(Number(await point.inputValue()) - value)).toBeCloseTo(30 / 145, 2);
+    await point.dblclick();
+    // The first target is Oscillator Wave, which defaults to 1 of 0-3.
+    expect(Number(await point.inputValue())).toBeCloseTo(1 / 3, 2);
   } finally {
     await page.close();
   }
