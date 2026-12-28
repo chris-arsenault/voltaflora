@@ -1,20 +1,79 @@
 # Integrating Voltaflora into a Browser Application
 
-Voltaflora ships two browser integration entry points and a Vite build plugin so you can either drive synthesis headlessly from application code or embed a controlled interactive rack UI.
+Voltaflora can be integrated in two ways:
 
-| Use case | Import | Responsibilities |
+| Integration | Entry point | Best for |
 | --- | --- | --- |
-| Games, visualizations, or custom audio UI | `createSynth` from `voltaflora/engine` | Your app owns playback, knob ramps, musical transport (`tempo`, `transpose`, `loop`, patterns), and per-slot document swaps (`instrument`, `drums`, `fx`, `sequence`, `load`). No React required. |
-| Interactive lessons, demos, or embedded editors | `EmbeddedRack` from `voltaflora/embed` | Voltaflora renders a restricted interactive rack with playback, reset, and optional inspection panels governed by a host policy. Requires React 19. |
-| Build tooling (required for either) | `voltaflora` from `voltaflora/vite` | Packages the AudioWorklet processor and WebAssembly DSP kernel for dev, production, and single-file builds. |
+| **Hosted ES module (zero build)** | `https://voltaflora.ahara.io/engine/v1/engine.js` | Plain HTML/JS pages, games, prototypes, or any site that wants headless synthesis (`createSynth`) without a bundler, package install, or authentication. |
+| **Bundled Vite package** | `voltaflora/engine`, `voltaflora/embed`, `voltaflora/vite` | Bundled web apps, single-file offline builds, or interactive React 19 rack embeds (`EmbeddedRack`). |
 
 For Voltaflora 1 document syntax, see the [authoring guide](https://voltaflora.ahara.io/agent-guide.md). For exact module codes, socket names, and parameter ranges, see the [module reference](https://voltaflora.ahara.io/agent-reference.md) (or call `get_module_reference` via MCP). This guide is also available via MCP with `get_guide(topic="integration")`.
 
 ---
 
-## Installation and Vite Setup
+## Quick Start: Plain HTML (Zero Build)
 
-Voltaflora targets **Node 24** and **pnpm 10** with Vite 7. Add Voltaflora to your host's `package.json` and install dependencies:
+Import `createSynth` directly from `https://voltaflora.ahara.io/engine/v1/engine.js`. No npm install, Vite plugin, local asset copies, or authentication are required—the hosted module loads its own content-hashed AudioWorklet, WebAssembly DSP kernel, and default sample bank origin automatically over CORS:
+
+```html
+<!doctype html>
+<html>
+  <body>
+    <button id="play">Play</button>
+    <input id="brightness" type="range" min="0" max="1" step="0.01" value="0.5" />
+
+    <script type="module">
+      import { createSynth } from "https://voltaflora.ahara.io/engine/v1/engine.js";
+
+      const vfText = await (await fetch("./pad.vf")).text();
+      const button = document.getElementById("play");
+      const brightness = document.getElementById("brightness");
+      let playing = false;
+
+      const synth = createSynth({
+        document: vfText,
+        onStatusChange(running, error) {
+          playing = running;
+          button.textContent = running ? "Pause" : "Play";
+          if (error) console.error(error);
+        },
+      });
+
+      brightness.oninput = () => synth.set({ "tone.A": brightness.valueAsNumber });
+
+      button.onclick = async () => {
+        if (playing) return synth.stop({ fade: 0.4 });
+        await synth.play({ fade: 0.4 });
+      };
+
+      window.addEventListener("pagehide", (event) => {
+        if (event.persisted) synth.stop();
+        else synth.dispose();
+      });
+    </script>
+  </body>
+</html>
+```
+
+If you prefer a bare specifier across multiple scripts in plain HTML, map it with a standard HTML import map:
+
+```html
+<script type="importmap">
+  {
+    "imports": {
+      "voltaflora/engine": "https://voltaflora.ahara.io/engine/v1/engine.js"
+    }
+  }
+</script>
+```
+
+Serve your page over HTTPS or `localhost` (browsers restrict `AudioWorklet` to secure contexts). TypeScript definitions are published alongside the module at `https://voltaflora.ahara.io/engine/v1/engine.d.ts`.
+
+---
+
+## Bundled Setup (Vite)
+
+Use the Vite package when you want to bundle Voltaflora locally, export single-file offline HTML builds, or embed the interactive React rack (`EmbeddedRack`). Voltaflora targets **Node 24** and **pnpm 10** with Vite 7:
 
 ```json
 {
@@ -282,7 +341,7 @@ export async function loadSound(slug: string, signal?: AbortSignal): Promise<str
 }
 ```
 
-Pass `sampleBaseUrl` (for example `"https://voltaflora.ahara.io"`) to `createSynth` or `EmbeddedRack` whenever a document uses recorded `sampler` banks. The server at `sampleBaseUrl` must serve `audio/<bank>-1.mp3` with CORS headers allowing your host origin. Pure-synth documents (including synthesized drums) require no external audio files.
+Pass `sampleBaseUrl` (for example `"https://voltaflora.ahara.io"`) to `createSynth` or `EmbeddedRack` in bundled apps whenever a document uses recorded `sampler` banks. When using the hosted module (`https://voltaflora.ahara.io/engine/v1/engine.js`), sample banks default to `https://voltaflora.ahara.io` automatically. Pure-synth documents (including synthesized drums) require no external audio files.
 
 ---
 
@@ -305,7 +364,7 @@ Always commit your package manager lockfile (`pnpm-lock.yaml`). Even when `packa
 Using `voltaflora/engine` adds a fixed upfront runtime cost and minimal per-track size:
 
 - **WebAssembly DSP kernel (`dsp_kernel.wasm`):** ~241 KB raw (~90 KB gzip). Compiled with WASM SIMD128, supported across current Chromium, Firefox, and Safari releases.
-- **Total headless engine (`voltaflora/engine` + worklet + WASM):** roughly ~550–675 KB gzip (~1.7–2.1 MB uncompressed; slightly larger in single-file IIFE exports where assets are inlined). Does not bundle React.
+- **Total headless engine:** ~386 KB gzip (~1.1 MB raw) via the hosted `/engine/v1/` bundle (`engine.js` ~157 KB gzip, minified AudioWorklet ~139 KB gzip, WASM ~90 KB gzip), or ~550–675 KB gzip in Vite app/single-file builds. Does not bundle React.
 - **Per-track documents:** a complete 4-instrument, 16-bar pure-synth project is typically 6–12 KB of plain text (~2–4 KB gzip).
 - **Browser & security constraints:** requires Web Audio, `AudioWorklet` (HTTPS or `localhost`), WebAssembly, and a user gesture to unlock playback. If your host enforces a strict `Content-Security-Policy`, include `'wasm-unsafe-eval'` for WASM compilation. Share one `AudioContext` across synths and SFX to stay well below browser context limits (~6 concurrent contexts in Chromium/Safari).
 
@@ -325,8 +384,8 @@ Simpler patches use significantly less CPU:
 
 | Factor | Pre-rendered MP3 loops | Live `voltaflora/engine` |
 | --- | --- | --- |
-| **Bundle size (1 short loop, ~30–60s)** | Smaller (~400–850 KB) | Larger (~550–675 KB gzip fixed engine + ~3 KB track) |
-| **Bundle size (multi-track soundtrack, 10+ cues)** | Large (~6–8+ MB at 112 kbps) | Much smaller (~550–675 KB engine + ~30–50 KB gzip for all tracks) |
+| **Bundle size (1 short loop, ~30–60s)** | Smaller (~400–850 KB) | Comparable (~386 KB gzip hosted engine + ~3 KB track) |
+| **Bundle size (multi-track soundtrack, 10+ cues)** | Large (~6–8+ MB at 112 kbps) | Much smaller (~386 KB gzip engine + ~30–50 KB gzip for all tracks) |
 | **Runtime CPU** | Near-zero (browser audio decode) | Scales with patch complexity (light for lean racks; budget carefully on mobile) |
 | **Interactivity** | Volume crossfades only | Smooth knob ramps, quantized tempo/key/loop/pattern shifts, and per-slot instrument/drum/FX swaps |
 | **Loop seams** | Requires offline tail-blending | Continuous real-time reverb and delay tails across every loop and section change |

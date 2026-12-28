@@ -214,7 +214,7 @@ module "edge" {
 
 resource "aws_cloudfront_response_headers_policy" "static_cors" {
   name    = "${local.prefix}-static-cors"
-  comment = "Allow Voltaflora, Pathiel and Frontier Arcana to read static sample banks."
+  comment = "Allow external sites to import the hosted Voltaflora engine and read static sample banks."
 
   cors_config {
     access_control_allow_credentials = false
@@ -229,11 +229,15 @@ resource "aws_cloudfront_response_headers_policy" "static_cors" {
     }
 
     access_control_allow_origins {
-      items = [
-        "https://${local.synth_hostname}",
-        "https://pathiel.ahara.io",
-        "https://frontierarcana.com",
-      ]
+      items = ["*"]
+    }
+  }
+
+  custom_headers_config {
+    items {
+      header   = "Cross-Origin-Resource-Policy"
+      value    = "cross-origin"
+      override = true
     }
   }
 }
@@ -251,8 +255,8 @@ module "frontend" {
 
   runtime_config = local.runtime_config
 
-  # Serve Markdown guides, samples, credits and Olos masks directly from the static origin.
-  static_asset_path_patterns = ["*.md", "/audio/*", "/masks/*"]
+  # Serve Markdown guides, hosted engine bundle, samples, credits and Olos masks directly from the static origin.
+  static_asset_path_patterns = ["*.md", "/engine/*", "/audio/*", "/masks/*"]
 
   og_config = {
     site_name = "Voltaflora"

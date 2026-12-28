@@ -21,7 +21,8 @@
   "scripts": {
     "dev": "vite",
     "brand": "node brand.ts",
-    "build": "tsc --noEmit && vite build && pnpm run build:render",
+    "build": "tsc --noEmit && vite build && pnpm run build:engine && pnpm run build:render",
+    "build:engine": "node build-engine.ts",
     "build:render": "node build-render.ts",
     "preview": "vite preview",
     "test": "vitest run",

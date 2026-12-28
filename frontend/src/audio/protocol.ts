@@ -1,8 +1,9 @@
 import type { Lane, Mapping, ModuleNode, Patch, Session, Wire } from "../engine/model";
 import type { SessionPrograms } from "../engine/programs";
+import type { Quantize } from "../engine/synthTypes";
+export type { Quantize };
 export type InstrumentFocus = `inst:${0 | 1 | 2 | 3}`;
 export type Focus = number | "sum" | InstrumentFocus | null;
-export type Quantize = "immediate" | "beat" | "bar" | "loop";
 export type SwapScope =
   "project" | "sequence" | "drums" | "inst0" | "inst1" | "inst2" | "inst3" | "fxA" | "fxB" | "fxC";
 
