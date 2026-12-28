@@ -651,8 +651,10 @@ export function mountAutomation(api: any, container: any) {
     input.onpointerup = input.onpointercancel = () => (input.onpointermove = null);
   };
   container.ondblclick = (e: MouseEvent) => {
-    const input = e.target as HTMLInputElement;
-    if (!input.matches("[data-edit=point]")) return;
+    const input = (e.target as Element)
+      .closest?.(".auDial")
+      ?.querySelector<HTMLInputElement>("[data-edit=point]");
+    if (!input || input.disabled) return;
     const [low, high] = l.motion?.range || [0, 1];
     checkpoint();
     input.value = String(clamp((defaultPosition(params[l.dest]) - low) / (high - low)));
