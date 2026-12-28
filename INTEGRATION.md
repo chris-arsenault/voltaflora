@@ -163,7 +163,74 @@ Press **Play** and sweep Twist. The tone should brighten while the note timing s
 | `synth.load(projectDoc, { fade?, quantize? })` | Dip-swaps the entire project over master gain. |
 | `synth.dispose()` | Releases audio resources. Only closes the `AudioContext` if Voltaflora created it. |
 
-Convert a physical input with `(value - min) / (max - min)` for a nonzero range. The engine applies the knob's own taper, so sending 440 to a frequency knob pins it to its maximum. To keep authored automation on a destination, drive a separate macro mapped to it. For overlapping multi-track crossfades between two full projects, create two synths sharing one `context` and `destination` and call `oldSynth.stop({ fade: 2.8 })` alongside `await nextSynth.play({ fade: 2.8 })`.
+Convert a physical input with `(value - min) / (max - min)` for a nonzero range. The engine applies the knob's own taper, so sending 440 to a frequency knob pins it to its maximum. To keep authored automation on a destination, drive a separate macro mapped to it.
+
+## Dynamic game music
+
+Games that already own an `AudioContext` for sound effects can route Voltaflora into their music bus with `context` and `destination`. Disposing a synth never closes a host-owned `AudioContext`, and the AudioWorklet module is registered once per context.
+
+```ts
+import { createSynth } from "voltaflora/engine";
+import baseTrack from "./base.vf?raw";
+import bossBassPatch from "./boss-bass.patch.txt?raw";
+import chaseDrums from "./chase.drums.txt?raw";
+import cavernFx from "./cavern.fx.txt?raw";
+
+const context = new AudioContext();
+const musicGain = context.createGain();
+musicGain.gain.value = 0.5;
+musicGain.connect(context.destination);
+
+const synth = createSynth({
+  document: baseTrack,
+  context,
+  destination: musicGain,
+  onBar(bar) {
+    // Optional 1-indexed bar callback for beat-synced visuals or cues.
+  },
+});
+
+await synth.play({ fade: 0.8 });
+
+// Smooth knob ramps (continuous knobs interpolate; integer/choice knobs snap).
+synth.set({ "strips.Inst2Vol": 0.9, "filter.Cutoff": 0.72 }, { fade: 2.5 });
+
+// Musical transport changes (zero DSP recompilation, quantized to beat/bar/loop).
+synth.setTempo(118, { quantize: "bar" });
+synth.setTranspose(+2, { quantize: "bar" });
+synth.setLoop([5, 8], { quantize: "bar" });
+synth.drums.setPattern([2, 2, 2, 3], { quantize: "bar" });
+
+// Per-slot dip-swaps: fade/2 down to silence, swap at 0, fade/2 back up.
+// Other instruments and shared Send A/B/C reverb and delay tails stay alive.
+synth.instrument(2).set(bossBassPatch, { fade: 4, quantize: "bar" });
+synth.drums.set(chaseDrums, { fade: 2, quantize: "bar" });
+synth.fx("A").set(cavernFx, { fade: 3 });
+```
+
+Choose the transition style by how much of the score changes:
+
+- **Adaptive morphing (1× CPU, never silent):** swap one slot at a time with `instrument(1..4).set`, `drums.set`, `fx("A" | "B" | "C").set`, or `sequence.set`. The session console runs as its own DSP part, so swapping Instrument 1 keeps Send A/B/C reverb and delay tails ringing across the dip.
+- **Whole-track scene swap (1× CPU):** call `synth.load(nextProjectText, { fade: 2 })` to dip the master gain to silence, load the next project, and fade back in.
+- **Overlapping multi-track crossfade (2× CPU during the fade):** create a second synth on the same `context` and `destination`, fade the outgoing synth down while fading the incoming synth in, and dispose the outgoing synth once its `onStatusChange(false, null)` fires:
+
+```ts
+let active = createSynth({ document: trackA, context, destination: musicGain });
+await active.play({ fade: 0.6 });
+
+async function crossfadeTo(nextDocument: string, seconds = 2.8) {
+  const outgoing = active;
+  const incoming = createSynth({
+    document: nextDocument,
+    context,
+    destination: musicGain,
+  });
+  active = incoming;
+  outgoing.stop({ fade: seconds });
+  setTimeout(() => outgoing.dispose(), seconds * 1000 + 250);
+  await incoming.play({ fade: seconds });
+}
+```
 
 ## A restricted React rack like Pathiel
 
