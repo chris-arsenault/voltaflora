@@ -1,10 +1,10 @@
 import { $, dlg } from "./dom";
 import { active, resolveEdge, node, wireColor } from "./selection";
-import { drawRange, routeOverlay, percent } from "../components/modRings";
+import { DEPTH_RANGE, drawRange, routeOverlay, percent } from "../components/modRings";
 import { mods } from "./routes";
 import { studioState } from "./state";
 import { snapshot, sync } from "./history";
-import { clamp } from "../modules/modules";
+import { knobDrag } from "../components/valueControl";
 import { knob } from "./moduleCard";
 
 export function refreshDepths(parent = $("#rack")) {
@@ -34,7 +34,7 @@ export function startDepth(arc: any, e: any) {
     type: "depth",
     arc,
     m,
-    y: e.clientY,
+    value: knobDrag(e, m.depth, DEPTH_RANGE),
     initial: m.depth,
     before: snapshot(),
   });
@@ -50,9 +50,7 @@ export function startDepth(arc: any, e: any) {
 }
 
 export function changeDepth(d: any, e: any) {
-  const value = clamp(d.m.depth + (d.y - e.clientY) / (e.shiftKey ? 800 : 125), -1, 1);
-  d.y = e.clientY;
-  d.m.depth = Math.round(value * 1000) / 1000;
+  d.m.depth = Math.round(d.value.move(e) * 1000) / 1000;
   d.read.textContent = percent(d.m.depth);
   refreshDepths(d.arc.closest(".control"));
   sync();

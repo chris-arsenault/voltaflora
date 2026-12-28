@@ -194,7 +194,7 @@ function resolveTypeDynamicSpec(key: string): SpotlightSpec | null {
     return {
       selector: `[data-zone="main"] article[data-type="${modType}"] [data-knob$=".${param}"]`,
       title: `${modType} · ${param}`,
-      text: `Drag vertically on ${param} to adjust it.`,
+      text: `Drag ${param} up or right to raise it, down or left to lower it.`,
       side: "top",
       view: "rack-main",
       unfold: "main",
@@ -227,7 +227,7 @@ function resolveDynamicSpec(key: string): SpotlightSpec | null {
     return {
       selector: `[data-knob="${knob}"]`,
       title: knob,
-      text: "Drag vertically on this knob to adjust it.",
+      text: "Drag this knob up or right to raise it, down or left to lower it.",
       side: "top",
       view: "rack-main",
       unfold: isMixerKnob ? "mix" : "main",

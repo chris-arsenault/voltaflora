@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { arc, root } from "../components/knobGeometry";
+import { DEPTH_RANGE } from "../components/modRings";
+import { knobDrag, knobKey, type ValueDrag } from "../components/valueControl";
 import type { Mapping, Parameter, Session } from "../engine/model";
 import { formatParamValue } from "../modules/formatValue";
 import { actual, clamp, norm } from "../modules/modules";
@@ -74,33 +76,8 @@ function collectParamMods(
   return out;
 }
 
-function keyDeltaForKnob(
-  key: string,
-  shiftKey: boolean,
-  access: ParamAccess,
-  cur: number
-): number | null {
-  const step = shiftKey ? 0.005 : 0.025;
-  const deltas: Record<string, number> = {
-    ArrowUp: cur + step,
-    ArrowRight: cur + step,
-    ArrowDown: cur - step,
-    ArrowLeft: cur - step,
-    PageUp: cur + 0.1,
-    PageDown: cur - 0.1,
-    Home: access.min,
-    End: access.max,
-  };
-  return Object.hasOwn(deltas, key) ? deltas[key] : null;
-}
-
-function startWindowVerticalDrag(
-  startY: number,
-  onMove: (deltaY: number, shiftKey: boolean) => void
-): void {
-  const move = (ev: globalThis.PointerEvent) => {
-    onMove(startY - ev.clientY, ev.shiftKey);
-  };
+function trackDrag(drag: ValueDrag, onValue: (value: number) => void): void {
+  const move = (ev: globalThis.PointerEvent) => onValue(drag.move(ev));
   const stop = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", stop);
@@ -247,11 +224,10 @@ function KnobHeader({
     if (!editableMod || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    const startDepth = editableMod.mod.depth;
     const modIndex = editableMod.index;
-    startWindowVerticalDrag(e.clientY, (dy, shift) => {
-      onModDepthChange(modIndex, clamp(startDepth + dy / (shift ? 600 : 130), -1, 1));
-    });
+    trackDrag(knobDrag(e, editableMod.mod.depth, DEPTH_RANGE), (depth) =>
+      onModDepthChange(modIndex, depth)
+    );
   };
 
   return (
@@ -335,13 +311,19 @@ export function RackKnob(props: RackKnobProps) {
     }
     e.preventDefault();
     e.currentTarget.focus({ preventScroll: true });
-    const startVal = value;
-    startWindowVerticalDrag(e.clientY, (dy, shift) => commit(startVal + dy / (shift ? 720 : 145)));
+    trackDrag(knobDrag(e, value, { min: access.min, max: access.max, span: 1 }), (next) =>
+      onParamChange(nodeId, paramKey, next)
+    );
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!access.editable) return;
-    const next = keyDeltaForKnob(e.key, e.shiftKey, access, value);
+    const next = knobKey(e, value, {
+      min: access.min,
+      max: access.max,
+      span: 1,
+      quantum: def[4] ? 1 / (def[1] - def[0]) : 0,
+    });
     if (next !== null) {
       e.preventDefault();
       commit(next);

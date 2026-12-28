@@ -63,7 +63,7 @@ export function ringMarkup(
         tag: percent(m.depth),
         fields: [["Modulates", nice(key)], ...(m.via ? [["Depth via", nice(m.via)]] : [])],
         gestures: [
-          ["Drag", "Set signed depth"],
+          ["Drag up or right", "Raise the depth"],
           ["Shift + drag", "Fine adjustment"],
           ["Right-click", "Edit mapping"],
         ],
@@ -75,6 +75,9 @@ export function ringMarkup(
     })
     .join("");
 }
+/** Depth is signed, but moves at the same rate as the knob it surrounds. */
+export const DEPTH_RANGE = { min: -1, max: 1, span: 1 };
+
 export function motion(group: any, base: any, delta: any) {
   const r = +group.dataset.radius,
     to = clamp(base + delta);

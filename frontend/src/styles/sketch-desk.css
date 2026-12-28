@@ -184,7 +184,7 @@ body:has(.sketchDesk) footer{margin-top:4px}
 .dmMarks button[aria-pressed=true]{color:#ffe1a8;border-color:#82724c;background:#493b28}
 .dmMarks button:disabled{opacity:.5}
 .dmInfo{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:#95a4a6;font-size:11.5px}
-.dmStatus .dmHumanCtrl{display:inline-flex;align-items:center;gap:5px;padding:0 8px;min-height:24px;border:1px solid #384244;border-radius:5px;background:#1a1f21;color:#9eb0b1;font-size:11px;cursor:ew-resize}
+.dmStatus .dmHumanCtrl{display:inline-flex;align-items:center;gap:5px;padding:0 8px;min-height:24px;border:1px solid #384244;border-radius:5px;background:#1a1f21;color:#9eb0b1;font-size:11px;cursor:move}
 .dmStatus .dmHumanCtrl b{font:600 11px monospace;color:#cfd9d8}
 .dmStatus .dmHumanCtrl.active{border-color:#5bb88e;background:#1d2c26;color:#b8f0d4}
 .dmStatus .dmHumanCtrl.active b{color:#97e8c0}

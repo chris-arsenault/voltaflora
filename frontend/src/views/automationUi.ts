@@ -11,6 +11,7 @@ function instRackOptionLabel(name: string, index: number, multi: boolean, mode: 
   return prefix + name;
 }
 import { help } from "../components/hints";
+import { knobDrag, knobKey } from "../components/valueControl";
 import {
   laneValue,
   prepareLane,
@@ -640,11 +641,10 @@ export function mountAutomation(api: any, container: any) {
     if (input.dataset.edit !== "point") return;
     e.preventDefault();
     input.setPointerCapture(e.pointerId);
-    const start = +input.value,
-      x = e.clientX,
-      y = e.clientY;
+    input.focus({ preventScroll: true });
+    const drag = knobDrag(e, +input.value);
     input.onpointermove = (ev: any) => {
-      input.value = clamp(start + (y - ev.clientY + (ev.clientX - x)) / (ev.shiftKey ? 900 : 150));
+      input.value = drag.move(ev);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     input.onpointerup = input.onpointercancel = () => (input.onpointermove = null);
@@ -652,6 +652,14 @@ export function mountAutomation(api: any, container: any) {
   container.onkeydown = (e: any) => {
     if (e.target.matches("[data-edit]") && !e.repeat && /^(Arrow|Home|End|Page)/.test(e.key))
       checkpoint();
+    if (e.target.matches("[data-edit=point]")) {
+      const next = knobKey(e, +e.target.value);
+      if (next !== null) {
+        e.preventDefault();
+        e.target.value = next;
+        e.target.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
     if (e.target.matches("input[type=range],select") && (e.metaKey || e.ctrlKey) && key(e))
       e.preventDefault();
   };

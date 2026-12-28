@@ -508,7 +508,7 @@
 }
 
 .vf-control.is-editable {
-  cursor: ns-resize;
+  cursor: move;
 }
 
 .vf-control.is-editable:focus-visible {
@@ -600,7 +600,7 @@
     700 9px/1.1 "SFMono-Regular",
     Consolas,
     monospace;
-  cursor: ns-resize;
+  cursor: move;
 }
 
 .vf-control-val {

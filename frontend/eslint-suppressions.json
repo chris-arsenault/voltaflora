@@ -130,12 +130,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 2
     }
   },
   "src/components/visualPanels.ts": {
@@ -442,9 +436,6 @@
     }
   },
   "src/editor/installKeys.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     },
@@ -453,9 +444,6 @@
     },
     "sonarjs/cognitive-complexity": {
       "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 6
     }
   },
   "src/editor/installPointer.ts": {

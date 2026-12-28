@@ -56,7 +56,7 @@
 .auDial i{border-radius:50%;width:62px;height:62px;display:block;border:3px solid #111415;background:linear-gradient(#535a5c,#25292b);box-shadow:inset 0 1px 1px #ffffff40,0 3px 5px #0008}
 .auDial:after{content:"";position:absolute;top:11px;width:3px;height:14px;transform-origin:50% 25px;transform:rotate(calc(var(--angle) - 135deg));border-radius:2px;background:#fff}
 .auDial:focus-within{outline:1px solid var(--ink)}
-.auDial input{inset:0;width:100%;height:100%;margin:0;position:absolute;opacity:0;cursor:ew-resize;z-index:2}
+.auDial input{inset:0;width:100%;height:100%;margin:0;position:absolute;opacity:0;z-index:2}
 .auInspector small{font:11px monospace;margin:7px 0 12px;color:#becdca}
 .auSlider{width:100%;display:grid;grid-template-columns:1fr auto;gap:6px;padding:7px 12px;font-size:11px;color:#bac7c6}
 .auSlider b{font:11px monospace;color:var(--ink)}
@@ -76,6 +76,6 @@
  .auRail>small{display:none}.auPicker{grid-column:1/-1}
  .automationDesk .prPatterns{grid-template-columns:140px minmax(0,1fr)}
 }
-.auDial input{touch-action:none;cursor:ns-resize}
+.auDial input{touch-action:none;cursor:move}
 #rack .auRec{color:#ff9e99;border-color:#774848;background:#462e31;font:bold 10px monospace}
 .automationDesk .prNav strong{color:#ffcf87;font:11px monospace}

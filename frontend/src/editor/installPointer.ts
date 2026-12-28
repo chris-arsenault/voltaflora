@@ -16,6 +16,7 @@ import { windowOf } from "../samples/waveform";
 import { mods } from "./routes";
 import { clamp } from "../modules/modules";
 import { unity } from "./faders";
+import { faderDrag, knobDrag, snapFader } from "../components/valueControl";
 import { special } from "../views/studio";
 
 export function installPointer() {
@@ -191,10 +192,14 @@ export function installPointer() {
       let v = node(k.split(".")[0]).p[k.split(".")[1]];
       if (el.closest<HTMLElement>(".throw") && !el.closest<HTMLElement>(".cap") && e.detail < 2) {
         v = clamp((r.bottom - e.clientY) / r.height);
-        if (Math.abs(v - snap) < 0.012) v = snap;
+        v = snapFader(v, snap);
         setKnob(k, v);
       }
-      studioState.drag = { type: "fader", k, y: e.clientY, v, height: r.height, snap };
+      studioState.drag = {
+        type: "fader",
+        k,
+        value: faderDrag(e, v, { height: r.height, snap }),
+      };
       return;
     }
     if (k) {
@@ -203,8 +208,7 @@ export function installPointer() {
       studioState.drag = {
         type: "knob",
         k,
-        y: e.clientY,
-        v: node(k.split(".")[0]).p[k.split(".")[1]],
+        value: knobDrag(e, node(k.split(".")[0]).p[k.split(".")[1]]),
       };
       return;
     }

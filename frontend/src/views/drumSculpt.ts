@@ -26,7 +26,6 @@ export {
   cycleStepEvery,
   cycleStepFlam,
   cycleStepRoll,
-  sculptPadHumanize,
   sculptStepFlam,
   sculptStepNudge,
   sculptStepRatchet,

@@ -200,6 +200,63 @@ async function dragGrip(page: Page, selector: string, dx: number, dy: number) {
   await page.mouse.up();
 }
 
+test("knob-like controls follow both drag axes and faders only the vertical one", async () => {
+  const page = await openEditor();
+  try {
+    const read = async (selector: string) =>
+      Number(await page.locator(selector).first().getAttribute("aria-valuenow"));
+    await page.click("[data-do=Rack]");
+    const knob = '[data-knob="vca.Level"]';
+    await page.locator(knob + " svg").scrollIntoViewIfNeeded();
+    const initial = await read(knob);
+    await dragGrip(page, knob + " svg", 40, 0);
+    const right = await read(knob);
+    expect(right).toBeGreaterThan(initial);
+    await dragGrip(page, knob + " svg", 0, 40);
+    expect(await read(knob)).toBeCloseTo(initial, 3);
+    await page.locator(knob).press("ArrowRight");
+    expect(await read(knob)).toBeGreaterThan(initial);
+
+    const arc = knob + " .depthArc";
+    const depth = await read(arc);
+    await dragGrip(page, arc + " .endHit", -40, 0);
+    expect(await read(arc)).toBeLessThan(depth);
+
+    const fader = '[data-knob="strips.MainVol"]';
+    await page.locator(fader + " .cap").scrollIntoViewIfNeeded();
+    const level = await read(fader);
+    await dragGrip(page, fader + " .cap", 40, 0);
+    expect(await read(fader)).toBeCloseTo(level, 2);
+    await dragGrip(page, fader + " .cap", 0, 40);
+    expect(await read(fader)).toBeLessThan(level);
+
+    await page.click('[data-config="vca.Level"]');
+    const base = page.locator("#baseline");
+    const before = Number(await base.inputValue());
+    await dragGrip(page, ".panelDial:has(#baseline) .dialFace", -30, 0);
+    expect(Number(await base.inputValue())).toBeLessThan(before);
+    await page.keyboard.press("Escape");
+
+    await page.click("[data-do=Composer]");
+    await page.click('[data-cmd="page:Drums"]');
+    await dragGrip(page, '[data-dsculpt="human"]', 58, 0);
+    expect(await page.locator('[data-dsculpt="human"] b').textContent()).toBe("40%");
+
+    await page.click('[data-cmd="page:Automation"]');
+    await page.locator("[data-target]").first().click();
+    await page
+      .locator(".auPlot canvas[data-curve]")
+      .first()
+      .click({ position: { x: 200, y: 80 } });
+    const point = page.locator("[data-edit=point]");
+    const value = Number(await point.inputValue());
+    await dragGrip(page, "[data-edit=point]", value > 0.5 ? -30 : 30, 0);
+    expect(Math.abs(Number(await point.inputValue()) - value)).toBeCloseTo(30 / 145, 2);
+  } finally {
+    await page.close();
+  }
+});
+
 test("move and resize the floating Olos window, retain its position and fit a smaller screen", async () => {
   const page = await openEditor();
   try {

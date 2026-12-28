@@ -123,7 +123,7 @@ export function controlHelp(name: string, fader = false) {
     title: parts.pop(),
     tag: parts[0],
     gestures: [
-      [fader ? "Click or drag" : "Drag vertically", fader ? "Set the level" : "Change the value"],
+      fader ? ["Click or drag", "Set the level"] : ["Drag up or right", "Raise the value"],
       ["Shift + drag", "Fine adjustment"],
       ["Double-click", fader ? "Return to 0 dB" : "Reset to default"],
       ["Click label", "Edit modulation"],

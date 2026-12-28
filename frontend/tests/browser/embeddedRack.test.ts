@@ -226,6 +226,14 @@ test("enforces default-locked controls, clamped parameter sweeps, reset, cables,
     expect(clampedHz).toBeCloseTo(maxHz, 0);
     expect(clampedHz).toBeLessThan(18000);
 
+    const dial = (await cutoff.locator("svg").boundingBox())!;
+    const [x, y] = [dial.x + dial.width / 2, dial.y + dial.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 40, y, { steps: 4 });
+    await page.mouse.up();
+    expect(Number(await cutoff.getAttribute("aria-valuenow"))).toBeLessThan(clampedHz);
+
     const anaBtn = page.locator('.rack-one [data-analog-toggle="filter"]');
     expect(await anaBtn.getAttribute("aria-pressed")).toBe("false");
     await anaBtn.click();

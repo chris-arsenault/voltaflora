@@ -23,7 +23,6 @@ import {
   expressionStemMarkup,
   formatDragTag,
   humanizeControlMarkup,
-  sculptPadHumanize,
   sculptStepFlam,
   sculptStepNudge,
   sculptStepRatchet,
@@ -356,7 +355,6 @@ test("drum editor mirrors Piano Roll sculpting: outer-rim glyphs, live pins, lol
   expect(hit.repeat).toBe(4);
   clearDrumField(hit, "ratchet");
   expect(hit.repeat).toBeUndefined();
-  expect(sculptPadHumanize(10, -28, 0)).toBe(30);
 });
 
 test("burst fires Count accelerating pulses, sweeps Ramp CV, and triggers End into Crash", () => {

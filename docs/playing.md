@@ -53,6 +53,7 @@ Try replacing the last line with `Map note.Velocity to env.Release by 0.25`. Har
 
 ### Edit the same connections visually
 
+- Drag a knob up or right to raise it, down or left to lower it. Hold Shift for fine adjustment. Faders follow vertical movement only. With a control focused, arrow keys step it, Shift makes the step finer, Page Up and Page Down take larger steps, and Home and End go to the limits.
 - Drag an output to a socket for a cable, or to a knob for a modulation route. Drag the colored arc to change depth and right-click it to shape the response.
 - Hover a cable to inspect the live signal. Right-click to branch or disconnect. Drag a processor's title onto a cable to insert it.
 - Solid cables carry voices. Dashed cables carry a shared signal. Click a striped bundle to inspect its individual note signals. Escape regroups them.

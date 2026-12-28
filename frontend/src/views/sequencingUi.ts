@@ -11,6 +11,7 @@ import {
   lengths,
 } from "../sequencing/sequencing";
 import { help } from "../components/hints";
+import { knobDrag } from "../components/valueControl";
 import { clamp, roots } from "../engine/values";
 
 const selection = new Map();
@@ -295,6 +296,7 @@ export function bindSequences(main: any, node: any, update: any, checkpoint: any
       const start = +e.target.closest("[data-index]").dataset.index,
         initial = q[k][at(q, start)];
       const write = cycle(k, initial);
+      const drag = knobDrag(e, initial, { min: lo, max: hi });
       let last = -1,
         prev = initial,
         changed = false;
@@ -316,7 +318,7 @@ export function bindSequences(main: any, node: any, update: any, checkpoint: any
         const v = discrete(k)
           ? write
           : grid
-            ? initial + ((e.clientY - ev.clientY) * (hi - lo)) / 160
+            ? drag.move(ev)
             : hi - ((ev.clientY - box.top) * (hi - lo)) / box.height;
         if (last >= 0 && i !== last)
           for (let j = last + Math.sign(i - last); j !== i; j += Math.sign(i - last))

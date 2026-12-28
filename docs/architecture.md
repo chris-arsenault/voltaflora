@@ -40,6 +40,8 @@ A node stores knob positions in `n.p` as normalized values. In [plan.ts](../fron
 
 For example, a base level of 0.25 plus velocity 0.8 at depth 0.65 gives 0.77. If automation holds that same control at 0.7, the sum reaches 1.22 and clamps to 1. This explains why some mappings flatten near the ends of a sweep.
 
+[valueControl.ts](../frontend/src/components/valueControl.ts) defines how a drag or key press changes a value. Rack knobs, depth arcs, panel dials, the automation point dial, step matrix cells, Pad Humanize and embedded racks all use `knobDrag`. Faders use `faderDrag`. New controls take their gestures from this file and keep only their rendering and storage.
+
 ## Project ownership and documents
 
 - [documents.ts](../frontend/src/documents/documents.ts) defines what each save owns. Follow `documentOf` when exporting and `prepare` when importing. Test replacement against a populated session so unintended changes to other parts are visible.

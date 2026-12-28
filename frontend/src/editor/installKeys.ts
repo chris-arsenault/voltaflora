@@ -9,8 +9,8 @@ import { studioState } from "./state";
 import { cables } from "./connections";
 import { cancelPatchDrag, setKnob, choose } from "./patchActions";
 import { editRoute, refreshDepths } from "./modulation";
-import { clamp } from "../modules/modules";
-import { percent, routeOverlay } from "../components/modRings";
+import { keySteps, knobKey } from "../components/valueControl";
+import { DEPTH_RANGE, percent, routeOverlay } from "../components/modRings";
 import { inspectCable } from "./inspector";
 import { play } from "./playback";
 import { openPinVersionModal } from "../seedbank/marketStore";
@@ -21,6 +21,15 @@ import { faderPosition } from "../engine/values";
 import { paint } from "./animation";
 import { rollPlot } from "./scratchpad";
 import { draw } from "./draw";
+
+/** Level controls step in decibels rather than in knob travel. */
+function stepDecibels(x: number, steps: number, send: boolean): number {
+  if (!Number.isFinite(steps)) return steps > 0 ? 1 : 0;
+  const position = (db: number) => (send ? 10 ** (db / 60) : faderPosition(10 ** (db / 20)));
+  if (!x) return steps > 0 ? position(-80) : 0;
+  const next = (send ? 60 * Math.log10(x) : 6 + 80 * Math.log10(x)) + steps;
+  return next < -80 ? 0 : position(next);
+}
 
 export function installKeys() {
   document.ondragover = (e) => {
@@ -98,16 +107,11 @@ export function installKeys() {
         e.preventDefault();
         return editRoute(arc);
       }
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+      const depth = knobKey(e, m.depth, DEPTH_RANGE);
+      if (depth !== null) {
         e.preventDefault();
         checkpoint();
-        const up = ["ArrowUp", "ArrowRight"].includes(e.key);
-        m.depth =
-          e.key === "Home"
-            ? -1
-            : e.key === "End"
-              ? 1
-              : clamp(m.depth + (up ? 1 : -1) * (e.shiftKey ? 0.01 : 0.05), -1, 1);
+        m.depth = Math.round(depth * 1000) / 1000;
         const info = JSON.parse(arc.dataset.help!);
         info.tag = percent(m.depth);
         arc.dataset.help = JSON.stringify(info);
@@ -176,40 +180,19 @@ export function installKeys() {
       mods(key);
       return;
     }
-    if (
-      key &&
-      ((e.target as HTMLInputElement).classList.contains("fader") ||
-        param(key)[3] === "sendGain") &&
-      ["Home", "End", "ArrowUp", "ArrowDown"].includes(e.key)
-    ) {
-      e.preventDefault();
-      checkpoint();
-      const send = param(key)[3] === "sendGain",
-        x = node(key.split(".")[0]).p[key.split(".")[1]],
-        db = send ? 60 * Math.log10(x) : 6 + 80 * Math.log10(x);
-      const next = db + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 0.1 : 1);
-      const position = (db: any) => (send ? 10 ** (db / 60) : faderPosition(10 ** (db / 20)));
-      setKnob(
-        key,
-        e.key === "Home"
-          ? 0
-          : e.key === "End"
-            ? 1
-            : !x && e.key === "ArrowUp"
-              ? position(-80)
-              : next < -80
-                ? 0
-                : position(next)
-      );
-      $('[data-knob="' + key + '"]').focus();
-      return;
-    }
-    if (key && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+    const steps = key ? keySteps(e) : null;
+    if (key && steps !== null) {
       e.preventDefault();
       checkpoint();
       const d = param(key),
         v = node(key.split(".")[0]).p[key.split(".")[1]];
-      setKnob(key, v + (e.key === "ArrowUp" ? 1 : -1) * (d[4] ? 1 / (d[1] - d[0]) : 0.01));
+      setKnob(
+        key,
+        ["fader", "sendGain"].includes(d[3]) ||
+          (e.target as HTMLElement).classList.contains("fader")
+          ? stepDecibels(v, steps, d[3] === "sendGain")
+          : knobKey(e, v, { quantum: d[4] ? 1 / (d[1] - d[0]) : 0 })!
+      );
       if (changesDelayCard(key)) draw();
       $('[data-knob="' + key + '"]').focus();
     }

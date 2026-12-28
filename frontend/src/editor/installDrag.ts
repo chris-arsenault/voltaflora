@@ -6,7 +6,6 @@ import { changeDepth, finishDepth, editRoute } from "./modulation";
 import { dragModule, drawTransfer, dropModule } from "./drag";
 import { moveCable, setKnob, cell, finishMove, connect, cancelPatchDrag } from "./patchActions";
 import { cables } from "./connections";
-import { unity } from "./faders";
 import { detailMove, showDetail } from "./studioController";
 import { checkpoint, sync } from "./history";
 import { clamp, norm } from "../modules/modules";
@@ -47,12 +46,7 @@ export function installDrag() {
     if (d.type === "module") return dragModule(d, e);
     if (d.type === "moveCable") return moveCable(e, d);
     if (d.type === "wire") cables(e);
-    if (d.type === "fader") {
-      const snap = d.snap ?? unity;
-      const v = d.v + (d.y - e.clientY) / (d.height * (e.shiftKey ? 8 : 1));
-      setKnob(d.k, !e.shiftKey && Math.abs(v - snap) < 0.012 ? snap : v);
-    }
-    if (d.type === "knob") setKnob(d.k, d.v + (d.y - e.clientY) / (e.shiftKey ? 800 : 145));
+    if (d.type === "fader" || d.type === "knob") setKnob(d.k, d.value.move(e));
     if (d.type === "transfer") drawTransfer(e);
     if (d.type === "detail") detailMove(e, d.el);
     if (d.type === "roll") {

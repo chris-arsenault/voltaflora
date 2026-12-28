@@ -1,4 +1,5 @@
 import { clamp } from "../engine/values";
+import { knobDrag, type ValueDrag } from "../components/valueControl";
 import { DrumRampController } from "./drumRamp";
 import {
   clearDrumField,
@@ -7,7 +8,6 @@ import {
   cycleStepRoll,
   expressionStemMarkup,
   formatDragTag,
-  sculptPadHumanize,
   sculptStepFlam,
   sculptStepNudge,
   sculptStepRatchet,
@@ -62,7 +62,8 @@ interface HumanState {
   y: number;
   id: number;
   dragged: boolean;
-  initHuman: number;
+  value: ValueDrag;
+  next: number;
   el: HTMLElement;
 }
 
@@ -265,7 +266,8 @@ class DrumGestureController {
         y: e.clientY,
         id: e.pointerId,
         dragged: false,
-        initHuman: this.host.getHumanize(lane),
+        value: knobDrag(e, this.host.getHumanize(lane), { max: 100 }),
+        next: this.host.getHumanize(lane),
         el: scEl,
       };
       return true;
@@ -287,7 +289,7 @@ class DrumGestureController {
       this.host.panel.setPointerCapture(e.pointerId);
     }
     if (!h.dragged) return true;
-    const next = sculptPadHumanize(h.initHuman, dy, dx);
+    const next = (h.next = Math.round(h.value.move(e)));
     h.el.classList.toggle("active", next > 0);
     const b = h.el.querySelector("b");
     if (b) b.textContent = `${next}%`;
@@ -339,10 +341,7 @@ class DrumGestureController {
       this.human = null;
       releaseCap(this.host.panel, e.pointerId);
       if (h.dragged) {
-        this.host.setHumanize(
-          h.lane,
-          sculptPadHumanize(h.initHuman, e.clientY - h.y, e.clientX - h.x)
-        );
+        this.host.setHumanize(h.lane, h.next);
       }
       return true;
     }

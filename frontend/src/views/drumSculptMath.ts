@@ -134,11 +134,6 @@ export function clearDrumField(hit: Record<string, unknown>, kind: string): void
   for (const k of keys) delete hit[k];
 }
 
-export function sculptPadHumanize(initHuman: number, dy: number, dx: number): number {
-  const delta = Math.round((-dy + dx * 0.7) / 1.4);
-  return clamp(Math.round((initHuman || 0) + delta), 0, 100);
-}
-
 export function rampVelocityAt(
   x0: number,
   y0: number,

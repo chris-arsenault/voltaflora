@@ -1,3 +1,5 @@
+import { knobDrag, knobKey } from "./valueControl";
+
 const emit = (el: any, type: string) => el.dispatchEvent(new Event(type, { bubbles: true }));
 const paths: Record<string, any> = {
   "1": "M3 19L21 5",
@@ -71,18 +73,12 @@ function dial(el: any, { format, checkpoint }: any) {
   if (!real) {
     face.append(el);
     el.onkeydown = (e: any) => {
-      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
-        return;
+      const next = knobKey(e, +el.value, { min: lo, max: hi, quantum: +el.step });
+      if (next === null) return;
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) checkpoint();
-      const delta = Math.max(+el.step, (hi - lo) / (e.shiftKey ? 1000 : 100));
-      el.value =
-        e.key === "Home"
-          ? lo
-          : e.key === "End"
-            ? hi
-            : +el.value + (["ArrowUp", "ArrowRight"].includes(e.key) ? delta : -delta);
+      el.value = next;
       emit(el, "input");
       paint();
     };
@@ -104,16 +100,11 @@ function dial(el: any, { format, checkpoint }: any) {
     e.stopPropagation();
     el.focus({ preventScroll: true });
     face.setPointerCapture(e.pointerId);
-    let y = e.clientY,
-      v = +el.value,
-      changed = false;
+    const drag = knobDrag(e, +el.value, { min: lo, max: hi });
+    let changed = false;
     face.onpointermove = (ev) => {
       if (!face.hasPointerCapture(ev.pointerId)) return;
-      v = Math.max(
-        lo,
-        Math.min(hi, v + ((y - ev.clientY) * (hi - lo)) / (ev.shiftKey ? 1200 : 155))
-      );
-      y = ev.clientY;
+      const v = drag.move(ev);
       const next = real ? Math.round(v) : Math.round(v / (+el.step || 1)) * (+el.step || 1);
       if (+el.value === next) return;
       if (!changed && !real) checkpoint();
