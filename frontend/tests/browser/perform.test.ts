@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, firefox, webkit, type Browser, type Page } from "playwright";
 import { createServer, preview, type PreviewServer, type ViteDevServer } from "vite";
 import { startCatalogTestServer, type CatalogTestServer } from "./catalogTestServer";
 
@@ -27,6 +27,9 @@ const PURE_PATCH_TEXT = [
   "Connect vca.Out to instrument",
 ].join("\n");
 
+const engines = { chromium, firefox, webkit };
+const engine = process.env.BROWSER || "chromium";
+
 beforeAll(async () => {
   catalog = await startCatalogTestServer();
   const options = { host: "127.0.0.1", port: 0, strictPort: false };
@@ -35,7 +38,7 @@ beforeAll(async () => {
       ? await preview({ preview: options })
       : await (await createServer({ server: { ...options, watch: null } })).listen();
   url = server.resolvedUrls!.local[0];
-  browser = await chromium.launch();
+  browser = await engines[engine as keyof typeof engines].launch();
 });
 
 afterAll(async () => {
@@ -59,27 +62,32 @@ async function openEditor(): Promise<Page> {
     window.__APP_CONFIG__ = cfg;
     localStorage.setItem("voltaflora-orientation-1", "done");
     const log: WorkletLogEntry[] = [];
-    (window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog = log;
+    const win = window as unknown as {
+      __vfWorkletLog?: WorkletLogEntry[];
+      __vfVoltafloraPort?: MessagePort;
+    };
+    win.__vfWorkletLog = log;
     const NativeNode = window.AudioWorkletNode;
     window.AudioWorkletNode = class extends NativeNode {
       constructor(...args: ConstructorParameters<typeof NativeNode>) {
         super(...args);
-        const origPost = this.port.postMessage.bind(this.port);
-        this.port.postMessage = ((msg: unknown, ...rest: unknown[]) => {
-          if (msg && typeof msg === "object" && !Array.isArray(msg)) {
-            const rec = msg as Record<string, unknown>;
-            if (rec.swap || rec.ramps || rec.musical || rec.changes) {
-              log.push({
-                swap: rec.swap as WorkletLogEntry["swap"],
-                ramps: rec.ramps as unknown[] | undefined,
-                musical: rec.musical as WorkletLogEntry["musical"],
-                changes: rec.changes as WorkletLogEntry["changes"],
-              });
-            }
-          }
-          return origPost(msg, ...(rest as [Transferable[]]));
-        }) as typeof this.port.postMessage;
+        if (args[1] === "voltaflora") win.__vfVoltafloraPort = this.port;
       }
+    };
+    const origPost = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (msg: unknown, ...rest: unknown[]) {
+      if (msg && typeof msg === "object" && !Array.isArray(msg)) {
+        const rec = msg as Record<string, unknown>;
+        if (rec.swap || rec.ramps || rec.musical || rec.changes) {
+          log.push({
+            swap: rec.swap as WorkletLogEntry["swap"],
+            ramps: rec.ramps as unknown[] | undefined,
+            musical: rec.musical as WorkletLogEntry["musical"],
+            changes: rec.changes as WorkletLogEntry["changes"],
+          });
+        }
+      }
+      return origPost.apply(this, [msg, ...rest] as Parameters<typeof origPost>);
     };
   }, catalog.runtimeConfig(url));
   await page.goto(url);
@@ -245,14 +253,38 @@ test("Perform tab live playback: quantized swap, knob ramp, and staggered multi-
     await page.click('[data-deck="add-knob"]');
     await page.click('[data-deck="save-cue"]');
 
+    const hasAudioOutput =
+      engine !== "firefox" ||
+      (await page.evaluate(async () =>
+        (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === "audiooutput")
+      ));
     await page.click("[data-do=play]");
-    await page.waitForFunction(() => document.querySelector("#clock")?.textContent !== "01.01.01");
+    if (hasAudioOutput) {
+      await page.waitForFunction(
+        () => document.querySelector("#clock")?.textContent !== "01.01.01"
+      );
+    } else {
+      await page.waitForFunction(() =>
+        Boolean((window as unknown as { __vfVoltafloraPort?: MessagePort }).__vfVoltafloraPort)
+      );
+    }
     await page.evaluate(() => {
       ((window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog ?? []).length =
         0;
     });
 
     await page.click('[data-deck="trigger-cue"][data-name="LiveRise"]');
+    if (!hasAudioOutput) {
+      await page.evaluate(() => {
+        const port = (window as unknown as { __vfVoltafloraPort?: MessagePort }).__vfVoltafloraPort;
+        const emit = (phase: number, bar: number) =>
+          port?.onmessage?.({
+            data: [phase, {}, {}, {}, {}, bar, [], [], {}, {}, null, null, {}, { live: true }],
+          } as MessageEvent);
+        emit(0.9, 0);
+        emit(0.05, 0);
+      });
+    }
     await page.waitForFunction(() => {
       const log = (window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog;
       return Boolean(log?.some((e) => e.ramps && e.ramps.length > 0));

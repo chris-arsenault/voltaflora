@@ -144,33 +144,38 @@ fn section_start(line: &str, open: Option<&str>) -> Option<(String, String)> {
     }
 }
 
+fn push_section_line(out: &mut Sections, line: &str) {
+    let open = out.sections.last().map(|s| s.part.as_str());
+    let in_music = matches!(open, Some("sketch"));
+    let in_kit = matches!(open, Some("kit"));
+    if let Some((part, name)) = section_start(line, open) {
+        out.sections.push(Section {
+            part,
+            name,
+            lines: Vec::new(),
+        });
+    } else if !in_kit && (is_directive(line) || (!in_music && is_setup_directive(line))) {
+        out.directives.push(line.to_owned());
+    } else if let Some(section) = out.sections.last_mut() {
+        section.lines.push(line.to_owned());
+    } else if !line.is_empty() {
+        out.directives.push(line.to_owned());
+    }
+}
+
 fn read_sections(body: &str) -> Sections {
     let mut out = Sections::default();
     let mut in_rig = false;
     for raw in body.lines() {
         let line = raw.trim();
         let open = out.sections.last().map(|s| s.part.as_str());
-        let in_music = matches!(open, Some("sketch"));
-        let in_kit = matches!(open, Some("kit"));
-        if !in_rig && (in_music || in_kit) && is_rig_header(line) {
+        if !in_rig && matches!(open, Some("sketch" | "kit")) && is_rig_header(line) {
             in_rig = true;
         }
         if in_rig {
             out.rig.push(line.to_owned());
-            continue;
-        }
-        if let Some((part, name)) = section_start(line, open) {
-            out.sections.push(Section {
-                part,
-                name,
-                lines: Vec::new(),
-            });
-        } else if !in_kit && (is_directive(line) || (!in_music && is_setup_directive(line))) {
-            out.directives.push(line.to_owned());
-        } else if let Some(section) = out.sections.last_mut() {
-            section.lines.push(line.to_owned());
-        } else if !line.is_empty() {
-            out.directives.push(line.to_owned());
+        } else {
+            push_section_line(&mut out, line);
         }
     }
     for section in &mut out.sections {
