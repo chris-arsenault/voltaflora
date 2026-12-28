@@ -232,6 +232,43 @@ async function crossfadeTo(nextDocument: string, seconds = 2.8) {
 }
 ```
 
+## Performance, build size, and technical constraints
+
+### Build size and runtime dependencies
+
+Using `voltaflora/engine` adds a fixed engine cost up front and almost nothing per track:
+
+- **WebAssembly DSP kernel (`dsp_kernel.wasm`):** ~241 KB raw (~90 KB gzip). Built with WASM SIMD128 (supported across modern Chromium, Firefox, and Safari).
+- **AudioWorklet + main-thread compiler (`voltaflora/engine`):** roughly ~550–675 KB gzip total including the WASM kernel (~1.7–2.1 MB uncompressed; slightly larger in single-file offline IIFE exports where the worklet and WASM are inlined). `voltaflora/engine` has no React dependency; `voltaflora/embed` adds the React rack UI.
+- **Per-track documents:** a complete 4-instrument, 16-bar pure-synth project is typically 6–12 KB of plain text (~2–4 KB gzip).
+- **Sample banks (optional):** pure-synth projects (including synthesized percussion) require zero extra audio files and run offline. Projects that use recorded `sampler` banks fetch and decode `audio/<bank>-1.mp3` at runtime (requiring CORS on remote origins).
+- **Browser requirements:** Web Audio, `AudioWorklet` (requires HTTPS or `localhost`), WebAssembly, and user-gesture unlock. Under a strict `Content-Security-Policy`, allow `'wasm-unsafe-eval'` for WASM compilation. Share one host `context` across synths and SFX to stay well below browser `AudioContext` limits.
+
+### CPU utilization and patch budgeting
+
+DSP runs on the browser's dedicated AudioWorklet thread in `audioOnly` mode (skipping Studio scopes, meters, and spectrums). Main-thread work is limited to lightweight message dispatch during playback, plus compiling changed graphs when loading or swapping a `patch`, `kit`, or `fx` document.
+
+Simpler patches use dramatically less CPU:
+
+- **Rough audio-thread budget:** a lean 1–2 instrument synth patch typically uses ~1–3% of an audio render quantum on a modern desktop; a dense 4-instrument + modular drum kit + shimmer reverb + tape delay project typically uses ~4–12% on desktop (expect 2–4× higher percentages on mobile or low-power laptops).
+- **Voices × Unison multiplies cost:** every per-voice module runs once per lane. Reducing `Voices` from 8 to 4 or `Unison` from 3 to 1 cuts voice CPU proportionally.
+- **Share heavy effects on sends:** `reverb`, `shimmer`, `clouds`, `convolver`, `additive`, `spectrum`, `membrane`, `cavity`, `formant`, `vocoder`, `mycelium`, and `distortion` are the heaviest modules. Put one shared `reverb` or `delay` on `Send A` / `Send B` instead of duplicating effects inside every instrument or voice.
+- **Zero-recompile vs. structural swaps:** `set`, `setTempo`, `setTranspose`, `setLoop`, and `setPattern` do zero DSP recompilation. Swapping a `patch`, `kit`, or `fx` compiles only the changed part on the main thread (typically a few to a few tens of milliseconds) and installs it at the zero-gain point of the dip—so any brief reload hiccup is hidden at silence.
+- **1× vs. 2× CPU transitions:** per-slot dip-swaps (`instrument(n).set`, `drums.set`, `fx.set`, `sequence.set`) and `load` stay at 1× CPU. Overlapping two full projects with two `createSynth` instances runs 2× CPU for the duration of the crossfade—always `dispose()` the outgoing synth once its fade finishes, and test heavy transitions on your lowest target device.
+
+### Pre-rendered MP3s vs. live Voltaflora
+
+| Factor | Pre-rendered MP3 loops | Live `voltaflora/engine` |
+| --- | --- | --- |
+| **Bundle size (1 short loop, ~30–60s)** | Smaller (~400–850 KB) | Larger (~550–675 KB gzip fixed engine + ~3 KB track) |
+| **Bundle size (full game soundtrack, 10+ cues)** | Large (~6–8+ MB at 112 kbps) | Much smaller (~550–675 KB engine + ~30–50 KB gzip for all `.vf` tracks) |
+| **Runtime CPU** | Near-zero (hardware/browser decode) | Scales with patch complexity (light for simple racks; budget carefully on mobile) |
+| **Interactivity** | Volume crossfades only | Smooth knob ramps, tempo/key/loop/pattern shifts, and per-slot instrument/drum/FX swaps |
+| **Loop seams** | Requires offline tail-blending tricks | Continuous real-time reverb and delay tails across every loop and section change |
+| **Determinism & fallback** | Identical playback on any device with `<audio>` | Requires AudioWorklet + WASM SIMD128; heavier patches can underrun on weak hardware |
+
+As a rule of thumb: use pre-rendered MP3s for one or two static background loops or ultra-low-CPU targets; use live Voltaflora when you ship many cues (especially in offline/single-file builds) or want the music to react dynamically to game state.
+
 ## A restricted React rack like Pathiel
 
 Use the same project and Vite plugin. For a new React host, run `pnpm add react@19 react-dom@19` and `pnpm add -D @vitejs/plugin-react@5 @types/react@19 @types/react-dom@19`. Import `react` from `@vitejs/plugin-react` in the Vite config and use `plugins: [voltaflora(), react()]`.
