@@ -18,6 +18,7 @@ pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25"];
 
 fn server_instructions(app_base_url: &str) -> String {
+    let integration_url = doc_url(app_base_url, "INTEGRATION.md");
     let guide_url = doc_url(app_base_url, "agent-guide.md");
     let reference_url = doc_url(app_base_url, "agent-reference.md");
     format!(
@@ -26,6 +27,7 @@ All seven document kinds (project, patch, fx, kit, sketch, notes, drums) are aut
 Every project and sketch has a drum machine: up to 32 pads with built-in kick, snare, hats, clap, tom and rim, \
 programmed as hits. No kit, patch or recording is needed. Call get_guide with topic='drums' for beats, kits and drums that play themselves, \
 and topic='sequencers' for bass lines and melodies that play themselves. \
+For browser integration, call get_guide with topic='integration' or read {integration_url} for Vite setup, headless playback, live knob bindings and React rack exercises. \
 Before creating or editing content, call get_guide (for syntax/examples), get_module_reference (by module code or family) \
 for exact module codes, sockets, and control ranges, list_categories for valid categories per document kind, \
 list_tags for managed Seedbank item tags, and list_modules for module categories, module tags, and deterministic capability flags \
@@ -102,7 +104,7 @@ fn doc_and_validation_tools() -> Vec<Value> {
     vec![
         tool(
             "get_guide",
-            "Read the Voltaflora 1 plain-text authoring guide or complete commented examples, with full public documentation URLs.",
+            "Read the browser integration guide, Voltaflora 1 authoring guide or complete examples, with public documentation URLs.",
             schema(
                 json!({
                     "topic": {
@@ -110,9 +112,9 @@ fn doc_and_validation_tools() -> Vec<Value> {
                         "enum": [
                             "overview", "kinds", "voice", "rack", "signals",
                             "sources", "sequencers", "music", "drums", "kits", "errors",
-                            "example_patch", "example_project", "all"
+                            "example_patch", "example_project", "integration", "all"
                         ],
-                        "description": "Guide section or example to read (default: overview). drums: the drum machine, kits and self-playing drums. music: timing, melody and drum commands. sequencers: rack sequencers and music that plays itself."
+                        "description": "Choose integration for browser apps, headless synth control and React embeds. Default: overview. drums: the drum machine, kits and self-playing drums. music: timing, melody and drum commands. sequencers: rack sequencers and music that plays itself."
                     }
                 }),
                 &[],
@@ -1385,6 +1387,38 @@ mod tests {
     }
 
     #[test]
+    fn integration_guide_is_discoverable_and_matches_the_resource() {
+        let base = "https://host.example/";
+        let uri = "https://host.example/INTEGRATION.md";
+        let tool = tools()
+            .into_iter()
+            .find(|t| t["name"] == "get_guide")
+            .unwrap();
+        assert!(
+            tool["inputSchema"]["properties"]["topic"]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("integration"))
+        );
+        assert!(
+            read_guide(None, base).unwrap()["markdown"]
+                .as_str()
+                .unwrap()
+                .contains(uri)
+        );
+        let args = Map::from_iter([("topic".into(), json!("integration"))]);
+        let guide = call_get_guide(&args, base).unwrap();
+        assert_eq!(guide["topic"], "integration");
+        assert_eq!(guide["url"], uri);
+        let resource = read_resource(uri, base).unwrap();
+        assert_eq!(guide["markdown"], resource["contents"][0]["text"]);
+        let text = guide["markdown"].as_str().unwrap();
+        for entry in ["voltaflora/engine", "voltaflora/embed", "voltaflora/vite"] {
+            assert!(text.contains(entry));
+        }
+    }
+
+    #[test]
     fn resources_and_initialize_expose_full_doc_urls() {
         let base = "https://voltaflora.ahara.io";
         let init = initialize_result(MCP_PROTOCOL_VERSION, base);
@@ -1395,7 +1429,8 @@ mod tests {
         assert!(instructions.contains("https://voltaflora.ahara.io/agent-reference.md"));
 
         let resources = list_resources(base);
-        assert_eq!(resources.len(), 4);
+        assert!(instructions.contains("topic='integration'"));
+        assert!(instructions.contains("https://voltaflora.ahara.io/INTEGRATION.md"));
         let uris: Vec<&str> = resources
             .iter()
             .map(|r| r["uri"].as_str().unwrap())
@@ -1407,6 +1442,7 @@ mod tests {
                 "https://voltaflora.ahara.io/agent-reference.md",
                 "https://voltaflora.ahara.io/example.patch.md",
                 "https://voltaflora.ahara.io/example.project.md",
+                "https://voltaflora.ahara.io/INTEGRATION.md",
             ]
         );
         for res in &resources {
@@ -1418,6 +1454,7 @@ mod tests {
             assert_eq!(content["mimeType"], "text/markdown");
             let text = content["text"].as_str().unwrap();
             assert!(!text.is_empty());
+            assert!(!text.contains("](INTEGRATION.md)"));
             assert!(!text.contains("](agent-guide.md)"));
             assert!(!text.contains("](agent-reference.md)"));
             assert!(!text.contains("](example.patch.md)"));

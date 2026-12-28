@@ -1,0 +1,224 @@
+# Integrate Voltaflora into a browser app
+
+Choose the entry point by who turns the knobs.
+
+| Host | Import | What it owns |
+| --- | --- | --- |
+| Visualization, game, or custom controls | `createSynth` from `voltaflora/engine` | The host starts playback and supplies normalized knob positions. Voltaflora runs a fixed rack and sequence. |
+| React lesson or interactive example | `EmbeddedRack` from `voltaflora/embed` | The rack supplies playback, editing, reset and inspection. The host selects the controls learners can change. |
+| Either build | `voltaflora` from `voltaflora/vite` | The Vite plugin packages the audio worklet and WebAssembly kernel. |
+
+Both examples below run locally with the same small project. No account or Seedbank publication is required. For document syntax, use the [authoring guide](https://voltaflora.ahara.io/agent-guide.md). Look up exact module, port and parameter names in the [module reference](https://voltaflora.ahara.io/agent-reference.md) or call `get_module_reference`. Retrieve this guide through MCP with `get_guide(topic="integration")`.
+
+## Install once
+
+In the host's package directory, use Node 24 and pnpm 10. Add this dependency to `package.json`, then run `pnpm install`. A new host can start with this entire file.
+
+```json
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "voltaflora": "github:chris-arsenault/voltaflora#main&path:/frontend"
+  },
+  "devDependencies": {
+    "vite": "^7.3.8"
+  }
+}
+```
+
+Add the plugin to the host's existing plugin list. For a new app, save this as `vite.config.ts`.
+
+```ts
+import { defineConfig } from "vite";
+import { voltaflora } from "voltaflora/vite";
+
+export default defineConfig({
+  base: "./",
+  plugins: [voltaflora()],
+});
+```
+
+Run `pnpm exec vite` on localhost or use HTTPS. The browser needs Web Audio, AudioWorklet and WebAssembly. Use `pnpm exec vite build` and `pnpm exec vite preview` to check production asset URLs. Deploy the entire `dist/` directory for a normal Vite app.
+
+## A shared sound document
+
+Save this as `fold.vf` beside `index.html`. It reduces XHG111Delta's Fold space project to two independent inputs. Twist opens the filter and adds resonance. Reflection changes the room mix. The authored note repeats on the synth clock.
+
+```voltaflora
+Voltaflora project 1 "Fold"
+Master volume 0.4
+Patch "Glass"
+Voices 1
+Add macro as space
+Configure space.names ["Twist","Scale","Reflection","Density"]
+Add osc
+Add filter
+Set filter.Cutoff to 160 Hz
+Set filter.Res to 0.1
+Add env
+Set env.Attack to 80 ms
+Set env.Release to 500 ms
+Add vca
+Set vca.Level to 0.5
+Add reverb as room
+Set room.Mix to 0.1
+Connect note.Pitch to osc.Pitch
+Connect note.Gate to env.Gate
+Connect osc.Out to filter.In
+Connect filter.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to room.In
+Connect room.Out to instrument
+Map space.A to filter.Cutoff by 0.55 with {"slew":80}
+Map space.A to filter.Res by 0.35 with {"slew":120}
+Map space.C to room.Mix by 0.65 with {"slew":180}
+Sketch "Orbit"
+Bars 1
+Tempo 80
+Play D3 at 0 for 14
+```
+
+Keep the module IDs stable. The address `space.A` comes from `Add macro as space` and knob `A`. The label “Twist” is for display. A macro has four positions, A through D. One output can drive several parameters, each with its own depth, response curve and smoothing time. The `slew` values above are milliseconds.
+
+## Headless playback like XHG111Delta
+
+Save this as `index.html`. The sliders stand in for XHG's fold twist and surface reflectivity.
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>Fold</title>
+<button id="sound">Play</button>
+<label>Twist <input id="twist" type="range" min="-0.8" max="0.8" step="0.01" value="0"></label>
+<label>Reflection <input id="reflection" type="range" min="0" max="1" step="0.01" value="0.3"></label>
+<output id="status"></output>
+<script type="module" src="./main.ts"></script>
+```
+
+Save the following as `main.ts`. Create one synth for the lifetime of the scene. Initial values and changes made while paused are retained.
+
+```ts
+import { createSynth } from "voltaflora/engine";
+import projectText from "./fold.vf?raw";
+
+const button = document.querySelector<HTMLButtonElement>("#sound")!;
+const twist = document.querySelector<HTMLInputElement>("#twist")!;
+const reflection = document.querySelector<HTMLInputElement>("#reflection")!;
+const status = document.querySelector<HTMLOutputElement>("#status")!;
+let playing = false;
+
+const synth = createSynth({
+  document: projectText,
+  onStatusChange(running, error) {
+    playing = running;
+    button.textContent = running ? "Pause" : "Play";
+    status.value = error ?? "";
+  },
+});
+
+function update() {
+  synth.setMany({
+    "space.A": (twist.valueAsNumber + 0.8) / 1.6,
+    "space.C": reflection.valueAsNumber,
+  });
+}
+update();
+twist.oninput = reflection.oninput = update;
+
+button.onclick = async () => {
+  if (playing) return synth.stop();
+  button.disabled = true;
+  try {
+    await synth.play();
+  } catch (error) {
+    status.value = String(error);
+  } finally {
+    button.disabled = false;
+  }
+};
+window.addEventListener("pagehide", event => {
+  if (event.persisted) synth.stop();
+  else synth.dispose();
+});
+```
+
+Press **Play** and sweep Twist. The tone should brighten while the note timing stays fixed. In an animation, read the scene after applying input, drift and keyframes. Send one `setMany` per changed frame. The host calls the synth directly. No polling of the rack UI is needed.
+
+| Operation | Contract |
+| --- | --- |
+| `createSynth({ document })` | Synchronous. Pass Voltaflora 1 project or patch text. A project supplies its own arrangement. A patch needs a self-playing signal path because the engine adds no audition notes. Catch parse errors when loading external documents. |
+| `await synth.play()` | Call from a click or tap. Starts or resumes playback. Handle rejection and use `onStatusChange(running, error)` for later processor failures. |
+| `synth.set("filter.Cutoff", 0.4)` | Sets a normalized base position. Use the exact module ID and parameter key. Prefix another instrument with `2/`, `3/` or `4/`, as in `2/space.A`. |
+| `synth.setMany(values)` | Finite values clamp to 0–1. Unknown knobs, enabled arrangement automation on a target, or non-finite values reject the entire batch. Unchanged values are skipped. Live changes travel in one message. |
+| `synth.stop()` | Pauses the transport and retains the current positions. |
+| `synth.dispose()` | Releases audio resources. Dispose on unmount or scene replacement. Create a new instance to load a different graph or sequence. |
+
+Convert a physical input with `(value - min) / (max - min)` for a nonzero range. The engine applies the knob's own taper, so sending 440 to a frequency knob pins it to its maximum. To keep authored automation on a destination, drive a separate macro mapped to it. The host API exposes no wiring, note or sequence edits.
+
+## A restricted React rack like Pathiel
+
+Use the same project and Vite plugin. For a new React host, run `pnpm add react@19 react-dom@19` and `pnpm add -D @vitejs/plugin-react@5 @types/react@19 @types/react-dom@19`. Import `react` from `@vitejs/plugin-react` in the Vite config and use `plugins: [voltaflora(), react()]`.
+
+Replace the demo HTML with this `index.html`.
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>Filter exercise</title>
+<div id="lesson"></div>
+<script type="module" src="./main.tsx"></script>
+```
+
+Save this as `main.tsx`. The component imports its own CSS. Keep the policy object stable across renders because replacing it reloads the exercise.
+
+```tsx
+import { createRoot } from "react-dom/client";
+import { EmbeddedRack, type RackExercisePolicy } from "voltaflora/embed";
+import agentText from "./fold.vf?raw";
+
+const policy: RackExercisePolicy = {
+  modules: ["osc", "filter", "vca"],
+  editable: { params: { "filter.Cutoff": [0.15, 0.75] } },
+  inspect: ["scope", "spectrum"],
+};
+
+createRoot(document.getElementById("lesson")!).render(
+  <EmbeddedRack agentText={agentText} policy={policy} height={560}
+    title="Sweep the cutoff" />
+);
+```
+
+Press **Play**, move Cutoff, then press **Reset**. Only Cutoff should be editable. The hidden envelope, macros and reverb still sound. The range restricts the learner's base position. Modulation can move the effective value beyond that range.
+
+- For text use `agentText`. The rack's `document` prop accepts a parsed Voltaflora document object. The rack can supply an audition phrase for a patch.
+- `modules` selects visible module IDs. `inspect` pins `scope`, `spectrum` or module inspection panels. Neither grants editing rights.
+- Omit `editable` for a read-only audition. `editable.params` accepts an address list or a map to booleans and normalized ranges. Exact entries override `filter.*` and then `*`.
+- Keep `wires`, `mods`, `analog` and `bypass` omitted for knob-only lessons. To grant those capabilities separately, use `true` or lists of ports, modulation destinations or routes, and module IDs respectively. Allowing a connected port can also unlock its visible cable partner. The exercise sequence stays locked.
+
+## Load a Seedbank document
+
+Both demos bundle the local document at build time. For a remotely authored sound, replace the raw import with the text returned by this function. Resolve it before enabling Play or mounting the rack. Pass the returned string as `document` to `createSynth` or as `agentText` to `EmbeddedRack`.
+
+```ts
+export async function loadSound(slug: string, signal?: AbortSignal): Promise<string> {
+  const url = "https://api.voltaflora.ahara.io/api/public/items/"
+    + encodeURIComponent(slug) + "/document";
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("Seedbank request failed (" + response.status + ")");
+  const { agentText } = await response.json();
+  if (typeof agentText !== "string") throw new Error("Missing Voltaflora text");
+  return agentText;
+}
+```
+
+Use a publicly readable slug with the expected module IDs. Handle a missing or incompatible document in the host. Pass `sampleBaseUrl` to either API when the document uses sample banks. The base must serve `audio/<bank>-1.mp3` and allow the host origin. Pathiel uses `https://voltaflora.ahara.io` and passes a Studio link via `openInVoltafloraUrl`. A self-contained synth like Fold needs no MP3 files.
+
+## Standalone HTML and updates
+
+For an offline HTML export, follow [XHG's build](https://github.com/chris-arsenault/websites/blob/main/build.mjs). Use Vite's JavaScript `build()` with `plugins: [voltaflora()]`, `build.write: false` and `build.lib` set to an entry, a global name and `formats: ["iife"]`. The plugin inlines the worklet for library builds. Vite inlines the WASM. Check for a single JavaScript chunk, escape closing script tags, and insert it into the HTML in place of the external script. Keep that script when serializing the page. Embed the document text too. Remote sample banks still require network access unless packaged separately. Reopen the downloaded file offline and test playback.
+
+- [XHG's sound adapter](https://github.com/chris-arsenault/websites/blob/main/apps/xhg111delta/sound.ts) binds scene sliders to [Fold space](https://github.com/chris-arsenault/websites/blob/main/apps/xhg111delta/fold-space.vf). The scene's `voltaflora` object pairs `bindings` with one of `source`, `document` or `seedbank`. This schema belongs to XHG.
+- [Pathiel's lesson host](https://github.com/chris-arsenault/pathiel/blob/main/frontend/src/VoltafloraEmbed.tsx) lazy-loads the rack, fetches Seedbank text and passes the lesson policy. Its Markdown fence parser belongs to Pathiel.
+
+Commit the host lockfile. The dependency requests `main`, but a frozen install uses the commit recorded by pnpm. For automatic updates, adapt the [Websites workflow](https://github.com/chris-arsenault/websites/blob/main/.github/workflows/follow-main.yml) or [Pathiel workflow](https://github.com/chris-arsenault/pathiel/blob/main/.github/workflows/follow-main.yml). Both check upstream CI, run `pnpm update voltaflora --no-save`, verify the resolved revision, and build before committing a lockfile refresh. Keep publication under the host's existing deployment rules.

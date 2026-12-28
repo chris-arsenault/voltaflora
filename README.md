@@ -19,6 +19,10 @@ Vite bundles the unified code-split React and TypeScript workspace + Marketplace
 
 ## Drive a synth from another browser application
 
+See the [browser integration guide](INTEGRATION.md) for runnable headless and React
+examples, Seedbank loading, offline HTML exports and dependency updates. Agents
+can also call `get_guide(topic="integration")` through MCP.
+
 Install `github:chris-arsenault/voltaflora#main&path:/frontend` as `voltaflora` and add
 `voltaflora()` from `voltaflora/vite` to the host's Vite plugins. The plugin bundles
 the worklet and WASM, including inline assets for a single-file Vite library build.

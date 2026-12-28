@@ -1,6 +1,7 @@
 use crate::error::{Error, Result};
 use serde_json::{Value, json};
 
+const INTEGRATION_MD: &str = include_str!("../../INTEGRATION.md");
 const AGENT_GUIDE_MD: &str = include_str!("../../frontend/public/agent-guide.md");
 const AGENT_REFERENCE_MD: &str = include_str!("../../frontend/public/agent-reference.md");
 const EXAMPLE_PATCH_MD: &str = include_str!("../../frontend/public/example.patch.md");
@@ -37,6 +38,12 @@ const DOC_RESOURCES: &[DocResource] = &[
         title: "Voltaflora 1 example project",
         description: "Complete, commented Voltaflora 1 project document.",
         content: EXAMPLE_PROJECT_MD,
+    },
+    DocResource {
+        file: "INTEGRATION.md",
+        title: "Voltaflora browser integration guide",
+        description: "Use the headless engine or embed a React rack. Includes Vite setup, live knob bindings, Seedbank loading and standalone HTML.",
+        content: INTEGRATION_MD,
     },
 ];
 
@@ -90,6 +97,7 @@ pub fn read_resource(uri: &str, app_base_url: &str) -> Option<Value> {
 pub fn read_guide(topic: Option<&str>, app_base_url: &str) -> Result<Value> {
     let key = topic.unwrap_or("overview").trim().to_ascii_lowercase();
     let (resolved_topic, source_file, markdown) = match key.as_str() {
+        "integration" => ("integration", "INTEGRATION.md", INTEGRATION_MD.to_owned()),
         "all" => ("all", "agent-guide.md", AGENT_GUIDE_MD.to_owned()),
         "example_patch" => (
             "example_patch",
@@ -171,7 +179,7 @@ pub fn read_guide(topic: Option<&str>, app_base_url: &str) -> Result<Value> {
         ),
         other => {
             return Err(Error::BadRequest(format!(
-                "Unknown guide topic '{other}'. Valid topics: overview, kinds, voice, rack, signals, sources, sequencers, music, drums, kits, errors, example_patch, example_project, all."
+                "Unknown guide topic '{other}'. Valid topics: overview, kinds, voice, rack, signals, sources, sequencers, music, drums, kits, errors, example_patch, example_project, integration, all."
             )));
         }
     };

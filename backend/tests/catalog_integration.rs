@@ -791,7 +791,8 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
     .await;
     assert_eq!(res_list_st, StatusCode::OK);
     let resources = res_list["result"]["resources"].as_array().unwrap();
-    assert_eq!(resources.len(), 4);
+    let integration_uri = "https://voltaflora.ahara.io/INTEGRATION.md";
+    assert!(resources.iter().any(|doc| doc["uri"] == integration_uri));
     assert_eq!(
         resources[0]["uri"],
         "https://voltaflora.ahara.io/agent-guide.md"
@@ -849,6 +850,18 @@ async fn verify_mcp_protocol_and_crud(state: &ApiState) {
     )
     .await;
     assert_eq!(res_bad_params["error"]["code"], -32602);
+
+    let integration = mcp_tool(
+        state,
+        &alice,
+        "get_guide",
+        json!({ "topic": "integration" }),
+    )
+    .await;
+    assert_eq!(integration["isError"], false);
+    let guide = &integration["structuredContent"]["result"];
+    assert_eq!(guide["url"], integration_uri);
+    assert_eq!(guide["markdown"], include_str!("../../INTEGRATION.md"));
 
     let guide_tool = mcp_tool(state, &alice, "get_guide", json!({ "topic": "all" })).await;
     assert_eq!(guide_tool["isError"], false);

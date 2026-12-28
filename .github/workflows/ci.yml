@@ -19,6 +19,7 @@ jobs:
       rust_extra_ci_commands: ./scripts/build-wasm.sh --lint
       rust_result_inputs: |
         .github/workflows/ci.yml
+        INTEGRATION.md
         backend
         crates/dsp-kernel
         db

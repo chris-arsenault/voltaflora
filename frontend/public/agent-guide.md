@@ -5,14 +5,14 @@ and music from a strict plain-text format. This guide specifies that format: the
 every command, and the rules the reader enforces. Use it to write one document that a musician
 can import.
 
-Three files are served beside this guide:
+The companion files for authoring are listed below.
 
 - [agent-reference.md](agent-reference.md) lists every module with its sockets, controls and
   options, and every name list. Read it together with this guide.
 - [example.patch.md](example.patch.md) and [example.project.md](example.project.md) each hold one
   complete, commented document.
 
-The work needs only these files: no plugin, JavaScript or source checkout.
+Authoring a document requires only these files.
 
 Conventions:
 
@@ -36,6 +36,10 @@ Sections:
 11. Final check
 
 ## 1. Output contract
+
+For browser app integration, use the [integration guide](INTEGRATION.md) or call
+`get_guide(topic="integration")` for headless playback, external knob control
+and React rack exercises. The instructions below apply to authoring documents.
 
 1. Return one document as a downloadable UTF-8 text file. Put commentary in your reply. The
    file holds only the document. Where you cannot attach a file, reply with the document alone
