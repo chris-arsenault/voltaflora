@@ -3,10 +3,9 @@
 
 import type { LivePanelFeed } from "../components/panelCanvas";
 import type { Session } from "../engine/model";
-import { stopPreview } from "../library/listen";
 import { loadBanks } from "../samples/sampleBanks";
 import processorUrl from "./processor?audio-worklet";
-import type { Focus } from "./protocol";
+import type { Control, Focus } from "./protocol";
 import { SPECTRUM_SIZE } from "./spectrum";
 import { Publisher } from "./updates";
 import { preloadWasmKernel } from "./wasmLoader";
@@ -91,8 +90,8 @@ function unpackTelemetry(raw: unknown): WorkletTelemetry | null {
 
 let activeStopCallback: (() => void) | null = null;
 
-function claimPlaybackSlot(stopSelf: () => void): void {
-  stopPreview();
+function claimPlaybackSlot(stopSelf: () => void, beforePlay?: () => void): void {
+  beforePlay?.();
   if (activeStopCallback && activeStopCallback !== stopSelf) {
     activeStopCallback();
   }
@@ -106,6 +105,8 @@ function releasePlaybackSlot(stopSelf: () => void): void {
 }
 
 export interface WorkletRackOptions {
+  audioOnly?: boolean;
+  onClaimPlayback?: () => void;
   sampleBaseUrl?: string;
   onStatusChange?: (running: boolean, error: string | null) => void;
 }
@@ -126,6 +127,7 @@ export class WorkletRackSession {
   private displayedIds: string[] = [];
   private requestKey = "";
   private disposed = false;
+  private playRequest = 0;
   private readonly stopFromMutex = () => this.stop(false);
 
   constructor(initialSession: Session, options: WorkletRackOptions = {}) {
@@ -163,7 +165,6 @@ export class WorkletRackSession {
   };
 
   private async ensureWorklet(): Promise<AudioWorkletNode> {
-    if (this.work) return this.work;
     if (!this.bootPromise) {
       this.bootPromise = this.bootWorklet().catch((err: unknown) => {
         this.teardownNodes();
@@ -174,32 +175,32 @@ export class WorkletRackSession {
   }
 
   private async bootWorklet(): Promise<AudioWorkletNode> {
-    const wasmModule = await preloadWasmKernel();
-    if (this.disposed) throw new Error("Rack session was unmounted.");
+    // Construct the context during the host's user gesture, before any await.
     const ctx = new AudioContext();
-    await ctx.audioWorklet.addModule(processorUrl);
-    if (this.disposed) {
-      void ctx.close().catch(() => undefined);
-      throw new Error("Rack session was unmounted.");
-    }
+    this.ctx = ctx;
+    const [wasmModule] = await Promise.all([
+      preloadWasmKernel(),
+      ctx.audioWorklet.addModule(processorUrl),
+    ]);
+    if (this.disposed) throw new Error("Rack session was unmounted.");
     const work = new AudioWorkletNode(ctx, "voltaflora", {
       outputChannelCount: [2],
-      processorOptions: { wasmModule },
+      processorOptions: { wasmModule, audioOnly: this.options.audioOnly },
     });
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
-    work.connect(ctx.destination);
-    work.connect(analyser);
-    work.addEventListener("processorerror", this.handleProcessorFault);
-    work.port.onmessage = (event: MessageEvent<unknown>) => {
-      const next = unpackTelemetry(event.data);
-      if (next) this.telemetry = next;
-    };
-    this.ctx = ctx;
     this.work = work;
-    this.analyser = analyser;
-    this.requestKey = "";
-    this.pushDisplaySubscription();
+    work.connect(ctx.destination);
+    work.addEventListener("processorerror", this.handleProcessorFault);
+    if (!this.options.audioOnly) {
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 2048;
+      work.connect(this.analyser);
+      work.port.onmessage = (event: MessageEvent<unknown>) => {
+        const next = unpackTelemetry(event.data);
+        if (next) this.telemetry = next;
+      };
+      this.requestKey = "";
+      this.pushDisplaySubscription();
+    }
     this.publisher.send(work, this.session);
     await this.refreshBanks(work);
     return work;
@@ -217,36 +218,50 @@ export class WorkletRackSession {
     this.publisher.knob(this.work, nodeId, paramKey, normValue, focus);
   }
 
+  setControls(changes: Control[]): void {
+    if (this.work && this.running) this.publisher.controls(this.work, changes);
+  }
+
   setDisplayedIds(ids: readonly string[]): void {
     this.displayedIds = [...new Set(ids)];
     this.pushDisplaySubscription();
   }
 
+  private async resumeContext(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === "running") return;
+    await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, 500))]);
+    if (this.options.audioOnly && this.ctx?.state !== "running")
+      throw Error("Start sound from a user gesture.");
+  }
+
   async play(reset = false): Promise<void> {
     if (this.disposed) return;
-    claimPlaybackSlot(this.stopFromMutex);
+    const request = ++this.playRequest;
+    if (!this.options.audioOnly) {
+      claimPlaybackSlot(this.stopFromMutex, this.options.onClaimPlayback);
+    }
     try {
       const work = await this.ensureWorklet();
-      if (this.disposed) return;
-      if (this.ctx && this.ctx.state !== "running") {
-        await Promise.race([
-          this.ctx.resume().catch(() => undefined),
-          new Promise((resolve) => setTimeout(resolve, 150)),
-        ]);
-      }
+      if (request !== this.playRequest) return;
+      await this.resumeContext();
+      if (request !== this.playRequest) return;
       this.publisher.send(work, this.session);
       this.running = true;
       work.port.postMessage({ mode: 0, run: true, reset });
       this.notify(null);
     } catch (err: unknown) {
+      if (request !== this.playRequest) return;
       this.running = false;
       releasePlaybackSlot(this.stopFromMutex);
       const message = err instanceof Error ? err.message : "Could not start Web Audio.";
       this.notify(message);
+      if (this.options.audioOnly) throw err;
     }
   }
 
   stop(reset = false): void {
+    this.playRequest++;
     const wasRunning = this.running;
     this.running = false;
     releasePlaybackSlot(this.stopFromMutex);
@@ -314,6 +329,7 @@ export class WorkletRackSession {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.playRequest++;
     if (this.work) {
       this.work.port.postMessage({ mode: 0, run: false, reset: false });
     }

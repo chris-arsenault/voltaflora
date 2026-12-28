@@ -17,8 +17,9 @@ export function focusInstrumentIndex(focus: Focus): number | null {
 }
 
 export type Knob = [id: string, key: string, value: number, focus?: Focus];
+export type Control = [track: number, action: "control", id: string, key: string, value: number];
 export type Change =
-  | [track: number, action: "control", id: string, key: string, value: number]
+  | Control
   | [track: number, action: "depth", route: number, value: number]
   | [track: number, action: "node", node: number, key: string, value: unknown]
   | [track: number, action: "field", key: string, value: unknown];

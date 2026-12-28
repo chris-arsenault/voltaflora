@@ -60,8 +60,12 @@ class Rack extends AudioWorkletProcessor {
   watched: any;
   load = new RenderLoad();
   loadDetail: LoadDetail | null = null;
-  constructor(options?: { processorOptions?: { wasmModule?: WebAssembly.Module } }) {
+  readonly audioOnly: boolean;
+  constructor(options?: {
+    processorOptions?: { wasmModule?: WebAssembly.Module; audioOnly?: boolean };
+  }) {
     super();
+    this.audioOnly = !!options?.processorOptions?.audioOnly;
     const mod = options?.processorOptions?.wasmModule;
     if (mod) registerWasmModule(mod);
     else registerWasmBase64Fallback(wasmB64);
@@ -216,6 +220,10 @@ class Rack extends AudioWorkletProcessor {
     }
   }
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
+    if (this.audioOnly) {
+      this.engine.render(outputs[0][0], outputs[0][1]);
+      return true;
+    }
     this.load.begin();
     const [l, r] = outputs[0],
       e = this.mode ? this.scratch! : this.engine;

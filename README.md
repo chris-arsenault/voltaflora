@@ -17,6 +17,38 @@ Open [localhost:8000](http://localhost:8000/) and press **Play** (or visit `/mar
 
 Vite bundles the unified code-split React and TypeScript workspace + Marketplace (`frontend/dist`) and a separate AudioWorklet for the synth engine.
 
+## Drive a synth from another browser application
+
+Install `github:chris-arsenault/voltaflora#main&path:/frontend` as `voltaflora` and add
+`voltaflora()` from `voltaflora/vite` to the host's Vite plugins. The plugin bundles
+the worklet and WASM, including inline assets for a single-file Vite library build.
+
+```ts
+import { createSynth } from "voltaflora/engine";
+
+const synth = createSynth({ document: projectText });
+synth.set("filter.Cutoff", 0.35);
+playButton.onclick = () => synth.play();
+stopButton.onclick = () => synth.stop();
+
+// In the host's animation or input callback
+synth.setMany({ "filter.Cutoff": brightness, "2/space.A": motion });
+```
+
+Pass Voltaflora 1 project text for a fixed arrangement, or patch text for a
+self-playing rack. Patches get no extra notes. Call `play()` from a user gesture,
+handle its rejected promise if audio cannot start, and call `dispose()` when
+leaving the scene. `stop()` pauses the transport. Supply `sampleBaseUrl` when
+using remote sample banks and `onStatusChange(running, error)` for playback status.
+
+Use `module.Param` for the main instrument and prefix the address with `2/`,
+`3/` or `4/` for other instruments. Values are normalized knob positions,
+clamped to 0–1. An unknown address, a knob with active arrangement automation
+or a non-finite value rejects the entire batch. Changes before playback are
+retained. During playback only changed knobs are sent, together in one message.
+Use a macro and authored modulation routes with `slew` in milliseconds for
+smooth changes across several knobs. The host cannot edit wires or notes.
+
 ## Try a sound in a minute
 
 1. Open **Files → Agent text → Example project** (or browse **Files → Open → Project** / the Marketplace). Review the import and confirm **Steps at dusk** as a project. This replaces the session, so export any work you want to keep first.

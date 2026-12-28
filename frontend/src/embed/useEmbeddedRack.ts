@@ -1,3 +1,4 @@
+import { stopPreview } from "../library/listen";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { preloadWasmKernel } from "../audio/wasmLoader";
 import { WorkletRackSession } from "../audio/workletSession";
@@ -116,6 +117,7 @@ function useLoadedBlueprint(props: EmbeddedRackProps) {
         if (!active) return;
         const baseline = structuredClone(bp.session);
         const rt = new WorkletRackSession(bp.session, {
+          onClaimPlayback: stopPreview,
           sampleBaseUrl,
           onStatusChange: (isRun, err) => {
             if (!active) return;

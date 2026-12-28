@@ -31,10 +31,11 @@ function esbuildWasmPlugin(wasmPath) {
   };
 }
 
-async function bundleWorklet(entry, wasmPath) {
+async function bundleWorklet(entry, wasmPath, minify) {
   const result = await build({
     entryPoints: [entry],
     bundle: true,
+    minify,
     metafile: true,
     write: false,
     format: "esm",
@@ -62,6 +63,7 @@ export function voltaflora() {
   const wasmPath = fileURLToPath(new URL("../src/audio/wasm/dsp_kernel.wasm", import.meta.url));
   const served = new Map();
   let command = "serve";
+  let library = false;
 
   return {
     name: "voltaflora",
@@ -73,6 +75,7 @@ export function voltaflora() {
 
     configResolved(resolved) {
       command = resolved.command;
+      library = Boolean(resolved.build.lib);
     },
 
     async resolveId(source, importer) {
@@ -96,9 +99,14 @@ export function voltaflora() {
         return null;
       }
       const entry = id.slice(0, -WORKLET_SUFFIX.length);
-      const { code, inputs } = await bundleWorklet(entry, wasmPath);
+      const { code, inputs } = await bundleWorklet(entry, wasmPath, library);
       watchWorkletInputs(this, wasmPath, inputs);
       if (command === "build") {
+        // Vite library builds inline assets. Keep the worklet portable too.
+        if (library) {
+          const url = "data:text/javascript;base64," + Buffer.from(code).toString("base64");
+          return `export default ${JSON.stringify(url)};`;
+        }
         const ref = this.emitFile({
           type: "asset",
           name: "voltaflora-worklet.js",

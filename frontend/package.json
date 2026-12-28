@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@10.29.3",
   "exports": {
+    "./engine": "./src/engine/synth.ts",
     "./embed": "./src/embed/index.ts",
     "./embed.css": "./src/embed/embed.css",
     "./vite": {

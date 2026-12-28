@@ -214,7 +214,7 @@ module "edge" {
 
 resource "aws_cloudfront_response_headers_policy" "static_cors" {
   name    = "${local.prefix}-static-cors"
-  comment = "Allow Voltaflora and Pathiel lesson embeds to read static sample banks."
+  comment = "Allow Voltaflora, Pathiel and Frontier Arcana to read static sample banks."
 
   cors_config {
     access_control_allow_credentials = false
@@ -232,6 +232,7 @@ resource "aws_cloudfront_response_headers_policy" "static_cors" {
       items = [
         "https://${local.synth_hostname}",
         "https://pathiel.ahara.io",
+        "https://frontierarcana.com",
       ]
     }
   }

@@ -29,7 +29,7 @@ function instrument(t: any) {
   return a;
 }
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
-import { focusInstrumentIndex, type RackConnection, type Focus } from "./protocol";
+import { focusInstrumentIndex, type RackConnection, type Focus, type Control } from "./protocol";
 function targetPatch(root: Session | undefined, focus: Focus) {
   if (!root) return undefined;
   const instIdx = focusInstrumentIndex(focus);
@@ -107,6 +107,15 @@ export class Publisher {
       }
     });
     if (changes.length) work.port.postMessage({ changes, programs });
+  }
+  controls(work: RackConnection, changes: Control[]) {
+    if (!this.last || !changes.length) return;
+    for (const [index, , id, key, value] of changes) {
+      const track = index ? this.last.layers[index - 1] : this.last;
+      const node = track.nodes.find((n) => n.id === id);
+      if (node) node.p[key] = value;
+    }
+    work.port.postMessage({ changes });
   }
   knob(
     work: RackConnection | undefined,
