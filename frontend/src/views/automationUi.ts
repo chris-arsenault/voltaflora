@@ -309,11 +309,20 @@ export function mountAutomation(api: any, container: any) {
     const fill = c.createLinearGradient(0, 0, 0, h);
     fill.addColorStop(0, ink + "42");
     fill.addColorStop(1, ink + "05");
+    const pw = width(),
+      ph = height();
+    const stepPx = Math.max(2, Math.ceil(pw / 400));
     c.beginPath();
-    for (let x = 0; x <= width(); x++) {
-      const t = x / width();
+    for (let x = 0; x <= pw; x += stepPx) {
+      const t = x / pw;
       const v = (laneValue(l, t, total) - low) / (high - low);
-      c.lineTo(x + 12, Y(v));
+      const py = 14 + (1 - v) * ph;
+      if (x === 0) c.moveTo(12, py);
+      else c.lineTo(x + 12, py);
+    }
+    if (pw % stepPx !== 0) {
+      const v = (laneValue(l, 1, total) - low) / (high - low);
+      c.lineTo(pw + 12, 14 + (1 - v) * ph);
     }
     c.strokeStyle = l.on ? ink : "#839597";
     c.lineWidth = 2;
