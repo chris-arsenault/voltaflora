@@ -101,11 +101,11 @@ test("post-fader taps, shared send sum, dry isolation, reconnection, effect repl
   e.running = true;
   const tick = () => {
     e.render(new Float32Array(64), new Float32Array(64));
-    return e.parts[0].stacks[0].signals;
+    return (e.console ?? e.parts[0]).stacks[0].signals;
   };
   const close = (a: any, b: any) => assert(Math.abs(a - b) < 1e-8, a + " != " + b);
   const a = tick();
-  const peaks = e.parts[0].stacks[0].meters;
+  const peaks = (e.console ?? e.parts[0]).stacks[0].meters;
   assert(peaks.inMainL > 0 && peaks.inMainR > 0 && peaks[input.id + "R"] > 0);
   assert(a["strips.MainDry"].r && a["strips.DrumsDry"].l);
   close(a["strips.MainA"].l, 0);

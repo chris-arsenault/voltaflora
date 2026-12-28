@@ -31,27 +31,29 @@ the worklet and WASM, including inline assets for a single-file Vite library bui
 import { createSynth } from "voltaflora/engine";
 
 const synth = createSynth({ document: projectText });
-synth.set("filter.Cutoff", 0.35);
-playButton.onclick = () => synth.play();
-stopButton.onclick = () => synth.stop();
+synth.set({ "filter.Cutoff": 0.35 });
+playButton.onclick = () => synth.play({ fade: 0.6 });
+stopButton.onclick = () => synth.stop({ fade: 0.6 });
 
-// In the host's animation or input callback
-synth.setMany({ "filter.Cutoff": brightness, "2/space.A": motion });
+// Smooth knob ramps, musical transport changes, and per-slot dip-swaps
+synth.set({ "filter.Cutoff": brightness, "2/space.A": motion }, { fade: 1.5 });
+synth.setTempo(112, { quantize: "bar" });
+synth.instrument(2).set(bossPatchText, { fade: 4, quantize: "bar" });
 ```
 
-Pass Voltaflora 1 project text for a fixed arrangement, or patch text for a
-self-playing rack. Patches get no extra notes. Call `play()` from a user gesture,
-handle its rejected promise if audio cannot start, and call `dispose()` when
-leaving the scene. `stop()` pauses the transport. Supply `sampleBaseUrl` when
-using remote sample banks and `onStatusChange(running, error)` for playback status.
+Pass Voltaflora 1 project text for a full arrangement, or patch text for a
+self-playing rack. Patches get no extra notes. Optionally pass a shared host
+`context` (`AudioContext`) and `destination` (`AudioNode`), `sampleBaseUrl` for
+remote sample banks, `onStatusChange(running, error)`, and `onBar(bar)`. Call
+`play()` from a user gesture and `dispose()` when leaving the scene.
 
 Use `module.Param` for the main instrument and prefix the address with `2/`,
-`3/` or `4/` for other instruments. Values are normalized knob positions,
-clamped to 0–1. An unknown address, a knob with active arrangement automation
-or a non-finite value rejects the entire batch. Changes before playback are
-retained. During playback only changed knobs are sent, together in one message.
-Use a macro and authored modulation routes with `slew` in milliseconds for
-smooth changes across several knobs. The host cannot edit wires or notes.
+`3/` or `4/` for other instruments. `set(values, { fade? })` takes normalized
+0–1 knob positions and rejects unknown, automated, or non-finite entries as an
+atomic batch. Continuous knobs ramp smoothly over `fade` seconds while integer
+parameters snap cleanly. Hot-swap parts at silence with `instrument(1..4).set`,
+`drums.set`, `fx("A" | "B" | "C").set`, `sequence.set`, and `load`—each fading
+out over `fade / 2`, swapping at zero gain, and fading back in over `fade / 2`.
 
 ## Try a sound in a minute
 

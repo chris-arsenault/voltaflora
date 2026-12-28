@@ -29,7 +29,13 @@ function instrument(t: any) {
   return a;
 }
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
-import { focusInstrumentIndex, type RackConnection, type Focus, type Control } from "./protocol";
+import {
+  focusInstrumentIndex,
+  type Control,
+  type Focus,
+  type KnobRamp,
+  type RackConnection,
+} from "./protocol";
 function targetPatch(root: Session | undefined, focus: Focus) {
   if (!root) return undefined;
   const instIdx = focusInstrumentIndex(focus);
@@ -117,6 +123,29 @@ export class Publisher {
     }
     work.port.postMessage({ changes });
   }
+  ramps(work: RackConnection, ramps: KnobRamp[]) {
+    if (!this.last || !ramps.length) return;
+    for (const [index, id, key, target] of ramps) {
+      const track = index ? this.last.layers[index - 1] : this.last;
+      const node = track?.nodes.find((n) => n.id === id);
+      if (node) node.p[key] = target;
+    }
+    work.port.postMessage({ ramps });
+  }
+  compileDelta(work: RackConnection, g: Session): SessionPrograms {
+    const audio: Session = JSON.parse(
+      JSON.stringify({ ...instrument(g), layers: g.layers.map(instrument) })
+    );
+    for (const layer of audio.layers) {
+      layer.bars = audio.bars;
+      layer.notes = [layer.notes?.[0] ?? [], audio.notes?.[1] ?? []];
+    }
+    project(audio);
+    const programs = this.compile(work, audio);
+    this.work = work;
+    this.last = audio;
+    return programs;
+  }
   knob(
     work: RackConnection | undefined,
     id: string,
@@ -165,9 +194,66 @@ export function signature(t: any) {
   ]);
 }
 import { project, setPartKnob } from "../engine/ensemble";
+import { consoleTrack, isConsoleTarget, mainInstrumentTrack } from "../engine/consoleSplit";
 import { compileSession, type SessionPrograms } from "../engine/programs";
 import { isAnalogFilter } from "../modules/analog";
 import { invalidateRestCheck } from "../engine/padSleep";
+import { owner } from "../engine/voices";
+
+function applyModDepth(
+  engine: import("../engine/ensemble").Ensemble,
+  i: number,
+  track: Session,
+  k: number,
+  v: number
+): void {
+  track.mods[k].depth = v;
+  if (i === 0 && engine.console) {
+    const mod = track.mods[k];
+    const inConsole = isConsoleTarget(track, owner(mod.dest));
+    const targetPart = inConsole ? engine.console : engine.parts[0];
+    let localIdx = 0;
+    for (let idx = 0; idx < k; idx++) {
+      if (isConsoleTarget(track, owner(track.mods[idx].dest)) === inConsole) localIdx++;
+    }
+    if (targetPart.bound.mods[localIdx]) {
+      targetPart.bound.mods[localIdx].depth = v;
+      targetPart.dsp.runtime.setModDepth(localIdx, v);
+      invalidateRestCheck(targetPart);
+    }
+    return;
+  }
+  const part = engine.parts[i];
+  part.bound.mods[k].depth = v;
+  part.dsp.runtime.setModDepth(k, v);
+  invalidateRestCheck(part);
+}
+
+function applyLanesChange(
+  engine: import("../engine/ensemble").Ensemble,
+  i: number,
+  track: Session
+): boolean {
+  if (i === 0 && engine.console) {
+    const mainView = mainInstrumentTrack(track);
+    const conView = consoleTrack(track);
+    if (
+      engine.parts[0].laneKey === laneKey(mainView) &&
+      engine.console.laneKey === laneKey(conView)
+    ) {
+      updateLanes(engine.parts[0], mainView);
+      updateLanes(engine.console, conView);
+      return true;
+    }
+    return false;
+  }
+  const part = engine.parts[i];
+  if (part.laneKey === laneKey(track)) {
+    updateLanes(part, track);
+    return true;
+  }
+  return false;
+}
 
 export function apply(
   engine: import("../engine/ensemble").Ensemble,
@@ -180,26 +266,27 @@ export function apply(
     const track = i ? g.layers[i - 1] : g,
       part = engine.parts[i];
     if (op === "control") {
-      setPartKnob(part, k, v, x);
+      const targetPart = engine.partForNode(i, k) ?? part;
+      setPartKnob(targetPart, k, v, x);
+      const rootNode = track.nodes.find((n: ModuleNode) => n.id === k);
+      if (rootNode) rootNode.p[v] = x;
     } else if (op === "depth") {
-      track.mods[k].depth = v;
-      part.bound.mods[k].depth = v;
-      part.dsp.runtime.setModDepth(k, v);
-      invalidateRestCheck(part);
+      applyModDepth(engine, i, track, k, v);
     } else if (op === "node") {
       const targetNode = track.nodes[k];
       targetNode[v] = x;
       if (v === "curve" || v === "bypass" || v === "analog") {
-        const bound = part.bound.nodes.find((n: ModuleNode) => n.id === targetNode.id);
+        const targetPart = engine.partForNode(i, targetNode.id) ?? part;
+        const bound = targetPart.bound.nodes.find((n: ModuleNode) => n.id === targetNode.id);
         if (bound) bound[v] = x;
         if (v === "bypass") {
-          part.dsp.runtime.setBypass(targetNode.id, Boolean(x));
+          targetPart.dsp.runtime.setBypass(targetNode.id, Boolean(x));
         } else if (v === "analog") {
-          part.dsp.runtime.setAnalog(targetNode.id, x, isAnalogFilter(targetNode.t));
+          targetPart.dsp.runtime.setAnalog(targetNode.id, x, isAnalogFilter(targetNode.t));
         } else if (v === "curve" && Array.isArray(x)) {
-          part.dsp.runtime.updateLiveTable(targetNode.id, "curve", x);
+          targetPart.dsp.runtime.updateLiveTable(targetNode.id, "curve", x);
         }
-        invalidateRestCheck(part);
+        invalidateRestCheck(targetPart);
       } else {
         refresh = true;
       }
@@ -207,11 +294,11 @@ export function apply(
       track[k] = v;
       if (k === "volume" || ["level", "pan", "duck", "send", "sendB", "muted", "solo"].includes(k))
         continue;
-      if (k === "lanes" && part.laneKey === laneKey(track)) {
-        updateLanes(part, track);
+      if (k === "lanes" && applyLanesChange(engine, i, track)) {
         continue;
       }
       if (k === "notes") {
+        if (i === 0 && engine.console) part.track.notes = g.notes;
         engine.reschedule(part);
         if (i === 0) {
           g.layers.forEach((layer, idx) => {

@@ -281,6 +281,7 @@ export function sliceFrameHostInputs(
     instPairsBuf: src.instPairsBuf?.map((b) => sliceOptional(b, offset * 2, end * 2)),
     instStereoFlags: src.instStereoFlags,
     instSilentFlags: src.instSilentFlags,
+    fxGainBufs: src.fxGainBufs?.map((b) => sliceOptional(b, offset, end)),
     globalSnapshots: slicedSnaps,
   };
 }

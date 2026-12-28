@@ -72,6 +72,7 @@ export class Events {
   declare index: number;
   declare mode: number;
   declare local: number;
+  transpose = 0;
   declare edit: boolean;
   declare seek: boolean;
   declare restart: boolean;
@@ -157,7 +158,8 @@ export class Events {
     v.id = e.id;
     v.serial++;
     v.start = this.frame - age;
-    v.pitch = e.pitch;
+    const shift = e.source === "pad" ? 0 : this.transpose;
+    v.pitch = Math.max(0, Math.min(127, e.pitch + shift));
     v.velocity = e.velocity;
     v.liveVelocity = e.velocity;
     v.mark = e.mark;
@@ -205,7 +207,7 @@ export class Events {
           v.mark = e.mark;
           v.slur = e.slur;
           v.link = e.link;
-          v.pitch = e.pitch;
+          v.pitch = Math.max(0, Math.min(127, e.pitch + this.transpose));
           v.velocity = e.velocity;
         }
       }
@@ -244,7 +246,7 @@ export class Events {
         if (v && v.source === "generator" && v.id === i) {
           if (!high) release(v, this.frame);
           else {
-            v.pitch = e.pitch;
+            v.pitch = Math.max(0, Math.min(127, e.pitch + this.transpose));
             v.velocity = e.velocity;
           }
         }

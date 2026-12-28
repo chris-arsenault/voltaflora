@@ -26,6 +26,7 @@ export interface FrameHostInputs {
   readonly instPairsBuf?: Array<Float64Array | null>;
   readonly instStereoFlags?: readonly boolean[];
   readonly instSilentFlags?: readonly boolean[];
+  readonly fxGainBufs?: ReadonlyArray<Float64Array | null>;
   readonly globalSnapshots?: ReadonlyMap<string, Float64Array>;
 }
 
@@ -191,7 +192,16 @@ function resolveHostColumnWriter(key: string): ExtColumnWriter | null {
     return (dst, col, stride, frames, c) =>
       fillConstColumn(dst, col, stride, frames, c.hostIn.instSilentFlags?.[idx] ? 1 : 0);
   }
-  const instMatch = /^host\.inst(L|R|Stereo)([1-3])$/.exec(key);
+  const fxGainMatch = /^host\.fxGain([ABC])$/.exec(key);
+  if (fxGainMatch) {
+    const idx = fxGainMatch[1].charCodeAt(0) - 65;
+    return (dst, col, stride, frames, c) => {
+      const buf = c.hostIn.fxGainBufs?.[idx];
+      if (buf) copyBufColumn(dst, col, stride, frames, buf);
+      else fillConstColumn(dst, col, stride, frames, 1);
+    };
+  }
+  const instMatch = /^host\.inst(L|R|Stereo)([0-3])$/.exec(key);
   if (!instMatch) return null;
   const kind = instMatch[1];
   const idx = Number(instMatch[2]);

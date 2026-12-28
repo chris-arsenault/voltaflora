@@ -4,7 +4,7 @@ Choose the entry point by who turns the knobs.
 
 | Host | Import | What it owns |
 | --- | --- | --- |
-| Visualization, game, or custom controls | `createSynth` from `voltaflora/engine` | The host starts playback and supplies normalized knob positions. Voltaflora runs a fixed rack and sequence. |
+| Visualization, game, or custom controls | `createSynth` from `voltaflora/engine` | The host controls playback, smooth knob ramps, musical parameters (tempo, transpose, loop, patterns), and per-slot dip-swaps (`instrument`, `drums`, `fx`, `sequence`, `load`). |
 | React lesson or interactive example | `EmbeddedRack` from `voltaflora/embed` | The rack supplies playback, editing, reset and inspection. The host selects the controls learners can change. |
 | Either build | `voltaflora` from `voltaflora/vite` | The Vite plugin packages the audio worklet and WebAssembly kernel. |
 
@@ -118,7 +118,7 @@ const synth = createSynth({
 });
 
 function update() {
-  synth.setMany({
+  synth.set({
     "space.A": (twist.valueAsNumber + 0.8) / 1.6,
     "space.C": reflection.valueAsNumber,
   });
@@ -143,18 +143,27 @@ window.addEventListener("pagehide", event => {
 });
 ```
 
-Press **Play** and sweep Twist. The tone should brighten while the note timing stays fixed. In an animation, read the scene after applying input, drift and keyframes. Send one `setMany` per changed frame. The host calls the synth directly. No polling of the rack UI is needed.
+Press **Play** and sweep Twist. The tone should brighten while the note timing stays fixed. In an animation, read the scene after applying input, drift and keyframes. Send one `set` per changed frame. The host calls the synth directly. No polling of the rack UI is needed.
 
 | Operation | Contract |
 | --- | --- |
-| `createSynth({ document })` | Synchronous. Pass Voltaflora 1 project or patch text. A project supplies its own arrangement. A patch needs a self-playing signal path because the engine adds no audition notes. Catch parse errors when loading external documents. |
-| `await synth.play()` | Call from a click or tap. Starts or resumes playback. Handle rejection and use `onStatusChange(running, error)` for later processor failures. |
-| `synth.set("filter.Cutoff", 0.4)` | Sets a normalized base position. Use the exact module ID and parameter key. Prefix another instrument with `2/`, `3/` or `4/`, as in `2/space.A`. |
-| `synth.setMany(values)` | Finite values clamp to 0–1. Unknown knobs, enabled arrangement automation on a target, or non-finite values reject the entire batch. Unchanged values are skipped. Live changes travel in one message. |
-| `synth.stop()` | Pauses the transport and retains the current positions. |
-| `synth.dispose()` | Releases audio resources. Dispose on unmount or scene replacement. Create a new instance to load a different graph or sequence. |
+| `createSynth({ document, context?, destination?, sampleBaseUrl?, onStatusChange?, onBar? })` | Synchronous. Pass Voltaflora 1 project or patch text. Optionally share the host's `AudioContext` and connect to a custom `destination` `AudioNode`. `onBar` fires with the 1-indexed bar number on bar boundaries. |
+| `await synth.play({ fade? })` | Call from a click or tap. Starts or resumes playback, optionally fading master gain in over `fade` seconds. |
+| `synth.stop({ fade? })` | Pauses the transport (optionally fading out over `fade` seconds before stopping) and retains current positions. |
+| `synth.set(values, { fade? })` | Sets normalized 0–1 knob positions in one atomic batch. Prefix instruments 2–4 with `2/`, `3/`, or `4/`. Pass `{ fade }` (seconds) to ramp continuous parameters smoothly; integer/choice parameters snap cleanly. Unknown knobs, enabled arrangement automation, or non-finite values reject the entire batch. |
+| `synth.setTempo(bpm, { quantize? })` | Changes tempo (35–250 BPM) immediately or quantized to `"beat"` or `"bar"` without recompiling DSP. |
+| `synth.setTranspose(semitones, { instrument?, quantize? })` | Transposes melodic notes (-48..48 semitones) on all instruments or one slot (`1..4`). Newly triggered notes enter in the new key while ringing tails finish cleanly; drums are untouched. |
+| `synth.setLoop([first, last] \| null, { quantize? })` | Sets or clears a 1-indexed inclusive loop region (`quantize`: `"immediate" \| "bar" \| "loop"`). |
+| `synth.instrument(1..4).set(doc, { fade?, quantize? })` | Dip-swaps a `patch`, `notes`, or `{ patch?, notes? }` document on one instrument (`fade/2` down to silence, swap, `fade/2` back up) while other instruments and shared sends keep playing. |
+| `synth.instrument(1..4).setPattern(n \| order, { quantize? })` | Switches among authored melodic patterns (`1..16`, `0` rest) immediately or on `"bar"`. |
+| `synth.drums.set(doc, { fade?, quantize? })` | Dip-swaps a `drums`, `kit`, or `{ drums?, kit? }` document. |
+| `synth.drums.setPattern(n \| order, { quantize? })` | Switches among authored drum patterns (`1..16`, `0` rest) immediately or on `"bar"`. |
+| `synth.fx("A" \| "B" \| "C").set(fxDoc, { fade?, quantize? })` | Dip-swaps a send bus effect rack without dipping dry instruments. |
+| `synth.sequence.set(sketchDoc, { fade?, quantize? })` | Dip-swaps the full arrangement (`sketch`) while keeping instruments and sends. |
+| `synth.load(projectDoc, { fade?, quantize? })` | Dip-swaps the entire project over master gain. |
+| `synth.dispose()` | Releases audio resources. Only closes the `AudioContext` if Voltaflora created it. |
 
-Convert a physical input with `(value - min) / (max - min)` for a nonzero range. The engine applies the knob's own taper, so sending 440 to a frequency knob pins it to its maximum. To keep authored automation on a destination, drive a separate macro mapped to it. The host API exposes no wiring, note or sequence edits.
+Convert a physical input with `(value - min) / (max - min)` for a nonzero range. The engine applies the knob's own taper, so sending 440 to a frequency knob pins it to its maximum. To keep authored automation on a destination, drive a separate macro mapped to it. For overlapping multi-track crossfades between two full projects, create two synths sharing one `context` and `destination` and call `oldSynth.stop({ fade: 2.8 })` alongside `await nextSynth.play({ fade: 2.8 })`.
 
 ## A restricted React rack like Pathiel
 

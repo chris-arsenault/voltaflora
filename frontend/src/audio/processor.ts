@@ -7,6 +7,7 @@ import { playheads } from "./playheads";
 import { apply } from "./updates";
 import { seconds } from "../sequencing/rhythm";
 import { Ensemble } from "../engine/ensemble";
+import type { ManagedPart } from "../engine/dsp/partStep";
 import type { Session } from "../engine/model";
 import wasmB64 from "virtual:dsp-kernel-wasm-b64";
 import { focusInstrumentIndex, type Focus, type RackCommand, type Preview } from "./protocol";
@@ -57,19 +58,31 @@ class Rack extends AudioWorkletProcessor {
   request: RackCommand["display"];
   observed: any;
   observedRev = -1;
+  observedConsole: ManagedPart | null = null;
+  observedConsoleRev = -1;
   watched: any;
   load = new RenderLoad();
   loadDetail: LoadDetail | null = null;
   readonly audioOnly: boolean;
+  readonly reportBars: boolean;
+  lastBar = -1;
   constructor(options?: {
-    processorOptions?: { wasmModule?: WebAssembly.Module; audioOnly?: boolean };
+    processorOptions?: {
+      wasmModule?: WebAssembly.Module;
+      audioOnly?: boolean;
+      reportBars?: boolean;
+    };
   }) {
     super();
     this.audioOnly = !!options?.processorOptions?.audioOnly;
+    this.reportBars = !!options?.processorOptions?.reportBars;
     const mod = options?.processorOptions?.wasmModule;
     if (mod) registerWasmModule(mod);
     else registerWasmBase64Fallback(wasmB64);
     this.engine = new Ensemble(sampleRate);
+    this.engine.transitions.onStopped = () => {
+      if (this.audioOnly) this.port.postMessage({ stopped: true });
+    };
     this.port.onmessage = ({ data }: MessageEvent<RackCommand>) => this.receive(data);
   }
   private updateFocus(data: RackCommand): void {
@@ -85,6 +98,44 @@ class Rack extends AudioWorkletProcessor {
       this.scratchInstrument = data.scratchInstrument;
       if (this.scratch) this.scratch.scratchInstrument = data.scratchInstrument;
     }
+  }
+  private resetEnsemble(e: Ensemble): void {
+    e.clock.epoch++;
+    e.clock.turn = e.clock.loop = 0;
+    e.pos[this.mode] = 0;
+    e.bar = this.mode ? 0 : (e.g.loop?.[0] ?? 0);
+    e.parts = [];
+    e.console = null;
+    e.kit = [];
+    e.set(e.g, this.engine.programs);
+  }
+  private applyModeCommand(data: RackCommand): void {
+    this.audition = null;
+    this.mode = data.mode!;
+    if (this.mode && !this.scratch) {
+      this.scratch = new Ensemble(sampleRate);
+      this.scratch.mode = 1;
+      this.scratch.scratchInstrument = this.scratchInstrument;
+      this.scratch.set(this.engine.g, this.engine.programs);
+    }
+    const e = this.mode ? this.scratch! : this.engine;
+    if (data.run) e.transitions.startPlay(e, data.fade ?? 0);
+    else e.transitions.startStop(e, data.fade ?? 0, Boolean(data.reset));
+    if (data.reset) this.resetEnsemble(e);
+    if (!this.mode) this.scratch = null;
+  }
+  private applyControlCommands(data: RackCommand): void {
+    if (data.knob) {
+      this.engine.setKnob(...data.knob);
+      this.scratch?.setKnob(...data.knob);
+    }
+    if (data.ramps) {
+      this.engine.transitions.queueRamps(this.engine, data.ramps);
+      this.scratch?.transitions.queueRamps(this.scratch, data.ramps);
+    }
+    if (data.musical) this.engine.transitions.queueMusical(this.engine, data.musical);
+    if (data.swap) this.engine.transitions.queueSwap(this.engine, data.swap);
+    if (data.preview) this.previewNote(data.preview);
   }
   receive(data: RackCommand) {
     if (data.retainBanks) {
@@ -111,11 +162,7 @@ class Rack extends AudioWorkletProcessor {
       this.engine.set(data.g, programs);
       this.scratch?.set(data.g, programs);
     }
-    if (data.knob) {
-      this.engine.setKnob(...data.knob);
-      this.scratch?.setKnob(...data.knob);
-    }
-    if (data.preview) this.previewNote(data.preview);
+    this.applyControlCommands(data);
     if (data.seek != null) {
       const e = this.engine;
       e.clock.epoch++;
@@ -130,28 +177,7 @@ class Rack extends AudioWorkletProcessor {
         pad.age = 9;
       }
     }
-    if (data.mode !== undefined) {
-      this.audition = null;
-      this.mode = data.mode;
-      if (this.mode && !this.scratch) {
-        this.scratch = new Ensemble(sampleRate);
-        this.scratch.mode = 1;
-        this.scratch.scratchInstrument = this.scratchInstrument;
-        this.scratch.set(this.engine.g, this.engine.programs);
-      }
-      const e = this.mode ? this.scratch! : this.engine;
-      e.running = !!data.run;
-      if (data.reset) {
-        e.clock.epoch++;
-        e.clock.turn = e.clock.loop = 0;
-        e.pos[this.mode] = 0;
-        e.bar = this.mode ? 0 : (e.g.loop?.[0] ?? 0);
-        e.parts = [];
-        e.kit = [];
-        e.set(e.g, this.engine.programs);
-      }
-      if (!this.mode) this.scratch = null;
-    }
+    if (data.mode !== undefined) this.applyModeCommand(data);
     if (data.disturb) (this.mode ? this.scratch! : this.engine).disturb(...data.disturb);
   }
   // Preview has its own allocation, envelopes, effects and playhead. It never
@@ -219,16 +245,60 @@ class Rack extends AudioWorkletProcessor {
       this.loadDetail = sampleLoadBreakdown(e);
     }
   }
+  private resolveConsoleFirst(target: Ensemble, focusInst: number | null) {
+    if (focusInst === null) return null;
+    if (target.console) return target.console.stacks[0];
+    return focusInst > 0 ? target.parts[0]?.stacks[0] : null;
+  }
+  private syncSingleFeed(
+    prev: ManagedPart | null,
+    prevRev: number,
+    next: ManagedPart | null,
+    displayChanged: boolean
+  ): [ManagedPart | null, number] {
+    const rev = next?.dsp?.runtime.retraceCount ?? -1;
+    if (prev === next && prevRev === rev && !displayChanged) return [prev, prevRev];
+    if (prev) prev.visuals = null;
+    if (next) next.visuals = visualFeed(next, this.display);
+    return [next, rev];
+  }
+  private syncVisualFeeds(p: ManagedPart | null, conPart: ManagedPart | null, live: boolean): void {
+    const ch = this.request !== this.display;
+    [this.observed, this.observedRev] = this.syncSingleFeed(
+      this.observed,
+      this.observedRev,
+      live ? p : null,
+      ch
+    );
+    [this.observedConsole, this.observedConsoleRev] = this.syncSingleFeed(
+      this.observedConsole,
+      this.observedConsoleRev,
+      conPart,
+      ch
+    );
+    this.request = this.display;
+  }
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
     if (this.audioOnly) {
       this.engine.render(outputs[0][0], outputs[0][1]);
+      if (this.reportBars && this.engine.running && this.engine.g) {
+        const bar = (this.engine.bar % this.engine.g.bars) + 1;
+        if (bar !== this.lastBar) {
+          this.lastBar = bar;
+          this.port.postMessage({ bar });
+        }
+      }
       return true;
     }
     this.load.begin();
     const [l, r] = outputs[0],
       e = this.mode ? this.scratch! : this.engine;
     if (this.tap && e.running && e.g) {
-      const part = selectFocusedPart(e, this.tap.focus, Boolean(this.mode));
+      let part = selectFocusedPart(e, this.tap.focus, Boolean(this.mode));
+      const key = this.tap.key;
+      if (part && !part.stacks?.[0]?.signals?.[key] && e.console?.stacks?.[0]?.signals?.[key]) {
+        part = e.console;
+      }
       if (part !== this.watched) {
         if (this.watched) this.watched.tap = null;
         this.watched = part;
@@ -243,18 +313,8 @@ class Rack extends AudioWorkletProcessor {
     const target = preview ? this.audition! : e;
     const p = selectFocusedPart(target, focus, Boolean(this.mode));
     const live = !!p && (e.running || !!preview);
-    const rev = live ? (p.dsp?.runtime.retraceCount ?? 0) : -1;
-    if (
-      this.observed !== (live ? p : null) ||
-      this.observedRev !== rev ||
-      this.request !== this.display
-    ) {
-      if (this.observed) this.observed.visuals = null;
-      this.observed = live ? p : null;
-      this.observedRev = rev;
-      this.request = this.display;
-      if (live) p.visuals = visualFeed(p, this.display);
-    }
+    const conPart = live && focusInst !== null ? target.console : null;
+    this.syncVisualFeeds(p, conPart, live);
     e.render(l, r);
     if (this.audition) {
       if (this.left?.length !== l.length) {
@@ -286,7 +346,7 @@ class Rack extends AudioWorkletProcessor {
     if (++this.count % 8 === 0 && e.g) {
       const monitor = live ? monitorVoice(p) : null;
       const first = p?.stacks[0];
-      const consoleFirst = focusInst !== null && focusInst > 0 ? target.parts[0]?.stacks[0] : null;
+      const consoleFirst = this.resolveConsoleFirst(target, focusInst);
       const report: any[] = [
         0,
         {},
@@ -320,6 +380,11 @@ class Rack extends AudioWorkletProcessor {
       report[10] = focus;
       report[11] = e.running ? (this.watched?.tap?.read() ?? null) : null;
       const display = (report[13] = live ? p.visuals.read(monitor) : {});
+      if (conPart?.visuals) {
+        const cd = conPart.visuals.read(conPart.stacks[0]) as Record<string, object>;
+        display.panels = { ...cd.panels, ...display.panels };
+        display.baselines = { ...cd.baselines, ...display.baselines };
+      }
       this.refreshLoadDetail(e);
       display.cpu = this.load.value;
       display.loadDetail = this.loadDetail;

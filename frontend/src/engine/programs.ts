@@ -3,6 +3,7 @@
 
 import { signature } from "../audio/updates";
 import { validate } from "../modules/modules";
+import { canSplitConsole, consoleTrack, mainInstrumentTrack } from "./consoleSplit";
 import { compileTracedPatch } from "./dsp/compiler";
 import { collectReferencedExternals, getTracedRegistry } from "./dsp/partSignals";
 import type { CompiledProgramTape } from "./dsp/types";
@@ -73,7 +74,13 @@ export function compileSession(
   const addTrack = (place: string, track: Session) =>
     add(place, signature(track), () => compilePart(track, sr, place));
 
-  [g, ...g.layers].forEach((track, i) => addTrack(`inst${i}`, track));
+  if (canSplitConsole(g)) {
+    addTrack("inst0", mainInstrumentTrack(g));
+    addTrack("console", consoleTrack(g));
+  } else {
+    addTrack("inst0", g);
+  }
+  g.layers.forEach((track, i) => addTrack(`inst${i + 1}`, track));
   if (g.kit) addTrack("bus", kitTrack(g.kit.bus, g));
   g.drums.forEach((row, i) => {
     const pad = g.kit?.pads[i];

@@ -42,6 +42,7 @@ export interface DiagnosticEngine {
   running: boolean;
   mode: number;
   parts: DiagnosticPart[];
+  console?: DiagnosticPart | null;
   kit?: DiagnosticPadSlot[];
   bus?: DiagnosticPart | null;
 }
@@ -135,8 +136,11 @@ function isPadCurrentlyAwake(slot: DiagnosticPadSlot): boolean {
   return countPartActiveVoices(part) > 0;
 }
 
-function summarizeInstruments(parts: DiagnosticPart[]): GroupSummary {
-  let cost = 0;
+function summarizeInstruments(
+  parts: DiagnosticPart[],
+  consolePart?: DiagnosticPart | null
+): GroupSummary {
+  let cost = consolePart ? estimateActivePartCost(consolePart, 1) : 0;
   let topCost = 0;
   let top: SectionHighlight | null = null;
   let activeVoices = 0;
@@ -196,7 +200,7 @@ export function sampleLoadBreakdown(
   renderBlock?: () => void
 ): LoadDetail {
   renderBlock?.();
-  const inst = summarizeInstruments(engine.parts);
+  const inst = summarizeInstruments(engine.parts, engine.console);
   const kit = summarizeKit(engine);
   const total = Math.max(1e-9, inst.cost + kit.cost);
   return {

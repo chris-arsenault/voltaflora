@@ -49,7 +49,7 @@ function traceSourceRead(
   let baseL: Expr;
   let baseR: Expr;
   let isStereo: Expr;
-  if (instIdx >= 1 && !hasWire) {
+  if (instIdx >= 0 && !hasWire) {
     baseL = ctx.extShared(`host.instL${instIdx}`);
     baseR = ctx.extShared(`host.instR${instIdx}`);
     isStereo = ctx.extShared(`host.instStereo${instIdx}`);
@@ -107,7 +107,7 @@ function traceStrips(ctx: ModuleTraceContext): void {
   for (const k of activeSources(n)) {
     const instIdx = sourceInstrumentIndex(k);
     const hasWire = Boolean(ctx.wireSource?.(k) || ctx.connected[k]);
-    const live = hasWire || instIdx >= 1;
+    const live = hasWire || instIdx >= 0;
     if (!live) {
       ctx.setStereoOutput(`${k}Dry`, zero, zero, zero);
       for (const bus of buses) ctx.setStereoOutput(`${k}${bus}`, zero, zero, zero);
@@ -235,8 +235,15 @@ export const busTypes = {
     params: {},
     description: "Return the processed sound to the mixer.",
     trace(ctx: ModuleTraceContext) {
+      const { dsp } = ctx;
       const c = ctx.foldPolyInput("In");
-      ctx.setStereoOutput("Out", c.l, c.r);
+      const sec = ctx.n.section;
+      if (sec === "A" || sec === "B" || sec === "C") {
+        const gain = ctx.extShared(`host.fxGain${sec}`);
+        ctx.setStereoOutput("Out", dsp`${c.l} * ${gain}`, dsp`${c.r} * ${gain}`);
+      } else {
+        ctx.setStereoOutput("Out", c.l, c.r);
+      }
       registerStereoMeter(ctx, ctx.n.id, c.l, c.r);
     },
   },

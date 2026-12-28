@@ -1,7 +1,10 @@
-import type { Session } from "../engine/model";
+import type { Lane, Mapping, ModuleNode, Patch, Session, Wire } from "../engine/model";
 import type { SessionPrograms } from "../engine/programs";
 export type InstrumentFocus = `inst:${0 | 1 | 2 | 3}`;
 export type Focus = number | "sum" | InstrumentFocus | null;
+export type Quantize = "immediate" | "beat" | "bar" | "loop";
+export type SwapScope =
+  "project" | "sequence" | "drums" | "inst0" | "inst1" | "inst2" | "inst3" | "fxA" | "fxB" | "fxC";
 
 export function instrumentFocus(index: number): Focus {
   if (index <= 0) return null;
@@ -18,11 +21,78 @@ export function focusInstrumentIndex(focus: Focus): number | null {
 
 export type Knob = [id: string, key: string, value: number, focus?: Focus];
 export type Control = [track: number, action: "control", id: string, key: string, value: number];
+export type KnobRamp = [
+  track: number,
+  id: string,
+  key: string,
+  target: number,
+  durationSec: number,
+];
 export type Change =
   | Control
   | [track: number, action: "depth", route: number, value: number]
   | [track: number, action: "node", node: number, key: string, value: unknown]
   | [track: number, action: "field", key: string, value: unknown];
+
+export interface MusicalControl {
+  kind: "tempo" | "transpose" | "loop" | "instPattern" | "drumPattern";
+  quantize?: Quantize;
+  bpm?: number;
+  semitones?: number;
+  instrument?: number;
+  loop?: [number, number] | null;
+  order?: number[];
+}
+
+export interface SwapPayload {
+  scope: SwapScope;
+  fade: number;
+  quantize: Quantize;
+  g?: Session;
+  instPatch?: Patch;
+  instNotes?: {
+    notes?: Session["notes"][0];
+    patterns?: Session["patterns"];
+    clip?: boolean;
+    bars?: number;
+    meter?: number[];
+    offset?: number;
+    repeats?: number;
+    notesName?: string;
+  };
+  drums?: {
+    drums?: Session["drums"];
+    drumPatterns?: Session["drumPatterns"];
+    kit?: Session["kit"];
+    bars?: number;
+    meter?: number[];
+    drumsName?: string;
+  };
+  fxConsole?: {
+    nodes: ModuleNode[];
+    wires: Wire[];
+    mods: Mapping[];
+    lanes: Lane[][];
+  };
+  sequence?: {
+    bpm: number;
+    bars: number;
+    meter: number[];
+    swing?: Session["swing"];
+    loop?: Session["loop"];
+    drums: Session["drums"];
+    drumPatterns?: Session["drumPatterns"];
+    tracks: Array<{
+      notes: Session["notes"][0];
+      patterns?: Session["patterns"];
+      clip: boolean;
+      offset?: number;
+      repeats?: number;
+      notesName?: string;
+    }>;
+  };
+  programs?: SessionPrograms;
+}
 export interface Recording {
   left: Float32Array;
   right: Float32Array;
@@ -38,6 +108,10 @@ export interface RackCommand {
   /** Newly compiled parts for `g` or `changes`; parts left out keep their current program. */
   programs?: SessionPrograms;
   changes?: Change[];
+  ramps?: KnobRamp[];
+  musical?: MusicalControl[];
+  swap?: SwapPayload;
+  fade?: number;
   bank?: string;
   data?: Recording;
   retainBanks?: string[];

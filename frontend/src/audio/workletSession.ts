@@ -5,10 +5,24 @@ import type { LivePanelFeed } from "../components/panelCanvas";
 import type { Session } from "../engine/model";
 import { loadBanks } from "../samples/sampleBanks";
 import processorUrl from "./processor?audio-worklet";
-import type { Control, Focus } from "./protocol";
+import type { Control, Focus, KnobRamp, MusicalControl, SwapPayload } from "./protocol";
 import { SPECTRUM_SIZE } from "./spectrum";
 import { Publisher } from "./updates";
 import { preloadWasmKernel } from "./wasmLoader";
+
+const loadedWorkletContexts = new WeakMap<AudioContext, Promise<void>>();
+
+function ensureProcessorModule(ctx: AudioContext): Promise<void> {
+  let pending = loadedWorkletContexts.get(ctx);
+  if (!pending) {
+    pending = Promise.resolve(ctx.audioWorklet.addModule(processorUrl)).catch((err: unknown) => {
+      loadedWorkletContexts.delete(ctx);
+      throw err;
+    });
+    loadedWorkletContexts.set(ctx, pending);
+  }
+  return pending;
+}
 
 export interface WorkletDisplaySummary {
   panels?: Record<string, LivePanelFeed>;
@@ -106,9 +120,12 @@ function releasePlaybackSlot(stopSelf: () => void): void {
 
 export interface WorkletRackOptions {
   audioOnly?: boolean;
+  context?: AudioContext;
+  destination?: AudioNode;
   onClaimPlayback?: () => void;
   sampleBaseUrl?: string;
   onStatusChange?: (running: boolean, error: string | null) => void;
+  onBar?: (bar: number) => void;
 }
 
 export class WorkletRackSession {
@@ -120,6 +137,7 @@ export class WorkletRackSession {
   private session: Session;
   private readonly options: WorkletRackOptions;
   private ctx: AudioContext | null = null;
+  private ownsContext = true;
   private work: AudioWorkletNode | null = null;
   private analyser: AnalyserNode | null = null;
   private spectrumAnalyser: AnalyserNode | null = null;
@@ -176,21 +194,35 @@ export class WorkletRackSession {
 
   private async bootWorklet(): Promise<AudioWorkletNode> {
     // Construct the context during the host's user gesture, before any await.
-    const ctx = new AudioContext();
+    const ctx = this.options.context ?? new AudioContext();
+    this.ownsContext = !this.options.context;
     this.ctx = ctx;
-    const [wasmModule] = await Promise.all([
-      preloadWasmKernel(),
-      ctx.audioWorklet.addModule(processorUrl),
-    ]);
+    const [wasmModule] = await Promise.all([preloadWasmKernel(), ensureProcessorModule(ctx)]);
     if (this.disposed) throw new Error("Rack session was unmounted.");
     const work = new AudioWorkletNode(ctx, "voltaflora", {
       outputChannelCount: [2],
-      processorOptions: { wasmModule, audioOnly: this.options.audioOnly },
+      processorOptions: {
+        wasmModule,
+        audioOnly: this.options.audioOnly,
+        reportBars: Boolean(this.options.onBar),
+      },
     });
     this.work = work;
-    work.connect(ctx.destination);
+    work.connect(this.options.destination ?? ctx.destination);
     work.addEventListener("processorerror", this.handleProcessorFault);
-    if (!this.options.audioOnly) {
+    if (this.options.audioOnly) {
+      work.port.onmessage = (event: MessageEvent<unknown>) => {
+        const msg = event.data as { bar?: number; stopped?: boolean } | null;
+        if (!msg || typeof msg !== "object") return;
+        if (msg.stopped) {
+          this.running = false;
+          this.notify(null);
+        }
+        if (typeof msg.bar === "number") {
+          this.options.onBar?.(msg.bar);
+        }
+      };
+    } else {
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       work.connect(this.analyser);
@@ -222,6 +254,26 @@ export class WorkletRackSession {
     if (this.work && this.running) this.publisher.controls(this.work, changes);
   }
 
+  setRamps(ramps: KnobRamp[]): void {
+    if (this.work && this.running) this.publisher.ramps(this.work, ramps);
+  }
+
+  sendMusical(controls: MusicalControl[]): void {
+    if (this.work && controls.length) {
+      this.work.port.postMessage({ musical: controls });
+    }
+  }
+
+  sendSwap(payload: SwapPayload, nextSession: Session): void {
+    this.session = nextSession;
+    if (!this.work) return;
+    const programs = this.publisher.compileDelta(this.work, nextSession);
+    this.work.port.postMessage({
+      swap: Object.keys(programs).length ? { ...payload, programs } : payload,
+    });
+    void this.refreshBanks(this.work).catch(() => undefined);
+  }
+
   setDisplayedIds(ids: readonly string[]): void {
     this.displayedIds = [...new Set(ids)];
     this.pushDisplaySubscription();
@@ -235,7 +287,15 @@ export class WorkletRackSession {
       throw Error("Start sound from a user gesture.");
   }
 
-  async play(reset = false): Promise<void> {
+  private handlePlayError(err: unknown): void {
+    this.running = false;
+    releasePlaybackSlot(this.stopFromMutex);
+    const message = err instanceof Error ? err.message : "Could not start Web Audio.";
+    this.notify(message);
+    if (this.options.audioOnly) throw err;
+  }
+
+  async play(reset = false, fade = 0): Promise<void> {
     if (this.disposed) return;
     const request = ++this.playRequest;
     if (!this.options.audioOnly) {
@@ -248,20 +308,21 @@ export class WorkletRackSession {
       if (request !== this.playRequest) return;
       this.publisher.send(work, this.session);
       this.running = true;
-      work.port.postMessage({ mode: 0, run: true, reset });
+      const msg = fade > 0 ? { mode: 0, run: true, reset, fade } : { mode: 0, run: true, reset };
+      work.port.postMessage(msg);
       this.notify(null);
     } catch (err: unknown) {
       if (request !== this.playRequest) return;
-      this.running = false;
-      releasePlaybackSlot(this.stopFromMutex);
-      const message = err instanceof Error ? err.message : "Could not start Web Audio.";
-      this.notify(message);
-      if (this.options.audioOnly) throw err;
+      this.handlePlayError(err);
     }
   }
 
-  stop(reset = false): void {
+  stop(reset = false, fade = 0): void {
     this.playRequest++;
+    if (fade > 0 && this.running && this.work) {
+      this.work.port.postMessage({ mode: 0, run: false, reset, fade });
+      return;
+    }
     const wasRunning = this.running;
     this.running = false;
     releasePlaybackSlot(this.stopFromMutex);
@@ -321,8 +382,9 @@ export class WorkletRackSession {
     this.spectrumAnalyser = null;
     if (this.ctx) {
       const closing = this.ctx;
+      const owns = this.ownsContext;
       this.ctx = null;
-      void closing.close().catch(() => undefined);
+      if (owns) void closing.close().catch(() => undefined);
     }
   }
 

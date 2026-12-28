@@ -663,10 +663,10 @@
   },
   "src/engine/ensemble.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 31
+      "count": 29
     },
     "complexity": {
-      "count": 7
+      "count": 6
     },
     "max-lines": {
       "count": 1
