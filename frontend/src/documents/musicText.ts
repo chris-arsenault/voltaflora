@@ -4,6 +4,7 @@ import { divisions } from "../sequencing/rhythm";
 import { literal, number, options } from "./rackText";
 import { parseJSON } from "./documents";
 import { checkSwing } from "../sequencing/groove";
+import { formatKeyText, parseKeyText } from "../sequencing/keyMap";
 import { addInstrument } from "../library/multiInstrument";
 
 export const sounds = ["kick", "snare", "hat", "openhat", "tom", "clap", "rim", "trigger"];
@@ -128,6 +129,10 @@ export function musicReader(g: Session, kind: string) {
     target = currentTrack.notes[0];
   };
   const read = (line: string) => {
+    if (melody && /^Key /i.test(line)) {
+      currentTrack.key = parseKeyText(line.slice(4));
+      return true;
+    }
     let m;
     if ((m = /^Bars (\d+)$/i.exec(line))) {
       g.bars = index(m[1]);
@@ -318,6 +323,7 @@ function writeTrackNotes(
   out.push("");
   if (heading) out.push(heading);
   if (tr.notesName) out.push("Notes " + json(tr.notesName));
+  if (tr.key) out.push("Key " + formatKeyText(tr.key));
   out.push("Playback " + (tr.clip ? "clip" : "generator"));
   if (tr.gen) out.push("Phrase " + json(tr.gen));
   if (tr.offset != null) out.push("Offset " + tr.offset);

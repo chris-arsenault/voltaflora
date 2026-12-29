@@ -84,6 +84,8 @@ pub struct ParsedSections {
     pub rig: Option<ParsedRig>,
     pub bars: u8,
     pub meter: String,
+    pub key: Option<Value>,
+    pub track_keys: BTreeMap<usize, Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -1335,6 +1337,7 @@ struct MusicValidator {
     explicit_bars: bool,
     meter: String,
     active_track: usize,
+    track_keys: BTreeMap<usize, Value>,
     track_orders: BTreeMap<usize, Vec<u8>>,
     track_patterns: BTreeMap<usize, HashSet<u8>>,
     track_has_plain_notes: HashSet<usize>,
@@ -1358,6 +1361,7 @@ impl MusicValidator {
             explicit_bars: false,
             meter: "4/4".to_owned(),
             active_track: 0,
+            track_keys: BTreeMap::new(),
             track_orders: BTreeMap::new(),
             track_patterns: BTreeMap::new(),
             track_has_plain_notes: HashSet::new(),
@@ -1450,19 +1454,33 @@ impl MusicValidator {
         if !self.melody {
             return Ok(false);
         }
+        if self.read_melody_meta(line)? {
+            return Ok(true);
+        }
+        if let Some(rest) = strip_ci_prefix(line, "Instrument order ") {
+            return self.handle_instrument_order(rest).map(|_| true);
+        }
+        if let Some(rest) = strip_ci_prefix(line, "Pattern ") {
+            return self.handle_pattern(rest).map(|_| true);
+        }
+        if let Some(rest) = strip_ci_prefix(line, "Play ") {
+            return self.handle_play(rest).map(|_| true);
+        }
+        Ok(false)
+    }
+
+    fn read_melody_meta(&mut self, line: &str) -> Result<bool> {
         if let Some(rest) = strip_ci_prefix(line, "Notes ") {
             let _ = parse_literal(rest)?;
             return Ok(true);
         }
+        if let Some(rest) = strip_ci_prefix(line, "Key ") {
+            let key = parse_key_spec(rest)?;
+            self.track_keys.insert(self.active_track, key);
+            return Ok(true);
+        }
         if let Some(rest) = strip_ci_prefix(line, "Playback ") {
-            if !matches!(
-                rest.trim().to_ascii_lowercase().as_str(),
-                "clip" | "generator"
-            ) {
-                return Err(Error::BadRequest(
-                    "Playback must be clip or generator".into(),
-                ));
-            }
+            validate_playback_mode(rest)?;
             return Ok(true);
         }
         if let Some(rest) = strip_ci_prefix(line, "Phrase ") {
@@ -1478,37 +1496,36 @@ impl MusicValidator {
                 .map_err(|_| Error::BadRequest("Expected whole number".into()))?;
             return Ok(true);
         }
-        if let Some(rest) = strip_ci_prefix(line, "Instrument order ") {
-            if self.track_orders.contains_key(&self.active_track)
-                || self.track_has_plain_notes.contains(&self.active_track)
-            {
-                return Err(Error::BadRequest(
-                    "Set the instrument order once before the patterns".into(),
-                ));
-            }
-            self.track_orders
-                .insert(self.active_track, parse_order(rest)?);
-            self.current_pattern = None;
-            self.in_scratch_or_loop = false;
-            return Ok(true);
-        }
-        if let Some(rest) = strip_ci_prefix(line, "Pattern ") {
-            if !self.track_orders.contains_key(&self.active_track) {
-                return Err(Error::BadRequest("Declare Instrument order first".into()));
-            }
-            let pat = parse_index(rest.trim(), 16)?;
-            self.track_patterns
-                .entry(self.active_track)
-                .or_default()
-                .insert(pat);
-            self.current_pattern = Some(pat);
-            self.in_scratch_or_loop = false;
-            return Ok(true);
-        }
-        if let Some(rest) = strip_ci_prefix(line, "Play ") {
-            return self.handle_play(rest).map(|_| true);
-        }
         Ok(false)
+    }
+
+    fn handle_instrument_order(&mut self, rest: &str) -> Result<()> {
+        if self.track_orders.contains_key(&self.active_track)
+            || self.track_has_plain_notes.contains(&self.active_track)
+        {
+            return Err(Error::BadRequest(
+                "Set the instrument order once before the patterns".into(),
+            ));
+        }
+        self.track_orders
+            .insert(self.active_track, parse_order(rest)?);
+        self.current_pattern = None;
+        self.in_scratch_or_loop = false;
+        Ok(())
+    }
+
+    fn handle_pattern(&mut self, rest: &str) -> Result<()> {
+        if !self.track_orders.contains_key(&self.active_track) {
+            return Err(Error::BadRequest("Declare Instrument order first".into()));
+        }
+        let pat = parse_index(rest.trim(), 16)?;
+        self.track_patterns
+            .entry(self.active_track)
+            .or_default()
+            .insert(pat);
+        self.current_pattern = Some(pat);
+        self.in_scratch_or_loop = false;
+        Ok(())
     }
 
     fn handle_play(&mut self, rest: &str) -> Result<()> {
@@ -2067,6 +2084,8 @@ impl DocParser {
             music.finish()?;
             self.sections.bars = music.bars;
             self.sections.meter = music.meter;
+            self.sections.key = music.track_keys.get(&0).cloned();
+            self.sections.track_keys = music.track_keys;
         }
         if self.has_kit && (self.sections.kit_pads.is_empty() || self.sections.kit_bus.is_none()) {
             return Err(Error::BadRequest("A kit needs pads and a Kit bus".into()));
@@ -2138,7 +2157,7 @@ fn strip_markdown_fence(src: &str) -> &str {
 }
 
 pub(crate) fn strip_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    if s.is_char_boundary(prefix.len()) && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
         Some(&s[prefix.len()..])
     } else {
         None
@@ -2146,8 +2165,11 @@ pub(crate) fn strip_ci_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 fn strip_ci_suffix<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
-    if s.len() >= suffix.len() && s[s.len() - suffix.len()..].eq_ignore_ascii_case(suffix) {
-        Some(&s[..s.len() - suffix.len()])
+    if let Some(start) = s.len().checked_sub(suffix.len())
+        && s.is_char_boundary(start)
+        && s[start..].eq_ignore_ascii_case(suffix)
+    {
+        Some(&s[..start])
     } else {
         None
     }
@@ -2313,6 +2335,61 @@ fn split_cents(s: &str) -> Result<(&str, f64)> {
         return Ok((&without_c[..pos], cents));
     }
     Ok((s, 0.0))
+}
+
+fn validate_playback_mode(rest: &str) -> Result<()> {
+    if !matches!(
+        rest.trim().to_ascii_lowercase().as_str(),
+        "clip" | "generator"
+    ) {
+        return Err(Error::BadRequest(
+            "Playback must be clip or generator".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_root_pc(raw: &str) -> Result<u8> {
+    let trimmed = raw.trim();
+    if !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return trimmed
+            .parse::<u8>()
+            .ok()
+            .filter(|&n| n <= 11)
+            .ok_or_else(|| Error::BadRequest(format!("Invalid key root {raw}")));
+    }
+    let normalized = trimmed
+        .replace('♯', "#")
+        .replace('♭', "b")
+        .to_ascii_lowercase();
+    match normalized.as_str() {
+        "c" | "b#" => Ok(0),
+        "c#" | "db" => Ok(1),
+        "d" => Ok(2),
+        "d#" | "eb" => Ok(3),
+        "e" | "fb" => Ok(4),
+        "f" | "e#" => Ok(5),
+        "f#" | "gb" => Ok(6),
+        "g" => Ok(7),
+        "g#" | "ab" => Ok(8),
+        "a" => Ok(9),
+        "a#" | "bb" => Ok(10),
+        "b" | "cb" => Ok(11),
+        _ => Err(Error::BadRequest(format!("Invalid key root {raw}"))),
+    }
+}
+
+fn parse_key_spec(raw: &str) -> Result<Value> {
+    let trimmed = raw.trim();
+    let (root_tok, scale_raw) = trimmed
+        .split_once(char::is_whitespace)
+        .ok_or_else(|| Error::BadRequest("Expected 'Key <Root> <Scale>'".into()))?;
+    let root = parse_root_pc(root_tok)?;
+    let scale = scale_raw.trim();
+    if !agent_registry().scales.iter().any(|s| s == scale) {
+        return Err(Error::BadRequest(format!("Unknown scale \"{scale}\"")));
+    }
+    Ok(serde_json::json!({ "root": root, "scale": scale }))
 }
 
 fn validate_meter(raw: &str) -> Result<()> {
@@ -2780,5 +2857,120 @@ Add nonexistent_mod
         let err = parse_and_validate_agent_text(malformed_bench).unwrap_err();
         assert!(err.to_string().contains("Line 7"), "{err}");
         assert!(err.to_string().contains("nonexistent_mod"), "{err}");
+    }
+
+    #[test]
+    fn parses_optional_key_lines_in_notes_and_sketch() {
+        let notes = "\
+Voltaflora notes 1 \"Harmonic Study\"
+Bars 1
+Meter 4/4
+Key F# Harmonic minor
+Playback clip
+Play F#3 at 0 for 4
+";
+        let parsed = parse_and_validate_agent_text(notes).expect("valid notes with Key");
+        assert_eq!(
+            parsed.sections.key,
+            Some(serde_json::json!({ "root": 6, "scale": "Harmonic minor" }))
+        );
+
+        let sketch = "\
+Voltaflora sketch 1 \"Dual Key\"
+Bars 1
+Meter 4/4
+Tempo 120
+Key D Minor
+Play D3 at 0 for 4
+Instrument 2 notes
+Key Bb Hijaz Kar
+Play A#3 at 0 for 4
+";
+        let parsed_sketch = parse_and_validate_agent_text(sketch).expect("valid multi-track Key");
+        assert_eq!(
+            parsed_sketch.sections.key,
+            Some(serde_json::json!({ "root": 2, "scale": "Minor" }))
+        );
+        assert_eq!(
+            parsed_sketch.sections.track_keys.get(&1),
+            Some(&serde_json::json!({ "root": 10, "scale": "Hijaz Kar" }))
+        );
+    }
+
+    #[test]
+    fn supports_unicode_numeric_roots_and_omits_absent_key() {
+        let unicode_notes = "\
+Voltaflora notes 1 \"Unicode\"
+Bars 1
+Meter 4/4
+Key F♯ Bayati
+Play F#4 at 0 for 4
+";
+        let parsed_uni = parse_and_validate_agent_text(unicode_notes).expect("valid unicode Key");
+        assert_eq!(
+            parsed_uni.sections.key,
+            Some(serde_json::json!({ "root": 6, "scale": "Bayati" }))
+        );
+
+        let numeric_notes = "\
+Voltaflora notes 1 \"Numeric\"
+Bars 1
+Meter 4/4
+Key 7 Dorian
+Play G4 at 0 for 4
+";
+        let parsed_num = parse_and_validate_agent_text(numeric_notes).expect("valid numeric Key");
+        assert_eq!(
+            parsed_num.sections.key,
+            Some(serde_json::json!({ "root": 7, "scale": "Dorian" }))
+        );
+
+        let no_key = "\
+Voltaflora notes 1 \"No Key\"
+Bars 1
+Meter 4/4
+Play C4 at 0 for 4
+";
+        let parsed_none = parse_and_validate_agent_text(no_key).expect("valid without Key");
+        assert!(parsed_none.sections.key.is_none());
+        assert!(parsed_none.sections.track_keys.is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_key_lines() {
+        let cases = [
+            "Key H Minor",
+            "Key 12 Minor",
+            "Key -1 Minor",
+            "Key +7 Dorian",
+            "Key D UnknownScale",
+            "Key D minor",
+            "Key D",
+        ];
+        for key_line in cases {
+            let doc = format!(
+                "Voltaflora notes 1 \"Bad\"\nBars 1\nMeter 4/4\n{key_line}\nPlay C4 at 0 for 4\n"
+            );
+            assert!(
+                parse_and_validate_agent_text(&doc).is_err(),
+                "expected error for {key_line}"
+            );
+        }
+        let drums_with_key = "\
+Voltaflora drums 1 \"Drums\"
+Bars 1
+Meter 4/4
+Key D Minor
+Pad 1 plays kick on 1/16
+";
+        assert!(parse_and_validate_agent_text(drums_with_key).is_err());
+
+        let patch_with_key = "\
+Voltaflora patch 1 \"Bad Patch\"
+Key D Minor
+Add osc
+Connect osc.Out to instrument
+";
+        assert!(parse_and_validate_agent_text(patch_with_key).is_err());
     }
 }

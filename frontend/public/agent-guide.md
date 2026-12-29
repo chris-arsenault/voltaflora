@@ -72,15 +72,15 @@ Voltaflora <kind> 1 "<Name>"
 
 The `1` is the format version. The name has 1 to 96 characters.
 
-| Kind | Holds | Loading it replaces |
-| --- | --- | --- |
-| `patch` | rack commands (section 4) | the selected instrument: modules, voice settings, modulation and rack automation |
-| `fx` | rack commands between `fxin.Stereo` or `fxin.Mono` and `fxout.In` | the selected effect rack (`Send A`, `Send B`, `Send C`, or `Kit bus`) |
-| `notes` | `Bars`, `Meter` and melody commands (section 8) | the selected instrument's melody row |
-| `drums` | `Bars`, `Meter` and drum commands (section 8) | the drum row |
-| `sketch` | timing, 1..4 melody rows, drums and scratchpad (section 8) | all music and timing; the app calls this a Sequence |
-| `kit` | pad racks and a kit bus (section 9) | pad sounds, balance, choke groups and the kit bus |
-| `project` | 1..4 instruments with A/B banks, session sends/mixer, one sketch, an optional kit and optional dynamic rig sections (Bench, Transitions, States, Cues, Layers) | the entire session |
+| Kind      | Holds                                                                                                                                                          | Loading it replaces                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `patch`   | rack commands (section 4)                                                                                                                                      | the selected instrument: modules, voice settings, modulation and rack automation |
+| `fx`      | rack commands between `fxin.Stereo` or `fxin.Mono` and `fxout.In`                                                                                              | the selected effect rack (`Send A`, `Send B`, `Send C`, or `Kit bus`)            |
+| `notes`   | `Bars`, `Meter` and melody commands (section 8)                                                                                                                | the selected instrument's melody row                                             |
+| `drums`   | `Bars`, `Meter` and drum commands (section 8)                                                                                                                  | the drum row                                                                     |
+| `sketch`  | timing, 1..4 melody rows, drums and scratchpad (section 8)                                                                                                     | all music and timing; the app calls this a Sequence                              |
+| `kit`     | pad racks and a kit bus (section 9)                                                                                                                            | pad sounds, balance, choke groups and the kit bus                                |
+| `project` | 1..4 instruments with A/B banks, session sends/mixer, one sketch, an optional kit and optional dynamic rig sections (Bench, Transitions, States, Cues, Layers) | the entire session                                                               |
 
 Where to find common requests:
 
@@ -191,12 +191,12 @@ Set <name>.<Control> to <value>
 The reference gives each control's range, unit and default. A control you leave unset keeps its
 default.
 
-| Value form | Use it for |
-| --- | --- |
-| `<number>` | any control, within its range |
-| `<number> <unit>` | a control whose range shows a unit; write that same unit |
-| `<number>%` | a control whose range reads `0..1 or 0%..100%` |
-| `<choice name>` | a control that lists names; its index works as well |
+| Value form              | Use it for                                                  |
+| ----------------------- | ----------------------------------------------------------- |
+| `<number>`              | any control, within its range                               |
+| `<number> <unit>`       | a control whose range shows a unit; write that same unit    |
+| `<number>%`             | a control whose range reads `0..1 or 0%..100%`              |
+| `<choice name>`         | a control that lists names; its index works as well         |
 | `<position> normalized` | any control; the position along the knob travel from 0 to 1 |
 
 - A control marked for whole numbers takes whole numbers.
@@ -221,18 +221,18 @@ Connect <name>.<Output> to instrument
 
 Built-in sources are ready without an `Add` line:
 
-| Source | Type | Carries |
-| --- | --- | --- |
-| `note.Pitch` | pitch | MIDI note of the voice |
-| `note.Velocity` | velocity | 0..1 strength of the note |
-| `note.Gate` | gate | high while the note is held |
-| `note.Trigger` | trigger | 2 ms pulse at each new note |
-| `note.Slur` | gate | high on a slurred note |
-| `note.Staccato` | gate | high on a staccato note |
-| `note.Accent` | gate | high on an accented note |
-| `note.Pressure` | cv | per-note pressure |
-| `note.Timbre` | cv | per-note timbre |
-| `note.Bend` | cv | per-note bend |
+| Source          | Type     | Carries                     |
+| --------------- | -------- | --------------------------- |
+| `note.Pitch`    | pitch    | MIDI note of the voice      |
+| `note.Velocity` | velocity | 0..1 strength of the note   |
+| `note.Gate`     | gate     | high while the note is held |
+| `note.Trigger`  | trigger  | 2 ms pulse at each new note |
+| `note.Slur`     | gate     | high on a slurred note      |
+| `note.Staccato` | gate     | high on a staccato note     |
+| `note.Accent`   | gate     | high on an accented note    |
+| `note.Pressure` | cv       | per-note pressure           |
+| `note.Timbre`   | cv       | per-note timbre             |
+| `note.Bend`     | cv       | per-note bend               |
 
 Every rack can also read the drum pads and the melody:
 
@@ -264,15 +264,15 @@ Map <name>.<Output> to <name>.<Control> by <depth> via <name>.<Output> with {<op
 
 Options are a JSON object with any of these keys:
 
-| Key | Value | Meaning |
-| --- | --- | --- |
-| `curve` | 0.5, 1, 2 or 3 | response curve, default 1 |
-| `polarity` | `"native"`, `"positive"` or `"bipolar"` | `"native"` keeps the source's range, `"positive"` maps a bipolar source to 0..1, `"bipolar"` maps a 0..1 source to -1..1 |
-| `slew` | 0..3000 | smoothing in ms |
-| `center` | 0..127 | pitch sources: the note at zero, default 60 |
-| `span` | 1..127 | pitch sources: semitones to full depth, default 60 |
-| `low`, `high` | 0..1, with `low` below `high` | velocity sources: the input window |
-| `transfer` | array of exactly 33 values in 0..1 | custom response shape |
+| Key           | Value                                   | Meaning                                                                                                                  |
+| ------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `curve`       | 0.5, 1, 2 or 3                          | response curve, default 1                                                                                                |
+| `polarity`    | `"native"`, `"positive"` or `"bipolar"` | `"native"` keeps the source's range, `"positive"` maps a bipolar source to 0..1, `"bipolar"` maps a 0..1 source to -1..1 |
+| `slew`        | 0..3000                                 | smoothing in ms                                                                                                          |
+| `center`      | 0..127                                  | pitch sources: the note at zero, default 60                                                                              |
+| `span`        | 1..127                                  | pitch sources: semitones to full depth, default 60                                                                       |
+| `low`, `high` | 0..1, with `low` below `high`           | velocity sources: the input window                                                                                       |
+| `transfer`    | array of exactly 33 values in 0..1      | custom response shape                                                                                                    |
 
 ### Voice settings
 
@@ -290,19 +290,19 @@ Label "<text>"
 From "<slug>"
 ```
 
-| Line | Meaning | Default |
-| --- | --- | --- |
-| `Voices` | polyphony | 4 |
-| `Unison` | stacked copies of each voice | 1 |
-| `Voice glide` | portamento in ms | 0 |
-| `Voice legato` | `true` connects overlapping notes without retriggering | `false` |
-| `Voice detune` | unison detune in cents | 10 |
-| `Voice width` | unison stereo width | 0.68 |
-| `Voice phase` | unison phase spread | 0.25 |
-| `Voice steal` | the voice a new note takes: `"Oldest"`, `"Lowest"` pitch or `"Quietest"` | `"Oldest"` |
-| `Voice sleep` | `true` pauses silent voices after release; `false` keeps drones and self-playing patches running | unset |
-| `Label` | display label | the patch name |
-| `From` | the Seedbank patch this one is based on | none |
+| Line           | Meaning                                                                                          | Default        |
+| -------------- | ------------------------------------------------------------------------------------------------ | -------------- |
+| `Voices`       | polyphony                                                                                        | 4              |
+| `Unison`       | stacked copies of each voice                                                                     | 1              |
+| `Voice glide`  | portamento in ms                                                                                 | 0              |
+| `Voice legato` | `true` connects overlapping notes without retriggering                                           | `false`        |
+| `Voice detune` | unison detune in cents                                                                           | 10             |
+| `Voice width`  | unison stereo width                                                                              | 0.68           |
+| `Voice phase`  | unison phase spread                                                                              | 0.25           |
+| `Voice steal`  | the voice a new note takes: `"Oldest"`, `"Lowest"` pitch or `"Quietest"`                         | `"Oldest"`     |
+| `Voice sleep`  | `true` pauses silent voices after release; `false` keeps drones and self-playing patches running | unset          |
+| `Label`        | display label                                                                                    | the patch name |
+| `From`         | the Seedbank patch this one is based on                                                          | none           |
 
 Write the value after `Voice <setting>` as JSON: a number, `true` or `false`, or a quoted string.
 
@@ -321,12 +321,12 @@ Configure <name>.<option> <JSON value>
 `Configure` sets what a knob cannot. Each module's option table in the reference lists the
 options it takes. These apply to many modules:
 
-| Option | Value | Meaning |
-| --- | --- | --- |
-| `scope` | `"auto"`, `"voice"` or `"shared"` | `"auto"`, the default, infers one copy per voice or one shared copy from the wiring |
-| `bypass` | `true` or `false` | passes the dry input while the processor keeps running |
-| `local` | `{"count":1..8,"cents":0..100}` | unison inside one `osc`, `complex` or `terrain` |
-| `seq` | `{<settings>}` | sequencer settings, section 7 |
+| Option   | Value                             | Meaning                                                                             |
+| -------- | --------------------------------- | ----------------------------------------------------------------------------------- |
+| `scope`  | `"auto"`, `"voice"` or `"shared"` | `"auto"`, the default, infers one copy per voice or one shared copy from the wiring |
+| `bypass` | `true` or `false`                 | passes the dry input while the processor keeps running                              |
+| `local`  | `{"count":1..8,"cents":0..100}`   | unison inside one `osc`, `complex` or `terrain`                                     |
+| `seq`    | `{<settings>}`                    | sequencer settings, section 7                                                       |
 
 Exports carry further `Configure` lines such as `rackSlot`. Keep them unchanged.
 
@@ -365,10 +365,10 @@ The session mixer has a `Main` strip (Instrument 1), optional `Inst2` to `Inst4`
 `Instruments <2..4>` is declared, and a `Drums` strip. Compositional sends and mixer channels are
 configured in `Patch`, never inside `Instrument 2..4`. These controls exist on `strips`:
 
-| Control | Value | Default |
-| --- | --- | --- |
+| Control                                                                   | Value                                                                                    | Default            |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------ |
 | `strips.MainVol`, `strips.Inst2Vol`..`strips.Inst4Vol`, `strips.DrumsVol` | channel gain: amplitude from 0 to 1.99, or decibels up to +6 dB written as `<number> dB` | 0.86 (1 for Drums) |
-| `strips.MainPan`, `strips.Inst2Pan`..`strips.Inst4Pan`, `strips.DrumsPan` | -1 left to 1 right | 0 |
+| `strips.MainPan`, `strips.Inst2Pan`..`strips.Inst4Pan`, `strips.DrumsPan` | -1 left to 1 right                                                                       | 0                  |
 
 ```
 Send <A|B|C>
@@ -376,13 +376,13 @@ Send <A|B|C>
 
 `Send` adds a return bus fed after the faders by both strips. A send named `<S>` gives the rack:
 
-| Name | Kind | Purpose |
-| --- | --- | --- |
-| `<S>in.Stereo` | output, stereo | the send signal |
-| `<S>in.Mono` | output, audio | the send signal in mono |
-| `<S>out.In` | input, audio or stereo | returns the wet signal to the mixer |
-| `strips.MainSend<S>`, `strips.Inst2Send<S>`..`strips.Inst4Send<S>`, `strips.DrumsSend<S>` | control, `0..1 or 0%..100%`, default 0 | send amounts |
-| `summer.<S>Vol`, `summer.<S>Pan` | control | return gain and pan |
+| Name                                                                                      | Kind                                   | Purpose                             |
+| ----------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------- |
+| `<S>in.Stereo`                                                                            | output, stereo                         | the send signal                     |
+| `<S>in.Mono`                                                                              | output, audio                          | the send signal in mono             |
+| `<S>out.In`                                                                               | input, audio or stereo                 | returns the wet signal to the mixer |
+| `strips.MainSend<S>`, `strips.Inst2Send<S>`..`strips.Inst4Send<S>`, `strips.DrumsSend<S>` | control, `0..1 or 0%..100%`, default 0 | send amounts                        |
+| `summer.<S>Vol`, `summer.<S>Pan`                                                          | control                                | return gain and pan                 |
 
 A send effect is built in this order:
 
@@ -437,42 +437,42 @@ Keep them unchanged when editing an export.
 
 A wire carries one type. `Map` takes scalar sources.
 
-| Type | Class | Carries |
-| --- | --- | --- |
-| audio | scalar | sample stream, -1..1 |
-| cv | scalar | control signal, -1..1 |
-| pitch | scalar | MIDI note number, 0..127, fractions allowed |
-| velocity | scalar | 0..1, held for the note |
-| gate | scalar | 0 or 1 while held |
-| trigger | scalar | short pulse |
-| hz | scalar | frequency, 0..20000 |
-| integer | scalar | count, 0..32 |
-| stereo | structured | two audio channels |
-| notes | structured | the held notes, up to 32 |
-| event | structured | note-on and note-off events with pitch and velocity |
-| spectrum | structured | 8,193 reassigned bins, from DC to Nyquist |
-| buffer | structured | 256-sample frame |
-| excitation | structured | one audio lane per voice, up to 32 |
+| Type       | Class      | Carries                                             |
+| ---------- | ---------- | --------------------------------------------------- |
+| audio      | scalar     | sample stream, -1..1                                |
+| cv         | scalar     | control signal, -1..1                               |
+| pitch      | scalar     | MIDI note number, 0..127, fractions allowed         |
+| velocity   | scalar     | 0..1, held for the note                             |
+| gate       | scalar     | 0 or 1 while held                                   |
+| trigger    | scalar     | short pulse                                         |
+| hz         | scalar     | frequency, 0..20000                                 |
+| integer    | scalar     | count, 0..32                                        |
+| stereo     | structured | two audio channels                                  |
+| notes      | structured | the held notes, up to 32                            |
+| event      | structured | note-on and note-off events with pitch and velocity |
+| spectrum   | structured | 8,193 reassigned bins, from DC to Nyquist           |
+| buffer     | structured | 256-sample frame                                    |
+| excitation | structured | one audio lane per voice, up to 32                  |
 
 Converters. Here a signal is audio, cv, pitch, gate, trigger or velocity.
 
-| From | To | Module |
-| --- | --- | --- |
-| pitch | cv | `p2cv` |
-| pitch | hz | `freq` |
-| hz | pitch | `hzpitch` |
-| cv | pitch | `quant` |
-| signal | cv | `map`, `hold` |
-| signal | gate | `cmp` |
-| gate | trigger | `edge` |
-| audio | stereo | `out`, `stereo` |
-| stereo | audio | `split` |
-| pitch and gate | event | `event` |
-| event | pitch | `unpack` |
-| event | voices | `allocator` |
-| pitch | notes | `collect` |
-| notes | pitch | `chordread` |
-| voices | one signal | `voicesum` (audio), `voicereduce` (cv, velocity), `gatereduce` (gate), `triggermerge` (trigger), `voiceselect`, `stereosum` (stereo) |
+| From           | To         | Module                                                                                                                               |
+| -------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| pitch          | cv         | `p2cv`                                                                                                                               |
+| pitch          | hz         | `freq`                                                                                                                               |
+| hz             | pitch      | `hzpitch`                                                                                                                            |
+| cv             | pitch      | `quant`                                                                                                                              |
+| signal         | cv         | `map`, `hold`                                                                                                                        |
+| signal         | gate       | `cmp`                                                                                                                                |
+| gate           | trigger    | `edge`                                                                                                                               |
+| audio          | stereo     | `out`, `stereo`                                                                                                                      |
+| stereo         | audio      | `split`                                                                                                                              |
+| pitch and gate | event      | `event`                                                                                                                              |
+| event          | pitch      | `unpack`                                                                                                                             |
+| event          | voices     | `allocator`                                                                                                                          |
+| pitch          | notes      | `collect`                                                                                                                            |
+| notes          | pitch      | `chordread`                                                                                                                          |
+| voices         | one signal | `voicesum` (audio), `voicereduce` (cv, velocity), `gatereduce` (gate), `triggermerge` (trigger), `voiceselect`, `stereosum` (stereo) |
 
 ## 6. Sound sources
 
@@ -527,25 +527,25 @@ Configure <name>.seq {<settings>}
 
 Settings shared by the clocked modules:
 
-| Setting | Meaning |
-| --- | --- |
-| `rate` | step length, a rate name from the reference |
-| `swing` | `true` follows the project swing |
-| `loop` | `true` resets at the loop boundary |
-| `direction` | the order steps play in |
+| Setting     | Meaning                                     |
+| ----------- | ------------------------------------------- |
+| `rate`      | step length, a rate name from the reference |
+| `swing`     | `true` follows the project swing            |
+| `loop`      | `true` resets at the loop boundary          |
+| `direction` | the order steps play in                     |
 
 What the other settings mean, by module. A lane is an array with one value per step.
 
-| Module | Settings |
-| --- | --- |
-| `stepseq` | `length` is the number of steps played. `mode` sets what the `Run` input does: Free keeps stepping and plays while `Run` is high, Gated steps only while `Run` is high, Retrigger also restarts on each `Run` rise, and One-shot plays one pass per `Run` rise. Lanes: `pitch` in whole semitones around `Base`, or around the `Root` input when wired, or around C4 when `relative` is `false`; `gate` 0 rest, 1 play, 2 tie, 3 skip; `velocity`, `accent` and `chance` as fractions; `slide` 0 or 1; `ratchet` repeats per step; `a` and `b` free lanes on outputs `A` and `B`. |
-| `cartesian` | `size` is the number of steps along each axis. `rate` and `direction` drive X. `yRate` and `yDirection` drive Y. The lanes `pitch`, `gate` and `a` hold cells row by row with eight per row at either size. |
-| `cvseq` | `length` is the number of steps played. `bipolar` set to `true` outputs each value as written, and `false` maps -1..1 onto 0..1. Lanes: `cv` per step; `curve` 0 hold, 1 linear, 2 smooth. |
-| `arp` | `order` picks the next held note, and Chord plays them together. `latch` keeps the notes after the keys are released. `retrigger` restarts the pattern when new notes begin. The `mask` lane plays a step on 1 and rests on 0. |
-| `seqswitch` | `count` inputs of type `kind` step to one output. The sockets are `In1` to `In<count>` and `Out`, or `In` and `Out1` to `Out<count>` when `reverse` is `true`. |
-| `divider` | `ratio` holds eight whole numbers for outputs `P1` to `P8`: positive multiplies the clock and negative divides it. `offset` delays each output by a fraction of its cycle. |
-| `busclock` | `rate` sets the division its Pulse follows. |
-| `allocator` | `steal` picks the voice a new event takes. |
+| Module      | Settings                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stepseq`   | `length` is the number of steps played. `mode` sets what the `Run` input does: Free keeps stepping and plays while `Run` is high, Gated steps only while `Run` is high, Retrigger also restarts on each `Run` rise, and One-shot plays one pass per `Run` rise. Lanes: `pitch` in whole semitones around `Base`, or around the `Root` input when wired, or around C4 when `relative` is `false`; `gate` 0 rest, 1 play, 2 tie, 3 skip; `velocity`, `accent` and `chance` as fractions; `slide` 0 or 1; `ratchet` repeats per step; `a` and `b` free lanes on outputs `A` and `B`. |
+| `cartesian` | `size` is the number of steps along each axis. `rate` and `direction` drive X. `yRate` and `yDirection` drive Y. The lanes `pitch`, `gate` and `a` hold cells row by row with eight per row at either size.                                                                                                                                                                                                                                                                                                                                                                       |
+| `cvseq`     | `length` is the number of steps played. `bipolar` set to `true` outputs each value as written, and `false` maps -1..1 onto 0..1. Lanes: `cv` per step; `curve` 0 hold, 1 linear, 2 smooth.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `arp`       | `order` picks the next held note, and Chord plays them together. `latch` keeps the notes after the keys are released. `retrigger` restarts the pattern when new notes begin. The `mask` lane plays a step on 1 and rests on 0.                                                                                                                                                                                                                                                                                                                                                    |
+| `seqswitch` | `count` inputs of type `kind` step to one output. The sockets are `In1` to `In<count>` and `Out`, or `In` and `Out1` to `Out<count>` when `reverse` is `true`.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `divider`   | `ratio` holds eight whole numbers for outputs `P1` to `P8`: positive multiplies the clock and negative divides it. `offset` delays each output by a fraction of its cycle.                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `busclock`  | `rate` sets the division its Pulse follows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `allocator` | `steal` picks the voice a new event takes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 To arpeggiate held notes, connect `note.Pitch` to `collect.In`, `collect.Out` to `arp.Notes` and
 `arp.Event` to `allocator.In`. Then drive the voice from the allocator's `Pitch`, `Gate`,
@@ -649,12 +649,20 @@ Loop bars <first> to <last>
 
 ```
 Notes "<Row name>"
+Key <Root> <Scale>
 Playback <clip|generator>
 Play <pitch> at <time> for <length>
 Play <pitch> at <time> for <length> <modifiers>
 Play <pitch> at <time> for <length> <modifiers> with {<JSON>}
 ```
 
+- `Key <Root> <Scale>` is optional (for example `Key D Minor`, `Key F# Dorian`, or
+  `Key Bb Hijaz`). `<Root>` is a note name `C`..`B` (with optional `#` or `b`) or integer
+  `0..11`, and `<Scale>` is any of the 27 scale names listed under Music names in the
+  reference. Declaring `Key` records the track's explicit source key for runtime modal
+  remapping (`setKey`, rig `key` patches) and key-aware one-shot triggers (`trigger`); when
+  omitted, the engine falls back to `Phrase` key metadata or infers the key from the track's
+  notes.
 - Pitch is a MIDI number from 0 to 127, fractions included, or a note name: a letter A to G, an
   optional `#` or `b`, an octave, and an optional cents offset written `+<cents>c` or
   `-<cents>c`. C4 is MIDI 60.
@@ -701,11 +709,15 @@ for each extra instrument (`2..4`) before `Drums`:
 
 ```
 Instrument <2..4> notes
+Key <Root> <Scale>
 Playback <clip|generator>
 Instrument order <n> <n> ...
 Pattern <n>
 Play <pitch> at <time> for <length>
 ```
+
+Each instrument track can carry its own optional `Key <Root> <Scale>` line (and a standalone
+`notes` document can declare `Key <Root> <Scale>` in the same way).
 
 ### Drums
 
@@ -813,19 +825,22 @@ needed to adapt it at runtime: unloaded `Bench` components, named `Transition` p
 Design adaptive rigs from the inside out, reaching for heavier changes only when lighter ones
 cannot express the musical shift:
 
-1. *Modulate inside a single voice first.* Instead of building separate "soft" and "hard"
+1. _Modulate inside a single voice first._ Instead of building separate "soft" and "hard"
    patches, build one expressive patch with a `macro` (for example `hardness` or `space`)
    mapped to `drive`, `filter.Cutoff`, envelope `Decay`/`Release`, and send levels with smooth
    `slew`. Moving a macro morphs timbre continuously with zero DSP recompile and zero audio dip.
-2. *Shift the live rig second.* Move mixer faders (`strips.*Vol`), send amounts
-   (`strips.*SendA/B/C`), authored bar patterns (`pattern`), `tempo`, `transpose`, and `loop`.
-   Every one of these runs live with zero DSP recompile.
-3. *Hot-swap components from the Bench third.* Put alternate `patch`, `fx`, `notes`, `drums`,
+2. _Shift the live rig second._ Move mixer faders (`strips.*Vol`), send amounts
+   (`strips.*SendA/B/C`), authored bar patterns (`pattern`), `tempo`, `key` (modal/scale
+   remapping across all 27 scales), `transpose`, and `loop`. Every one of these runs live with
+   zero DSP recompile.
+3. _Hot-swap components from the Bench third._ Put alternate `patch`, `fx`, `notes`, `drums`,
    `sketch`, or `kit` parts on the `Bench` only when a slot genuinely needs a different
    synthesis circuit, drum engine, effect rack, or sequence cell while the rest of the rig
    keeps breathing.
-4. *Use full `State`s for clean resets and levels, and partial `Cue`s or reversible `Layer`s
-   for orthogonal, composable dimensions* (for example, Biome x Threat x Condition).
+4. _Use full `State`s for clean resets and levels, and partial `Cue`s or reversible `Layer`s
+   for orthogonal, composable dimensions_ (for example, Biome x Threat x Condition). Declare
+   `Key <Root> <Scale>` on melodic tracks whenever states, cues, layers, or host code will remap
+   modes or fire key-aware stingers.
 
 ### Bench
 
@@ -856,19 +871,19 @@ Transition "<name>" {"quantize":"bar","fade":0.5,"steps":[{"atBar":0,"apply":["s
 A `Transition` defines timing and optional multi-bar choreography for any state, cue, or layer
 that names it:
 
-| Field | Value | Meaning |
-| --- | --- | --- |
-| `quantize` | `"immediate"`, `"beat"`, `"bar"`, or `"loop"` | default boundary alignment (default `"immediate"`) |
-| `fade` | finite number `>= 0` (seconds) | dip duration for slot swaps (`fade/2` down, swap at silence, `fade/2` up) and ramp time for `set` (default `0`) |
-| `steps` | non-empty array of step objects | optional multi-bar staggered schedule |
+| Field      | Value                                         | Meaning                                                                                                         |
+| ---------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `quantize` | `"immediate"`, `"beat"`, `"bar"`, or `"loop"` | default boundary alignment (default `"immediate"`)                                                              |
+| `fade`     | finite number `>= 0` (seconds)                | dip duration for slot swaps (`fade/2` down, swap at silence, `fade/2` up) and ramp time for `set` (default `0`) |
+| `steps`    | non-empty array of step objects               | optional multi-bar staggered schedule                                                                           |
 
 Each entry in `steps` takes:
 
 - `atBar`: non-negative integer (`0` runs at the initial trigger or first quantized bar, `1`
   runs one bar later, and so on).
-- `apply`: non-empty array chosen from the 15 transition targets: `tempo`, `transpose`, `loop`,
-  `sequence`, `drums`, `fx`, `fxA`, `fxB`, `fxC`, `inst`, `inst1`, `inst2`, `inst3`, `inst4`,
-  `set`.
+- `apply`: non-empty array chosen from the 16 transition targets: `tempo`, `key`, `transpose`,
+  `loop`, `sequence`, `drums`, `fx`, `fxA`, `fxB`, `fxC`, `inst`, `inst1`, `inst2`, `inst3`,
+  `inst4`, `set`.
 - Optional `fade` (finite number `>= 0`) and `quantize` overrides for that step.
 
 Any action in a rig diff not matched by a step's `apply` runs at `atBar: 0` with the profile's
@@ -894,19 +909,20 @@ Layer "<name>" {<rig patch JSON>}
 
 Every `State`, `Cue`, and `Layer` takes a JSON object with any subset of these fields:
 
-| Field | Accepts | Meaning |
-| --- | --- | --- |
-| `transition` | string | name of a declared `Transition` profile |
-| `fade` | finite number `>= 0` | fade override in seconds |
-| `quantize` | `"immediate"`, `"beat"`, `"bar"`, or `"loop"` | quantize override |
-| `tempo` | finite number `35..250` | project tempo in BPM |
-| `transpose` | number `-48..48`, or `{"1".."4": -48..48}` | global or per-instrument semitone transpose |
-| `loop` | `null`, or `[first, last]` integers with `1 <= first <= last <= 16` | clear or set 1-indexed inclusive loop bars |
-| `sequence` | bench `sketch` id or `"$base"` | hot-swap the arrangement sequence |
-| `inst` | `{"1".."4": {"patch"?, "notes"?, "pattern"?}}` | per-slot bench `patch` id, bench `notes` id, or `"$base"`; `pattern` is an integer `0..16` or non-empty array of `0..16` (`0` is rest) |
-| `drums` | `{"beat"?, "kit"?, "pattern"?}` | bench `drums` id (`beat`), bench `kit` id (`kit`), or `"$base"`; `pattern` is `0..16` or non-empty array of `0..16` |
-| `fx` | `{"A"|"B"|"C": <bench fx id or "$base">}` | hot-swap a send return effect rack |
-| `set` | `{"<address>": <0..1>}` | normalized `0..1` finite knob targets (`<module>.<Control>`, `2/<module>.<Control>`, `strips.*`, `summer.*`) |
+| Field        | Accepts                                                                               | Meaning                                                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transition` | string                                                                                | name of a declared `Transition` profile                                                                                                                                                        |
+| `fade`       | finite number `>= 0`                                                                  | fade override in seconds                                                                                                                                                                       |
+| `quantize`   | `"immediate"`, `"beat"`, `"bar"`, or `"loop"`                                         | quantize override                                                                                                                                                                              |
+| `tempo`      | finite number `35..250`                                                               | project tempo in BPM                                                                                                                                                                           |
+| `key`        | `{"root": <0..11 or note>, "scale": <Scale>}`, `null`, or `{"1".."4": <key \| null>}` | global or per-instrument modal/scale remap (for example `{"root":"D","scale":"Phrygian"}` or `{"1":{"root":"D","scale":"Hijaz"},"2":null}`); `null` restores the track's authored/baseline key |
+| `transpose`  | number `-48..48`, or `{"1".."4": -48..48}`                                            | global or per-instrument semitone transpose                                                                                                                                                    |
+| `loop`       | `null`, or `[first, last]` integers with `1 <= first <= last <= 16`                   | clear or set 1-indexed inclusive loop bars                                                                                                                                                     |
+| `sequence`   | bench `sketch` id or `"$base"`                                                        | hot-swap the arrangement sequence                                                                                                                                                              |
+| `inst`       | `{"1".."4": {"patch"?, "notes"?, "pattern"?}}`                                        | per-slot bench `patch` id, bench `notes` id, or `"$base"`; `pattern` is an integer `0..16` or non-empty array of `0..16` (`0` is rest)                                                         |
+| `drums`      | `{"beat"?, "kit"?, "pattern"?}`                                                       | bench `drums` id (`beat`), bench `kit` id (`kit`), or `"$base"`; `pattern` is `0..16` or non-empty array of `0..16`                                                                            |
+| `fx`         | `{"A" \| "B" \| "C": <bench fx id or "$base">}`                                       | hot-swap a send return effect rack                                                                                                                                                             |
+| `set`        | `{"<address>": <0..1>}`                                                               | normalized `0..1` finite knob targets (`<module>.<Control>`, `2/<module>.<Control>`, `strips.*`, `summer.*`)                                                                                   |
 
 ### Baseline references and validation rules
 
@@ -914,8 +930,17 @@ Every `State`, `Cue`, and `Layer` takes a JSON object with any subset of these f
   `drums.beat`, `drums.kit`, `fx.<bus>`) to return that slot to the base project's original
   document. Do not name a `State` `"$base"`; that name is reserved for resetting the stage to
   the base project.
-- Slot keys `"2".."4"` in `inst` and per-instrument `transpose` require `Instruments <n>` on
-  the project with `n` at least that slot number.
+- Slot keys `"2".."4"` in `inst`, per-instrument `key`, and per-instrument `transpose` require
+  `Instruments <n>` on the project with `n` at least that slot number.
+- Runtime composition with `key` / `setKey` and `trigger`: authored `State`, `Cue`, and `Layer`
+  `key` patches drive the underlying synth's active key/scale cleanly with zero DSP recompile,
+  and reversible layers restore the previous state/cue/base key when toggled off. For ad-hoc
+  modal shifts on a `Rig`, prefer `rig.apply({ key: ... }, { quantize? })` so the rig keeps its
+  live key state, `rig.snapshot()`, and subsequent `State` resets in sync (`setKey` is the
+  lower-level `createSynth` method; calling `rig.synth.setKey(...)` directly bypasses rig state
+  tracking). Host applications can also call `rig.trigger(...)` for beat-quantized, key-aware
+  melodic stingers or drum hits that automatically follow the rig's live key, transpose,
+  instrument voices, and Send A/B/C tails.
 - Every name (`Bench` id, `Transition`, `State`, `Cue`, `Layer`) must be 1..64 trimmed
   characters, unique within its section, and must not be `"__proto__"`, `"prototype"`, or
   `"constructor"`. Those three prototype keys are also forbidden as JSON keys anywhere inside
@@ -930,22 +955,22 @@ Every `State`, `Cue`, and `Layer` takes a JSON object with any subset of these f
 An error that starts with `Line <n>` quotes its cause. Fix that line. These messages come
 without a line number or need translating:
 
-| Message contains | Fix |
-| --- | --- |
-| Start with Voltaflora patch 1 | make the header the first command |
-| Unknown allocation mode | set `Voices` to 1, 2, 3, 4, 6 or 8, `Unison` to 1..4 and `Voice steal` to a listed policy |
-| Setting outside supported range | bring voice settings, pad level, pitch and bars, and hit options into their ranges |
-| Invalid patch data | bring `Tempo`, `Master volume` and note pitches into range; make `Automate` points start at time 0, end at 1 and rise; make slide positions rise to 1 |
-| Invalid `<code>` configuration | give `Configure` a value the module's option table allows |
-| Invalid `<code>` `<setting>` | give the `seq` setting a value its settings table accepts |
-| Invalid send | write `Send <S>` before `in <S>` |
-| Missing dry path | restore the mixer wires after `Clear connections` |
-| Invalid generator | give `Generate` a module output of the right type |
-| Use a decoder before mapping | convert the `Map` source to a scalar |
-| Provide an order number for every bar | extend the order to the bar count, with 0 for rests |
-| Missing Pattern, Missing Beat | define each number the order names |
-| A project needs both Patch and Sketch | add the missing section header |
-| A kit needs pads and a Kit bus | add the `Kit bus` section after the pads |
+| Message contains                      | Fix                                                                                                                                                   |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start with Voltaflora patch 1         | make the header the first command                                                                                                                     |
+| Unknown allocation mode               | set `Voices` to 1, 2, 3, 4, 6 or 8, `Unison` to 1..4 and `Voice steal` to a listed policy                                                             |
+| Setting outside supported range       | bring voice settings, pad level, pitch and bars, and hit options into their ranges                                                                    |
+| Invalid patch data                    | bring `Tempo`, `Master volume` and note pitches into range; make `Automate` points start at time 0, end at 1 and rise; make slide positions rise to 1 |
+| Invalid `<code>` configuration        | give `Configure` a value the module's option table allows                                                                                             |
+| Invalid `<code>` `<setting>`          | give the `seq` setting a value its settings table accepts                                                                                             |
+| Invalid send                          | write `Send <S>` before `in <S>`                                                                                                                      |
+| Missing dry path                      | restore the mixer wires after `Clear connections`                                                                                                     |
+| Invalid generator                     | give `Generate` a module output of the right type                                                                                                     |
+| Use a decoder before mapping          | convert the `Map` source to a scalar                                                                                                                  |
+| Provide an order number for every bar | extend the order to the bar count, with 0 for rests                                                                                                   |
+| Missing Pattern, Missing Beat         | define each number the order names                                                                                                                    |
+| A project needs both Patch and Sketch | add the missing section header                                                                                                                        |
+| A kit needs pads and a Kit bus        | add the `Kit bus` section after the pads                                                                                                              |
 
 ## 12. Final check
 

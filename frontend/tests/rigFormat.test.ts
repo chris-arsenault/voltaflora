@@ -124,7 +124,7 @@ function buildFullRig(): ProjectRig {
     quantize: "bar",
     steps: [
       { atBar: 0, apply: ["drums", "fxA"], fade: 0.5 },
-      { atBar: 1, apply: ["inst1", "inst2", "tempo"], fade: 0.8, quantize: "bar" },
+      { atBar: 1, apply: ["key", "inst1", "inst2", "tempo"], fade: 0.8, quantize: "bar" },
       { atBar: 2, apply: ["sequence", "set"], fade: 1.0 },
     ],
   };
@@ -132,6 +132,7 @@ function buildFullRig(): ProjectRig {
   rig.states.explore = {
     transition: "snap",
     tempo: 108,
+    key: { 1: { root: "D", scale: "Minor" }, 2: null },
     transpose: { 1: 0, 2: -12 },
     loop: [1, 2],
     inst: {
@@ -145,12 +146,19 @@ function buildFullRig(): ProjectRig {
   rig.states.climax = {
     transition: "staggered",
     tempo: 140,
+    key: { root: 5, scale: "Phrygian" },
     transpose: 2,
     loop: null,
     sequence: "climax",
     drums: { beat: "$base", kit: "$base" },
   };
-  rig.cues.victory = { fade: 0.4, quantize: "immediate", tempo: 128, set: { "space.A": 0.9 } };
+  rig.cues.victory = {
+    fade: 0.4,
+    quantize: "immediate",
+    tempo: 128,
+    key: null,
+    set: { "space.A": 0.9 },
+  };
   rig.layers.tension = { quantize: "beat", fx: { A: "echo" }, set: { "space.A": 0.8 } };
   return rig;
 }
@@ -293,6 +301,19 @@ test("rejects invalid tempo, transpose, loop, slot, bus, knob, pattern, fade, qu
     ["tempo high", (r) => (r.states.explore.tempo = 251)],
     ["transpose scalar", (r) => (r.states.explore.transpose = 49)],
     ["transpose slot", (r) => (r.states.explore.transpose = { 5: 2 } as never)],
+    ["key empty map", (r) => (r.states.explore.key = {} as never)],
+    ["key bad root", (r) => (r.states.explore.key = { root: "H", scale: "Minor" })],
+    ["key digit string root", (r) => (r.states.explore.key = { root: "2", scale: "Minor" })],
+    ["key bad scale", (r) => (r.states.explore.key = { root: "D", scale: "Bogus" as never })],
+    [
+      "key extra field",
+      (r) => (r.states.explore.key = { root: "D", scale: "Minor", extra: 1 } as never),
+    ],
+    ["key bad slot", (r) => (r.states.explore.key = { 5: { root: "D", scale: "Minor" } } as never)],
+    [
+      "key slot extra field",
+      (r) => (r.states.explore.key = { 1: { root: "D", scale: "Minor", extra: 1 } } as never),
+    ],
     ["loop zero", (r) => (r.states.explore.loop = [0, 2])],
     ["loop inverted", (r) => (r.states.explore.loop = [3, 2])],
     ["loop float", (r) => (r.states.explore.loop = [1.5, 2])],

@@ -62,6 +62,8 @@ export interface KitRowSlot {
   sound?: number;
   strikes?: number;
   lastStrike?: number;
+  pendingTrigger?: ScheduledDrumHit;
+  manualActive?: boolean;
 }
 
 interface PatternSeqLike {
@@ -345,15 +347,48 @@ function shouldRenderLegacyDrumSample(d: KitRowSlot): boolean {
 }
 
 function recordRowFiredBit(kit: KitRowSlot[], d: KitRowSlot, j: number): number {
-  if (!d.fired || d.silent) return 0;
-  if (d.part) applyChokeGroup(kit, d);
-  return j < 32 ? (1 << j) >>> 0 : 0;
+  if (d.fired && !d.silent) {
+    if (d.part) applyChokeGroup(kit, d);
+    return j < 32 ? (1 << j) >>> 0 : 0;
+  }
+  return 0;
+}
+
+export function hasPendingManualKitHit(kit: readonly KitRowSlot[] | undefined): boolean {
+  return Boolean(kit?.some((d) => d.pendingTrigger));
+}
+export function triggerKitPad(
+  kit: readonly KitRowSlot[] | undefined,
+  padIdx: number,
+  velocity: number
+): boolean {
+  const d = kit?.[padIdx];
+  if (!d) return false;
+  const { sound = 7, sample } = d.row;
+  const pitch = Number(d.row.pitch ?? 36);
+  const vel = clamp(velocity);
+  d.pendingTrigger = { start: 0, tick: 0, chance: 100, vel, sound, pitch, sample };
+  d.manualActive = true;
+  return true;
+}
+function consumeManualHit(d: KitRowSlot, frame: number): void {
+  const hit = d.pendingTrigger;
+  if (!hit) return;
+  d.pendingTrigger = undefined;
+  applyRowHit(d, hit, frame, hit.vel);
 }
 
 export interface KitFrameStepResult {
   legacyL: number;
   legacyR: number;
   firedBits: number;
+}
+
+function renderLegacySample(d: KitRowSlot, out: KitFrameStepResult): void {
+  if (!shouldRenderLegacyDrumSample(d)) return;
+  const x = (drumSample(d.sound ?? 7, d.age) ?? 0) * d.vol * (d.row.level ?? 1);
+  out.legacyL += d.fx[0](x);
+  out.legacyR += d.fx[1](x);
 }
 
 export function stepKitFrame(
@@ -366,33 +401,24 @@ export function stepKitFrame(
   dr: number[],
   mainFrame: number,
   out?: KitFrameStepResult,
-  patternOverride?: number
+  patternOverride?: number,
+  running = true
 ): KitFrameStepResult {
   const pattern = patternOverride ?? drumNumber(g, bar % g.bars);
   const absBarTime = bar * length + t;
   const invSr = 1 / sr;
-  let legacyL = 0;
-  let legacyR = 0;
-  let firedBits = 0;
-
+  const res = out ?? { legacyL: 0, legacyR: 0, firedBits: 0 };
+  res.legacyL = res.legacyR = res.firedBits = 0;
   for (let j = 0; j < kit.length; j++) {
     const d = kit[j];
-    triggerDueHitsOnRow(d, j, pattern, absBarTime, length, mainFrame);
+    if (running) triggerDueHitsOnRow(d, j, pattern, absBarTime, length, mainFrame);
+    else d.fired = false;
+    consumeManualHit(d, mainFrame);
     if (j < 3) dr[j] = d.silent ? 9 : d.age;
     publishHit(d, sr);
-    firedBits |= recordRowFiredBit(kit, d, j);
-    if (shouldRenderLegacyDrumSample(d)) {
-      const x = (drumSample(d.sound ?? 7, d.age) ?? 0) * d.vol * (d.row.level ?? 1);
-      legacyL += d.fx[0](x);
-      legacyR += d.fx[1](x);
-    }
+    res.firedBits |= recordRowFiredBit(kit, d, j);
+    renderLegacySample(d, res);
     d.age += invSr;
   }
-  if (out) {
-    out.legacyL = legacyL;
-    out.legacyR = legacyR;
-    out.firedBits = firedBits;
-    return out;
-  }
-  return { legacyL, legacyR, firedBits };
+  return res;
 }

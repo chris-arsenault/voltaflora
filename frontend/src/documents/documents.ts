@@ -74,7 +74,7 @@ export const fields: Record<string, string[]> = {
     "muted",
     "solo",
   ],
-  notes: ["notesName", "patterns", "gen", "clip", "offset", "repeats"],
+  notes: ["notesName", "key", "patterns", "gen", "clip", "offset", "repeats"],
   drums: ["drumsName", "drums", "drumPatterns"],
   sketch: ["sketchName", "bpm", "swing", "loops"],
   time: ["bars", "meter"],

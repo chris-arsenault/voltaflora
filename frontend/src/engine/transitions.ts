@@ -1,14 +1,34 @@
-import type { KnobRamp, MusicalControl, Quantize, SwapPayload, SwapScope } from "../audio/protocol";
+import type {
+  KnobRamp,
+  MusicalControl,
+  Quantize,
+  SwapPayload,
+  SwapScope,
+  TriggerPayload,
+  TriggerQuantize,
+} from "../audio/protocol";
 import { isConsoleNode } from "../library/multiInstrument";
 import { sends } from "../library/sketch";
 import { types } from "../modules/modules";
 import type { Ensemble } from "./ensemble";
 import { setPartKnob } from "./ensemble";
 import type { ModuleNode } from "./model";
-import { applyMusicalControl, applySwapPayload } from "./swapApply";
+import { applyMusicalControl, applySwapPayload, applyTriggerPayload } from "./swapApply";
 import { clamp } from "./values";
 
 const MAX_BLOCK = 128;
+const MAX_PENDING_TRIGGERS = 64;
+
+export type TransportBoundary = "1/16" | "1/8" | "beat" | "bar" | "loop";
+
+const QUANTIZE_RANK: Record<Quantize | TriggerQuantize, number> = {
+  immediate: 0,
+  "1/16": 1,
+  "1/8": 2,
+  beat: 3,
+  bar: 4,
+  loop: 5,
+};
 
 interface GainRamp {
   value: number;
@@ -46,11 +66,8 @@ function startGainRamp(
 ): void {
   ramp.onComplete = undefined;
   if (durationFrames <= 0 || Math.abs(ramp.value - target) < 1e-9) {
-    ramp.value = target;
-    ramp.start = target;
-    ramp.target = target;
-    ramp.elapsed = 0;
-    ramp.duration = 0;
+    ramp.value = ramp.start = ramp.target = target;
+    ramp.elapsed = ramp.duration = 0;
     onComplete?.();
     return;
   }
@@ -90,10 +107,19 @@ function fillGainBuffer(ramp: GainRamp, buf: Float64Array, frames: number): bool
   return true;
 }
 
-function quantizeMatches(target: Quantize, boundary: "beat" | "bar" | "loop"): boolean {
-  if (target === "immediate" || boundary === "loop") return true;
-  if (boundary === "bar") return target === "beat" || target === "bar";
-  return target === "beat";
+function quantizeMatches(target: Quantize | TriggerQuantize, boundary: TransportBoundary): boolean {
+  return QUANTIZE_RANK[target] <= QUANTIZE_RANK[boundary];
+}
+
+function drainDue<T>(list: T[], matches: (item: T) => boolean): T[] {
+  const due: T[] = [];
+  let write = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (matches(list[i])) due.push(list[i]);
+    else list[write++] = list[i];
+  }
+  list.length = write;
+  return due;
 }
 
 function isIntegerParam(node: ModuleNode | undefined, key: string): boolean {
@@ -159,6 +185,7 @@ export class TransitionController {
 
   private readonly knobRamps = new Map<string, KnobRampState>();
   private readonly pendingMusical: MusicalControl[] = [];
+  private readonly pendingTriggers: TriggerPayload[] = [];
   private readonly pendingSwaps = new Map<SwapScope, PendingSwap>();
   private stopPending = false;
 
@@ -175,7 +202,7 @@ export class TransitionController {
   }
 
   hasPendingQuantized(): boolean {
-    if (this.pendingMusical.length > 0) return true;
+    if (this.pendingMusical.length > 0 || this.pendingTriggers.length > 0) return true;
     for (const swap of this.pendingSwaps.values()) {
       if (swap.phase === "waitQuantize") return true;
     }
@@ -203,6 +230,7 @@ export class TransitionController {
       startGainRamp(this.master, 0, frames, () => {
         if (!this.stopPending) return;
         this.stopPending = false;
+        this.pendingTriggers.length = 0;
         engine.running = false;
         startGainRamp(this.master, 1, 0);
         this.onStopped?.();
@@ -210,6 +238,7 @@ export class TransitionController {
       return;
     }
     this.stopPending = false;
+    this.pendingTriggers.length = 0;
     startGainRamp(this.master, 1, 0);
     engine.running = false;
     if (reset) {
@@ -251,6 +280,18 @@ export class TransitionController {
       );
       if (existing >= 0) this.pendingMusical[existing] = ctrl;
       else this.pendingMusical.push(ctrl);
+    }
+  }
+
+  queueTriggers(engine: Ensemble, triggers: readonly TriggerPayload[]): void {
+    for (const trigger of triggers) {
+      if (trigger.quantize === "immediate") {
+        applyTriggerPayload(engine, trigger);
+        continue;
+      }
+      if (!engine.running) continue;
+      if (this.pendingTriggers.length >= MAX_PENDING_TRIGGERS) this.pendingTriggers.shift();
+      this.pendingTriggers.push(trigger);
     }
   }
 
@@ -349,14 +390,11 @@ export class TransitionController {
     applySwapPayload(engine, payload, (filter) => this.clearRamps(engine, filter));
   }
 
-  onBoundary(engine: Ensemble, boundary: "beat" | "bar" | "loop"): void {
-    for (let i = this.pendingMusical.length - 1; i >= 0; i--) {
-      const ctrl = this.pendingMusical[i];
-      if (quantizeMatches(ctrl.quantize ?? "immediate", boundary)) {
-        this.pendingMusical.splice(i, 1);
-        applyMusicalControl(engine, ctrl);
-      }
-    }
+  onBoundary(engine: Ensemble, boundary: TransportBoundary): void {
+    const dueMusical = drainDue(this.pendingMusical, (c) =>
+      quantizeMatches(c.quantize ?? "immediate", boundary)
+    );
+    for (const ctrl of dueMusical) applyMusicalControl(engine, ctrl);
     for (const [scope, entry] of [...this.pendingSwaps.entries()]) {
       if (entry.phase !== "waitQuantize" || !quantizeMatches(entry.payload.quantize, boundary)) {
         continue;
@@ -364,6 +402,10 @@ export class TransitionController {
       const halfFrames = Math.round(Math.max(0, entry.payload.fade * this.sr) / 2);
       this.finishSwapAndFadeIn(engine, scope, entry, halfFrames);
     }
+    const dueTriggers = drainDue(this.pendingTriggers, (t) =>
+      quantizeMatches(t.quantize, boundary)
+    );
+    for (const trig of dueTriggers) applyTriggerPayload(engine, trig);
   }
 
   private advanceKnobRamps(engine: Ensemble, frames: number): void {

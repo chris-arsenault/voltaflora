@@ -53,6 +53,7 @@ export function syncExtraSketchTracks(
     if (i < list.length) {
       applyNotesFn(layer, list[i]);
     } else {
+      delete layer.key;
       layer.patterns = { order: Array.from({ length: g.bars }, () => 0), bank: {} };
       layer.notes[0] = [];
       layer.clip = true;

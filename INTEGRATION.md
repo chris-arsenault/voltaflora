@@ -2,10 +2,10 @@
 
 Voltaflora can be integrated in two ways:
 
-| Integration | Entry point | Best for |
-| --- | --- | --- |
-| **Hosted ES module (zero build)** | `https://voltaflora.ahara.io/engine/v1/engine.js` | Plain HTML/JS pages, games, prototypes, or any site that wants headless synthesis (`createSynth`) or dynamic modular rigs (`createRig`) without a bundler, package install, or authentication. |
-| **Bundled Vite package** | `voltaflora/engine`, `voltaflora/rig`, `voltaflora/embed`, `voltaflora/vite` | Bundled web apps, single-file offline builds, or interactive React 19 rack embeds (`EmbeddedRack`). |
+| Integration                       | Entry point                                                                  | Best for                                                                                                                                                                                       |
+| --------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Hosted ES module (zero build)** | `https://voltaflora.ahara.io/engine/v1/engine.js`                            | Plain HTML/JS pages, games, prototypes, or any site that wants headless synthesis (`createSynth`) or dynamic modular rigs (`createRig`) without a bundler, package install, or authentication. |
+| **Bundled Vite package**          | `voltaflora/engine`, `voltaflora/rig`, `voltaflora/embed`, `voltaflora/vite` | Bundled web apps, single-file offline builds, or interactive React 19 rack embeds (`EmbeddedRack`).                                                                                            |
 
 For Voltaflora 1 document syntax, see the [authoring guide](https://voltaflora.ahara.io/agent-guide.md). For exact module codes, socket names, and parameter ranges, see the [module reference](https://voltaflora.ahara.io/agent-reference.md) (or call `get_module_reference` via MCP). This guide is also available via MCP with `get_guide(topic="integration")`.
 
@@ -20,7 +20,14 @@ Import `createSynth` directly from `https://voltaflora.ahara.io/engine/v1/engine
 <html>
   <body>
     <button id="play">Play</button>
-    <input id="brightness" type="range" min="0" max="1" step="0.01" value="0.5" />
+    <input
+      id="brightness"
+      type="range"
+      min="0"
+      max="1"
+      step="0.01"
+      value="0.5"
+    />
 
     <script type="module">
       import { createSynth } from "https://voltaflora.ahara.io/engine/v1/engine.js";
@@ -39,7 +46,8 @@ Import `createSynth` directly from `https://voltaflora.ahara.io/engine/v1/engine
         },
       });
 
-      brightness.oninput = () => synth.set({ "tone.A": brightness.valueAsNumber });
+      brightness.oninput = () =>
+        synth.set({ "tone.A": brightness.valueAsNumber });
 
       button.onclick = async () => {
         if (playing) return synth.stop({ fade: 0.4 });
@@ -198,23 +206,26 @@ window.addEventListener("pagehide", (event) => {
 
 ### API Reference
 
-| Operation | Contract |
-| --- | --- |
-| `createSynth({ document, context?, destination?, sampleBaseUrl?, onStatusChange?, onBar? })` | Synchronous. Accepts Voltaflora 1 `project` or `patch` text (a `patch` needs a self-playing signal path because no audition notes are added). Optionally share a host `AudioContext` and route output to a custom `destination` `AudioNode`. `onBar` fires on bar boundaries with the 1-indexed bar number. Throws on invalid documents. |
-| `await synth.play({ fade? })` | Call from a user gesture. Starts or resumes playback, optionally fading master gain in over `fade` seconds. |
-| `synth.stop({ fade? })` | Pauses the transport, optionally fading master gain out over `fade` seconds before stopping. Retains current knob positions. |
-| `synth.set(values, { fade? })` | Atomic batch of normalized `0..1` knob positions (clamped). Prefix instruments 2–4 with `2/`, `3/`, or `4/`. Pass `{ fade }` (seconds) to ramp continuous parameters smoothly on the audio thread; integer/choice parameters snap cleanly. Unknown knobs, knobs with enabled arrangement automation, or non-finite values reject the entire batch. Unchanged values are skipped. |
-| `synth.setTempo(bpm, { quantize? })` | Updates tempo (`35..250` BPM) immediately or quantized to `"beat"` or `"bar"` without recompiling DSP. |
-| `synth.setTranspose(semitones, { instrument?, quantize? })` | Transposes melodic notes (`-48..48` semitones) globally or for one instrument (`1..4`). Newly triggered notes enter in the new key while ringing tails finish cleanly; drums are untouched. |
-| `synth.setLoop([first, last] \| null, { quantize? })` | Sets or clears a 1-indexed inclusive loop region (`quantize`: `"immediate" \| "bar" \| "loop"`). |
-| `synth.instrument(1..4).set(doc, { fade?, quantize? })` | Dip-swaps a `patch`, `notes`, or `{ patch?, notes? }` document on one instrument while other instruments and shared sends keep playing. |
-| `synth.instrument(1..4).setPattern(n \| order, { quantize? })` | Switches among authored melodic patterns (`1..16`, `0` for rest) immediately or on `"bar"`. |
-| `synth.drums.set(doc, { fade?, quantize? })` | Dip-swaps a `drums`, `kit`, or `{ drums?, kit? }` document. |
-| `synth.drums.setPattern(n \| order, { quantize? })` | Switches among authored drum patterns (`1..16`, `0` for rest) immediately or on `"bar"`. |
-| `synth.fx("A" \| "B" \| "C").set(fxDoc, { fade?, quantize? })` | Dip-swaps a send bus effect rack without dipping dry instruments. |
-| `synth.sequence.set(sketchDoc, { fade?, quantize? })` | Dip-swaps the full arrangement (`sketch`) while keeping instruments and sends loaded. |
-| `synth.load(projectDoc, { fade?, quantize? })` | Dip-swaps the entire project over master gain. |
-| `synth.dispose()` | Releases audio resources. Only closes the `AudioContext` if Voltaflora created it. |
+| Operation                                                                                             | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createSynth({ document, context?, destination?, sampleBaseUrl?, onStatusChange?, onBar?, onBeat? })` | Synchronous. Accepts Voltaflora 1 `project` or `patch` text (a `patch` needs a self-playing signal path because no audition notes are added). Optionally share a host `AudioContext` and route output to a custom `destination` `AudioNode`. `onBar(bar)` fires on 1-indexed bar boundaries and `onBeat(beat, bar)` fires on 1-indexed beat boundaries. Throws on invalid documents.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `await synth.play({ fade? })`                                                                         | Call from a user gesture. Starts or resumes playback, optionally fading master gain in over `fade` seconds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `synth.stop({ fade? })`                                                                               | Pauses the transport, optionally fading master gain out over `fade` seconds before stopping. Retains current knob positions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `synth.set(values, { fade? })`                                                                        | Atomic batch of normalized `0..1` knob positions (clamped). Prefix instruments 2–4 with `2/`, `3/`, or `4/`. Pass `{ fade }` (seconds) to ramp continuous parameters smoothly on the audio thread; integer/choice parameters snap cleanly. Unknown knobs, knobs with enabled arrangement automation, or non-finite values reject the entire batch. Unchanged values are skipped.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `synth.setTempo(bpm, { quantize? })`                                                                  | Updates tempo (`35..250` BPM) immediately or quantized to `"beat"` or `"bar"` without recompiling DSP.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `synth.setTranspose(semitones, { instrument?, quantize? })`                                           | Transposes melodic notes (`-48..48` semitones) globally or for one instrument (`1..4`). Newly triggered notes enter in the new key while ringing tails finish cleanly; drums are untouched.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `synth.setKey(key \| null, { from?, instrument?, quantize?, mode? })`                                 | Remaps melodic playback across all 27 Voltaflora scales (diatonic/modal, pentatonic/symmetric, Arabic maqam/microtonal) without DSP recompilation. `key` is `{ root, scale }` (`root`: `0..11` or note name like `"D"`, `"F#"`, `"Bb"`) or `null` to restore the track's authored/baseline key. Options: `from` (explicit source key override), `instrument` (`1..4`), `quantize` (`"immediate" \| "beat" \| "bar"`), and `mode` (`"degree" \| "nearest"`, default `"degree"`).                                                                                                                                                                                                                                                                                                                                                   |
+| `synth.getKey(instrument?)`                                                                           | Returns the active `{ root, scale, transpose }` for `instrument` (`1..4`, default `1`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `synth.trigger(spec)`                                                                                 | Fires a groove-quantized (`quantize`: `"immediate" \| "1/16" \| "1/8" \| "beat" \| "bar"`) one-shot melodic note/chord or drum hit directly through the live instrument voice pool or kit bus and shared Send A/B/C reverb/delay tails (zero DSP recompile; immediate triggers also work while paused). Melodic triggers accept `instrument` (`1..4`, default `1`), either 0-based scale `degree` (single or array, with `octave` `-1..9`, default `4`) or `pitch` (MIDI `0..127` or note name, single or array, snapped into active key + transpose while `inKey !== false`), `velocity` (`0..1`, default `0.85`), and `duration` (seconds `> 0..30` or `"1/16" \| "1/8" \| "1/4" \| "1/2" \| "1/1"`, default `0.25`). Drum triggers accept `drum` (1-based pad index or pad/sound name) and `velocity` (`0..1`, default `0.9`). |
+| `synth.setLoop([first, last] \| null, { quantize? })`                                                 | Sets or clears a 1-indexed inclusive loop region (`quantize`: `"immediate" \| "bar" \| "loop"`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `synth.instrument(1..4).set(doc, { fade?, quantize? })`                                               | Dip-swaps a `patch`, `notes`, or `{ patch?, notes? }` document on one instrument while other instruments and shared sends keep playing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `synth.instrument(1..4).setPattern(n \| order, { quantize? })`                                        | Switches among authored melodic patterns (`1..16`, `0` for rest) immediately or on `"bar"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `synth.drums.set(doc, { fade?, quantize? })`                                                          | Dip-swaps a `drums`, `kit`, or `{ drums?, kit? }` document.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `synth.drums.setPattern(n \| order, { quantize? })`                                                   | Switches among authored drum patterns (`1..16`, `0` for rest) immediately or on `"bar"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `synth.fx("A" \| "B" \| "C").set(fxDoc, { fade?, quantize? })`                                        | Dip-swaps a send bus effect rack without dipping dry instruments.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `synth.sequence.set(sketchDoc, { fade?, quantize? })`                                                 | Dip-swaps the full arrangement (`sketch`) while keeping instruments and sends loaded.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `synth.load(projectDoc, { fade?, quantize? })`                                                        | Dip-swaps the entire project over master gain.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `synth.dispose()`                                                                                     | Releases audio resources. Only closes the `AudioContext` if Voltaflora created it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Convert physical inputs to normalized knob travel with `(value - min) / (max - min)`. The engine applies each parameter's own taper, so passing raw Hz (such as `440`) pins a frequency knob to `1`. To drive a parameter that also carries authored arrangement automation, target a `macro` mapped onto it instead.
 
@@ -241,7 +252,10 @@ const synth = createSynth({
   context,
   destination: musicBus,
   onBar(bar) {
-    // Sync visual pulses or game cues to the 1-indexed bar clock.
+    // Sync bar-level visual pulses or game cues to the 1-indexed bar clock.
+  },
+  onBeat(beat, bar) {
+    // Sync per-beat HUD animations or rhythm windows (1-indexed beat and bar).
   },
 });
 
@@ -252,9 +266,22 @@ synth.set({ "strips.Inst2Vol": 0.9, "filter.Cutoff": 0.72 }, { fade: 2.5 });
 
 // Quantized musical changes (zero DSP recompilation).
 synth.setTempo(118, { quantize: "bar" });
+synth.setKey({ root: "D", scale: "Phrygian" }, { quantize: "bar" });
 synth.setTranspose(+2, { quantize: "bar" });
 synth.setLoop([5, 8], { quantize: "bar" });
 synth.drums.setPattern([2, 2, 2, 3], { quantize: "bar" });
+
+// Beat- and key-aware one-shot triggers routed through live voices and Send A/B/C tails.
+synth.trigger({
+  degree: [0, 2, 4],
+  octave: 4,
+  duration: "1/4",
+  quantize: "1/8",
+});
+synth.trigger({ drum: "clap", velocity: 0.9, quantize: "beat" });
+
+// Restore the track's authored/baseline key.
+synth.setKey(null, { quantize: "bar" });
 
 // Per-slot dip-swaps: fade/2 down to silence, swap at 0, fade/2 back up.
 synth.instrument(2).set(intenseBassPatch, { fade: 4, quantize: "bar" });
@@ -297,10 +324,10 @@ For interactive soundtracks authored as a single project document with `Bench`, 
 Author and drive dynamic rigs in three tiers from lightest to heaviest:
 
 1. **Macros first (`rig.set` / `set`):** morph timbre continuously inside one voice (`drive`, `filter.Cutoff`, envelope decay, send levels) with zero DSP recompile and zero dip.
-2. **Musical & mixer shifts second:** change `tempo`, `transpose`, `loop`, authored `pattern`s, and mixer faders (`strips.*`) with zero DSP recompile.
+2. **Musical & mixer shifts second:** change `tempo`, `key` (modal/scale remapping), `transpose`, `loop`, authored `pattern`s, mixer faders (`strips.*`), and beat/key-aware one-shot stingers (`rig.trigger`) with zero DSP recompile.
 3. **Bench hot-swaps third:** swap in an unloaded `Bench` `patch`, `fx`, `notes`, `drums`, `kit`, or `sketch` only when a slot genuinely needs a different synthesis circuit, effect rack, or rhythm while the rest of the rig keeps breathing.
 
-Use full **`State`** transitions for clean level or mood resets, partial **`Cue`** triggers for orthogonal deltas, and reversible **`Layer`** toggles for stackable conditions.
+Use full **`State`** transitions for clean level or mood resets, partial **`Cue`** triggers for orthogonal deltas, and reversible **`Layer`** toggles for stackable conditions. Declare an explicit source key in `.vf` `Sketch` or `Notes` tracks with the optional `Key <Root> <Scale>` line (for example `Key D Minor` or `Key F# Dorian`) so modal remapping (`key` in `State`/`Cue`/`Layer`/`apply` or `synth.setKey`) maps degrees from the exact authored key.
 
 ### Importing `createRig`
 
@@ -348,10 +375,25 @@ rig.layer("submerged", false);
 // Full state transition (uses its authored staggered Transition profile).
 rig.state("combat");
 
-// Ad-hoc partial rig patch (same schema as State/Cue/Layer JSON).
-rig.apply({ tempo: 134, set: { "2/low.Cutoff": 0.8 } }, { quantize: "bar", fade: 0.5 });
+// Ad-hoc partial rig patch (same schema as State/Cue/Layer JSON, including modal key remapping).
+rig.apply(
+  {
+    tempo: 134,
+    key: { root: "D", scale: "Phrygian" },
+    set: { "2/low.Cutoff": 0.8 },
+  },
+  { quantize: "bar", fade: 0.5 },
+);
 
-// Read current live state, layers, tempo, loop, and loaded bench slots.
+// Beat- and key-aware one-shot stingers/SFX routed through the live rig voices and sends.
+rig.trigger({
+  degree: [0, 2, 4],
+  octave: 5,
+  duration: "1/8",
+  quantize: "1/16",
+});
+
+// Read current live state, layers, tempo, loop, and loaded bench slots (including per-slot key).
 const status = rig.snapshot();
 
 // Pause or release resources when leaving the scene.
@@ -361,19 +403,20 @@ rig.dispose();
 
 ### `Rig` API Reference
 
-| Operation | Contract |
-| --- | --- |
-| `createRig({ document, context?, destination?, sampleBaseUrl?, onStatusChange?, onBar? })` | Synchronous. Requires a Voltaflora 1 `project` document (with or without rig sections). Accepts the same options as `createSynth`. Exposes the underlying `Synth` on `rig.synth`. |
-| `await rig.play(initialState?, { fade? })` | Call from a user gesture. Starts or resumes playback, optionally applying `initialState` cleanly before starting (or transitioning into it if already playing). |
-| `rig.state(name, { transition?, fade?, quantize?, steps?, keepLayers? })` | Transitions to a declared `State` (or `"$base"` to reset the whole stage). Clears applied cues and active layers unless `keepLayers: true`. |
-| `rig.cue(name, { transition?, fade?, quantize?, steps? })` | Applies a declared partial `Cue` on top of the active state without resetting unmentioned slots or layers. |
-| `rig.layer(name, active, { transition?, fade?, quantize?, steps? })` | Toggles a declared reversible `Layer` on (`true`) or off (`false`). Active layers compose in order; turning one off restores underlying state/cue/base values. |
-| `rig.apply(patch, { transition?, fade?, quantize?, steps? })` | Validates and applies an ad-hoc `RigPatch` (`tempo`, `transpose`, `loop`, `sequence`, `inst`, `drums`, `fx`, `set`) using the same diff and transition scheduler. |
-| `rig.set(values, { fade? })` | Smoothly sets normalized `0..1` knob values directly on the audio thread and keeps the rig's live knob cache in sync. |
-| `rig.snapshot()` | Returns `{ activeState, activeLayers, playing, tempo, loop, slots }` describing what is currently live on stage. |
-| `rig.list()` | Returns `{ bench, transitions, states, cues, layers }` listing every declared id/name in the project. |
-| `rig.stop({ fade? })` | Cancels pending staggered transition steps and stops transport (optionally fading out over `fade` seconds). |
-| `rig.dispose()` | Cancels pending transitions and disposes the underlying synth. Only closes `AudioContext` if Voltaflora created it. |
+| Operation                                                                                           | Contract                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createRig({ document, context?, destination?, sampleBaseUrl?, onStatusChange?, onBar?, onBeat? })` | Synchronous. Requires a Voltaflora 1 `project` document (with or without rig sections). Accepts the same options as `createSynth`. Exposes the underlying `Synth` on `rig.synth`.                                                                                                                                                                                         |
+| `await rig.play(initialState?, { fade? })`                                                          | Call from a user gesture. Starts or resumes playback, optionally applying `initialState` cleanly before starting (or transitioning into it if already playing).                                                                                                                                                                                                           |
+| `rig.state(name, { transition?, fade?, quantize?, steps?, keepLayers? })`                           | Transitions to a declared `State` (or `"$base"` to reset the whole stage). Clears applied cues and active layers unless `keepLayers: true`.                                                                                                                                                                                                                               |
+| `rig.cue(name, { transition?, fade?, quantize?, steps? })`                                          | Applies a declared partial `Cue` on top of the active state without resetting unmentioned slots or layers.                                                                                                                                                                                                                                                                |
+| `rig.layer(name, active, { transition?, fade?, quantize?, steps? })`                                | Toggles a declared reversible `Layer` on (`true`) or off (`false`). Active layers compose in order; turning one off restores underlying state/cue/base values.                                                                                                                                                                                                            |
+| `rig.apply(patch, { transition?, fade?, quantize?, steps? })`                                       | Validates and applies an ad-hoc `RigPatch` (`tempo`, `key`, `transpose`, `loop`, `sequence`, `inst`, `drums`, `fx`, `set`) using the same diff and transition scheduler. `key` accepts global `{ root, scale }`, `null` (restore authored/baseline key), or a per-slot map `{"1".."4": { root, scale } \| null}`; staggered `Transition` steps accept `"key"` in `apply`. |
+| `rig.set(values, { fade? })`                                                                        | Smoothly sets normalized `0..1` knob values directly on the audio thread and keeps the rig's live knob cache in sync.                                                                                                                                                                                                                                                     |
+| `rig.trigger(spec)`                                                                                 | Fires a beat- and key-aware one-shot melodic note/chord or drum hit directly through the live rig synth (`NoteTrigger \| DrumTrigger`, same contract as `synth.trigger`).                                                                                                                                                                                                 |
+| `rig.snapshot()`                                                                                    | Returns `{ activeState, activeLayers, playing, tempo, loop, slots }` describing what is currently live on stage, including per-instrument resolved `key` (`{ root, scale }`) and `transpose` on `slots.inst[1..4]`.                                                                                                                                                       |
+| `rig.list()`                                                                                        | Returns `{ bench, transitions, states, cues, layers }` listing every declared id/name in the project.                                                                                                                                                                                                                                                                     |
+| `rig.stop({ fade? })`                                                                               | Cancels pending staggered transition steps and stops transport (optionally fading out over `fade` seconds).                                                                                                                                                                                                                                                               |
+| `rig.dispose()`                                                                                     | Cancels pending transitions and disposes the underlying synth. Only closes `AudioContext` if Voltaflora created it.                                                                                                                                                                                                                                                       |
 
 ---
 
@@ -398,7 +441,7 @@ createRoot(document.getElementById("root")!).render(
     policy={policy}
     height={560}
     title="Filter cutoff study"
-  />
+  />,
 );
 ```
 
@@ -417,15 +460,20 @@ Keep the `policy` object referentially stable across renders—replacing it relo
 Documents can be bundled at build time (`?raw`) or fetched at runtime from the public Seedbank API:
 
 ```ts
-export async function loadSound(slug: string, signal?: AbortSignal): Promise<string> {
+export async function loadSound(
+  slug: string,
+  signal?: AbortSignal,
+): Promise<string> {
   const url =
     "https://api.voltaflora.ahara.io/api/public/items/" +
     encodeURIComponent(slug) +
     "/document";
   const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error("Seedbank request failed (" + response.status + ")");
+  if (!response.ok)
+    throw new Error("Seedbank request failed (" + response.status + ")");
   const { agentText } = await response.json();
-  if (typeof agentText !== "string") throw new Error("Missing Voltaflora document text");
+  if (typeof agentText !== "string")
+    throw new Error("Missing Voltaflora document text");
   return agentText;
 }
 ```
@@ -466,18 +514,18 @@ Simpler patches use significantly less CPU:
 - **Rough audio-thread budget:** a lean 1–2 instrument patch typically uses ~1–3% of an audio render quantum on a modern desktop; a dense 4-instrument + modular drum kit + shimmer reverb + tape delay project typically uses ~4–12% on desktop (expect 2–4× higher utilization on mobile or low-power laptops).
 - **`Voices × Unison` scales linearly:** every per-voice module executes once per voice lane. Reducing `Voices` from 8 to 4 or `Unison` from 3 to 1 cuts voice DSP cost proportionally.
 - **Share heavy effects on sends:** `reverb`, `shimmer`, `clouds`, `convolver`, `additive`, `spectrum`, `membrane`, `cavity`, `formant`, `vocoder`, `mycelium`, and `distortion` are the heaviest modules. Place one shared `reverb` or `delay` on `Send A` / `Send B` rather than duplicating heavy effects inside each instrument or voice.
-- **Zero-recompile vs. structural swaps:** `set`, `setTempo`, `setTranspose`, `setLoop`, and `setPattern` perform zero DSP recompilation. Swapping a `patch`, `kit`, or `fx` compiles only the changed part on the main thread (typically a few to a few tens of milliseconds) and installs it at the zero-gain point of the dip—so any brief reload hiccup occurs at silence.
+- **Zero-recompile vs. structural swaps:** `set`, `setTempo`, `setKey`, `setTranspose`, `setLoop`, `setPattern`, and `trigger` perform zero DSP recompilation. Swapping a `patch`, `kit`, or `fx` compiles only the changed part on the main thread (typically a few to a few tens of milliseconds) and installs it at the zero-gain point of the dip—so any brief reload hiccup occurs at silence.
 - **1× vs. 2× CPU transitions:** per-slot dip-swaps (`instrument(n).set`, `drums.set`, `fx.set`, `sequence.set`) and `load` stay at 1× CPU. Overlapping two full projects with two `createSynth` instances runs 2× CPU until the outgoing synth finishes fading and is disposed; benchmark heavy transitions on your lowest target device.
 
 ### Pre-Rendered Audio vs. Live Synthesis
 
-| Factor | Pre-rendered MP3 loops | Live `voltaflora/engine` |
-| --- | --- | --- |
-| **Bundle size (1 short loop, ~30–60s)** | Smaller (~400–850 KB) | Comparable (~386 KB gzip hosted engine + ~3 KB track) |
-| **Bundle size (multi-track soundtrack, 10+ cues)** | Large (~6–8+ MB at 112 kbps) | Much smaller (~386 KB gzip engine + ~30–50 KB gzip for all tracks) |
-| **Runtime CPU** | Near-zero (browser audio decode) | Scales with patch complexity (light for lean racks; budget carefully on mobile) |
-| **Interactivity** | Volume crossfades only | Smooth knob ramps, quantized tempo/key/loop/pattern shifts, and per-slot instrument/drum/FX swaps |
-| **Loop seams** | Requires offline tail-blending | Continuous real-time reverb and delay tails across every loop and section change |
-| **Hardware floor** | Identical playback anywhere `<audio>` works | Requires AudioWorklet + WASM SIMD128; dense patches can underrun on weak hardware |
+| Factor                                             | Pre-rendered MP3 loops                      | Live `voltaflora/engine`                                                                                                                  |
+| -------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bundle size (1 short loop, ~30–60s)**            | Smaller (~400–850 KB)                       | Comparable (~386 KB gzip hosted engine + ~3 KB track)                                                                                     |
+| **Bundle size (multi-track soundtrack, 10+ cues)** | Large (~6–8+ MB at 112 kbps)                | Much smaller (~386 KB gzip engine + ~30–50 KB gzip for all tracks)                                                                        |
+| **Runtime CPU**                                    | Near-zero (browser audio decode)            | Scales with patch complexity (light for lean racks; budget carefully on mobile)                                                           |
+| **Interactivity**                                  | Volume crossfades only                      | Smooth knob ramps, quantized tempo/modal-key/loop/pattern shifts, beat/key-aware one-shot triggers, and per-slot instrument/drum/FX swaps |
+| **Loop seams**                                     | Requires offline tail-blending              | Continuous real-time reverb and delay tails across every loop and section change                                                          |
+| **Hardware floor**                                 | Identical playback anywhere `<audio>` works | Requires AudioWorklet + WASM SIMD128; dense patches can underrun on weak hardware                                                         |
 
 Use pre-rendered MP3s for one or two static background loops or ultra-low-CPU targets. Use live Voltaflora when shipping many cues (especially in offline or single-file builds) or when the soundtrack should react dynamically to application state.

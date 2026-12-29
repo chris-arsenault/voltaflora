@@ -9,10 +9,19 @@ import {
   type TransitionStep,
   type TransitionTarget,
 } from "../rig/model";
+import { formatRoot, type ResolvedKey } from "../sequencing/keyMap";
+import { scaleGroups } from "../sequencing/scales";
 import { esc, toast } from "../editor/dom";
 import { studioState } from "../editor/state";
 import { listControllableKnobs, type PerformSessionView } from "./performLive";
-import { readField, readPatchFromForm, summarizePatch } from "./performPatchForm";
+import {
+  isPerSlotKeyMap,
+  queryField,
+  readField,
+  readPatchFromForm,
+  summarizePatch,
+  tryNormalizeKey,
+} from "./performPatchForm";
 
 export type PatchKind = "state" | "cue" | "layer";
 export type DeckFormKind = null | PatchKind | "transition";
@@ -98,11 +107,46 @@ function formLabelFor(kind: PatchKind, editing: boolean): string {
   return kind === "state" ? "Capture State" : `New ${kind}`;
 }
 
+function selectedKeyRoot(key: RigPatch["key"], resolved: ResolvedKey | null): string {
+  if (key === null) return "$reset";
+  return resolved ? String(resolved.root) : "";
+}
+
+function renderKeyRootOptions(p: RigPatch, resolved: ResolvedKey | null): string {
+  const sel = selectedKeyRoot(p.key, resolved);
+  const blankLabel = isPerSlotKeyMap(p.key) ? "— (per-slot)" : "—";
+  const opt = (val: string, label: string) =>
+    `<option value="${esc(val)}"${val === sel ? " selected" : ""}>${esc(label)}</option>`;
+  const roots = Array.from({ length: 12 }, (_, i) => opt(String(i), formatRoot(i))).join("");
+  return opt("", blankLabel) + opt("$reset", "Reset") + roots;
+}
+
+function renderKeyScaleOptions(selected: string): string {
+  return scaleGroups
+    .map(
+      (g) =>
+        `<optgroup label="${esc(g.label)}">${Object.keys(g.scales)
+          .map(
+            (name) =>
+              `<option value="${esc(name)}"${name === selected ? " selected" : ""}>${esc(name)}</option>`
+          )
+          .join("")}</optgroup>`
+    )
+    .join("");
+}
+
+function renderKeyField(p: RigPatch): string {
+  const resolved = tryNormalizeKey(p.key);
+  const selScale = resolved ? resolved.scale : "Minor";
+  const dis = resolved ? "" : " disabled";
+  return `<div class="perfField perfKeyField"><span>Key</span><div class="perfKeyPair"><select data-deck-field="keyRoot" aria-label="Key root">${renderKeyRootOptions(p, resolved)}</select><select data-deck-field="keyScale" aria-label="Key scale"${dis}>${renderKeyScaleOptions(selScale)}</select></div></div>`;
+}
+
 function renderManualFields(rig: ProjectRig, ui: DeckUiState): string {
   const p = ui.draftPatch;
   const trVal = typeof p.transpose === "number" ? String(p.transpose) : "";
   const trPlaceholder = typeof p.transpose === "object" ? "per-slot map" : "unchanged";
-  return `<div class="perfFormGrid"><label class="perfField"><span>Tempo (BPM)</span><input type="number" min="35" max="250" step="1" data-deck-field="tempo" aria-label="Tempo BPM" value="${p.tempo ?? ""}" placeholder="unchanged" /></label><label class="perfField"><span>Transpose (st)</span><input type="number" min="-48" max="48" step="1" data-deck-field="transpose" aria-label="Transpose semitones" value="${trVal}" placeholder="${trPlaceholder}" /></label></div>${renderSlotSelects(rig, p)}${renderKnobEditor(ui)}`;
+  return `<div class="perfFormGrid"><label class="perfField"><span>Tempo (BPM)</span><input type="number" min="35" max="250" step="1" data-deck-field="tempo" aria-label="Tempo BPM" value="${p.tempo ?? ""}" placeholder="unchanged" /></label><label class="perfField"><span>Transpose (st)</span><input type="number" min="-48" max="48" step="1" data-deck-field="transpose" aria-label="Transpose semitones" value="${trVal}" placeholder="${trPlaceholder}" /></label>${renderKeyField(p)}</div>${renderSlotSelects(rig, p)}${renderKnobEditor(ui)}`;
 }
 
 function renderPatchForm(kind: PatchKind, rig: ProjectRig, ui: DeckUiState): string {
@@ -331,6 +375,9 @@ export function bindDeckPanel(
       syncDraftFromPanel(panel, ui);
       ui.captureLive = e.target.checked;
       rerender();
+    } else if (e.target instanceof HTMLSelectElement && e.target.dataset.deckField === "keyRoot") {
+      const scaleEl = queryField(panel, "data-deck-field", "keyScale");
+      if (scaleEl) scaleEl.disabled = !e.target.value || e.target.value === "$reset";
     }
   });
   panel.addEventListener("submit", (e) => {

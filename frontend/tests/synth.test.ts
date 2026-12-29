@@ -63,6 +63,7 @@ Connect vca.Out to instrument`;
 const altNotes = `Voltaflora notes 1 "Climb"
 Bars 2
 Meter 4/4
+Key E Minor
 Play E4 at 0 for 8
 Play G4 at 16 for 8`;
 
@@ -82,8 +83,10 @@ const altSketch = `Voltaflora sketch 1 "Climax"
 Bars 2
 Tempo 140
 Notes "Glass"
+Key F Minor
 Play F4 at 0 for 12
 Instrument 2 notes
+Key F Minor
 Play F2 at 0 for 12
 Drums "Climax beat"
 Hits 1 at 0 4 8 12`;
@@ -271,8 +274,157 @@ test("validates and sends musical controls (tempo, transpose, loop, patterns) an
   ]);
   expect(swaps[0].instPatch?.name).toBe("Warm");
   expect(swaps[0].instNotes?.notes?.length).toBe(2);
+  expect(swaps[0].instNotes?.key).toEqual({ root: 4, scale: "Minor" });
   expect(swaps[2].fxConsole?.nodes.some((n) => n.id === "echo")).toBe(true);
   expect(swaps[3].sequence?.bpm).toBe(140);
+  expect(swaps[3].sequence?.tracks[0].key).toEqual({ root: 5, scale: "Minor" });
+  synth.dispose();
+});
+
+test("supports setKey, getKey, pre-play key+transpose sync, load() reset, and onBeat", async () => {
+  const { messages, ports } = captureWorklet();
+  const beats: Array<[number, number]> = [];
+  const keyedProject = project.replace('Notes "Glass"\n', 'Notes "Glass"\nKey D Minor\n');
+  const synth = createSynth({
+    document: keyedProject,
+    onBeat: (beat, bar) => beats.push([beat, bar]),
+  });
+
+  expect(synth.getKey()).toEqual({ root: 2, scale: "Minor", transpose: 0 });
+  expect(synth.getKey(2)).toEqual({ root: 2, scale: "Major", transpose: 0 });
+  expect(() => synth.getKey(3 as never)).toThrow("Instrument 3");
+
+  // Pre-play key + transpose syncs in a single batch with key BEFORE transpose
+  synth.setTranspose(3, { instrument: 1 });
+  synth.setKey(
+    { root: "F#", scale: "Dorian" },
+    { from: { root: "D", scale: "Minor" }, mode: "nearest" }
+  );
+  expect(synth.getKey(1)).toEqual({ root: 6, scale: "Dorian", transpose: 3 });
+  expect(synth.getKey(2)).toEqual({ root: 6, scale: "Dorian", transpose: 0 });
+  await synth.play();
+
+  const musicalIdx = messages.findIndex((m) => m.musical);
+  const runIdx = messages.findIndex((m) => m.run === true);
+  expect(musicalIdx).toBeGreaterThanOrEqual(0);
+  expect(musicalIdx).toBeLessThan(runIdx);
+  const keyCtrl = (instrument: number) => ({
+    kind: "key",
+    instrument,
+    key: { root: 6, scale: "Dorian" },
+    fromKey: { root: 2, scale: "Minor" },
+    remapMode: "nearest",
+    quantize: "immediate",
+  });
+  expect(messages[musicalIdx]?.musical).toEqual([
+    keyCtrl(0),
+    keyCtrl(1),
+    { kind: "transpose", instrument: 0, semitones: 3, quantize: "immediate" },
+  ]);
+
+  ports.at(-1)!.onmessage?.({ data: { beat: 3, beatBar: 2 } } as MessageEvent);
+  expect(beats).toEqual([[3, 2]]);
+
+  // Active key override stays in effect across swaps; clearing reveals swapped notes/sketch sourceKey
+  synth.instrument(1).set({ notes: altNotes });
+  expect(synth.getKey(1)).toEqual({ root: 6, scale: "Dorian", transpose: 3 });
+  messages.length = 0;
+  synth.setKey(null, { instrument: 1, quantize: "bar" });
+  expect(synth.getKey(1)).toEqual({ root: 4, scale: "Minor", transpose: 3 });
+  expect(messages.at(-1)?.musical).toEqual([
+    { kind: "key", key: null, instrument: 0, quantize: "bar" },
+  ]);
+  synth.sequence.set(altSketch);
+  expect(synth.getKey(1)).toEqual({ root: 5, scale: "Minor", transpose: 3 });
+  expect(synth.getKey(2)).toEqual({ root: 6, scale: "Dorian", transpose: 0 });
+  synth.setKey(null, { instrument: 2 });
+  expect(synth.getKey(2)).toEqual({ root: 5, scale: "Minor", transpose: 0 });
+
+  expect(() => synth.setKey({ root: "H", scale: "Minor" })).toThrow();
+  expect(() => synth.setKey({ root: "C", scale: "Bogus" as never })).toThrow();
+  expect(() => synth.setKey({ root: "C", scale: "Minor" }, { mode: "bad" as never })).toThrow();
+  expect(() =>
+    synth.setKey({ root: "C", scale: "Minor" }, { quantize: "loop" as never })
+  ).toThrow();
+
+  synth.load(keyedProject);
+  expect(synth.getKey(1)).toEqual({ root: 2, scale: "Minor", transpose: 0 });
+  expect(synth.getKey(2)).toEqual({ root: 2, scale: "Major", transpose: 0 });
+  synth.dispose();
+});
+
+test("validates and sends note/chord and drum triggers via trigger()", async () => {
+  const { messages } = captureWorklet();
+  const kitSuffix =
+    '\n\nKit "Club"\nPad 1 {"name":"SubKick"}\nAdd osc\nConnect osc.Out to instrument\nKit bus "Glue"\nAdd reverb\nConnect kit.Pair to reverb.In\nConnect reverb.Out to instrument';
+  const synth = createSynth({ document: project + kitSuffix });
+  await synth.play();
+  messages.length = 0;
+
+  synth.trigger({ degree: 0, octave: 3, duration: "1/8", quantize: "1/16" });
+  synth.trigger({
+    instrument: 2,
+    degree: [-7, 0, 14],
+    velocity: 0.7,
+    duration: 0.5,
+    quantize: "beat",
+  });
+  synth.trigger({ pitch: ["C4", "E4-50c", 67], inKey: false, duration: "1/4", quantize: "bar" });
+  synth.trigger({ drum: 1, velocity: 1, quantize: "immediate" });
+  synth.trigger({ drum: "subkick", quantize: "1/8" });
+  synth.trigger({ drum: "SNARE", velocity: 0.6 });
+
+  const [t0, t1, t2, ...drums] = messages.map((m) => m.triggers?.[0]);
+  expect(t0).toMatchObject({
+    kind: "note",
+    instrument: 0,
+    degrees: [0],
+    octave: 3,
+    durationSixteenths: 2,
+    quantize: "1/16",
+  });
+  expect(t1).toMatchObject({
+    kind: "note",
+    instrument: 1,
+    degrees: [-7, 0, 14],
+    octave: 4,
+    durationSec: 0.5,
+    velocity: 0.7,
+    quantize: "beat",
+  });
+  expect(t2).toMatchObject({
+    kind: "note",
+    instrument: 0,
+    pitches: [60, 63.5, 67],
+    inKey: false,
+    durationSixteenths: 4,
+    quantize: "bar",
+  });
+  expect(drums).toEqual([
+    { kind: "drum", pad: 0, velocity: 1, quantize: "immediate" },
+    { kind: "drum", pad: 0, velocity: 0.9, quantize: "1/8" },
+    { kind: "drum", pad: 1, velocity: 0.6, quantize: "immediate" },
+  ]);
+
+  const invalid: Array<[unknown, RegExp]> = [
+    [{}, /degree or pitch/i],
+    [{ degree: 0, pitch: 60 }, /degree or pitch/i],
+    [{ drum: 1, degree: 0 }, /cannot also specify/i],
+    [{ degree: [] }, /empty/i],
+    [{ pitch: [] }, /empty/i],
+    [{ degree: 1.5 }, /degree/i],
+    [{ degree: 0, octave: 10 }, /octave/i],
+    [{ pitch: "Z9" }, /pitch/i],
+    [{ degree: 0, duration: "1/3" }, /duration/i],
+    [{ degree: 0, duration: 0 }, /duration/i],
+    [{ degree: 0, duration: 31 }, /duration/i],
+    [{ degree: 0, duration: NaN }, /duration/i],
+    [{ degree: 0, velocity: 1.5 }, /velocity/i],
+    [{ degree: 0, quantize: "loop" }, /quantize/i],
+    [{ drum: 9 }, /Drum pad/i],
+    [{ drum: "cowbell" }, /Unknown drum pad/i],
+  ];
+  for (const [bad, pattern] of invalid) expect(() => synth.trigger(bad as never)).toThrow(pattern);
   synth.dispose();
 });
 

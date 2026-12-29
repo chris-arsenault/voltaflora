@@ -309,23 +309,47 @@ export function execTimingAction(
   });
 }
 
-export function replayPendingTranspose(
+function pushPendingKeys(
+  pending: MusicalControl[],
+  liveStage: diff.RigStageState,
+  slots: readonly InstrumentSlot[],
+  includeResets: boolean
+): void {
+  for (const s of slots) {
+    const k = liveStage.key[s] ?? null;
+    if (!k && !includeResets) continue;
+    pending.push({
+      kind: "key",
+      instrument: s - 1,
+      key: k ? { root: k.root, scale: k.scale } : null,
+      quantize: "immediate",
+    });
+  }
+}
+
+function pushPendingTransposes(
+  pending: MusicalControl[],
+  liveStage: diff.RigStageState,
+  slots: readonly InstrumentSlot[],
+  includeResets: boolean
+): void {
+  for (const s of slots) {
+    const semi = liveStage.transpose[s] ?? 0;
+    if (semi === 0 && !includeResets) continue;
+    pending.push({ kind: "transpose", instrument: s - 1, semitones: semi, quantize: "immediate" });
+  }
+}
+
+export function replayPendingMusical(
   liveStage: diff.RigStageState | null,
-  baseline: diff.RigBaseline | null
+  baseline: diff.RigBaseline | null,
+  includeResets = false
 ): void {
   if (!studioState.work || !liveStage || !baseline) return;
+  const slots = diff.slotsOf(baseline.instCount);
   const pending: MusicalControl[] = [];
-  for (const s of diff.slotsOf(baseline.instCount)) {
-    const semi = liveStage.transpose[s] ?? 0;
-    if (semi !== 0) {
-      pending.push({
-        kind: "transpose",
-        instrument: s - 1,
-        semitones: semi,
-        quantize: "immediate",
-      });
-    }
-  }
+  pushPendingKeys(pending, liveStage, slots, includeResets);
+  pushPendingTransposes(pending, liveStage, slots, includeResets);
   if (pending.length) studioState.work.port.postMessage({ musical: pending });
 }
 

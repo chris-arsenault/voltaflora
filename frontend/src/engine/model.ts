@@ -48,6 +48,7 @@ export interface Session extends Patch {
   bars: number;
   meter: number[];
   clip: boolean;
+  key?: { root: number; scale: string };
   notes: Note[][];
   layers: Session[];
   drums: DrumRow[];

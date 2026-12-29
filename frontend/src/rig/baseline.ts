@@ -1,7 +1,10 @@
 import { describe, readDocument } from "../documents/recipe";
-import type { Lane, ModuleNode, Patch, Session } from "../engine/model";
+import type { Lane, ModuleNode, Note, Patch, Session } from "../engine/model";
 import type { FxBus, InstrumentSlot } from "../engine/synthTypes";
 import { extractInstrument } from "../library/instrumentRack";
+import { resolveTrackSourceKey, type KeySpec, type ResolvedKey } from "../sequencing/keyMap";
+import { q } from "../sequencing/music";
+import { count } from "../sequencing/rhythm";
 import type { ProjectBench, RigPatch } from "./model";
 
 export const FX_BUSES: readonly FxBus[] = ["A", "B", "C"];
@@ -14,13 +17,19 @@ export interface SketchMeta {
   tempo: number;
   loop: LoopSpec;
   instPatterns: Partial<Record<InstrumentSlot, number[] | null>>;
+  instKeys: Partial<Record<InstrumentSlot, ResolvedKey>>;
   drumPattern: number[] | null;
 }
 
 export interface RigBaseline {
   instCount: number;
   bars: number;
-  inst: Partial<Record<InstrumentSlot, { patch: string; notes: string; pattern: number[] | null }>>;
+  inst: Partial<
+    Record<
+      InstrumentSlot,
+      { patch: string; notes: string; pattern: number[] | null; sourceKey: ResolvedKey }
+    >
+  >;
   drums: { beat: string; kit: string | null; pattern: number[] | null };
   fx: Record<FxBus, string>;
   sequence: string;
@@ -31,6 +40,7 @@ export interface RigBaseline {
 
 export interface BenchMeta {
   sketch: Record<string, SketchMeta>;
+  notesKeys: Record<string, ResolvedKey>;
   patchKnobs: Record<string, Record<string, number>>;
   fxKnobs: Record<string, Record<string, number>>;
 }
@@ -42,6 +52,7 @@ export interface RigContext {
 
 export interface RigStageState {
   tempo: number;
+  key: Partial<Record<InstrumentSlot, ResolvedKey | null>>;
   transpose: Partial<Record<InstrumentSlot, number>>;
   loop: LoopSpec;
   sequence: string;
@@ -114,9 +125,11 @@ export function createBaseStage(ctx: RigContext): RigStageState {
       { patch: "$base", notes: null, pattern: clonePattern(base.inst[s]!.pattern) },
     ])
   ) as RigStageState["inst"];
+  const key = Object.fromEntries(slots.map((s) => [s, null])) as RigStageState["key"];
   const transpose = Object.fromEntries(slots.map((s) => [s, 0])) as RigStageState["transpose"];
   const stage: RigStageState = {
     tempo: base.tempo,
+    key,
     transpose,
     loop: cloneLoop(base.loop),
     sequence: "$base",
@@ -192,6 +205,7 @@ export function buildBaseline(session: Session): RigBaseline {
           patch: describe(extractInstrument(session, idx) as Session, "patch"),
           notes: describe(session, "notes", undefined, null, "A", idx),
           pattern: orderOf(tr.patterns),
+          sourceKey: resolveTrackSourceKey(tr),
         },
       ];
     })
@@ -219,30 +233,73 @@ export function buildBaseline(session: Session): RigBaseline {
   };
 }
 
+type DocTrack = {
+  key?: ResolvedKey;
+  gen?: { root?: number; scale?: string };
+  notes?: Note[];
+  patterns?: { order?: number[]; bank?: Record<string, Note[]> };
+};
+
 type SketchDoc = {
   bars?: number;
+  meter?: number[];
   bpm?: number;
   loop?: [number, number];
-  notes?: { patterns?: { order?: number[] } };
-  tracks?: Array<{ patterns?: { order?: number[] } }>;
+  notes?: DocTrack;
+  tracks?: DocTrack[];
   drums?: { drumPatterns?: { order?: number[] } };
 };
 
+function expandPatternNotes(
+  patterns: NonNullable<DocTrack["patterns"]>,
+  bars: number,
+  meter?: number[]
+): Note[] {
+  const barLen = count({ meter: meter ?? [4, 4] });
+  const order = patterns.order ?? [];
+  const bank = patterns.bank ?? {};
+  const out: Note[] = [];
+  for (let i = 0; i < bars; i++) {
+    const pat = order[i];
+    if (!pat) continue;
+    for (const n of bank[pat] ?? []) {
+      if (n[0] < barLen) out.push([q(n[0] + i * barLen), n[1], n[2], n[3]]);
+    }
+  }
+  return out;
+}
+
+function resolveDocTrackKey(tr: DocTrack | undefined, bars: number, meter?: number[]): ResolvedKey {
+  if (!tr) return resolveTrackSourceKey({});
+  let flatNotes: Note[] = [];
+  if (tr.notes) flatNotes = tr.notes;
+  else if (tr.patterns) flatNotes = expandPatternNotes(tr.patterns, bars, meter);
+  return resolveTrackSourceKey({ key: tr.key, gen: tr.gen, notes: [flatNotes] });
+}
+
 function extractSketchMeta(docText: string, instCount: number): SketchMeta {
   const s = (readDocument(docText) as { sketch: SketchDoc }).sketch;
+  const bars = s.bars ?? 1;
+  const trackFor = (slot: InstrumentSlot) => (slot === 1 ? s.notes : s.tracks?.[slot - 2]);
   const instPatterns = Object.fromEntries(
-    slotsOf(instCount).map((slot) => [
-      slot,
-      orderOf((slot === 1 ? s.notes : s.tracks?.[slot - 2])?.patterns),
-    ])
+    slotsOf(instCount).map((slot) => [slot, orderOf(trackFor(slot)?.patterns)])
   ) as SketchMeta["instPatterns"];
+  const instKeys = Object.fromEntries(
+    slotsOf(instCount).map((slot) => [slot, resolveDocTrackKey(trackFor(slot), bars, s.meter)])
+  ) as SketchMeta["instKeys"];
   return {
-    bars: s.bars ?? 1,
+    bars,
     tempo: s.bpm ?? 120,
     loop: toPublicLoop(s.loop),
     instPatterns,
+    instKeys,
     drumPattern: orderOf(s.drums?.drumPatterns),
   };
+}
+
+function extractNotesKey(docText: string): ResolvedKey {
+  const doc = readDocument(docText) as { notes?: DocTrack; bars?: number; meter?: number[] };
+  return resolveDocTrackKey(doc.notes, doc.bars ?? 1, doc.meter);
 }
 
 function collectBenchKnobs(
@@ -263,15 +320,28 @@ export function buildBenchMeta(bench: ProjectBench, instCount: number): BenchMet
   const skipFxConsole = (node: ModuleNode) => CONSOLE_TYPES.has(node.t);
   return {
     sketch: mapRec(bench.sketch, (t) => extractSketchMeta(t, instCount)),
+    notesKeys: mapRec(bench.notes, extractNotesKey),
     patchKnobs: mapRec(bench.patch, (t) => collectBenchKnobs(t, "patch", skipPatchConsole)),
     fxKnobs: mapRec(bench.fx, (t) => collectBenchKnobs(t, "fx", skipFxConsole)),
   };
+}
+
+function isSlotKeyMap(
+  key: RigPatch["key"]
+): key is Partial<Record<InstrumentSlot, KeySpec | null>> {
+  return (
+    typeof key === "object" &&
+    key !== null &&
+    !Object.hasOwn(key, "root") &&
+    !Object.hasOwn(key, "scale")
+  );
 }
 
 export function assertPatchSlots(patch: RigPatch, instCount: number): void {
   const keys = [
     ...Object.keys(patch.inst ?? {}),
     ...(typeof patch.transpose === "object" && patch.transpose ? Object.keys(patch.transpose) : []),
+    ...(isSlotKeyMap(patch.key) ? Object.keys(patch.key) : []),
   ];
   for (const key of keys) {
     if (Number(key) > instCount) {

@@ -8,7 +8,7 @@ import { apply } from "./updates";
 import { seconds } from "../sequencing/rhythm";
 import { Ensemble } from "../engine/ensemble";
 import type { ManagedPart } from "../engine/dsp/partStep";
-import type { Session } from "../engine/model";
+import type { Note, Session } from "../engine/model";
 import wasmB64 from "virtual:dsp-kernel-wasm-b64";
 import { focusInstrumentIndex, type Focus, type RackCommand, type Preview } from "./protocol";
 import { registerWasmBase64Fallback, registerWasmModule } from "./wasmInstance";
@@ -65,49 +65,47 @@ class Rack extends AudioWorkletProcessor {
   loadDetail: LoadDetail | null = null;
   readonly audioOnly: boolean;
   readonly reportBars: boolean;
-  lastBar = -1;
-  constructor(options?: {
-    processorOptions?: {
-      wasmModule?: WebAssembly.Module;
-      audioOnly?: boolean;
-      reportBars?: boolean;
-    };
-  }) {
+  readonly reportBeats: boolean;
+  clockState = { turn: -1, beat: -1, epoch: -1 };
+  constructor(options?: { processorOptions?: Record<string, unknown> }) {
     super();
-    this.audioOnly = !!options?.processorOptions?.audioOnly;
-    this.reportBars = !!options?.processorOptions?.reportBars;
-    const mod = options?.processorOptions?.wasmModule;
+    const opts = options?.processorOptions;
+    this.audioOnly = !!opts?.audioOnly;
+    this.reportBars = !!opts?.reportBars;
+    this.reportBeats = !!opts?.reportBeats;
+    const mod = opts?.wasmModule as WebAssembly.Module | undefined;
     if (mod) registerWasmModule(mod);
     else registerWasmBase64Fallback(wasmB64);
     this.engine = new Ensemble(sampleRate);
     this.engine.transitions.onStopped = () => {
+      this.resetClockState();
       if (this.audioOnly) this.port.postMessage({ stopped: true });
     };
     this.port.onmessage = ({ data }: MessageEvent<RackCommand>) => this.receive(data);
+  }
+  private resetClockState(): void {
+    this.clockState = { turn: -1, beat: -1, epoch: -1 };
   }
   private updateFocus(data: RackCommand): void {
     if ("focusPad" in data) {
       this.focusPad = data.focusPad ?? null;
       const instIdx = focusInstrumentIndex(this.focusPad);
-      if (instIdx !== null) {
-        this.scratchInstrument = instIdx;
-        if (this.scratch) this.scratch.scratchInstrument = instIdx;
-      }
+      if (instIdx !== null) this.scratchInstrument = instIdx;
     }
-    if (data.scratchInstrument !== undefined) {
-      this.scratchInstrument = data.scratchInstrument;
-      if (this.scratch) this.scratch.scratchInstrument = data.scratchInstrument;
-    }
+    if (data.scratchInstrument !== undefined) this.scratchInstrument = data.scratchInstrument;
+    if (this.scratch) this.scratch.scratchInstrument = this.scratchInstrument;
   }
   private resetEnsemble(e: Ensemble): void {
     e.clock.epoch++;
     e.clock.turn = e.clock.loop = 0;
     e.pos[this.mode] = 0;
     e.bar = this.mode ? 0 : (e.g.loop?.[0] ?? 0);
-    e.parts = [];
-    e.console = null;
-    e.kit = [];
+    Object.assign(e, { parts: [], console: null, kit: [] });
     e.set(e.g, this.engine.programs);
+    if (e === this.engine) this.resetClockState();
+  }
+  private syncStopClock(e: Ensemble): void {
+    if (e === this.engine && !e.running) this.resetClockState();
   }
   private applyModeCommand(data: RackCommand): void {
     this.audition = null;
@@ -120,7 +118,10 @@ class Rack extends AudioWorkletProcessor {
     }
     const e = this.mode ? this.scratch! : this.engine;
     if (data.run) e.transitions.startPlay(e, data.fade ?? 0);
-    else e.transitions.startStop(e, data.fade ?? 0, Boolean(data.reset));
+    else {
+      e.transitions.startStop(e, data.fade ?? 0, Boolean(data.reset));
+      this.syncStopClock(e);
+    }
     if (data.reset) this.resetEnsemble(e);
     if (!this.mode) this.scratch = null;
   }
@@ -134,6 +135,7 @@ class Rack extends AudioWorkletProcessor {
       this.scratch?.transitions.queueRamps(this.scratch, data.ramps);
     }
     if (data.musical) this.engine.transitions.queueMusical(this.engine, data.musical);
+    if (data.triggers) this.engine.transitions.queueTriggers(this.engine, data.triggers);
     if (data.swap) this.engine.transitions.queueSwap(this.engine, data.swap);
     if (data.preview) this.previewNote(data.preview);
   }
@@ -161,6 +163,7 @@ class Rack extends AudioWorkletProcessor {
     if (data.g) {
       this.engine.set(data.g, programs);
       this.scratch?.set(data.g, programs);
+      this.resetClockState();
     }
     this.applyControlCommands(data);
     if (data.seek != null) {
@@ -190,42 +193,31 @@ class Rack extends AudioWorkletProcessor {
       0,
       Math.min(g.layers.length, instrument ?? focusInstrumentIndex(this.focusPad) ?? 0)
     );
-    const note: import("../engine/model").Note = [
-      0,
-      pitch,
-      Math.min(3, g.bpm * 0.012),
-      velocity,
-      { id: "preview" },
-    ];
+    const note: Note = [0, pitch, Math.min(3, g.bpm * 0.012), velocity, { id: "preview" }];
     const bars = Math.min(16, Math.ceil(0.36 / seconds(g)));
+    const clipMeta = { clip: true, bars, offset: 0, repeats: 1 };
     const layers =
       targetIdx === 0
         ? []
         : g.layers.map((layer, idx) => ({
             ...layer,
-            clip: true,
+            ...clipMeta,
             muted: idx !== targetIdx - 1,
             solo: idx === targetIdx - 1,
             notes: [idx === targetIdx - 1 ? [note] : [], []],
-            bars,
-            offset: 0,
-            repeats: 1,
           }));
     const audition: Session = {
       ...g,
+      ...clipMeta,
       layers,
       kit: undefined,
       loop: undefined,
       drumPatterns: undefined,
       swing: undefined,
-      clip: true,
       muted: targetIdx !== 0,
       solo: targetIdx === 0,
       notes: [targetIdx === 0 ? [note] : [], []],
       drums: [0, 1, 2].map((sound) => ({ sound, hits: [], division: "1/16" })),
-      bars,
-      offset: 0,
-      repeats: 1,
     };
     e.set(audition, this.engine.programs);
     e.clock.epoch++;
@@ -237,18 +229,14 @@ class Rack extends AudioWorkletProcessor {
     this.remaining = Math.floor(sampleRate * 0.36);
   }
   private refreshLoadDetail(e: Ensemble): void {
-    if (!e.running || !e.g) {
-      this.loadDetail = null;
-      return;
-    }
-    if (this.loadDetail === null || this.count % 256 === 0) {
+    if (!e.running || !e.g) this.loadDetail = null;
+    else if (this.loadDetail === null || this.count % 256 === 0) {
       this.loadDetail = sampleLoadBreakdown(e);
     }
   }
   private resolveConsoleFirst(target: Ensemble, focusInst: number | null) {
     if (focusInst === null) return null;
-    if (target.console) return target.console.stacks[0];
-    return focusInst > 0 ? target.parts[0]?.stacks[0] : null;
+    return target.console?.stacks[0] ?? (focusInst > 0 ? target.parts[0]?.stacks[0] : null);
   }
   private syncSingleFeed(
     prev: ManagedPart | null,
@@ -264,13 +252,9 @@ class Rack extends AudioWorkletProcessor {
   }
   private syncVisualFeeds(p: ManagedPart | null, conPart: ManagedPart | null, live: boolean): void {
     const ch = this.request !== this.display;
-    [this.observed, this.observedRev] = this.syncSingleFeed(
-      this.observed,
-      this.observedRev,
-      live ? p : null,
-      ch
-    );
-    [this.observedConsole, this.observedConsoleRev] = this.syncSingleFeed(
+    const f = this.syncSingleFeed.bind(this);
+    [this.observed, this.observedRev] = f(this.observed, this.observedRev, live ? p : null, ch);
+    [this.observedConsole, this.observedConsoleRev] = f(
       this.observedConsole,
       this.observedConsoleRev,
       conPart,
@@ -278,16 +262,32 @@ class Rack extends AudioWorkletProcessor {
     );
     this.request = this.display;
   }
+  private nextAudioOnlyBeat(sameTurn: boolean): number | undefined {
+    if (!this.reportBeats) return undefined;
+    const beatsPerBar = this.engine.g.meter?.[0] || 4;
+    const beat = Math.min(beatsPerBar, Math.floor(this.engine.pos[0] * beatsPerBar) + 1);
+    if (sameTurn && beat === this.clockState.beat) return undefined;
+    this.clockState.beat = beat;
+    return beat;
+  }
+  private emitAudioOnlyClock(): void {
+    if (!this.engine.running || !this.engine.g) return;
+    const { turn, epoch } = this.engine.clock;
+    const sameTurn = turn === this.clockState.turn && epoch === this.clockState.epoch;
+    const bar = (this.engine.bar % this.engine.g.bars) + 1;
+    const beat = this.nextAudioOnlyBeat(sameTurn);
+    Object.assign(this.clockState, { turn, epoch });
+    const barChanged = this.reportBars && !sameTurn;
+    if (!barChanged && beat === undefined) return;
+    this.port.postMessage({
+      ...(barChanged ? { bar } : {}),
+      ...(beat !== undefined ? { beat, beatBar: bar } : {}),
+    });
+  }
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
     if (this.audioOnly) {
       this.engine.render(outputs[0][0], outputs[0][1]);
-      if (this.reportBars && this.engine.running && this.engine.g) {
-        const bar = (this.engine.bar % this.engine.g.bars) + 1;
-        if (bar !== this.lastBar) {
-          this.lastBar = bar;
-          this.port.postMessage({ bar });
-        }
-      }
+      this.emitAudioOnlyClock();
       return true;
     }
     this.load.begin();
@@ -386,17 +386,19 @@ class Rack extends AudioWorkletProcessor {
         display.baselines = { ...cd.baselines, ...display.baselines };
       }
       this.refreshLoadDetail(e);
-      display.cpu = this.load.value;
-      display.loadDetail = this.loadDetail;
-      display.live = live;
-      display.mode = e.mode;
-      display.preview = !!preview;
-      display.pads = !this.mode && e.running ? padActivity(e) : [];
       const activePart = focusInst !== null ? e.parts[focusInst] : e.parts[0];
-      display.leadTrigger = e.running && partRecentlyTriggered(activePart);
-      display.heldTriggers = e.parts.map((part) => e.running && partRecentlyTriggered(part));
-      display.rackPeak = live ? p.peak : 0;
-      display.peak = e.running || preview || pad?.length ? this.outputPeak : 0;
+      Object.assign(display, {
+        cpu: this.load.value,
+        loadDetail: this.loadDetail,
+        live,
+        mode: e.mode,
+        preview: !!preview,
+        pads: !this.mode && e.running ? padActivity(e) : [],
+        leadTrigger: e.running && partRecentlyTriggered(activePart),
+        heldTriggers: e.parts.map((part) => e.running && partRecentlyTriggered(part)),
+        rackPeak: live ? p.peak : 0,
+        peak: e.running || preview || pad?.length ? this.outputPeak : 0,
+      });
       this.outputPeak = 0;
       this.port.postMessage(report);
     }

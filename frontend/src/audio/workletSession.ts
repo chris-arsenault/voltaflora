@@ -5,7 +5,14 @@ import type { LivePanelFeed } from "../components/panelCanvas";
 import type { Session } from "../engine/model";
 import { loadBanks } from "../samples/sampleBanks";
 import processorUrl from "./processor?audio-worklet";
-import type { Control, Focus, KnobRamp, MusicalControl, SwapPayload } from "./protocol";
+import type {
+  Control,
+  Focus,
+  KnobRamp,
+  MusicalControl,
+  SwapPayload,
+  TriggerPayload,
+} from "./protocol";
 import { SPECTRUM_SIZE } from "./spectrum";
 import { Publisher } from "./updates";
 import { preloadWasmKernel } from "./wasmLoader";
@@ -126,6 +133,7 @@ export interface WorkletRackOptions {
   sampleBaseUrl?: string;
   onStatusChange?: (running: boolean, error: string | null) => void;
   onBar?: (bar: number) => void;
+  onBeat?: (beat: number, bar: number) => void;
 }
 
 export class WorkletRackSession {
@@ -205,6 +213,7 @@ export class WorkletRackSession {
         wasmModule,
         audioOnly: this.options.audioOnly,
         reportBars: Boolean(this.options.onBar),
+        reportBeats: Boolean(this.options.onBeat),
       },
     });
     this.work = work;
@@ -212,7 +221,12 @@ export class WorkletRackSession {
     work.addEventListener("processorerror", this.handleProcessorFault);
     if (this.options.audioOnly) {
       work.port.onmessage = (event: MessageEvent<unknown>) => {
-        const msg = event.data as { bar?: number; stopped?: boolean } | null;
+        const msg = event.data as {
+          bar?: number;
+          beat?: number;
+          beatBar?: number;
+          stopped?: boolean;
+        } | null;
         if (!msg || typeof msg !== "object") return;
         if (msg.stopped) {
           this.running = false;
@@ -220,6 +234,9 @@ export class WorkletRackSession {
         }
         if (typeof msg.bar === "number") {
           this.options.onBar?.(msg.bar);
+        }
+        if (typeof msg.beat === "number") {
+          this.options.onBeat?.(msg.beat, msg.beatBar ?? 1);
         }
       };
     } else {
@@ -264,6 +281,12 @@ export class WorkletRackSession {
     }
   }
 
+  sendTriggers(triggers: TriggerPayload[]): void {
+    if (this.work && triggers.length) {
+      this.work.port.postMessage({ triggers });
+    }
+  }
+
   sendSwap(payload: SwapPayload, nextSession: Session): void {
     this.session = nextSession;
     if (!this.work) return;
@@ -295,7 +318,21 @@ export class WorkletRackSession {
     if (this.options.audioOnly) throw err;
   }
 
-  async play(reset = false, fade = 0): Promise<void> {
+  private startPlayback(
+    work: AudioWorkletNode,
+    reset: boolean,
+    fade: number,
+    beforeStart?: () => void
+  ): void {
+    this.publisher.send(work, this.session);
+    beforeStart?.();
+    this.running = true;
+    const msg = fade > 0 ? { mode: 0, run: true, reset, fade } : { mode: 0, run: true, reset };
+    work.port.postMessage(msg);
+    this.notify(null);
+  }
+
+  async play(reset = false, fade = 0, beforeStart?: () => void): Promise<void> {
     if (this.disposed) return;
     const request = ++this.playRequest;
     if (!this.options.audioOnly) {
@@ -306,11 +343,7 @@ export class WorkletRackSession {
       if (request !== this.playRequest) return;
       await this.resumeContext();
       if (request !== this.playRequest) return;
-      this.publisher.send(work, this.session);
-      this.running = true;
-      const msg = fade > 0 ? { mode: 0, run: true, reset, fade } : { mode: 0, run: true, reset };
-      work.port.postMessage(msg);
-      this.notify(null);
+      this.startPlayback(work, reset, fade, beforeStart);
     } catch (err: unknown) {
       if (request !== this.playRequest) return;
       this.handlePlayError(err);

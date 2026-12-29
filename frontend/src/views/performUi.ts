@@ -81,6 +81,19 @@ function collectStageKnobs(baseKnobs: Record<string, number>): Record<string, nu
   return out;
 }
 
+function captureStageKey(live: diff.RigStageState, count: number): RigPatch["key"] {
+  const slots = diff.slotsOf(count);
+  const keys = slots.map((s) => live.key[s] ?? null);
+  if (!keys.some((k) => k !== null)) return undefined;
+  const first = keys[0];
+  if (first && keys.every((k) => k !== null && k.root === first.root && k.scale === first.scale)) {
+    return { root: first.root, scale: first.scale };
+  }
+  return Object.fromEntries(
+    slots.map((s, i) => [s, keys[i] ? { root: keys[i]!.root, scale: keys[i]!.scale } : null])
+  ) as NonNullable<RigPatch["key"]>;
+}
+
 function captureCurrentStage(
   rig: ProjectRig,
   meta: Pick<RigPatch, "transition" | "fade" | "quantize">
@@ -132,6 +145,8 @@ function captureCurrentStage(
     fx,
     set: collectStageKnobs(baseKnobs),
   };
+  const capturedKey = captureStageKey(live, instrumentCount(g));
+  if (capturedKey !== undefined) captured.key = capturedKey;
   if (Object.values(live.transpose).some((v) => (v ?? 0) !== 0)) {
     captured.transpose = { ...live.transpose };
   }

@@ -19,7 +19,7 @@ const DOC_RESOURCES: &[DocResource] = &[
     DocResource {
         file: "agent-guide.md",
         title: "Voltaflora 1 authoring guide",
-        description: "Plain-text authoring guide covering document kinds, rack commands, signals, sequencers, music, drums, kits, dynamic rigs (Bench, Transitions, States, Cues, Layers), and import rules.",
+        description: "Plain-text authoring guide covering document kinds, rack commands, signals, sequencers, music (including Key <Root> <Scale>), drums, kits, dynamic rigs (Bench, Transitions, States, Cues, Layers with modal key remapping), and import rules.",
         content: AGENT_GUIDE_MD,
     },
     DocResource {
@@ -49,7 +49,7 @@ const DOC_RESOURCES: &[DocResource] = &[
     DocResource {
         file: "INTEGRATION.md",
         title: "Voltaflora browser integration guide",
-        description: "Use the headless synth (createSynth), dynamic modular rigs (createRig), zero-build hosted ES module, or embedded React rack. Includes Vite setup, live knob bindings, Seedbank loading, and standalone HTML.",
+        description: "Use the headless synth (createSynth), dynamic modular rigs (createRig), modal key/scale remapping (setKey/getKey), beat/key-aware one-shot triggers (trigger, onBeat), zero-build hosted ES module, or embedded React rack. Includes Vite setup, live knob bindings, Seedbank loading, and standalone HTML.",
         content: INTEGRATION_MD,
     },
 ];
@@ -386,5 +386,77 @@ mod tests {
             .expect("example.rig.md should parse cleanly");
         assert_eq!(parsed.kind, "project");
         assert_eq!(parsed.name, "Signal Basin");
+    }
+
+    fn assert_contains_all(haystack: &str, needles: &[&str]) {
+        for needle in needles {
+            assert!(
+                haystack.contains(needle),
+                "missing {needle} in:\n{haystack}"
+            );
+        }
+    }
+
+    #[test]
+    fn key_remap_and_trigger_docs_are_exposed_via_mcp_guides() {
+        let base = "https://voltaflora.ahara.io/";
+        let music = read_guide(Some("music"), base).expect("music topic");
+        assert_contains_all(
+            music["markdown"].as_str().expect("music md"),
+            &[
+                "Key <Root> <Scale>",
+                "Key D Minor",
+                "Key F# Dorian",
+                "Key Bb Hijaz",
+            ],
+        );
+
+        let rig = read_guide(Some("rig"), base).expect("rig topic");
+        assert_contains_all(
+            rig["markdown"].as_str().expect("rig md"),
+            &["`key`", "16 transition targets", "setKey", "rig.trigger"],
+        );
+
+        let integration = read_guide(Some("integration"), base).expect("integration topic");
+        assert_contains_all(
+            integration["markdown"].as_str().expect("integration md"),
+            &[
+                "onBeat",
+                "synth.setKey",
+                "synth.getKey",
+                "synth.trigger",
+                "rig.trigger",
+            ],
+        );
+    }
+
+    #[test]
+    fn key_line_and_rig_key_layer_snippet_parses_cleanly_in_rust() {
+        let snippet = r#"Voltaflora project 1 "Modal Shift"
+Patch "Lead"
+Voices 2
+Add osc
+Add env
+Add vca
+Connect note.Pitch to osc.Pitch
+Connect note.Gate to env.Gate
+Connect osc.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to instrument
+
+Sketch "Theme"
+Bars 1
+Tempo 110
+Key D Minor
+Play D4 at 0 for 4
+Play F4 at 4 for 4
+
+Transition "modal" {"quantize":"bar","steps":[{"atBar":0,"apply":["key"]}]}
+Layer "dark" {"transition":"modal","key":{"root":"D","scale":"Phrygian"}}
+"#;
+        let parsed = crate::agent_parser::parse_and_validate_agent_text(snippet)
+            .expect("key line and rig key layer should parse cleanly");
+        assert_eq!(parsed.kind, "project");
+        assert_eq!(parsed.name, "Modal Shift");
     }
 }

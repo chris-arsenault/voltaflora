@@ -5,11 +5,12 @@ import { isAnalogFilter } from "../modules/analog";
 import { order, ports, types } from "../modules/modules";
 import { drumNumber } from "../sequencing/drumPatterns";
 import { groove } from "../sequencing/groove";
+import { resolveTrackSourceKey } from "../sequencing/keyMap";
 import { combineTies, q } from "../sequencing/music";
 import { count, seconds, upgrade } from "../sequencing/rhythm";
 import { canSplitConsole, consoleTrack, mainInstrumentTrack } from "./consoleSplit";
 import { bindStacksToRuntime, resolveInstoutStereo } from "./dsp/partSignals";
-import { TransitionController } from "./transitions";
+import { TransitionController, type TransportBoundary } from "./transitions";
 import { type ManagedPart, PartDspController, type StepBlockTiming } from "./dsp/partStep";
 import type { FrameHostInputs } from "./dsp/partWatch";
 import { VoiceHost } from "./voiceHost";
@@ -20,6 +21,7 @@ import {
   captureGlobalPadFrame,
   fastForwardSleepingPad,
   hasActiveChokePads,
+  hasPendingManualKitHit,
   type KitRowSlot,
   stepKitFrame,
   tryFastForwardHitFreeKitBlock,
@@ -40,6 +42,21 @@ import { polyPort, resolve } from "./voices";
 
 const MAX_BLOCK = 128;
 const fallbackPair: StereoPair = { l: 0, r: 0, stereo: false };
+
+function reuseOrCreateEvents(
+  track: Session,
+  previous: ManagedPart | null | undefined,
+  capacity: number,
+  sr: number
+): Events {
+  if (previous?.events.pool.length === capacity) return previous.events;
+  const events = new Events(track, capacity, sr);
+  if (previous) {
+    events.transpose = previous.events.transpose;
+    events.keyMap = previous.events.keyMap;
+  }
+  return events;
+}
 
 export const defaults: Record<string, any> = {
   voices: 4,
@@ -182,8 +199,7 @@ function buildTrack(
   };
 
   const capacity = laneCount(track) / total;
-  const events =
-    previous?.events.pool.length === capacity ? previous.events : new Events(track, capacity, sr);
+  const events = reuseOrCreateEvents(track, previous, capacity, sr);
   events.schedule(track, count(g), (sr * 15) / g.bpm);
 
   for (let i = 0; i < capacity; i++) {
@@ -359,7 +375,7 @@ export class Ensemble {
     null,
     null,
   ];
-  private pendingBoundary: "beat" | "bar" | "loop" | null = null;
+  private pendingBoundary: TransportBoundary | null = null;
 
   constructor(sr: number) {
     this.sr = sr;
@@ -381,6 +397,7 @@ export class Ensemble {
   private updateExistingPart(prev: ManagedPart, track: Session, g: Session): ManagedPart {
     prev.track = track;
     prev.events.track = track;
+    prev.events.sourceKey = resolveTrackSourceKey(track);
     for (const n of track.nodes) {
       const old = prev.bound.nodes.find((a: any) => a.id === n.id);
       if (!old) continue;
@@ -618,6 +635,31 @@ export class Ensemble {
     return computed;
   }
 
+  private hasActiveManualKitOutput(): boolean {
+    if (!this.kit) return false;
+    for (let j = 0; j < this.kit.length; j++) {
+      const d = this.kit[j];
+      if (d.pendingTrigger) return true;
+      if (!d.manualActive) continue;
+      if (d.part) {
+        if (d.part.events.pool.some((v: { state: string }) => v.state !== "idle")) return true;
+        d.manualActive = false;
+      } else if (d.age < 1.5) {
+        return true;
+      } else {
+        d.manualActive = false;
+      }
+    }
+    return false;
+  }
+
+  hasActiveTriggerOutput(): boolean {
+    for (let i = 0; i < this.parts.length; i++) {
+      if (this.parts[i].events.hasActiveTriggerVoice()) return true;
+    }
+    return this.hasActiveManualKitOutput();
+  }
+
   render(L: Float32Array, R: Float32Array) {
     if (!this.g) return;
     const m = this.mode ? 1 : 0;
@@ -626,7 +668,7 @@ export class Ensemble {
     const total = L.length;
     let cursor = 0;
     while (cursor < total) {
-      if (!this.running && this.level < 0.0001) {
+      if (!this.running && this.level < 0.0001 && !this.hasActiveTriggerOutput()) {
         L.fill(0, cursor);
         if (R !== L) R.fill(0, cursor);
         return;
@@ -637,19 +679,23 @@ export class Ensemble {
     }
   }
 
-  private crossedBeat(wall: number, nextWall: number, m: number): boolean {
-    if (m) return false;
+  private crossedQuantizedStep(t: number, nextWall: number): "beat" | "1/8" | "1/16" | null {
+    const nextT = this.resolveWallTime(nextWall);
     const beatsPerBar = this.g.meter?.[0] || 4;
-    return Math.floor(wall * beatsPerBar) !== Math.floor(nextWall * beatsPerBar);
+    if (
+      Math.floor((t / this.length) * beatsPerBar) !==
+      Math.floor((nextT / this.length) * beatsPerBar)
+    ) {
+      return "beat";
+    }
+    if (Math.floor(t / 2) !== Math.floor(nextT / 2)) return "1/8";
+    if (Math.floor(t) !== Math.floor(nextT)) return "1/16";
+    return null;
   }
 
-  private advanceTransportStep(wall: number, m: number): "beat" | "bar" | "loop" | null {
-    if (!this.running) return null;
+  private advanceBarBoundary(m: number): TransportBoundary | null {
     const g = this.g;
     const c = this.clock;
-    const nextWall = (wall + this.delta) % 1;
-    this.pos[m] = nextWall;
-    if (nextWall >= wall) return this.crossedBeat(wall, nextWall, m) ? "beat" : null;
     c.turn++;
     if (m) {
       c.loop++;
@@ -660,6 +706,15 @@ export class Ensemble {
     const wrappedLoop = g.loop ? this.bar === g.loop[0] : this.bar % g.bars === 0;
     if (wrappedLoop) c.loop++;
     return wrappedLoop ? "loop" : "bar";
+  }
+
+  private advanceTransportStep(wall: number, t: number, m: number): TransportBoundary | null {
+    if (!this.running) return null;
+    const nextWall = (wall + this.delta) % 1;
+    this.pos[m] = nextWall;
+    if (nextWall < wall) return this.advanceBarBoundary(m);
+    if (m || !this.transitions.hasPendingQuantized()) return null;
+    return this.crossedQuantizedStep(t, nextWall);
   }
 
   private recordTransportFrame(
@@ -715,7 +770,8 @@ export class Ensemble {
         this.dr,
         baseMainFrame + f,
         this.kitStepScratch,
-        patternOverride
+        patternOverride,
+        this.running
       );
       this.kitLBuf[f] = step.legacyL;
       this.kitRBuf[f] = step.legacyR;
@@ -730,7 +786,7 @@ export class Ensemble {
     this.drBuf[f * 3] = this.dr[0];
     this.drBuf[f * 3 + 1] = this.dr[1];
     this.drBuf[f * 3 + 2] = this.dr[2];
-    const boundary = this.advanceTransportStep(wall, m);
+    const boundary = this.advanceTransportStep(wall, t, m);
     if (boundary && this.transitions.hasPendingQuantized()) {
       this.pendingBoundary = boundary;
     }
@@ -855,6 +911,7 @@ export class Ensemble {
     unit: number,
     targetLevel: number,
     checkChoke: boolean,
+    triggerWake: boolean,
     padKeys: readonly string[]
   ): { activeFrames: number; anyPadFiredBits: number; mutedSingle: boolean } {
     const baseMainFrame = this.parts[0].events.frame;
@@ -863,7 +920,7 @@ export class Ensemble {
     let anyPadFiredBits = 0;
     for (let f = 0; f < maxFrames; f++) {
       const nextLevel = this.level + 0.005 * (targetLevel - this.level);
-      if (!this.running && nextLevel < 0.0001) {
+      if (!this.running && !triggerWake && nextLevel < 0.0001) {
         if (activeFrames > 0) break;
         this.level = nextLevel;
         L[offset] = R[offset] = 0;
@@ -920,7 +977,8 @@ export class Ensemble {
     const g = this.g;
     const beat = 16 / g.meter[1];
     const unit = (this.sr * 15) / g.bpm;
-    const targetLevel = this.running ? g.volume : 0;
+    const triggerWake = !this.running && this.hasActiveTriggerOutput();
+    const targetLevel = this.running || triggerWake ? g.volume : 0;
     const checkChoke = !m && hasActiveChokePads(this.kit);
     let activeFrames = 0;
     let anyPadFiredBits = 0;
@@ -932,7 +990,8 @@ export class Ensemble {
       maxFrames >= 2 &&
       padKeys.length === 0 &&
       !checkChoke &&
-      !this.transitions.hasPendingQuantized();
+      !this.transitions.hasPendingQuantized() &&
+      !hasPendingManualKitHit(this.kit);
     if (canTryFast) {
       const pat = drumNumber(g, this.bar % g.bars);
       if (this.tryRecordFastTransportQuantum(maxFrames, beat, unit, targetLevel, pat)) {
@@ -950,6 +1009,7 @@ export class Ensemble {
         unit,
         targetLevel,
         checkChoke,
+        triggerWake,
         padKeys
       );
       if (slow.mutedSingle) return 1;

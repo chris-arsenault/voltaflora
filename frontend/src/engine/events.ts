@@ -1,8 +1,15 @@
 import type { Session } from "./model";
 import { groove } from "../sequencing/groove";
+import {
+  remapPitch,
+  resolveTrackSourceKey,
+  type RemapMode,
+  type ResolvedKey,
+} from "../sequencing/keyMap";
 import { notePitchAt } from "../sequencing/slides";
 import { noteVelocityAt } from "../sequencing/dynamics";
 import { combineTies, q } from "../sequencing/music";
+import { qp } from "../sequencing/scales";
 import { gateLength } from "./expression";
 
 // Musical time is converted once at schedule installation. Event identities
@@ -59,6 +66,8 @@ function slot() {
     serial: 0,
   };
 }
+const isLiveSource = (source: string) => source === "trigger" || source === "pad";
+const isScoreSource = (source: string) => source === "score" || source === "scratch";
 function release(v: any, frame: any) {
   if (v.state === "held") {
     v.state = "release";
@@ -73,6 +82,8 @@ export class Events {
   declare mode: number;
   declare local: number;
   transpose = 0;
+  keyMap: { from?: ResolvedKey; to: ResolvedKey; mode: RemapMode } | null = null;
+  sourceKey: ResolvedKey = { root: 0, scale: "Minor" };
   declare edit: boolean;
   declare seek: boolean;
   declare restart: boolean;
@@ -84,6 +95,7 @@ export class Events {
   constructor(track: any, capacity: number, sr: number) {
     this.sr = sr;
     this.track = track;
+    if (track) this.sourceKey = resolveTrackSourceKey(track);
     this.frame = 0;
     this.mode = -1;
     this.index = 0;
@@ -99,6 +111,7 @@ export class Events {
   }
   schedule(track: any, length: any, frames: number) {
     this.track = track;
+    this.sourceKey = resolveTrackSourceKey(track);
     const clock = groove(track);
     this.programs = track.notes.map((ns: any, i: any) =>
       timeline(ns, length * (i ? 1 : track.bars), frames, i ? "scratch" : "score", clock)
@@ -145,6 +158,35 @@ export class Events {
     }
     return legato || idle || tail || steal || reserved;
   }
+  effectivePitch(rawPitch: number, source: string): number {
+    if (isLiveSource(source)) return Math.max(0, Math.min(127, rawPitch));
+    const mapped = this.keyMap
+      ? remapPitch(rawPitch, this.keyMap.from ?? this.sourceKey, this.keyMap.to, this.keyMap.mode)
+      : rawPitch;
+    return Math.max(0, Math.min(127, qp(mapped + this.transpose)));
+  }
+  private generatorEffectivePitch(e: { pitch: number; [k: string]: unknown }): number {
+    if (
+      e.lastRawPitch === e.pitch &&
+      e.lastKeyMap === this.keyMap &&
+      e.lastSourceKey === this.sourceKey &&
+      e.lastTranspose === this.transpose
+    ) {
+      return e.lastMappedPitch as number;
+    }
+    const mapped = this.effectivePitch(e.pitch, "generator");
+    Object.assign(e, {
+      lastRawPitch: e.pitch,
+      lastKeyMap: this.keyMap,
+      lastSourceKey: this.sourceKey,
+      lastTranspose: this.transpose,
+      lastMappedPitch: mapped,
+    });
+    return mapped;
+  }
+  hasActiveTriggerVoice(): boolean {
+    return this.pool.some((v) => v.source === "trigger" && v.state !== "idle");
+  }
   on(e: any, age = 0) {
     const v = this.choose(e);
     const linked =
@@ -158,8 +200,7 @@ export class Events {
     v.id = e.id;
     v.serial++;
     v.start = this.frame - age;
-    const shift = e.source === "pad" ? 0 : this.transpose;
-    v.pitch = Math.max(0, Math.min(127, e.pitch + shift));
+    v.pitch = this.effectivePitch(e.pitch, e.source);
     v.velocity = e.velocity;
     v.liveVelocity = e.velocity;
     v.mark = e.mark;
@@ -172,29 +213,43 @@ export class Events {
     v.quiet = 0;
     return v;
   }
+  private releaseExpiredVoices(): void {
+    for (const v of this.pool) {
+      if (this.frame >= v.off || !isLiveSource(v.source)) release(v, this.frame);
+    }
+  }
+  private updateVoicesOnBegin(changed: boolean, wrap: boolean): void {
+    for (let i = 0; i < this.pool.length; i++) {
+      const v = this.pool[i];
+      if (changed && !(this.mode === -1 && isLiveSource(v.source))) {
+        v.state = "idle";
+        v.end = -1;
+        v.link = null;
+        this.generators[i].high = false;
+      } else if (this.frame >= v.off || (!changed && wrap && isScoreSource(v.source))) {
+        release(v, this.frame);
+      }
+    }
+  }
   // Direct dispatch on the current render sample. No per-sample queue allocation.
   begin(mode: any, local: any, part: any) {
     const track = this.track,
       edit = mode || track.clip,
       rows = this.programs[mode];
+    if (part?.family?.transport?.running === false) {
+      this.edit = Boolean(edit);
+      this.releaseExpiredVoices();
+      return;
+    }
     const changed = mode !== this.mode || edit !== this.edit || this.restart;
     this.restart = false;
     const wrap = local < this.local;
     if (changed || wrap || this.seek) this.index = 0;
-    for (let i = 0; i < this.pool.length; i++) {
-      const v = this.pool[i];
-      if (changed) {
-        v.state = "idle";
-        v.end = -1;
-        v.link = null;
-        this.generators[i].high = false;
-      } else if (this.frame >= v.off || (wrap && (v.source === "score" || v.source === "scratch")))
-        release(v, this.frame);
-    }
+    this.updateVoicesOnBegin(changed, wrap);
     if (edit) {
       if (this.seek && !changed && !wrap) {
         for (const v of this.pool) {
-          if (v.state !== "held" || v.source === "pad") continue;
+          if (v.state !== "held" || v.source === "pad" || v.source === "trigger") continue;
           const e = this.identities[mode].get(v.id);
           if (!e || local < e.start || local >= e.off) {
             release(v, this.frame);
@@ -207,7 +262,7 @@ export class Events {
           v.mark = e.mark;
           v.slur = e.slur;
           v.link = e.link;
-          v.pitch = Math.max(0, Math.min(127, e.pitch + this.transpose));
+          v.pitch = this.effectivePitch(e.pitch, e.source);
           v.velocity = e.velocity;
         }
       }
@@ -246,7 +301,7 @@ export class Events {
         if (v && v.source === "generator" && v.id === i) {
           if (!high) release(v, this.frame);
           else {
-            v.pitch = Math.max(0, Math.min(127, e.pitch + this.transpose));
+            v.pitch = this.generatorEffectivePitch(e);
             v.velocity = e.velocity;
           }
         }

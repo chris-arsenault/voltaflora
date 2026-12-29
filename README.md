@@ -36,7 +36,11 @@ import { createRig } from "voltaflora/rig";
 
 const synth = createSynth({ document: projectText });
 synth.set({ "filter.Cutoff": 0.35 });
-playButton.onclick = () => synth.play({ fade: 0.6 });
+playButton.onclick = async () => {
+  await synth.play({ fade: 0.6 });
+  synth.setKey({ root: "D", scale: "Phrygian" }, { quantize: "bar" });
+  synth.trigger({ degree: [0, 2, 4], duration: "1/4", quantize: "1/8" });
+};
 stopButton.onclick = () => synth.stop({ fade: 0.6 });
 
 // Or drive a self-contained dynamic modular rig (Bench, States, Cues, Layers, Transitions):
@@ -44,22 +48,28 @@ const rig = createRig({ document: rigProjectText });
 await rig.play("explore", { fade: 0.6 });
 rig.cue("tension_up");
 rig.layer("submerged", true);
+rig.trigger({ drum: "clap", quantize: "beat" });
 rig.state("combat");
 ```
 
 Pass Voltaflora 1 project text for a full arrangement, or patch text for a
 self-playing rack. Patches get no extra notes. Optionally pass a shared host
 `context` (`AudioContext`) and `destination` (`AudioNode`), `sampleBaseUrl` for
-remote sample banks, `onStatusChange(running, error)`, and `onBar(bar)`. Call
-`play()` from a user gesture and `dispose()` when leaving the scene.
+remote sample banks, `onStatusChange(running, error)`, `onBar(bar)`, and
+`onBeat(beat, bar)`. Call `play()` from a user gesture and `dispose()` when
+leaving the scene.
 
 Use `module.Param` for the main instrument and prefix the address with `2/`,
 `3/` or `4/` for other instruments. `set(values, { fade? })` takes normalized
 0–1 knob positions and rejects unknown, automated, or non-finite entries as an
 atomic batch. Continuous knobs ramp smoothly over `fade` seconds while integer
-parameters snap cleanly. Hot-swap parts at silence with `instrument(1..4).set`,
-`drums.set`, `fx("A" | "B" | "C").set`, `sequence.set`, and `load`—each fading
-out over `fade / 2`, swapping at zero gain, and fading back in over `fade / 2`.
+parameters snap cleanly. Remap melodies live across all 27 scales without DSP
+recompilation via `setKey` (or `key` inside rig `State`/`Cue`/`Layer` patches),
+and fire beat- and key-aware one-shot melodic notes, chords, or drum hits with
+`trigger` on either `createSynth` or `createRig`. Hot-swap parts at silence with
+`instrument(1..4).set`, `drums.set`, `fx("A" | "B" | "C").set`, `sequence.set`,
+and `load`—each fading out over `fade / 2`, swapping at zero gain, and fading
+back in over `fade / 2`.
 
 ## Try a sound in a minute
 

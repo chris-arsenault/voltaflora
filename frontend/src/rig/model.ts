@@ -1,11 +1,13 @@
 import { cloneData } from "../engine/clone";
 import type { FxBus, InstrumentSlot, Quantize } from "../engine/synthTypes";
+import { normalizeKeySpec, type KeySpec } from "../sequencing/keyMap";
 
 export const BENCH_KINDS = ["patch", "fx", "notes", "drums", "sketch", "kit"] as const;
 export type BenchKind = (typeof BENCH_KINDS)[number];
 
 export const TRANSITION_TARGETS = [
   "tempo",
+  "key",
   "transpose",
   "loop",
   "sequence",
@@ -53,6 +55,7 @@ export interface RigPatch {
   fade?: number;
   quantize?: Quantize;
   tempo?: number;
+  key?: KeySpec | null | Partial<Record<InstrumentSlot, KeySpec | null>>;
   transpose?: number | Partial<Record<InstrumentSlot, number>>;
   loop?: [number, number] | null;
   sequence?: string;
@@ -89,19 +92,10 @@ const STEP_KEYS = new Set<string>(["atBar", "apply", "fade", "quantize"]);
 const PROFILE_KEYS = new Set<string>(["quantize", "fade", "steps"]);
 const INST_KEYS = new Set<string>(["patch", "notes", "pattern"]);
 const DRUMS_KEYS = new Set<string>(["beat", "kit", "pattern"]);
-const PATCH_KEYS = new Set<string>([
-  "transition",
-  "fade",
-  "quantize",
-  "tempo",
-  "transpose",
-  "loop",
-  "sequence",
-  "inst",
-  "drums",
-  "fx",
-  "set",
-]);
+const KEY_SPEC_KEYS = new Set<string>(["root", "scale"]);
+const PATCH_KEYS = new Set<string>(
+  "transition fade quantize tempo key transpose loop sequence inst drums fx set".split(" ")
+);
 const DOC_HEADER_PREFIX_RE = /^Voltaflora (\w+) 1 /i;
 const RIG_HEADER_LINE_RE = /^(?:Bench|Transition|State|Cue|Layer)(?:\s|$)/i;
 const FORBIDDEN_NAMES = new Set<string>(["__proto__", "prototype", "constructor"]);
@@ -117,25 +111,18 @@ export function emptyRig(): ProjectRig {
 export function hasRigContent(rig?: ProjectRig | null): boolean {
   if (!rig) return false;
   if (BENCH_KINDS.some((kind) => Object.keys(rig.bench?.[kind] ?? {}).length > 0)) return true;
-  return (
-    Object.keys(rig.transitions ?? {}).length > 0 ||
-    Object.keys(rig.states ?? {}).length > 0 ||
-    Object.keys(rig.cues ?? {}).length > 0 ||
-    Object.keys(rig.layers ?? {}).length > 0
+  return (["transitions", "states", "cues", "layers"] as const).some(
+    (sec) => Object.keys(rig[sec] ?? {}).length > 0
   );
 }
 
-export function cloneRig(rig: ProjectRig): ProjectRig {
-  return cloneData(rig);
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export const cloneRig = (rig: ProjectRig): ProjectRig => cloneData(rig);
 
 function assertRecord(value: unknown, label: string): Record<string, unknown> {
-  if (!isPlainObject(value)) throw Error(`Expected an object for ${label}`);
-  return value;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw Error(`Expected an object for ${label}`);
+  }
+  return value as Record<string, unknown>;
 }
 
 function assertAllowedKeys(obj: Record<string, unknown>, allowed: Set<string>, ctx: string): void {
@@ -279,6 +266,35 @@ function assertPattern(value: unknown, ctx: string): void {
   throw Error(`Invalid pattern in ${ctx}: expected integer 0..16 or non-empty array of 0..16`);
 }
 
+function assertNoForbiddenOwnKeys(obj: Record<string, unknown>, ctx: string): void {
+  for (const key of Object.keys(obj)) {
+    if (FORBIDDEN_NAMES.has(key)) throw Error(`Forbidden key "${key}" in ${ctx}`);
+  }
+}
+
+function validateSingleKeySpec(value: unknown, ctx: string): void {
+  const obj = assertRecord(value, ctx);
+  assertNoForbiddenOwnKeys(obj, ctx);
+  assertAllowedKeys(obj, KEY_SPEC_KEYS, ctx);
+  normalizeKeySpec(obj as unknown as KeySpec);
+}
+
+function validateKeyField(value: unknown, ctx: string): void {
+  if (value === null) return;
+  const obj = assertRecord(value, `key in ${ctx}`);
+  assertNoForbiddenOwnKeys(obj, `${ctx} key`);
+  if (Object.hasOwn(obj, "root") || Object.hasOwn(obj, "scale")) {
+    validateSingleKeySpec(obj, `key in ${ctx}`);
+    return;
+  }
+  const entries = Object.entries(obj);
+  if (!entries.length) throw Error(`Invalid key in ${ctx}: expected { root, scale } or slot map`);
+  for (const [slot, entry] of entries) {
+    if (!SLOT_KEYS.has(slot)) throw Error(`Invalid instrument slot "${slot}" in ${ctx} key`);
+    if (entry !== null) validateSingleKeySpec(entry, `key[${slot}] in ${ctx}`);
+  }
+}
+
 function validateTranspose(value: unknown, ctx: string): void {
   if (typeof value === "number") {
     assertFiniteRange(value, -48, 48, `transpose in ${ctx}`);
@@ -357,6 +373,7 @@ function validateRigPatchTiming(
   if (patch.fade !== undefined) assertFade(patch.fade, ctx);
   if (patch.quantize !== undefined) assertQuantize(patch.quantize, ctx);
   if (patch.tempo !== undefined) assertFiniteRange(patch.tempo, 35, 250, `tempo in ${ctx}`);
+  if (patch.key !== undefined) validateKeyField(patch.key, ctx);
   if (patch.transpose !== undefined) validateTranspose(patch.transpose, ctx);
   if (patch.loop !== undefined) validateLoop(patch.loop, ctx);
 }

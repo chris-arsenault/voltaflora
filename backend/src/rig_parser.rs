@@ -1,4 +1,5 @@
-use crate::agent_parser::parse_and_validate_agent_text;
+use crate::agent_parser::{parse_and_validate_agent_text, parse_root_pc};
+use crate::agent_text::agent_registry;
 use crate::error::{Error, Result};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -7,6 +8,7 @@ const QUANTIZE_VALUES: &[&str] = &["immediate", "beat", "bar", "loop"];
 const FORBIDDEN_NAMES: &[&str] = &["__proto__", "prototype", "constructor"];
 const TRANSITION_TARGETS: &[&str] = &[
     "tempo",
+    "key",
     "transpose",
     "loop",
     "sequence",
@@ -28,11 +30,13 @@ const STEP_KEYS: &[&str] = &["atBar", "apply", "fade", "quantize"];
 const PROFILE_KEYS: &[&str] = &["quantize", "fade", "steps"];
 const INST_KEYS: &[&str] = &["patch", "notes", "pattern"];
 const DRUMS_KEYS: &[&str] = &["beat", "kit", "pattern"];
+const KEY_SPEC_KEYS: &[&str] = &["root", "scale"];
 const PATCH_KEYS: &[&str] = &[
     "transition",
     "fade",
     "quantize",
     "tempo",
+    "key",
     "transpose",
     "loop",
     "sequence",
@@ -584,6 +588,72 @@ fn assert_pattern(val: &Value, ctx: &str) -> Result<()> {
     )))
 }
 
+fn validate_key_root(val: &Value, ctx: &str) -> Result<()> {
+    if let Some(n) = as_integer(val) {
+        if (0..=11).contains(&n) {
+            return Ok(());
+        }
+        return Err(Error::BadRequest(format!(
+            "Invalid key root {val} in {ctx}: expected integer 0..11 or note name"
+        )));
+    }
+    if let Some(s) = val.as_str()
+        && !s.trim().bytes().any(|b| b.is_ascii_digit())
+        && parse_root_pc(s).is_ok()
+    {
+        return Ok(());
+    }
+    Err(Error::BadRequest(format!(
+        "Invalid key root {val} in {ctx}: expected integer 0..11 or note name"
+    )))
+}
+
+fn validate_single_key_spec(val: &Value, ctx: &str) -> Result<()> {
+    let obj = assert_record(val, ctx)?;
+    assert_allowed_keys(obj, KEY_SPEC_KEYS, ctx)?;
+    let root = obj
+        .get("root")
+        .ok_or_else(|| Error::BadRequest(format!("Missing \"root\" in {ctx}")))?;
+    validate_key_root(root, ctx)?;
+    let scale = obj
+        .get("scale")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::BadRequest(format!("Missing or invalid \"scale\" in {ctx}")))?;
+    if !agent_registry().scales.iter().any(|s| s == scale) {
+        return Err(Error::BadRequest(format!(
+            "Unknown scale \"{scale}\" in {ctx}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_key_field(val: &Value, ctx: &str) -> Result<()> {
+    if val.is_null() {
+        return Ok(());
+    }
+    let key_ctx = format!("key in {ctx}");
+    let obj = assert_record(val, &key_ctx)?;
+    if obj.contains_key("root") || obj.contains_key("scale") {
+        return validate_single_key_spec(val, &key_ctx);
+    }
+    if obj.is_empty() {
+        return Err(Error::BadRequest(format!(
+            "Invalid key in {ctx}: expected {{ root, scale }} or slot map"
+        )));
+    }
+    for (slot, entry) in obj {
+        if !SLOT_KEYS.contains(&slot.as_str()) {
+            return Err(Error::BadRequest(format!(
+                "Invalid instrument slot \"{slot}\" in {ctx} key"
+            )));
+        }
+        if !entry.is_null() {
+            validate_single_key_spec(entry, &format!("key[{slot}] in {ctx}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn validate_transpose(val: &Value, ctx: &str) -> Result<()> {
     if val.is_number() {
         return assert_finite_range(val, -48.0, 48.0, &format!("transpose in {ctx}"));
@@ -724,6 +794,9 @@ fn validate_rig_patch_timing(
     }
     if let Some(tempo) = patch.get("tempo") {
         assert_finite_range(tempo, 35.0, 250.0, &format!("tempo in {ctx}"))?;
+    }
+    if let Some(key) = patch.get("key") {
+        validate_key_field(key, ctx)?;
     }
     if let Some(tr) = patch.get("transpose") {
         validate_transpose(tr, ctx)?;
@@ -1001,5 +1074,101 @@ Connect osc.Out to instrument
         assert!(rig.cues.contains_key("hit \"A\""));
         assert!(rig.layers.contains_key("pad \"B\""));
         assert!(rig.bench[&BenchKind::Patch].contains_key("lead_a"));
+    }
+
+    #[test]
+    fn validates_key_patch_field_and_key_transition_target() {
+        let valid = r#"
+Transition "key_shift" {"quantize":"bar","steps":[{"atBar":0,"apply":["key","tempo"]},{"atBar":1,"apply":["transpose"]}]}
+State "minor_d" {"transition":"key_shift","key":{"root":"D","scale":"Minor"}}
+State "int_root" {"key":{"root":5,"scale":"Phrygian"}}
+State "flat_root" {"key":{"root":"E♭","scale":"Lydian"}}
+State "enharmonic" {"key":{"1":{"root":"F♯","scale":"Minor"},"2":{"root":"Cb","scale":"Major"},"3":{"root":"B#","scale":"Dorian"}}}
+State "reset_key" {"key":null}
+State "per_slot" {"key":{"1":{"root":"F#","scale":"Harmonic minor"},"2":null,"4":{"root":0,"scale":"Major"}}}
+Cue "nudge_key" {"key":{"root":"Bb","scale":"Dorian"}}
+Layer "key_override" {"key":{"1":{"root":7,"scale":"Whole tone"}}}
+"#;
+        let rig = parse_and_validate_rig(&entries_from(valid)).expect("valid key rig");
+        assert_eq!(rig.states.len(), 6);
+        assert_eq!(rig.transitions.len(), 1);
+        assert_eq!(rig.cues.len(), 1);
+        assert_eq!(rig.layers.len(), 1);
+
+        let invalid_cases = [
+            ("State \"s\" {\"key\":{}}", "Invalid key"),
+            ("State \"s\" {\"key\":\"D Minor\"}", "Expected an object"),
+            ("State \"s\" {\"key\":[0,\"Minor\"]}", "Expected an object"),
+            (
+                "State \"s\" {\"key\":{\"root\":-1,\"scale\":\"Minor\"}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":12,\"scale\":\"Minor\"}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":2.5,\"scale\":\"Minor\"}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":\"2\",\"scale\":\"Minor\"}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":\"+2\",\"scale\":\"Minor\"}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":true,\"scale\":\"Minor\"}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":\"H\",\"scale\":\"Minor\"}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":\"D\",\"scale\":\"Bogus\"}}",
+                "Unknown scale",
+            ),
+            (
+                "State \"s\" {\"key\":{\"root\":\"D\",\"scale\":\"minor\"}}",
+                "Unknown scale",
+            ),
+            ("State \"s\" {\"key\":{\"root\":\"D\"}}", "scale"),
+            ("State \"s\" {\"key\":{\"scale\":\"Minor\"}}", "root"),
+            (
+                "State \"s\" {\"key\":{\"root\":\"D\",\"scale\":\"Minor\",\"extra\":1}}",
+                "Unknown field",
+            ),
+            (
+                "State \"s\" {\"key\":{\"5\":{\"root\":\"D\",\"scale\":\"Minor\"}}}",
+                "Invalid instrument slot",
+            ),
+            (
+                "State \"s\" {\"key\":{\"1\":{\"root\":\"D\",\"scale\":\"Minor\",\"extra\":true}}}",
+                "Unknown field",
+            ),
+            (
+                "State \"s\" {\"key\":{\"1\":{\"root\":\"H\",\"scale\":\"Minor\"}}}",
+                "Invalid key root",
+            ),
+            (
+                "State \"s\" {\"key\":{\"1\":\"D Minor\"}}",
+                "Expected an object",
+            ),
+            (
+                "State \"s\" {\"key\":{\"__proto__\":{\"root\":\"D\",\"scale\":\"Minor\"}}}",
+                "Forbidden key",
+            ),
+        ];
+        for (input, expected) in invalid_cases {
+            let err = parse_and_validate_rig(&entries_from(input))
+                .expect_err(&format!("expected error for: {input}"));
+            assert!(
+                err.to_string().contains(expected),
+                "for `{input}`, got `{err}`, expected `{expected}`"
+            );
+        }
     }
 }

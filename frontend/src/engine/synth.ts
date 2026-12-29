@@ -1,54 +1,53 @@
-import type { Control, KnobRamp, MusicalControl, SwapPayload, SwapScope } from "../audio/protocol";
+import type { Control, KnobRamp, SwapPayload, SwapScope } from "../audio/protocol";
 import { WorkletRackSession } from "../audio/workletSession";
 import { blankRack, prepare } from "../documents/documents";
 import { extractInstrument, instrumentAt, instrumentCount } from "../library/multiInstrument";
+import { resolveTrackSourceKey } from "../sequencing/keyMap";
 import { expand } from "../sequencing/patterns";
+import { cloneData } from "./clone";
 import { consoleTrack } from "./consoleSplit";
 import type { Session } from "./model";
 import {
   assertFade,
   assertQuantize,
+  assertTriggerQuantize,
   buildDrumsPayload,
+  buildDrumTriggerPayload,
+  buildInitialMusical,
   buildInstNotesPayload,
+  buildKeyControl,
+  buildNoteTriggerPayload,
   buildSequencePayload,
   collectControls,
   parseDocKind,
   parseDualDoc,
   resolvePatternOrder,
   type KnobTarget,
+  type StoredKeyMap,
 } from "./synthHelpers";
 
 import type {
+  ActiveKey,
   DrumsHandle,
   FxBus,
   FxHandle,
   InstrumentHandle,
   InstrumentSlot,
+  KeySpec,
   LoopQuantize,
   MusicalQuantize,
+  NoteTrigger,
   PatternQuantize,
   Quantize,
+  RemapMode,
   SequenceHandle,
   Synth,
   SynthOptions,
   Transition,
+  TriggerSpec,
 } from "./synthTypes";
 
-export type {
-  DrumsHandle,
-  FxBus,
-  FxHandle,
-  InstrumentHandle,
-  InstrumentSlot,
-  LoopQuantize,
-  MusicalQuantize,
-  PatternQuantize,
-  Quantize,
-  SequenceHandle,
-  Synth,
-  SynthOptions,
-  Transition,
-};
+export type * from "./synthTypes";
 
 const ALL_QUANTIZE: readonly Quantize[] = ["immediate", "beat", "bar", "loop"];
 const MUSICAL_QUANTIZE: readonly MusicalQuantize[] = ["immediate", "beat", "bar"];
@@ -62,6 +61,7 @@ class HeadlessSynth implements Synth {
   private disposed = false;
   private booted = false;
   private readonly transposeBySlot: [number, number, number, number] = [0, 0, 0, 0];
+  private readonly keyBySlot: Array<StoredKeyMap | null> = [null, null, null, null];
 
   readonly drums: DrumsHandle;
   readonly sequence: SequenceHandle;
@@ -77,6 +77,7 @@ class HeadlessSynth implements Synth {
       sampleBaseUrl: options.sampleBaseUrl,
       onStatusChange: options.onStatusChange,
       onBar: options.onBar,
+      onBeat: options.onBeat,
     });
     this.drums = {
       set: (doc, opts) => this.setDrums(doc, opts),
@@ -108,29 +109,24 @@ class HeadlessSynth implements Synth {
     this.runtime.sendSwap(payload, this.session);
   }
 
-  private syncInitialTranspose(): void {
-    const initial: MusicalControl[] = [];
-    for (let i = 0; i < instrumentCount(this.session); i++) {
-      if (this.transposeBySlot[i] !== 0) {
-        initial.push({
-          kind: "transpose",
-          instrument: i,
-          semitones: this.transposeBySlot[i],
-          quantize: "immediate",
-        });
-      }
-    }
+  private syncInitialMusical(): void {
+    const initial = buildInitialMusical(
+      instrumentCount(this.session),
+      this.keyBySlot,
+      this.transposeBySlot
+    );
     if (initial.length) this.runtime.sendMusical(initial);
   }
 
   async play(opts?: { fade?: number }): Promise<void> {
     this.assertAlive();
     const fade = assertFade(opts?.fade);
-    await this.runtime.play(false, fade);
-    if (!this.booted && !this.disposed) {
-      this.booted = true;
-      this.syncInitialTranspose();
-    }
+    await this.runtime.play(false, fade, () => {
+      if (!this.booted && !this.disposed) {
+        this.booted = true;
+        this.syncInitialMusical();
+      }
+    });
   }
 
   stop(opts?: { fade?: number }): void {
@@ -173,13 +169,14 @@ class HeadlessSynth implements Synth {
     const parsed = parseDocKind(projectDoc, ["project", "patch"]);
     const nextSession: Session = prepare(blankRack(), parsed).g;
     this.transposeBySlot.fill(0);
+    this.keyBySlot.fill(null);
     const audioSession = { ...nextSession };
     delete audioSession.rig;
     this.commitSwap(nextSession, {
       scope: "project",
       fade,
       quantize,
-      g: structuredClone(audioSession),
+      g: cloneData(audioSession),
     });
   }
 
@@ -205,8 +202,52 @@ class HeadlessSynth implements Synth {
     const quantize = assertQuantize(opts?.quantize, MUSICAL_QUANTIZE);
     const instIdx = opts?.instrument !== undefined ? this.assertSlot(opts.instrument) : undefined;
     if (instIdx !== undefined) this.transposeBySlot[instIdx] = semitones;
-    else this.transposeBySlot.fill(semitones);
+    else {
+      const count = instrumentCount(this.session);
+      for (let i = 0; i < count; i++) this.transposeBySlot[i] = semitones;
+    }
     this.runtime.sendMusical([{ kind: "transpose", semitones, instrument: instIdx, quantize }]);
+  }
+
+  setKey(
+    key: KeySpec | null,
+    opts?: {
+      from?: KeySpec;
+      instrument?: InstrumentSlot;
+      quantize?: MusicalQuantize;
+      mode?: RemapMode;
+    }
+  ): void {
+    this.assertAlive();
+    const quantize = assertQuantize(opts?.quantize, MUSICAL_QUANTIZE);
+    const instIdx = opts?.instrument !== undefined ? this.assertSlot(opts.instrument) : undefined;
+    const { entry, control } = buildKeyControl(key, opts?.from, opts?.mode, instIdx, quantize);
+    if (instIdx !== undefined) this.keyBySlot[instIdx] = entry;
+    else {
+      const count = instrumentCount(this.session);
+      for (let i = 0; i < count; i++) this.keyBySlot[i] = entry;
+    }
+    this.runtime.sendMusical([control]);
+  }
+
+  getKey(instrument: InstrumentSlot = 1): ActiveKey {
+    this.assertAlive();
+    const idx = this.assertSlot(instrument);
+    const base = this.keyBySlot[idx]?.to ?? resolveTrackSourceKey(instrumentAt(this.session, idx));
+    return { root: base.root, scale: base.scale, transpose: this.transposeBySlot[idx] };
+  }
+
+  trigger(spec: TriggerSpec): void {
+    this.assertAlive();
+    if (!spec || typeof spec !== "object") throw Error("Invalid trigger specification.");
+    const quantize = assertTriggerQuantize(spec.quantize);
+    if ("drum" in spec && spec.drum !== undefined) {
+      this.runtime.sendTriggers([buildDrumTriggerPayload(spec, this.session, quantize)]);
+      return;
+    }
+    const noteSpec = spec as NoteTrigger;
+    const idx = this.assertSlot(noteSpec.instrument ?? 1);
+    this.runtime.sendTriggers([buildNoteTriggerPayload(noteSpec, idx, quantize)]);
   }
 
   setLoop(bars: readonly [number, number] | null, opts?: { quantize?: LoopQuantize }): void {
@@ -339,10 +380,10 @@ class HeadlessSynth implements Synth {
       fade,
       quantize,
       fxConsole: {
-        nodes: structuredClone(con.nodes),
-        wires: structuredClone(con.wires),
-        mods: structuredClone(con.mods),
-        lanes: structuredClone(con.lanes),
+        nodes: cloneData(con.nodes),
+        wires: cloneData(con.wires),
+        mods: cloneData(con.mods),
+        lanes: cloneData(con.lanes),
       },
     });
   }

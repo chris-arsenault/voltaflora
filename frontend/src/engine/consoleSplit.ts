@@ -100,6 +100,8 @@ export function mainInstrumentTrack(g: Session): Session {
     meter: g.meter,
     swing: g.swing,
     clip: g.clip,
+    ...(g.key ? { key: g.key } : {}),
+    ...(g.gen ? { gen: g.gen } : {}),
     notes: g.notes,
     layers: [],
     drums: g.drums,

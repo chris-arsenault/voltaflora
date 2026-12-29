@@ -2,6 +2,7 @@ import type { Lane, Mapping, ModuleNode, Patch, Session, Wire } from "../engine/
 import type { SessionPrograms } from "../engine/programs";
 import type { Quantize } from "../engine/synthTypes";
 export type { Quantize };
+export type TriggerQuantize = "immediate" | "1/16" | "1/8" | "beat" | "bar";
 export type InstrumentFocus = `inst:${0 | 1 | 2 | 3}`;
 export type Focus = number | "sum" | InstrumentFocus | null;
 export type SwapScope =
@@ -36,14 +37,37 @@ export type Change =
   | [track: number, action: "field", key: string, value: unknown];
 
 export interface MusicalControl {
-  kind: "tempo" | "transpose" | "loop" | "instPattern" | "drumPattern";
+  kind: "tempo" | "transpose" | "key" | "loop" | "instPattern" | "drumPattern";
   quantize?: Quantize;
   bpm?: number;
   semitones?: number;
+  key?: { root: number; scale: string } | null;
+  fromKey?: { root: number; scale: string };
+  remapMode?: "degree" | "nearest";
   instrument?: number;
   loop?: [number, number] | null;
   order?: number[];
 }
+
+export type TriggerPayload =
+  | {
+      kind: "note";
+      instrument: number;
+      degrees?: number[];
+      octave?: number;
+      pitches?: number[];
+      inKey?: boolean;
+      velocity: number;
+      durationSec?: number;
+      durationSixteenths?: number;
+      quantize: TriggerQuantize;
+    }
+  | {
+      kind: "drum";
+      pad: number;
+      velocity: number;
+      quantize: TriggerQuantize;
+    };
 
 export interface SwapPayload {
   scope: SwapScope;
@@ -60,6 +84,8 @@ export interface SwapPayload {
     offset?: number;
     repeats?: number;
     notesName?: string;
+    key?: { root: number; scale: string };
+    gen?: Session["gen"];
   };
   drums?: {
     drums?: Session["drums"];
@@ -90,6 +116,8 @@ export interface SwapPayload {
       offset?: number;
       repeats?: number;
       notesName?: string;
+      key?: { root: number; scale: string };
+      gen?: Session["gen"];
     }>;
   };
   programs?: SessionPrograms;
@@ -111,6 +139,7 @@ export interface RackCommand {
   changes?: Change[];
   ramps?: KnobRamp[];
   musical?: MusicalControl[];
+  triggers?: TriggerPayload[];
   swap?: SwapPayload;
   fade?: number;
   bank?: string;

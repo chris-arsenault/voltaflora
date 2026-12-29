@@ -142,25 +142,23 @@ export function matchesTarget(action: DiffAction, target: TransitionTarget): boo
   return false;
 }
 
+const ACTION_PRIORITY: Record<DiffAction["kind"], number> = {
+  sequence: 0,
+  tempo: 10,
+  loop: 20,
+  key: 25,
+  transpose: 30,
+  inst: 40,
+  drums: 50,
+  fx: 60,
+  set: 70,
+};
+
 function actionPriority(action: DiffAction): number {
-  switch (action.kind) {
-    case "sequence":
-      return 0;
-    case "tempo":
-      return 10;
-    case "loop":
-      return 20;
-    case "transpose":
-      return 30;
-    case "inst":
-      return 40 + action.slot;
-    case "drums":
-      return 50;
-    case "fx":
-      return 60 + (BUS_ORDER[action.bus] ?? 0);
-    case "set":
-      return 70;
-  }
+  const base = ACTION_PRIORITY[action.kind];
+  if (action.kind === "inst") return base + action.slot;
+  if (action.kind === "fx") return base + (BUS_ORDER[action.bus] ?? 0);
+  return base;
 }
 
 function sortActions(actions: readonly DiffAction[]): DiffAction[] {

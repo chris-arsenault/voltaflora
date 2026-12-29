@@ -50,8 +50,20 @@ test("snapshots baseline, lists rig inventory, and supports projects without a r
     slots: {
       sequence: "$base",
       inst: {
-        1: { patch: "$base", notes: "$base", pattern: [1, 2], transpose: 0 },
-        2: { patch: "$base", notes: "$base", pattern: [1, 1], transpose: 0 },
+        1: {
+          patch: "$base",
+          notes: "$base",
+          pattern: [1, 2],
+          key: { root: 2, scale: "Major" },
+          transpose: 0,
+        },
+        2: {
+          patch: "$base",
+          notes: "$base",
+          pattern: [1, 1],
+          key: { root: 2, scale: "Major" },
+          transpose: 0,
+        },
       },
       drums: { beat: "$base", kit: "$base", pattern: [1, 2] },
       fx: { A: "$base", B: "$base", C: "$base" },
@@ -334,11 +346,105 @@ test("real HeadlessSynth: dead knobs on keepLayers, inst1/inst2 console preserva
   expect(rig.snapshot().slots.drums.kit).toBe("$base");
   expect(rig.snapshot().slots.inst[1]?.patch).toBe("$base");
 
-  // 5. Faded stop interrupted by play()
+  // 5. Faded stop interrupted by play() + onBeat forwarding through createRig
   rig.stop({ fade: 0.5 });
   await rig.play({ fade: 0.1 });
   expect(rig.snapshot().playing).toBe(true);
 
+  const beats: Array<[number, number]> = [];
+  const beatRig = createRig({ document: RIG_PROJECT, onBeat: (b, bar) => beats.push([b, bar]) });
+  await beatRig.play();
+  ports.at(-1)!.onmessage?.({ data: { beat: 2, beatBar: 1 } } as MessageEvent);
+  expect(beats).toEqual([[2, 1]]);
+  beatRig.dispose();
+
   rig.stop();
   rig.dispose();
+});
+
+test("diffs State/Cue/Layer keys, staggers key transitions, reports snapshot keys, and forwards trigger()", async () => {
+  const keyedRigDoc = `${RIG_PROJECT.replace('Bench notes "climb"\n', 'Bench notes "climb"\nKey E Minor\n').replace('Bench sketch "climax"\nBars 2\nTempo 140\nNotes "Glass"\n', 'Bench sketch "climax"\nBars 2\nTempo 140\nNotes "Glass"\nKey Bb Minor\n')}
+Bench notes "pat-notes"
+Bars 2
+Meter 4/4
+Instrument order 1 2
+Pattern 1
+Play A3 at 0 for 8
+Play C4 at 8 for 8
+Pattern 2
+Play E4 at 0 for 8
+Play A3 at 8 for 8
+Transition "key-stagger" {"quantize":"bar","steps":[{"atBar":0,"apply":["tempo"]},{"atBar":1,"apply":["key"]}]}
+State "dark" {"key":{"root":"F","scale":"Minor"},"transpose":-2}
+State "stagger-key" {"transition":"key-stagger","tempo":130,"key":{"root":"G","scale":"Dorian"}}
+Cue "slot-key" {"key":{"1":{"root":"A","scale":"Phrygian"}}}
+Layer "modal" {"key":{"1":{"root":"C#","scale":"Lydian"}}}
+Layer "reset-slot1" {"key":{"1":null}}
+Layer "pat-melody" {"inst":{"1":{"notes":"pat-notes"}}}
+`;
+  const mock = createMockSynthHarness();
+  const rig = createRigWithSynth({ document: keyedRigDoc }, mock.factory);
+
+  // State with key + transpose emits setKey BEFORE setTranspose; reset-slot1 layer nulls slot 1 and restores on off
+  rig.state("dark");
+  expect(mock.calls.map((c) => c.fn)).toEqual(["setKey", "setTranspose"]);
+  expect(mock.calls[0].args).toEqual([{ root: 5, scale: "Minor" }, { quantize: "immediate" }]);
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 5, scale: "Minor" });
+  mock.clear();
+
+  rig.layer("reset-slot1", true);
+  expect(mock.calls).toEqual([
+    { fn: "setKey", args: [null, { instrument: 1, quantize: "immediate" }] },
+  ]);
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 2, scale: "Major" });
+  expect(rig.snapshot().slots.inst[2]?.key).toEqual({ root: 5, scale: "Minor" });
+  mock.clear();
+  rig.layer("reset-slot1", false);
+  expect(mock.calls).toEqual([
+    {
+      fn: "setKey",
+      args: [
+        { root: 5, scale: "Minor" },
+        { instrument: 1, quantize: "immediate" },
+      ],
+    },
+  ]);
+  mock.clear();
+
+  // Layer modal overrides slot 1 over state, then $base resets globally, then bench notes/sketch/patterned keys show in snapshot
+  rig.layer("modal", true);
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 1, scale: "Lydian" });
+  rig.state("$base");
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 2, scale: "Major" });
+  rig.layer("alt-melody", true);
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 4, scale: "Minor" });
+  rig.layer("pat-melody", true);
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 9, scale: "Minor" });
+  rig.state("climax");
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 10, scale: "Minor" });
+
+  // Staggered "key" transition executes setKey on bar 1
+  await rig.play();
+  mock.clear();
+  rig.state("stagger-key");
+  expect(mock.calls.map((c) => c.fn)).not.toContain("setKey");
+  mock.clear();
+  mock.emitBar(2);
+  expect(mock.calls).toEqual([
+    { fn: "setKey", args: [{ root: 7, scale: "Dorian" }, { quantize: "bar" }] },
+  ]);
+
+  // Cue per-slot key, slot bounds validation, and trigger forwarding
+  rig.cue("slot-key");
+  expect(rig.snapshot().slots.inst[1]?.key).toEqual({ root: 9, scale: "Phrygian" });
+  expect(() => rig.apply({ key: { 3: { root: "C", scale: "Minor" } } })).toThrow(
+    /Instrument slot 3/
+  );
+
+  mock.clear();
+  rig.trigger({ degree: [0, 2, 4], quantize: "1/16" });
+  expect(mock.calls).toEqual([{ fn: "trigger", args: [{ degree: [0, 2, 4], quantize: "1/16" }] }]);
+
+  rig.dispose();
+  expect(() => rig.trigger({ drum: 1 })).toThrow(/disposed/i);
 });

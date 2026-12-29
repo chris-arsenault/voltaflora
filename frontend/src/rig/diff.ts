@@ -1,4 +1,5 @@
 import type { FxBus, InstrumentSlot } from "../engine/synthTypes";
+import { keysEqual, normalizeKeySpec, type KeySpec, type ResolvedKey } from "../sequencing/keyMap";
 import {
   buildDefaultKnobs,
   cloneLoop,
@@ -16,23 +17,7 @@ import {
 } from "./baseline";
 import type { RigPatch } from "./model";
 
-export {
-  cloneLoop,
-  clonePattern,
-  createBaseStage,
-  FX_BUSES,
-  fxOwner,
-  instOwner,
-  slotsOf,
-  type BenchMeta,
-  type KnobOwner,
-  type LoopSpec,
-  type PatternSpec,
-  type RigBaseline,
-  type RigContext,
-  type RigStageState,
-  type SketchMeta,
-} from "./baseline";
+export * from "./baseline";
 
 export const KNOB_EPSILON = 1e-6;
 
@@ -40,6 +25,7 @@ export type DiffAction =
   | { kind: "sequence"; id: string; bars: number }
   | { kind: "tempo"; bpm: number }
   | { kind: "loop"; bars: LoopSpec }
+  | { kind: "key"; slot: InstrumentSlot | "all"; key: ResolvedKey | null }
   | { kind: "transpose"; slot: InstrumentSlot | "all"; semitones: number }
   | {
       kind: "inst";
@@ -132,6 +118,27 @@ function applySequenceDefaults(target: RigStageState, seqId: string, ctx: RigCon
   setDrumsFields(target.drums, { beat: null }, seqId, ctx);
 }
 
+const cloneKey = (k: ResolvedKey | null | undefined): ResolvedKey | null =>
+  k ? { root: k.root, scale: k.scale } : null;
+
+function applyPatchKey(target: RigStageState, key: RigPatch["key"], count: number): void {
+  if (key === undefined) return;
+  if (key === null) {
+    for (const s of slotsOf(count)) target.key[s] = null;
+    return;
+  }
+  if (Object.hasOwn(key, "root") || Object.hasOwn(key, "scale")) {
+    const resolved = normalizeKeySpec(key as KeySpec);
+    for (const s of slotsOf(count)) target.key[s] = cloneKey(resolved);
+    return;
+  }
+  for (const [k, v] of Object.entries(key)) {
+    if (v !== undefined) {
+      target.key[Number(k) as InstrumentSlot] = v === null ? null : normalizeKeySpec(v);
+    }
+  }
+}
+
 function applyPatchTranspose(
   target: RigStageState,
   transpose: RigPatch["transpose"],
@@ -161,6 +168,7 @@ function applyPatchToTarget(target: RigStageState, patch: RigPatch, ctx: RigCont
   if (patch.sequence !== undefined) applySequenceDefaults(target, patch.sequence, ctx);
   if (patch.tempo !== undefined) target.tempo = patch.tempo;
   if (patch.loop !== undefined) target.loop = cloneLoop(patch.loop);
+  applyPatchKey(target, patch.key, ctx.base.instCount);
   applyPatchTranspose(target, patch.transpose, ctx.base.instCount);
   applyPatchMedia(target, patch, ctx);
 }
@@ -206,6 +214,24 @@ function diffPattern(
     return undefined;
   }
   return clonePattern(targetPat) as number | number[];
+}
+
+function diffKey(live: RigStageState, target: RigStageState, count: number): DiffAction[] {
+  const slots = slotsOf(count);
+  const changed = slots.filter((s) => !keysEqual(live.key[s] ?? null, target.key[s] ?? null));
+  if (!changed.length) return [];
+  const first = target.key[changed[0]] ?? null;
+  if (
+    changed.length === slots.length &&
+    changed.every((s) => keysEqual(target.key[s] ?? null, first))
+  ) {
+    return [{ kind: "key", slot: "all", key: cloneKey(first) }];
+  }
+  return changed.map((slot) => ({
+    kind: "key",
+    slot,
+    key: cloneKey(target.key[slot] ?? null),
+  }));
 }
 
 function diffTranspose(live: RigStageState, target: RigStageState, count: number): DiffAction[] {
@@ -332,6 +358,7 @@ export function computeRigDiff(live: RigStageState, target: RigStageState, ctx: 
   if (!loopsEqual(transport.loop, target.loop)) {
     actions.push({ kind: "loop", bars: cloneLoop(target.loop) });
   }
+  actions.push(...diffKey(live, target, ctx.base.instCount));
   actions.push(...diffTranspose(live, target, ctx.base.instCount));
   for (const s of slotsOf(ctx.base.instCount)) {
     const a = diffSingleInst(s, live, target, seqChanged, ctx);
@@ -366,13 +393,25 @@ function applySlotAction(
   }
 }
 
+function applyMusicalAction(
+  live: RigStageState,
+  action: Extract<DiffAction, { kind: "key" | "transpose" }>,
+  count: number
+): void {
+  const targets = action.slot === "all" ? slotsOf(count) : [action.slot];
+  if (action.kind === "key") {
+    for (const s of targets) live.key[s] = cloneKey(action.key);
+  } else {
+    for (const s of targets) live.transpose[s] = action.semitones;
+  }
+}
+
 export function applyActionToLive(live: RigStageState, action: DiffAction, ctx: RigContext): void {
   if (action.kind === "sequence") applySequenceDefaults(live, action.id, ctx);
   else if (action.kind === "tempo") live.tempo = action.bpm;
   else if (action.kind === "loop") live.loop = cloneLoop(action.bars);
-  else if (action.kind === "transpose") {
-    const targets = action.slot === "all" ? slotsOf(ctx.base.instCount) : [action.slot];
-    for (const s of targets) live.transpose[s] = action.semitones;
+  else if (action.kind === "key" || action.kind === "transpose") {
+    applyMusicalAction(live, action, ctx.base.instCount);
   } else if (action.kind === "set") Object.assign(live.knobs, action.values);
   else applySlotAction(live, action, ctx);
 }

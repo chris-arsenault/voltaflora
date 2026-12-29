@@ -1,7 +1,27 @@
-import type { FxBus, InstrumentSlot, Synth, SynthOptions } from "../engine/synthTypes";
+import type {
+  FxBus,
+  InstrumentSlot,
+  ResolvedKey,
+  Synth,
+  SynthOptions,
+  TriggerSpec,
+} from "../engine/synthTypes";
 import type { LoopSpec, PatternSpec } from "./diff";
 import type { BenchKind, RigPatch } from "./model";
 import type { RigTransitionOptions } from "./scheduler";
+
+export type {
+  ActiveKey,
+  DrumTrigger,
+  KeySpec,
+  NoteTrigger,
+  RemapMode,
+  ResolvedKey,
+  ScaleName,
+  TriggerDuration,
+  TriggerQuantize,
+  TriggerSpec,
+} from "../engine/synthTypes";
 
 export type RigOptions = SynthOptions;
 
@@ -13,6 +33,7 @@ export interface RigInstSnapshot {
   patch: string;
   notes: string;
   pattern: PatternSpec;
+  key: ResolvedKey;
   transpose: number;
 }
 
@@ -57,6 +78,7 @@ export interface Rig {
   layer(name: string, active: boolean, opts?: RigTransitionOptions): void;
   apply(patch: RigPatch, opts?: RigTransitionOptions): void;
   set(values: Readonly<Record<string, number>>, opts?: { fade?: number }): void;
+  trigger(spec: TriggerSpec): void;
   snapshot(): RigSnapshot;
   list(): RigList;
 }

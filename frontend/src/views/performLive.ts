@@ -5,15 +5,8 @@ import type { Quantize } from "../engine/synthTypes";
 import { instrumentAt, instrumentCount } from "../library/multiInstrument";
 import { assertPatchSlots, buildBaseline, buildBenchMeta } from "../rig/baseline";
 import * as diff from "../rig/diff";
-import {
-  cloneRig,
-  emptyRig,
-  hasRigContent,
-  validateProjectRig,
-  type BenchKind,
-  type ProjectRig,
-  type RigPatch,
-} from "../rig/model";
+import * as rigModel from "../rig/model";
+import type { BenchKind, ProjectRig, RigPatch } from "../rig/model";
 import * as sched from "../rig/scheduler";
 import { expand } from "../sequencing/patterns";
 import { toast } from "../editor/dom";
@@ -23,25 +16,7 @@ import { onPlayStateChange, onWorkletTick, publisher } from "../editor/playback"
 import { studioState } from "../editor/state";
 import { transport } from "../editor/transport";
 import { playbackSequence } from "./patternStrip";
-import {
-  applyCombinedDrumsSwap,
-  applyCombinedInstSwap,
-  applyFxSwap,
-  applySequenceSwap,
-  applySingleBenchSwap,
-  buildSwapDiffAction,
-  clearBenchRefInStage,
-  execKnobsAction,
-  execTimingAction,
-  normalizeSessionForWorklet,
-  partitionBatchKnobs,
-  replayPendingTranspose,
-  resolveKitDoc,
-  resolveSeqSubDoc,
-  type BatchKnobPlan,
-  type BatchOut,
-  type SwapOpts,
-} from "./performSwap";
+import * as swap from "./performSwap";
 
 export type PerformSessionView = {
   activeState: string | null;
@@ -60,6 +35,7 @@ let activeState: string | null = null;
 let appliedCues: Array<{ name: string; patch: RigPatch }> = [];
 let activeLayers: string[] = [];
 let hasIdleSwap = false;
+let pendingMusicalSync = false;
 let defaultFade = 0.25;
 let defaultQuantize: Quantize = "immediate";
 let lastTickBar: number | null = null;
@@ -105,13 +81,14 @@ function handleWorkletTick(work: AudioWorkletNode, phase: number, bar: number): 
 
 function handlePlayState(running: boolean, reset: boolean): void {
   if (running) {
-    if (sessionRef === studioState.g) replayPendingTranspose(liveStage, baseline);
+    if (sessionRef === studioState.g) {
+      swap.replayPendingMusical(liveStage, baseline, pendingMusicalSync);
+      pendingMusicalSync = false;
+    }
     return;
   }
   cancelScheduled();
-  if (reset && liveStage && baseline) {
-    for (const s of diff.slotsOf(baseline.instCount)) liveStage.transpose[s] = 0;
-  }
+  if (reset) pendingMusicalSync = false;
 }
 
 export function onPerformReset(fn: () => void): () => void {
@@ -120,11 +97,10 @@ export function onPerformReset(fn: () => void): () => void {
 }
 
 function resetBaseline(): void {
+  pendingMusicalSync = false;
   baseline = buildBaseline(studioState.g);
-  liveStage = diff.createBaseStage({
-    base: baseline,
-    meta: buildBenchMeta(getRig().bench, baseline.instCount),
-  });
+  const meta = buildBenchMeta(getRig().bench, baseline.instCount);
+  liveStage = diff.createBaseStage({ base: baseline, meta });
 }
 
 export function ensurePerformSession(): void {
@@ -154,7 +130,7 @@ export function ensurePerformSession(): void {
   appliedCues = appliedCues.filter((e) => Object.hasOwn(rig.cues, e.name));
 }
 
-export const getRig = (): ProjectRig => studioState.g.rig ?? emptyRig();
+export const getRig = (): ProjectRig => studioState.g.rig ?? rigModel.emptyRig();
 
 export function getPerformSession(): PerformSessionView {
   ensurePerformSession();
@@ -167,10 +143,7 @@ export function getPerformSession(): PerformSessionView {
   };
 }
 
-export function getPerformSnapshot(): {
-  live: diff.RigStageState;
-  baseKnobs: Record<string, number>;
-} {
+export function getPerformSnapshot() {
   ensurePerformSession();
   const baseKnobs: Record<string, number> = {};
   if (baseline) for (const map of Object.values(baseline.knobs)) Object.assign(baseKnobs, map);
@@ -195,10 +168,10 @@ export function listControllableKnobs(): KnobOption[] {
 export function mutateRig(fn: (rig: ProjectRig) => void): boolean {
   ensurePerformSession();
   return update(() => {
-    const next = studioState.g.rig ? cloneRig(studioState.g.rig) : emptyRig();
+    const next = studioState.g.rig ? rigModel.cloneRig(studioState.g.rig) : rigModel.emptyRig();
     fn(next);
-    validateProjectRig(next);
-    if (hasRigContent(next)) studioState.g.rig = next;
+    rigModel.validateProjectRig(next);
+    if (rigModel.hasRigContent(next)) studioState.g.rig = next;
     else delete studioState.g.rig;
     sessionRef = studioState.g;
   });
@@ -217,16 +190,14 @@ export function renamePerformTracking(
 }
 
 export function clearDeletedBenchFromLive(kind: BenchKind, id: string): void {
-  if (liveStage && baseline) clearBenchRefInStage(liveStage, baseline.instCount, kind, id);
+  if (liveStage && baseline) swap.clearBenchRefInStage(liveStage, baseline.instCount, kind, id);
 }
 
 function recordSwapInLive(kind: BenchKind, id: string, targetKey: string): void {
   if (!liveStage || !baseline) return;
-  const ctx: diff.RigContext = {
-    base: baseline,
-    meta: buildBenchMeta(getRig().bench, baseline.instCount),
-  };
-  diff.applyActionToLive(liveStage, buildSwapDiffAction(kind, id, targetKey, liveStage, ctx), ctx);
+  const ctx = { base: baseline, meta: buildBenchMeta(getRig().bench, baseline.instCount) };
+  const action = swap.buildSwapDiffAction(kind, id, targetKey, liveStage, ctx);
+  diff.applyActionToLive(liveStage, action, ctx);
 }
 
 export function hotSwapBenchItem(
@@ -242,7 +213,7 @@ export function hotSwapBenchItem(
   const docText = bucket[id];
   const live = Boolean(studioState.run && studioState.work);
   const run = () => {
-    sessionRef = applySingleBenchSwap(kind, docText, targetKey, { fade, quantize, live });
+    sessionRef = swap.applySingleBenchSwap(kind, docText, targetKey, { fade, quantize, live });
     recordSwapInLive(kind, id, targetKey);
     if (!activeState && !appliedCues.length && !activeLayers.length) hasIdleSwap = true;
   };
@@ -262,7 +233,7 @@ export function hotSwapBenchItem(
 
 function execInst(
   a: Extract<diff.DiffAction, { kind: "inst" }>,
-  opts: SwapOpts,
+  opts: swap.SwapOpts,
   m: MusicalControl[],
   baked?: Readonly<Record<string, number>>
 ): void {
@@ -273,10 +244,10 @@ function execInst(
     : undefined;
   const notesDoc =
     a.notes !== undefined
-      ? resolveSeqSubDoc("notes", a.notes, a.sequence ?? "$base", rig, baseline!, a.slot)
+      ? swap.resolveSeqSubDoc("notes", a.notes, a.sequence ?? "$base", rig, baseline!, a.slot)
       : undefined;
   if (patchDoc || notesDoc) {
-    sessionRef = applyCombinedInstSwap(idx, patchDoc, notesDoc, opts, baked);
+    sessionRef = swap.applyCombinedInstSwap(idx, patchDoc, notesDoc, opts, baked);
   }
   const tr = instrumentAt(studioState.g, idx);
   if (a.pattern === undefined || !tr.patterns) return;
@@ -293,35 +264,51 @@ function execInst(
 
 function execDrums(
   a: Extract<diff.DiffAction, { kind: "drums" }>,
-  opts: SwapOpts,
+  opts: swap.SwapOpts,
   m: MusicalControl[]
 ): void {
   const rig = getRig();
   const beatDoc =
     a.beat !== undefined
-      ? resolveSeqSubDoc("drums", a.beat, a.sequence ?? "$base", rig, baseline!)
+      ? swap.resolveSeqSubDoc("drums", a.beat, a.sequence ?? "$base", rig, baseline!)
       : undefined;
-  const kitDoc = resolveKitDoc(a.kit, rig, baseline!);
-  if (beatDoc || kitDoc) sessionRef = applyCombinedDrumsSwap(beatDoc, kitDoc, opts);
+  const kitDoc = swap.resolveKitDoc(a.kit, rig, baseline!);
+  if (beatDoc || kitDoc) sessionRef = swap.applyCombinedDrumsSwap(beatDoc, kitDoc, opts);
   if (a.pattern === undefined || !studioState.g.drumPatterns) return;
   const order = resolvePatternOrder(a.pattern, studioState.g.bars, studioState.g.drumPatterns.bank);
   studioState.g.drumPatterns.order = order;
   m.push({ kind: "drumPattern", order, quantize: sched.toPatternQuantize(opts.quantize) });
 }
 
-function execAction(a: diff.DiffAction, opts: SwapOpts, out: BatchOut, plan: BatchKnobPlan): void {
+function execKeyAction(a: Extract<diff.DiffAction, { kind: "key" }>, q: Quantize): MusicalControl {
+  const inst = a.slot !== "all" ? { instrument: a.slot - 1 } : {};
+  return {
+    kind: "key",
+    key: a.key ? { ...a.key } : null,
+    ...inst,
+    quantize: sched.toMusicalQuantize(q),
+  };
+}
+
+function execAction(
+  a: diff.DiffAction,
+  opts: swap.SwapOpts,
+  out: swap.BatchOut,
+  plan: swap.BatchKnobPlan
+): void {
   if (a.kind === "tempo" || a.kind === "loop" || a.kind === "transpose") {
-    return execTimingAction(a, opts.quantize, out.musical);
+    return swap.execTimingAction(a, opts.quantize, out.musical);
   }
-  if (a.kind === "set") return execKnobsAction(plan.remaining, opts.fade, out);
+  if (a.kind === "key") return void out.musical.push(execKeyAction(a, opts.quantize));
+  if (a.kind === "set") return swap.execKnobsAction(plan.remaining, opts.fade, out);
   if (a.kind === "sequence") {
     const doc = docOrBase(a.id, baseline!.sequence, getRig().bench.sketch);
-    sessionRef = applySequenceSwap(doc, opts);
+    sessionRef = swap.applySequenceSwap(doc, opts);
     return;
   }
   if (a.kind === "fx") {
     const doc = docOrBase(a.id, baseline!.fx[a.bus], getRig().bench.fx);
-    sessionRef = applyFxSwap(a.bus, doc, opts, plan.baked[diff.fxOwner(a.bus)]);
+    sessionRef = swap.applyFxSwap(a.bus, doc, opts, plan.baked[diff.fxOwner(a.bus)]);
     return;
   }
   if (a.kind === "inst") execInst(a, opts, out.musical, plan.baked[diff.instOwner(a.slot)]);
@@ -334,15 +321,18 @@ function executeBatch(
   ctx: diff.RigContext
 ): void {
   const live = Boolean(studioState.run && studioState.work);
-  const out: BatchOut = { musical: [], ramps: [], controls: [] };
-  const plan = partitionBatchKnobs(actions);
+  const out: swap.BatchOut = { musical: [], ramps: [], controls: [] };
+  const plan = swap.partitionBatchKnobs(actions);
   for (const action of actions) {
     execAction(action, { ...opts, live }, out, plan);
     diff.applyActionToLive(liveStage!, action, ctx);
   }
-  if (!live || !studioState.work) return;
+  if (!live || !studioState.work) {
+    if (actions.some((a) => a.kind === "key" || a.kind === "transpose")) pendingMusicalSync = true;
+    return;
+  }
   if (out.musical.length) {
-    normalizeSessionForWorklet(studioState.g);
+    swap.normalizeSessionForWorklet(studioState.g);
     publisher.compileDelta(studioState.work, playbackSequence(studioState.g));
     studioState.work.port.postMessage({ musical: out.musical });
   }

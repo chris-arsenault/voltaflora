@@ -758,8 +758,9 @@ fn sketch_parts(body: &str, depth: i32) -> Vec<Part> {
 }
 
 const DRUM_COMMANDS: [&str; 6] = ["Drums ", "Pad ", "Drum order ", "Beat ", "Hits ", "Hit "];
-const MELODY_COMMANDS: [&str; 8] = [
+const MELODY_COMMANDS: [&str; 9] = [
     "Notes ",
+    "Key ",
     "Playback ",
     "Phrase ",
     "Offset ",
@@ -1184,6 +1185,76 @@ Play C4 at 0 for 4
                 .all(|p| p.part != "kit" && p.part != "kit-bus" && p.part != "drums")
         );
         for part in parts_ntk {
+            let text = compose_text(part.kind, &part.name, &part.body);
+            parse_and_validate_agent_text(&text)
+                .unwrap_or_else(|e| panic!("{} invalid: {e}\n{text}", part.part));
+        }
+    }
+
+    #[test]
+    fn project_key_lines_survive_split_join_and_loadable_parts() {
+        let project_text = "\
+Voltaflora project 1 \"Keyed Project\"
+Master volume 0.7
+Active bank A
+Instruments 2
+
+Patch \"Main\"
+Voices 4
+Add osc
+Connect osc.Out to instrument
+
+Instrument 2 \"Lead\"
+Voices 2
+Add osc
+Connect osc.Out to instrument
+
+Sketch \"Dual Key\"
+Bars 1
+Meter 4/4
+Tempo 120
+Key D Minor
+Playback clip
+Play D3 at 0 for 4
+
+Instrument 2 notes
+Key F# Harmonic minor
+Playback clip
+Play F#4 at 0 for 4
+";
+        let body = body_of(project_text);
+        let split = split_project(&body).expect("split keyed project");
+        let rebuilt = compose_text(
+            "project",
+            "Keyed Project",
+            &join_project(&split.body, &split.parts),
+        );
+        let parsed = parse_and_validate_agent_text(&rebuilt).expect("rebuilt keyed project valid");
+        assert_eq!(
+            parsed.sections.key,
+            Some(serde_json::json!({ "root": 2, "scale": "Minor" }))
+        );
+        assert_eq!(
+            parsed.sections.track_keys.get(&1),
+            Some(&serde_json::json!({ "root": 6, "scale": "Harmonic minor" }))
+        );
+
+        let parts = loadable_parts("project", &body);
+        let notes1 = parts
+            .iter()
+            .find(|p| p.part == "notes-1")
+            .expect("notes-1 part");
+        let notes2 = parts
+            .iter()
+            .find(|p| p.part == "notes-2")
+            .expect("notes-2 part");
+        assert!(notes1.body.contains("Key D Minor"), "{}", notes1.body);
+        assert!(
+            notes2.body.contains("Key F# Harmonic minor"),
+            "{}",
+            notes2.body
+        );
+        for part in [notes1, notes2] {
             let text = compose_text(part.kind, &part.name, &part.body);
             parse_and_validate_agent_text(&text)
                 .unwrap_or_else(|e| panic!("{} invalid: {e}\n{text}", part.part));

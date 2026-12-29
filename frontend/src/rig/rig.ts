@@ -3,7 +3,14 @@ import { describe, readDocument } from "../documents/recipe";
 import { cloneData } from "../engine/clone";
 import type { Session } from "../engine/model";
 import { createSynth } from "../engine/synth";
-import type { InstrumentSlot, Quantize, Synth, SynthOptions } from "../engine/synthTypes";
+import type {
+  InstrumentSlot,
+  Quantize,
+  ResolvedKey,
+  Synth,
+  SynthOptions,
+  TriggerSpec,
+} from "../engine/synthTypes";
 import { assertPatchSlots, buildBaseline, buildBenchMeta } from "./baseline";
 import * as diff from "./diff";
 import { BENCH_KINDS, cloneRig, emptyRig, validateProjectRig } from "./model";
@@ -160,6 +167,11 @@ class RigController implements Rig {
       this.synth.setTempo(a.bpm, { quantize: sched.toMusicalQuantize(opts.quantize) });
     } else if (a.kind === "loop") {
       this.synth.setLoop(a.bars, { quantize: sched.toLoopQuantize(opts.quantize) });
+    } else if (a.kind === "key") {
+      this.synth.setKey(a.key, {
+        ...(a.slot !== "all" ? { instrument: a.slot } : {}),
+        quantize: sched.toMusicalQuantize(opts.quantize),
+      });
     } else if (a.kind === "transpose") {
       this.synth.setTranspose(a.semitones, {
         ...(a.slot !== "all" ? { instrument: a.slot } : {}),
@@ -314,16 +326,37 @@ class RigController implements Rig {
     }
   }
 
+  trigger(spec: TriggerSpec): void {
+    this.assertAlive();
+    this.synth.trigger(spec);
+  }
+
+  private resolveSlotSourceKey(slot: InstrumentSlot): ResolvedKey {
+    const notesRef = this.live.inst[slot]!.notes;
+    if (notesRef === "$base" || (notesRef === null && this.live.sequence === "$base")) {
+      return this.baseline.inst[slot]!.sourceKey;
+    }
+    if (notesRef !== null) {
+      return this.ctx.meta.notesKeys[notesRef] ?? this.baseline.inst[slot]!.sourceKey;
+    }
+    return (
+      this.ctx.meta.sketch[this.live.sequence]?.instKeys[slot] ??
+      this.baseline.inst[slot]!.sourceKey
+    );
+  }
+
   snapshot(): RigSnapshot {
     const inst = Object.fromEntries(
       diff.slotsOf(this.baseline.instCount).map((slot) => {
         const e = this.live.inst[slot]!;
+        const activeKey = this.live.key[slot] ?? this.resolveSlotSourceKey(slot);
         return [
           slot,
           {
             patch: e.patch,
             notes: e.notes ?? this.live.sequence,
             pattern: diff.clonePattern(e.pattern),
+            key: { root: activeKey.root, scale: activeKey.scale },
             transpose: this.live.transpose[slot] ?? 0,
           },
         ];

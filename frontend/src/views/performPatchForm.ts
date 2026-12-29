@@ -2,6 +2,12 @@ import type { FxBus, Quantize } from "../engine/synthTypes";
 import { instrumentCount } from "../library/multiInstrument";
 import * as diff from "../rig/diff";
 import type { RigPatch } from "../rig/model";
+import {
+  formatKeyText,
+  normalizeKeySpec,
+  type KeySpec,
+  type ResolvedKey,
+} from "../sequencing/keyMap";
 import { studioState } from "../editor/state";
 
 export function queryField(root: ParentNode, attr: string, name: string) {
@@ -31,9 +37,47 @@ function pushMetaTags(p: RigPatch, tags: string[]): void {
   else if (p.fade !== undefined) tags.push(`fade ${p.fade}s`);
 }
 
+export function isGlobalKeySpec(key: RigPatch["key"]): key is KeySpec {
+  return (
+    typeof key === "object" &&
+    key !== null &&
+    !Array.isArray(key) &&
+    (Object.hasOwn(key, "root") || Object.hasOwn(key, "scale"))
+  );
+}
+
+export function isPerSlotKeyMap(key: RigPatch["key"]): boolean {
+  return (
+    typeof key === "object" &&
+    key !== null &&
+    !Array.isArray(key) &&
+    !isGlobalKeySpec(key) &&
+    Object.keys(key).length > 0
+  );
+}
+
+export function tryNormalizeKey(key: RigPatch["key"]): ResolvedKey | null {
+  if (!isGlobalKeySpec(key)) return null;
+  try {
+    return normalizeKeySpec(key);
+  } catch {
+    return null;
+  }
+}
+
+function summarizeKey(key: RigPatch["key"]): string | null {
+  if (key === undefined) return null;
+  if (key === null) return "Key: reset";
+  const resolved = tryNormalizeKey(key);
+  if (resolved) return formatKeyText(resolved);
+  return isPerSlotKeyMap(key) ? "Key (per-slot)" : null;
+}
+
 export function summarizePatch(p: RigPatch): string[] {
   const tags: string[] = [];
   if (p.tempo !== undefined) tags.push(`${p.tempo} BPM`);
+  const keyTag = summarizeKey(p.key);
+  if (keyTag) tags.push(keyTag);
   if (typeof p.transpose === "number" && p.transpose !== 0) {
     tags.push(`${p.transpose > 0 ? "+" : ""}${p.transpose} st`);
   }
@@ -116,6 +160,22 @@ function mergeTimingFields(form: ParentNode, out: RigPatch): void {
   }
 }
 
+function mergeKeyField(form: ParentNode, out: RigPatch): void {
+  const rootEl = queryField(form, "data-deck-field", "keyRoot");
+  if (!rootEl) return;
+  const rootVal = rootEl.value.trim();
+  if (!rootVal) {
+    if (!isPerSlotKeyMap(out.key)) delete out.key;
+    return;
+  }
+  if (rootVal === "$reset") {
+    out.key = null;
+    return;
+  }
+  const scale = readField(form, "data-deck-field", "keyScale") || "Minor";
+  out.key = { root: Number(rootVal), scale };
+}
+
 export function readPatchFromForm(
   form: ParentNode,
   draftPatch: RigPatch,
@@ -123,6 +183,7 @@ export function readPatchFromForm(
 ): RigPatch {
   const out: RigPatch = structuredClone(draftPatch);
   mergeTimingFields(form, out);
+  mergeKeyField(form, out);
   mergeInstSlots(form, out);
   mergeFxSlots(form, out);
   mergeDrumsSlots(form, out);

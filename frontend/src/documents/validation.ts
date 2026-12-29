@@ -16,6 +16,7 @@ import {
   rollShapes,
   scales as scaleOptions,
 } from "../sequencing/music";
+import { normalizeKeySpec } from "../sequencing/keyMap";
 import { initial } from "../modules/synthesis";
 import { validNodeId } from "../modules/moduleNames";
 import { make, types, validate } from "../modules/modules";
@@ -300,6 +301,15 @@ function checkModule(n: ModuleNode) {
         ["Draw", "Sine", "Triangle", "Pulse", "Bend"].includes(n.mode)
     );
 }
+function checkTrackKey(key: unknown) {
+  if (key === undefined) return;
+  if (!key || typeof key !== "object" || Array.isArray(key)) throw Error("Invalid key");
+  if (Object.keys(key).some((k) => k !== "root" && k !== "scale")) throw Error("Invalid key");
+  const { root, scale } = key as { root?: unknown; scale?: unknown };
+  if (typeof root !== "number" || typeof scale !== "string") throw Error("Invalid key");
+  normalizeKeySpec({ root, scale });
+}
+
 export function checkProject(v: any) {
   project(v);
   const ids = new Set();
@@ -377,6 +387,7 @@ export function checkProject(v: any) {
     check(tr.pan ?? 0, -1, 1);
     check(tr.sendB ?? 0, 0, 1);
     check(tr.duck ?? 0, 0, 1);
+    checkTrackKey(tr.key);
     const c = { ...genDefaults, ...tr.gen };
     if (
       !Object.hasOwn(grids, c.step) ||

@@ -1,9 +1,38 @@
+import type { TriggerQuantize } from "../audio/protocol";
+import type { KeySpec, RemapMode, ResolvedKey, ScaleName } from "../sequencing/keyMap";
+
+export type { KeySpec, RemapMode, ResolvedKey, ScaleName, TriggerQuantize };
+
 export type Quantize = "immediate" | "beat" | "bar" | "loop";
 export type MusicalQuantize = "immediate" | "beat" | "bar";
 export type LoopQuantize = "immediate" | "bar" | "loop";
 export type PatternQuantize = "immediate" | "bar";
 export type FxBus = "A" | "B" | "C";
 export type InstrumentSlot = 1 | 2 | 3 | 4;
+export type TriggerDuration = number | "1/16" | "1/8" | "1/4" | "1/2" | "1/1";
+
+export interface NoteTrigger {
+  instrument?: InstrumentSlot;
+  degree?: number | readonly number[];
+  octave?: number;
+  pitch?: number | string | readonly (number | string)[];
+  inKey?: boolean;
+  velocity?: number;
+  duration?: TriggerDuration;
+  quantize?: TriggerQuantize;
+}
+
+export interface DrumTrigger {
+  drum: number | string;
+  velocity?: number;
+  quantize?: TriggerQuantize;
+}
+
+export type TriggerSpec = NoteTrigger | DrumTrigger;
+
+export interface ActiveKey extends ResolvedKey {
+  transpose: number;
+}
 
 export interface Transition {
   /** Total transition time in seconds. For swaps: fade/2 down, swap at silence, fade/2 up. */
@@ -23,6 +52,8 @@ export interface SynthOptions {
   onStatusChange?: (running: boolean, error: string | null) => void;
   /** Fires on bar boundaries with the 1-indexed bar number. */
   onBar?: (bar: number) => void;
+  /** Fires on beat boundaries with the 1-indexed beat and bar numbers. */
+  onBeat?: (beat: number, bar: number) => void;
 }
 
 export interface InstrumentHandle {
@@ -62,6 +93,20 @@ export interface Synth {
     semitones: number,
     opts?: { instrument?: InstrumentSlot; quantize?: MusicalQuantize }
   ): void;
+  /** Remap playback into a target key/scale, or pass `null` to restore the track's source key. */
+  setKey(
+    key: KeySpec | null,
+    opts?: {
+      from?: KeySpec;
+      instrument?: InstrumentSlot;
+      quantize?: MusicalQuantize;
+      mode?: RemapMode;
+    }
+  ): void;
+  /** Return the active key/scale and transpose offset for an instrument slot (defaults to 1). */
+  getKey(instrument?: InstrumentSlot): ActiveKey;
+  /** Fire a quantized or immediate key-aware melodic note/chord or drum hit. */
+  trigger(spec: TriggerSpec): void;
   /** Set a 1-indexed inclusive loop region `[firstBar, lastBar]`, or `null` to clear. */
   setLoop(bars: readonly [number, number] | null, opts?: { quantize?: LoopQuantize }): void;
   instrument(slot: InstrumentSlot): InstrumentHandle;

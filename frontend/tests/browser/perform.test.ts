@@ -7,7 +7,13 @@ import { startCatalogTestServer, type CatalogTestServer } from "./catalogTestSer
 type WorkletLogEntry = {
   swap?: { scope?: string; quantize?: string; fade?: number };
   ramps?: unknown[];
-  musical?: Array<{ kind?: string; bpm?: number }>;
+  musical?: Array<{
+    kind?: string;
+    bpm?: number;
+    key?: { root: number; scale: string } | null;
+    instrument?: number;
+    quantize?: string;
+  }>;
   changes?: Array<[number, string, string, ...unknown[]]>;
 };
 
@@ -147,6 +153,41 @@ async function importAgentTextAsNewProject(page: Page, text: string): Promise<vo
   }
 }
 
+async function startLivePlayback(page: Page): Promise<boolean> {
+  const hasAudioOutput =
+    engine !== "firefox" ||
+    (await page.evaluate(async () =>
+      (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === "audiooutput")
+    ));
+  await page.click("[data-do=play]");
+  if (hasAudioOutput) {
+    await page.waitForFunction(() => document.querySelector("#clock")?.textContent !== "01.01.01");
+  } else {
+    await page.waitForFunction(() =>
+      Boolean((window as unknown as { __vfVoltafloraPort?: MessagePort }).__vfVoltafloraPort)
+    );
+  }
+  await clearWorkletLog(page);
+  return hasAudioOutput;
+}
+
+async function clearWorkletLog(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    ((window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog ?? []).length = 0;
+  });
+}
+
+async function readWorkletLog(page: Page): Promise<WorkletLogEntry[]> {
+  return page.evaluate(
+    () => (window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog ?? []
+  );
+}
+
+function parseRigLine(exported: string, prefix: string): Record<string, unknown> {
+  const line = exported.split("\n").find((l) => l.startsWith(prefix)) ?? "";
+  return JSON.parse(line.slice(prefix.length)) as Record<string, unknown>;
+}
+
 async function authorCoreRig(page: Page, targetVca: string): Promise<void> {
   await stashSlot(page, "inst1:patch", "Stage Lead");
   await stashSlot(page, "fx:A", "Send A Dub");
@@ -253,25 +294,7 @@ test("Perform tab live playback: quantized swap, knob ramp, and staggered multi-
     await page.click('[data-deck="add-knob"]');
     await page.click('[data-deck="save-cue"]');
 
-    const hasAudioOutput =
-      engine !== "firefox" ||
-      (await page.evaluate(async () =>
-        (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === "audiooutput")
-      ));
-    await page.click("[data-do=play]");
-    if (hasAudioOutput) {
-      await page.waitForFunction(
-        () => document.querySelector("#clock")?.textContent !== "01.01.01"
-      );
-    } else {
-      await page.waitForFunction(() =>
-        Boolean((window as unknown as { __vfVoltafloraPort?: MessagePort }).__vfVoltafloraPort)
-      );
-    }
-    await page.evaluate(() => {
-      ((window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog ?? []).length =
-        0;
-    });
+    const hasAudioOutput = await startLivePlayback(page);
 
     await page.click('[data-deck="trigger-cue"][data-name="LiveRise"]');
     if (!hasAudioOutput) {
@@ -289,9 +312,7 @@ test("Perform tab live playback: quantized swap, knob ramp, and staggered multi-
       const log = (window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog;
       return Boolean(log?.some((e) => e.ramps && e.ramps.length > 0));
     });
-    const log = await page.evaluate(
-      () => (window as unknown as { __vfWorkletLog?: WorkletLogEntry[] }).__vfWorkletLog ?? []
-    );
+    const log = await readWorkletLog(page);
     expect(log.some((e) => e.swap?.scope === "fxA" && e.swap?.quantize === "bar")).toBe(true);
     expect(log.some((e) => e.ramps && e.ramps.length > 0)).toBe(true);
     expect(log.some((e) => e.changes?.some((c) => c[1] === "field" && c[2] === "notes"))).toBe(
@@ -354,11 +375,7 @@ test("Perform tab: multi-instrument pure patch stash/import, state edit preserve
     const impBlock = exported.split('Bench patch "Imported Sine"')[1]?.split("\n\n")[0] ?? "";
     expect(pureBlock).not.toMatch(/\b(?:strips|summer|master|Inst2|Send A)\b/);
     expect(impBlock).not.toMatch(/\b(?:strips|summer|master|Send A)\b/);
-    const stateLine = exported.split("\n").find((l) => l.startsWith('State "MultiScene" ')) ?? "";
-    const parsedState = JSON.parse(stateLine.slice('State "MultiScene" '.length)) as Record<
-      string,
-      unknown
-    >;
+    const parsedState = parseRigLine(exported, 'State "MultiScene" ');
     expect(parsedState.tempo).toBe(132);
     expect((parsedState.inst as Record<string, { notes?: string }>)["1"]?.notes).toBe("$base");
     expect((parsedState.inst as Record<string, { patch?: string }>)["2"]?.patch).toBe(
@@ -366,6 +383,63 @@ test("Perform tab: multi-instrument pure patch stash/import, state edit preserve
     );
     expect((parsedState.drums as { kit?: string }).kit).toBe("$base");
     expect("loop" in parsedState).toBe(true);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Perform tab key controls: Layer key shift, pad tags, persistence, state capture, and AudioWorklet key sync", async () => {
+  const page = await openEditor();
+  try {
+    await page.click("[data-do=Perform]");
+    await expectVisible(page, ".performView");
+
+    await page.click('[data-deck="new-transition"]');
+    expect(await page.locator('[data-tr-field="step-target"] option[value="key"]').count()).toBe(1);
+    await page.click('[data-deck="close-form"]');
+
+    await page.click('[data-deck="new-cue"]');
+    await page.fill('[data-deck-field="name"]', "ResetKey");
+    expect(await page.locator('[data-deck-field="keyScale"]').isDisabled()).toBe(true);
+    await page.selectOption('[data-deck-field="keyRoot"]', "$reset");
+    expect(await page.locator('[data-deck-field="keyScale"]').isDisabled()).toBe(true);
+    await page.click('[data-deck="save-cue"]');
+    const resetCard = page.locator('[data-pad-kind="cue"][data-pad-name="ResetKey"]');
+    expect(await resetCard.textContent()).toContain("Key: reset");
+
+    await page.click('[data-deck="new-layer"]');
+    await page.fill('[data-deck-field="name"]', "PhrygianShift");
+    await page.selectOption('[data-deck-field="keyRoot"]', "2");
+    expect(await page.locator('[data-deck-field="keyScale"]').isDisabled()).toBe(false);
+    await page.selectOption('[data-deck-field="keyScale"]', "Phrygian");
+    await page.click('[data-deck="save-layer"]');
+    const layerCard = page.locator('[data-pad-kind="layer"][data-pad-name="PhrygianShift"]');
+    expect(await layerCard.textContent()).toContain("D Phrygian");
+
+    const exported = await exportAgentText(page);
+    expect(parseRigLine(exported, 'Layer "PhrygianShift" ')).toMatchObject({
+      key: { root: 2, scale: "Phrygian" },
+    });
+    expect(parseRigLine(exported, 'Cue "ResetKey" ')).toMatchObject({ key: null });
+
+    await startLivePlayback(page);
+    await page.click('[data-deck="trigger-layer"][data-name="PhrygianShift"]');
+    const onMusical = (await readWorkletLog(page)).flatMap((e) => e.musical ?? []);
+    expect(onMusical).toContainEqual(
+      expect.objectContaining({ kind: "key", key: { root: 2, scale: "Phrygian" } })
+    );
+
+    await page.click('[data-deck="new-state"]');
+    await page.fill('[data-deck-field="name"]', "CapturedKey");
+    await page.click('[data-deck="save-state"]');
+    const capturedCard = page.locator('[data-pad-kind="state"][data-pad-name="CapturedKey"]');
+    expect(await capturedCard.textContent()).toContain("D Phrygian");
+
+    await clearWorkletLog(page);
+    await page.click('[data-deck="trigger-layer"][data-name="PhrygianShift"]');
+    const offMusical = (await readWorkletLog(page)).flatMap((e) => e.musical ?? []);
+    expect(offMusical).toContainEqual(expect.objectContaining({ kind: "key", key: null }));
+    await page.click("[data-do=stop]");
   } finally {
     await page.close();
   }

@@ -143,6 +143,7 @@ export function duplicateInstrument(
   const newIdx = addInstrument(g, basePatch);
   const srcTrack = instrumentAt(g, sourceIdx);
   const dstTrack = instrumentAt(g, newIdx);
+  if (srcTrack.key) dstTrack.key = cloneData(srcTrack.key);
   if (srcTrack.gen) dstTrack.gen = cloneData(srcTrack.gen);
   dstTrack.clip = srcTrack.clip;
   copyStripSettings(g, sourceIdx, newIdx);
@@ -231,6 +232,7 @@ interface SurvivorSnapshot {
   variation: VariationSlot;
   stripValues: Record<string, number>;
   notesName?: string;
+  key?: Session["key"];
   patterns?: Session["patterns"];
   notes0: Session["notes"][number];
   clip: boolean;
@@ -275,6 +277,7 @@ function applyMusicSnapshot(
   scratch: Session["notes"][number]
 ): void {
   setOptional(target, "notesName", snap.notesName);
+  setOptional(target, "key", snap.key);
   setOptional(target, "patterns", snap.patterns);
   target.notes = [snap.notes0, cloneData(scratch)];
   target.clip = snap.clip;
@@ -320,6 +323,7 @@ function collectSurvivors(
       variation,
       stripValues: readStripSnapshot(g, i),
       notesName: tr.notesName,
+      key: cloneData(tr.key),
       patterns: cloneData(tr.patterns),
       notes0: cloneData(tr.notes[0] ?? []),
       clip: tr.clip,

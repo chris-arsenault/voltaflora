@@ -22,6 +22,12 @@ function instrument(t: any) {
     rig,
     ...a
   } = t;
+  if (gen && (gen.root !== undefined || gen.scale !== undefined)) {
+    a.gen = {
+      ...(gen.root !== undefined ? { root: gen.root } : {}),
+      ...(gen.scale !== undefined ? { scale: gen.scale } : {}),
+    };
+  }
   a.nodes = t.nodes
     .map(
       ({ bundle, bundleName, closed, names, section, mini, text, wide, desc, comp, ...n }: any) => n

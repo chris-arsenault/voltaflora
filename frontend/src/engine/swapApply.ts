@@ -1,18 +1,23 @@
-import type { MusicalControl, SwapPayload } from "../audio/protocol";
+import type { MusicalControl, SwapPayload, TriggerPayload } from "../audio/protocol";
 import {
   addInstrument,
   isConsoleNode,
   replaceInstrument,
   syncConsoleChannels,
 } from "../library/multiInstrument";
+import { degreeToPitch, snapPitchToScale } from "../sequencing/keyMap";
 import { expand, resizeSong } from "../sequencing/patterns";
 import { seconds } from "../sequencing/rhythm";
+import { qp } from "../sequencing/scales";
 import { cloneData } from "./clone";
 import type { Ensemble } from "./ensemble";
+import { triggerKitPad } from "./kitSchedule";
 import type { Session } from "./model";
+import { clamp } from "./values";
 import { owner } from "./voices";
 
 type SeqTrack = NonNullable<SwapPayload["sequence"]>["tracks"][number];
+let triggerSerial = 0;
 
 function setOptionalField<K extends keyof Session>(
   target: Session,
@@ -41,6 +46,22 @@ function applyTransposeChange(engine: Ensemble, semitones: number, instrument?: 
     return;
   }
   for (const part of engine.parts) part.events.transpose = semitones;
+}
+
+function applyKeyChange(engine: Ensemble, ctrl: MusicalControl): void {
+  const targets =
+    ctrl.instrument !== undefined ? [engine.parts[ctrl.instrument]].filter(Boolean) : engine.parts;
+  for (const part of targets) {
+    if (ctrl.key === null) {
+      part.events.keyMap = null;
+    } else if (ctrl.key) {
+      part.events.keyMap = {
+        from: ctrl.fromKey,
+        to: ctrl.key,
+        mode: ctrl.remapMode ?? "degree",
+      };
+    }
+  }
 }
 
 function applyLoopChange(engine: Ensemble, loop: [number, number] | null | undefined): void {
@@ -81,6 +102,7 @@ const MUSICAL_HANDLERS: Record<
       applyTransposeChange(engine, ctrl.semitones, ctrl.instrument);
     }
   },
+  key: (engine, ctrl) => applyKeyChange(engine, ctrl),
   loop: (engine, ctrl) => applyLoopChange(engine, ctrl.loop),
   instPattern: (engine, ctrl) => {
     if (ctrl.order && ctrl.instrument !== undefined) {
@@ -95,6 +117,79 @@ const MUSICAL_HANDLERS: Record<
 export function applyMusicalControl(engine: Ensemble, ctrl: MusicalControl): void {
   if (!engine.g) return;
   MUSICAL_HANDLERS[ctrl.kind](engine, ctrl);
+}
+
+function resolveTriggerPitches(
+  trigger: Extract<TriggerPayload, { kind: "note" }>,
+  part: Ensemble["parts"][number]
+): number[] {
+  const baseKey = part.events.keyMap?.to ?? part.events.sourceKey;
+  const transpose = Number.isFinite(part.events.transpose) ? part.events.transpose : 0;
+  if (trigger.degrees?.length) {
+    const rawOct = Number.isFinite(trigger.octave) ? trigger.octave! : 4;
+    const octave = Math.max(-1, Math.min(9, Math.round(rawOct)));
+    return trigger.degrees
+      .filter(Number.isFinite)
+      .map((d) =>
+        Math.max(0, Math.min(127, qp(degreeToPitch(Math.round(d), baseKey, octave) + transpose)))
+      );
+  }
+  if (!trigger.pitches?.length) return [];
+  const finite = trigger.pitches.filter(Number.isFinite);
+  if (trigger.inKey === false) {
+    return finite.map((raw) => Math.max(0, Math.min(127, qp(raw))));
+  }
+  const semi = Math.round(transpose);
+  const frac = transpose - semi;
+  const effectiveKey = {
+    root: (((baseKey.root + semi) % 12) + 12) % 12,
+    scale: baseKey.scale,
+  };
+  return finite.map((raw) =>
+    Math.max(0, Math.min(127, qp(snapPitchToScale(raw - frac, effectiveKey) + frac)))
+  );
+}
+
+function resolveTriggerDurationFrames(
+  engine: Ensemble,
+  trigger: Extract<TriggerPayload, { kind: "note" }>
+): number {
+  if (trigger.durationSixteenths != null && Number.isFinite(trigger.durationSixteenths)) {
+    return Math.max(1, Math.round((trigger.durationSixteenths * engine.sr * 15) / engine.g.bpm));
+  }
+  const sec =
+    trigger.durationSec != null && Number.isFinite(trigger.durationSec)
+      ? trigger.durationSec
+      : 0.25;
+  return Math.max(1, Math.round(sec * engine.sr));
+}
+
+export function applyTriggerPayload(engine: Ensemble, trigger: TriggerPayload): void {
+  if (!engine.g) return;
+  if (trigger.kind === "drum") {
+    triggerKitPad(engine.kit, trigger.pad, trigger.velocity);
+    return;
+  }
+  const part = engine.parts[trigger.instrument];
+  if (!part) return;
+  const pitches = resolveTriggerPitches(trigger, part);
+  if (!pitches.length) return;
+  const durFrames = resolveTriggerDurationFrames(engine, trigger);
+  const velocity = clamp(Number.isFinite(trigger.velocity) ? trigger.velocity : 0.8);
+  for (const pitch of pitches) {
+    const id = "trig/" + ++triggerSerial;
+    part.events.on({
+      source: "trigger",
+      id,
+      pitch,
+      velocity,
+      start: 0,
+      off: durFrames,
+      end: durFrames,
+      duration: durFrames,
+      mark: {},
+    });
+  }
 }
 
 function applyConsolePatch(g: Session, fxConsole: NonNullable<SwapPayload["fxConsole"]>): void {
@@ -114,11 +209,24 @@ function applyConsolePatch(g: Session, fxConsole: NonNullable<SwapPayload["fxCon
   ];
 }
 
+function syncSwappedField<K extends keyof Session>(
+  target: Session,
+  field: K,
+  value: Session[K] | undefined,
+  replace: boolean
+): void {
+  if (value !== undefined) target[field] = cloneData(value);
+  else if (replace) delete target[field];
+}
+
 function copyInstNoteMeta(target: Session, instNotes: NonNullable<SwapPayload["instNotes"]>): void {
   if (instNotes.clip !== undefined) target.clip = instNotes.clip;
   if (instNotes.offset !== undefined) target.offset = instNotes.offset;
   if (instNotes.repeats !== undefined) target.repeats = instNotes.repeats;
   if (instNotes.notesName !== undefined) target.notesName = instNotes.notesName;
+  const replace = Boolean(instNotes.notes || instNotes.patterns);
+  syncSwappedField(target, "key", instNotes.key, replace);
+  syncSwappedField(target, "gen", instNotes.gen, replace);
 }
 
 function applyInstNotes(
@@ -169,6 +277,8 @@ function applySequenceTrack(tr: Session, g: Session, incoming: SeqTrack | undefi
     tr.patterns = { order: Array.from({ length: g.bars }, () => 0), bank: {} };
     tr.notes[0] = [];
     tr.clip = true;
+    delete tr.key;
+    delete tr.gen;
     return;
   }
   if (incoming.patterns) {
@@ -183,6 +293,8 @@ function applySequenceTrack(tr: Session, g: Session, incoming: SeqTrack | undefi
   if (incoming.offset !== undefined) tr.offset = incoming.offset;
   if (incoming.repeats !== undefined) tr.repeats = incoming.repeats;
   if (incoming.notesName !== undefined) tr.notesName = incoming.notesName;
+  setOptionalField(tr, "key", incoming.key ? cloneData(incoming.key) : undefined);
+  setOptionalField(tr, "gen", incoming.gen ? cloneData(incoming.gen) : undefined);
 }
 
 function applySequenceSwap(g: Session, seq: NonNullable<SwapPayload["sequence"]>): void {
@@ -203,10 +315,13 @@ function applySequenceSwap(g: Session, seq: NonNullable<SwapPayload["sequence"]>
 
 function applyProjectSwap(engine: Ensemble, next: Session, programs: Ensemble["programs"]): void {
   engine.set(next, programs);
+  engine.clock.epoch++;
+  engine.clock.turn = engine.clock.loop = 0;
   engine.bar = next.loop?.[0] ?? 0;
   engine.pos[0] = 0;
   for (const part of engine.parts) {
     part.events.transpose = 0;
+    part.events.keyMap = null;
     part.events.restart = true;
   }
   for (const pad of engine.kit ?? []) {
