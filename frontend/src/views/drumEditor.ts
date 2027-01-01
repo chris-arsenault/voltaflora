@@ -27,6 +27,12 @@ import {
   stepTileMarkup,
 } from "./drumSculpt";
 import { createDrumGestures, type DrumLaneCopy } from "./drumGestures";
+import { drumCircleMarkup } from "./drumCircleMarkup";
+import { DrumCircleController } from "./drumCircleGestures";
+import { CIRCLE_CX, CIRCLE_CY } from "./drumCircleGeom";
+import { resetCirclePolyMemory } from "./drumCirclePolyVel";
+import { clearTransientAccentHud } from "./drumCircleOverlays";
+import { saveUiViewState } from "../storage/uiViewState";
 
 const names = ["Kick", "Snare", "Closed hat", "Open hat", "Low tom", "Clap", "Rim", "Trigger"];
 const colors = [
@@ -119,7 +125,10 @@ function hitGesture({ button, shiftKey }: any, on: any, graph: any) {
 }
 const ui: Record<string, any> = {};
 export function resetDrums() {
+  resetCirclePolyMemory();
+  clearTransientAccentHud();
   Object.assign(ui, {
+    mode: "grid",
     gesture: "Paint",
     lane: 0,
     tick: 0,
@@ -128,6 +137,12 @@ export function resetDrums() {
     top: 0,
     left: 0,
   });
+}
+export function setDrumViewMode(mode: "grid" | "circle") {
+  ui.mode = mode;
+}
+export function getDrumViewMode(): "grid" | "circle" {
+  return ui.mode === "circle" ? "circle" : "grid";
 }
 resetDrums();
 const options = (list: any, active: any) =>
@@ -375,6 +390,74 @@ function drumRulerHtml(g: Session, total: number, unit: number): string {
       "</span>"
   ).join("");
 }
+function drumModeToggleHtml(isCircle: boolean): string {
+  return (
+    `<div class="dmModeToggle" role="group" aria-label="Drum editor layout">` +
+    action("view:grid", "Grid", "Linear step grid", 'aria-pressed="' + !isCircle + '"') +
+    action(
+      "view:circle",
+      "Circle",
+      "Concentric Euclidean circle",
+      'aria-pressed="' + isCircle + '"'
+    ) +
+    `</div>`
+  );
+}
+function drumBodyHtml(
+  g: Session,
+  bar: number,
+  i: number,
+  isCircle: boolean,
+  ruler: string,
+  lanes: string
+): string {
+  if (isCircle) {
+    return drumCircleMarkup({
+      g,
+      bar,
+      selectedLane: i,
+      selectedTick: ui.tick,
+      colors,
+      glyphs,
+      knobsIcon: knobs,
+      padLabel: (idx) => label(g, idx),
+    });
+  }
+  const touchBtns = ["Paint", "Erase", "Adjust", "Pan"]
+    .map((k) =>
+      action(
+        k,
+        k,
+        k === "Adjust" ? "Drag up or down to adjust " + ui.axis : k,
+        'aria-pressed="' + (ui.gesture === k) + '"'
+      )
+    )
+    .join("");
+  return `<div class="dmTouch">${touchBtns}</div>
+  <div class="dmViewport"><div class="dmBoard">
+    <div class="dmBar"><div class="dmChannel"><span>Channel</span><span>Grid</span></div><div class="dmRuler">${ruler}</div></div>
+    ${lanes}
+  </div></div>`;
+}
+function updateCircleFrame(
+  stage: HTMLElement,
+  live: boolean,
+  playing: boolean,
+  absolute: number,
+  pads: ReadonlyArray<{ flash?: boolean }> | undefined
+): void {
+  for (const ring of stage.querySelectorAll<SVGGElement>("[data-cring]")) {
+    const idx = Number(ring.dataset.cring);
+    ring.classList.toggle("lit", !!(playing && pads?.[idx]?.flash));
+  }
+  const ph = stage.querySelector(".dcPlayhead") as SVGGElement | null;
+  if (!ph) return;
+  ph.toggleAttribute("hidden", !live);
+  if (live) {
+    const deg = (((absolute % 1) + 1) % 1) * 360;
+    ph.setAttribute("transform", `rotate(${deg.toFixed(2)} ${CIRCLE_CX} ${CIRCLE_CY})`);
+  }
+}
 export function drumMarkup(g: Session, bar: number) {
   ui.lane = clamp(ui.lane, 0, g.drums.length - 1);
   const { lane: i } = ui,
@@ -406,9 +489,11 @@ export function drumMarkup(g: Session, bar: number) {
    </div>`;
     })
     .join("");
-  return `<div class="dmPanel" data-gesture="${ui.gesture}" style="${color(g, i)};--stepsW:${width}px" data-total="${total}">
+  const isCircle = ui.mode === "circle";
+  return `<div class="dmPanel${isCircle ? " circleMode" : ""}" data-gesture="${ui.gesture}" style="${color(g, i)};--stepsW:${width}px" data-total="${total}">
   <div class="dmTools">
    <strong>${icon("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")} ${number ? "Beat " + pad(number) : "Rest"}</strong>
+   ${drumModeToggleHtml(isCircle)}
    ${select("Load a beat", 'data-beat title="Replace this beat on built-in pads"', [["", "Load beat…"], ...Object.keys(templates)], "")}
    ${select("Set all divisions", "data-grids", [["", "All grids…"], ...Object.keys(divisions)], "")}
    ${action("more", "+ Pad", "Add pad", g.drums.length >= 32 ? "disabled" : "")}
@@ -428,11 +513,7 @@ export function drumMarkup(g: Session, bar: number) {
    <div>${action("left", "‹", "Rotate lane left")}${action("right", "›", "Rotate lane right")}</div>
    ${action("clear", icon("M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"), "Clear selected lane")}
   </div>
-  <div class="dmTouch">${["Paint", "Erase", "Adjust", "Pan"].map((k) => action(k, k, k === "Adjust" ? "Drag up or down to adjust " + ui.axis : k, 'aria-pressed="' + (ui.gesture === k) + '"')).join("")}</div>
-  <div class="dmViewport"><div class="dmBoard">
-    <div class="dmBar"><div class="dmChannel"><span>Channel</span><span>Grid</span></div><div class="dmRuler">${ruler}</div></div>
-    ${lanes}
-  </div></div>
+  ${drumBodyHtml(g, bar, i, isCircle, ruler, lanes)}
   <div class="dmExpression">
     <div class="dmChart${ui.axis === "Chance" ? " hasSub" : ""}"><div class="dmLaneLabel">${select(
       "Expression",
@@ -523,27 +604,36 @@ export function mountDrums(api: any, bar: number, refresh: any) {
   const viewport = $(".dmViewport"),
     chart = $(".dmWindow"),
     plot = $(".dmPlot"),
-    board = $(".dmBoard");
+    board = $(".dmBoard"),
+    circleStage = $(".dcStage") as HTMLElement | null;
   const rows = all(".dmRow"),
     lines = all(".dmLine"),
     heads = all(".dmPad");
   let drag: any;
-  function align() {
-    panel.style.setProperty("--gutter", viewport.offsetWidth - viewport.clientWidth + "px");
-    const w = $(".dmRuler").offsetWidth + "px";
-    plot.style.width = w;
+  let observer: ResizeObserver | null = null;
+  if (viewport && board) {
+    const align = () => {
+      panel.style.setProperty("--gutter", viewport.offsetWidth - viewport.clientWidth + "px");
+      const w = $(".dmRuler").offsetWidth + "px";
+      plot.style.width = w;
+      const sub = $(".dmSubLane");
+      if (sub) sub.style.width = w;
+      chart.scrollLeft = viewport.scrollLeft;
+      ui.top = viewport.scrollTop;
+      ui.left = viewport.scrollLeft;
+    };
+    viewport.scrollTop = ui.top;
+    viewport.scrollLeft = ui.left;
+    viewport.onscroll = align;
+    observer = new ResizeObserver(align);
+    observer.observe(board);
+    align();
+  } else {
+    panel.style.setProperty("--gutter", "0px");
+    plot.style.width = "100%";
     const sub = $(".dmSubLane");
-    if (sub) sub.style.width = w;
-    chart.scrollLeft = viewport.scrollLeft;
-    ui.top = viewport.scrollTop;
-    ui.left = viewport.scrollLeft;
+    if (sub) sub.style.width = "100%";
   }
-  viewport.scrollTop = ui.top;
-  viewport.scrollLeft = ui.left;
-  viewport.onscroll = align;
-  const observer = new ResizeObserver(align);
-  observer.observe(board);
-  align();
   function select(i: any) {
     if (ui.lane !== i) {
       ui.lane = i;
@@ -559,6 +649,12 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     el.setAttribute("aria-label", `Humanize ${pct}%`);
     const bold = el.querySelector("b");
     if (bold) bold.textContent = `${pct}%`;
+  }
+  function syncCirclePlot(d: DrumLaneData) {
+    if (!circleStage) return;
+    plot.innerHTML =
+      cells(g, ui.lane, d, total, true) +
+      '<div class="dmRampLayer" hidden></div><span class="dmDragTag" hidden></span>';
   }
   function syncStepControls(d: DrumLaneData) {
     const active = d.hits.includes(ui.tick);
@@ -578,6 +674,7 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       const ts = intervals(row, d, g);
       sub.innerHTML = everySubLaneMarkup(ts, len, total, new Set(d.hits), d.steps, ui.tick);
     }
+    syncCirclePlot(d);
   }
   const gestures = createDrumGestures({
     panel,
@@ -617,6 +714,42 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     syncStatus: syncStepControls,
     refresh,
   });
+  const circle = circleStage
+    ? new DrumCircleController({
+        g,
+        bar,
+        panel,
+        stage: circleStage,
+        colors,
+        getAxis: () => ui.axis,
+        getLane: () => ui.lane,
+        getTick: () => ui.tick,
+        selectLaneTick(laneIdx, tick) {
+          select(laneIdx);
+          ui.tick = tick;
+        },
+        getLaneCopy(laneIdx) {
+          const src = dataFor(g, bar, laneIdx);
+          return { hits: [...src.hits], steps: structuredClone(src.steps || {}) };
+        },
+        getPadName: (laneIdx) => label(g, laneIdx),
+        commitLane(laneIdx, d, shouldAudition) {
+          d.hits.sort(order);
+          select(laneIdx);
+          editLane((target: DrumLaneData) => Object.assign(target, d));
+          if (shouldAudition && !api.isPlaying()) audition();
+        },
+        setDivision(laneIdx, division) {
+          select(laneIdx);
+          writeNotes(() => (g.drums[laneIdx].division = division));
+        },
+        audition(laneIdx, tick) {
+          if (!api.isPlaying()) renderPad(laneIdx, dataFor(g, bar, laneIdx).steps?.[tick]);
+        },
+        syncStatus: syncStepControls,
+        refresh,
+      })
+    : null;
   function handleSubLaneEveryClick(e: MouseEvent): boolean {
     const everyEl = (e.target as HTMLElement | null)?.closest(
       "[data-every-tick]"
@@ -652,6 +785,11 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       return refresh();
     }
     switch (k) {
+      case "view:grid":
+      case "view:circle":
+        ui.mode = k.split(":")[1];
+        saveUiViewState({ drumView: ui.mode });
+        return refresh();
       case "patch":
         return api.openPad(ui.lane);
       case "audition":
@@ -766,6 +904,8 @@ export function mountDrums(api: any, bar: number, refresh: any) {
   }
   document.addEventListener("pointerdown", outside, true);
   document.addEventListener("keydown", escape);
+  const rowButtonsFor = (i: number) =>
+    rows[i] ? Array.from(rows[i].querySelectorAll(".dmStep")) : [];
   // A local lane copy is committed once, including all crossed cells on fast swipes.
   function start(button: any, e: any, keyboard = false) {
     if (drag || ![0, 2].includes(e.button)) return;
@@ -774,7 +914,7 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       t = +button.dataset.tick;
     select(i);
     ui.tick = t;
-    const mode = graph || keyboard || !$(".dmTouch").offsetWidth ? "Paint" : ui.gesture;
+    const mode = graph || keyboard || !$(".dmTouch")?.offsetWidth ? "Paint" : ui.gesture;
     const stroke = hitStroke(
       dataFor(g, bar, i),
       t,
@@ -783,7 +923,7 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       graph
     );
     const { d, action, adding } = stroke;
-    const buttons = Array.from(rows[i].querySelectorAll(".dmStep"));
+    const buttons = rowButtonsFor(i);
     plot.innerHTML =
       cells(g, i, d, total, true) +
       '<div class="dmRampLayer" hidden></div><span class="dmDragTag" hidden></span>';
@@ -830,10 +970,11 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       last,
       stroke: { d },
     } = drag;
-    for (const a of [buttons[last], levels[last]]) a.classList.remove("chosen");
-    for (const a of [buttons[j], levels[j]]) a.classList.add("chosen");
+    const src = buttons.length ? buttons : levels;
+    for (const a of [buttons[last], levels[last]]) a?.classList.remove("chosen");
+    for (const a of [buttons[j], levels[j]]) a?.classList.add("chosen");
     drag.last = j;
-    ui.tick = +buttons[j].dataset.tick;
+    ui.tick = +src[j].dataset.tick;
     syncStepControls(d);
   }
   function syncStepTileDom(
@@ -853,13 +994,14 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     const { d, action } = stroke,
       button = buttons[j],
       level = levels[j],
-      t = +button.dataset.tick;
+      t = +(button ?? level).dataset.tick;
     stroke.apply(t, e.clientY - y, (rect.bottom - e.clientY) / rect.height);
     const lock = d.steps[t],
       on = d.hits.includes(t);
-    syncStepTileDom(button, j + 1, on, lock);
+    if (button) syncStepTileDom(button, j + 1, on, lock);
     level.innerHTML = expressionStemMarkup(ui.axis, on, lock, t);
     for (const a of [button, level]) {
+      if (!a) continue;
       a.setAttribute("aria-pressed", on);
       a.style.setProperty("--v", lock?.vel ?? 1);
     }
@@ -883,6 +1025,7 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     if (!e.target.closest("input,select")) e.preventDefault();
   };
   panel.ondblclick = (e: MouseEvent) => {
+    if (circle?.onDoubleClick(e)) return;
     const hum = (e.target as Element | null)?.closest(
       '[data-dsculpt="human"]'
     ) as HTMLElement | null;
@@ -892,17 +1035,30 @@ export function mountDrums(api: any, bar: number, refresh: any) {
       delete g.drums[laneIdx].human;
     });
   };
+  panel.onwheel = (e: WheelEvent) => {
+    circle?.onWheel(e);
+  };
   function isStepPointerBlocked(b: HTMLElement | null, e: PointerEvent): boolean {
     if (!b || e.button === 1 || !e.isPrimary) return true;
     return (
-      ui.gesture === "Pan" && Boolean($(".dmTouch").offsetWidth) && Boolean(b.closest(".dmCells"))
+      ui.gesture === "Pan" && Boolean($(".dmTouch")?.offsetWidth) && Boolean(b.closest(".dmCells"))
     );
   }
+  function interceptPointerDown(e: PointerEvent): boolean {
+    if (drag || gestures.busy()) return false;
+    return Boolean(circle?.onPointerDown(e) || gestures.onPointerDown(e));
+  }
+  function stepIndexAt(src: HTMLElement[], startIdx: number, x: number): number {
+    let j = startIdx;
+    while (j > 0 && Number(src[j].dataset.tick) > x) j--;
+    while (j + 1 < src.length && Number(src[j + 1].dataset.tick) <= x) j++;
+    return j;
+  }
   panel.onpointerdown = (e: PointerEvent) => {
-    if (!drag && !gestures.busy() && gestures.onPointerDown(e)) return;
+    if (interceptPointerDown(e)) return;
     const b = (e.target as HTMLElement | null)?.closest("[data-tick]") as HTMLElement | null;
     if (isStepPointerBlocked(b, e)) return;
-    if (b && b.classList.contains("dmLevel") && gestures.tryStartVelocityRamp(b, e)) {
+    if (b?.classList.contains("dmLevel") && gestures.tryStartVelocityRamp(b, e)) {
       e.preventDefault();
       return;
     }
@@ -910,25 +1066,25 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     start(b, e);
   };
   panel.onpointermove = (e: any) => {
-    if (gestures.onPointerMove(e)) return;
+    if (circle?.onPointerMove(e) || gestures.onPointerMove(e)) return;
     if (!drag || drag.id !== e.pointerId) return;
     const {
       rect,
       buttons,
+      levels,
       last,
       index,
       y,
       stroke: { action, changed },
     } = drag;
+    const src = buttons.length ? buttons : levels;
     if (action === "select") return;
     if (action === "modulate") {
       if (e.clientY !== y || changed) draw(index, e);
       return;
     }
     const x = clamp(((e.clientX - rect.left) / rect.width) * total, 0, total);
-    let j = last;
-    while (j > 0 && +buttons[j].dataset.tick > x) j--;
-    while (j + 1 < buttons.length && +buttons[j + 1].dataset.tick <= x) j++;
+    const j = stepIndexAt(src, last, x);
     if (last === j) {
       if (action === "graph" && (e.clientY !== y || changed)) draw(j, e);
       return;
@@ -937,14 +1093,14 @@ export function mountDrums(api: any, bar: number, refresh: any) {
     for (let k = last + dir; k !== j + dir; k += dir) draw(k, e);
   };
   panel.onpointerup = (e: any) => {
-    if (gestures.onPointerUp(e)) return;
+    if (circle?.onPointerUp(e) || gestures.onPointerUp(e)) return;
     if (drag?.id !== e.pointerId) return;
     panel.onpointermove(e);
     releaseCapture(e.pointerId);
     finish();
   };
   panel.onpointercancel = panel.onlostpointercapture = (e: any) => {
-    if (gestures.cancel(e.pointerId)) return;
+    if (circle?.cancel(e.pointerId) || gestures.cancel(e.pointerId)) return;
     if (drag?.id === e.pointerId) {
       drag = null;
       hideDragTag();
@@ -953,16 +1109,24 @@ export function mountDrums(api: any, bar: number, refresh: any) {
   };
   let lastTime = -1;
   return {
-    busy: () => Boolean(drag || gestures.busy() || ui.open),
+    busy: () => Boolean(drag || gestures.busy() || circle?.busy() || ui.open),
     disconnect() {
-      observer.disconnect();
+      observer?.disconnect();
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape);
     },
     frame(time: number, playing: boolean, absolute: any, pads: any) {
       const live = playing && drumNumber(g, Math.floor(time)) === drumNumber(g, bar);
       const now = live ? absolute * ticks(g) : -1;
-      heads.forEach((head, i) => head.classList.toggle("lit", !!(playing && pads?.[i]?.flash)));
+      heads.forEach((head) => {
+        const laneEl = head.closest("[data-lane]") as HTMLElement | null;
+        const idx = laneEl ? Number(laneEl.dataset.lane) : -1;
+        head.classList.toggle("lit", !!(playing && idx >= 0 && pads?.[idx]?.flash));
+      });
+      if (circleStage) {
+        updateCircleFrame(circleStage, live, playing, absolute, pads);
+        return;
+      }
       if (now === lastTime) return;
       lastTime = now;
       lines.forEach((line, i) => {

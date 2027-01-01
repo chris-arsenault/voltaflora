@@ -93,6 +93,47 @@ export function rimEveryHelp(every: string): string {
   });
 }
 
+export function circleVelGripHelp(vel: number): string {
+  return help({
+    title: "Hit Velocity",
+    tag: `Vel ${vel}${vel <= 68 ? " · Ghost" : ""}`,
+    body: "Drag up/right for louder accents or down/left for soft ghost notes (Shift for fine).",
+    gestures: [
+      ["Drag ↕ / ↔", "Adjust velocity (1–127)"],
+      ["Click", vel <= 68 ? "Accent to Vel 124" : "Drop to Ghost (Vel 44)"],
+      ["Right-click", "Reset to Vel 127"],
+    ],
+  });
+}
+
+export function circleRingBadgeHelp(padName: string, selected: boolean): string {
+  return help({
+    title: padName,
+    tag: selected ? "Active Ring" : "Select Ring",
+    body: selected
+      ? "Currently active polygon. Scroll inside for accent count; drag inside to rotate accents and set ghost depth."
+      : `Click to switch the active editing polygon to ${padName}.`,
+  });
+}
+
+export function circlePolyInteriorHelp(padName: string): string {
+  return help({
+    title: `${padName} · Euclidean Accent Surface`,
+    tag: "Dynamics",
+    body: "Scroll sets how many hits are accented; dragging inside rotates those accents and dials ghost-note depth.",
+    gestures: [
+      ["Scroll inside", "Number of Euclidean accents (1 → all flat)"],
+      ["Drag inside", "Rotate accents around circle · Pull in/out for ghost depth"],
+      ["Right-drag ↕ inside", "Scale whole polygon louder or softer"],
+      ["Double-click inside", "Toggle every-other-hit soft / flip / flat"],
+      [
+        "Drag any edge",
+        "Pull edge inward for ghost notes, outward for accents (Right-drag rotates)",
+      ],
+    ],
+  });
+}
+
 export function stemAccentHelp(accented: boolean): string {
   return help({
     title: accented ? "Accent Active" : "Accent",

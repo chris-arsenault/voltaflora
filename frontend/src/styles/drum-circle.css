@@ -1,0 +1,801 @@
+/* Concentric Euclidean Circular Drum Input */
+
+.dmPanel.circleMode {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.dmModeToggle {
+  display: inline-flex;
+  background: #15191b;
+  border: 1px solid #384144;
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.dmModeToggle button {
+  min-height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #93a3a4;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.dmModeToggle button[aria-pressed="true"] {
+  background: #333e41;
+  color: #f4f8f8;
+  box-shadow: inset 0 1px 0 #ffffff1a;
+}
+
+.dmCircleLayout {
+  display: grid;
+  grid-template-columns: minmax(256px, 292px) minmax(0, 1fr);
+  flex: 1 1 0;
+  contain: size;
+  min-height: 300px;
+  overflow: hidden;
+  background: radial-gradient(circle at 62% 50%, #20272a 0%, #161a1c 70%);
+}
+
+.dcPadRail {
+  display: flex;
+  flex-direction: column;
+  background: #1a1f21;
+  border-right: 1px solid #30383a;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #455052 #1a1f21;
+}
+
+.dcPageBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 9px;
+  background: #15191b;
+  border-bottom: 1px solid #2b3335;
+  font: 600 10.5px/1 monospace;
+  color: #8da0a1;
+}
+
+.dcPageBar div {
+  display: flex;
+  gap: 3px;
+}
+
+.dcPageBar button {
+  min-height: 20px;
+  padding: 0 6px;
+  font: 600 10px monospace;
+}
+
+.dcPageBar button[aria-pressed="true"] {
+  background: #354144;
+  color: #fff;
+  border-color: #5b6d70;
+}
+
+.dcPadList {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.dcPadRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px 7px 10px;
+  border-bottom: 1px solid #282f31;
+  background: #1c2123;
+  transition: background 0.12s ease;
+}
+
+.dcPadRow.hovering:not(.selected) {
+  background: color-mix(in srgb, var(--pad) 6%, #1f2528);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--pad) 60%, transparent);
+}
+
+.dcPadRow.selected {
+  background: color-mix(in srgb, var(--pad) 10%, #1d2325);
+  box-shadow: inset 3px 0 0 var(--pad);
+}
+
+.dcPadRow.silent {
+  opacity: 0.48;
+}
+
+.dcPadHead {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.dcPadHead .dmPad {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 0 3px;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  font: 600 12.5px Arial, sans-serif;
+  color: #dce4e3;
+  min-width: 0;
+}
+
+.dcPadHead .dmPad svg {
+  width: 18px;
+  height: 18px;
+  color: var(--pad);
+  flex-shrink: 0;
+}
+
+.dcPadHead .dmPad.lit {
+  color: var(--pad);
+  background: color-mix(in srgb, var(--pad) 14%, transparent);
+}
+
+.dcPadHead button:not(.dmPad) {
+  min-height: 22px;
+  min-width: 22px;
+  padding: 0;
+  font: 11px monospace;
+  color: #9ba8a9;
+  background: #181c1e;
+  border: 1px solid #353d3f;
+  border-radius: 4px;
+}
+
+.dcPadHead [data-dm="pad"] {
+  border: 0;
+  background: transparent;
+}
+
+.dcPadHead [data-dm="mute"][aria-pressed="true"] {
+  color: #331e19;
+  background: #ffa68c;
+  border-color: #f99175;
+}
+
+.dcPadHead [data-dm="solo"][aria-pressed="true"] {
+  color: #2c2410;
+  background: #ffdc86;
+  border-color: #efc471;
+}
+
+.dcPadControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dcEucPill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid #3a4447;
+  background: #15191b;
+  color: #aebcbd;
+  font: 600 11.5px/1 monospace;
+  cursor: move;
+  touch-action: none;
+}
+
+.dcEucPill.active {
+  border-color: color-mix(in srgb, var(--pad) 58%, #3a4447);
+  background: color-mix(in srgb, var(--pad) 14%, #15191b);
+  color: #eef5f5;
+}
+
+.dcEucPill.custom {
+  border-style: dashed;
+}
+
+.dcEucPill:hover {
+  border-color: var(--pad);
+  color: #fff;
+}
+
+.dcEucCount b {
+  color: var(--pad);
+  font-size: 12.5px;
+}
+
+.dcEucRot {
+  color: #93a7a8;
+  font-size: 10.5px;
+}
+
+.dcEucArrows {
+  color: #6a7c7e;
+  font-size: 10px;
+  letter-spacing: -1px;
+}
+
+.dcDivGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #14181a;
+  border: 1px solid #323a3d;
+  border-radius: 5px;
+  padding: 2px;
+}
+
+.dcDivOther {
+  padding: 0 4px;
+  font: 600 10px monospace;
+  color: #c7d4d4;
+}
+
+.dcDivGroup button {
+  min-height: 20px;
+  min-width: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #8b9a9c;
+  font: 600 10.5px/1 monospace;
+}
+
+.dcDivGroup button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--pad) 28%, #283134);
+  color: #f6fbfb;
+}
+
+.dcDivGroup [data-ctrip][aria-pressed="true"] {
+  background: #4e3f27;
+  color: #ffe3a8;
+}
+
+/* Main circular SVG stage */
+.dcStageWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 6px 12px 6px;
+}
+
+.dcStage {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dcSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+}
+
+.dcClockRing {
+  fill: none;
+  stroke: #323c3f;
+  stroke-width: 1.4;
+}
+
+.dcSpoke {
+  stroke: #2a3336;
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.dcSpoke.down {
+  stroke: #4c595c;
+  stroke-dasharray: none;
+}
+
+.dcBeatNum {
+  fill: #7f9192;
+  font: 600 11.5px monospace;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.dcBeatNum.down {
+  fill: #dce7e7;
+  font-weight: 700;
+}
+
+/* Concentric rings & polygons */
+.dcRing {
+  opacity: 0.68;
+  transition: opacity 0.12s ease;
+}
+
+.dcRing.hovering:not(.selected) {
+  opacity: 0.94;
+}
+
+.dcRing.hovering:not(.selected) .dcRingTrack {
+  stroke: color-mix(in srgb, var(--pad) 65%, #4a575b);
+  stroke-width: 1.8;
+}
+
+.dcRing.hovering:not(.selected) .dcEdge {
+  stroke-width: 2.3;
+  stroke-opacity: 0.95;
+}
+
+.dcRingHit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 8;
+  cursor: pointer;
+}
+
+.dcRingBadge {
+  cursor: pointer;
+}
+
+.dcRingBadgeBg {
+  fill: #151a1cf2;
+  stroke: color-mix(in srgb, var(--pad) 70%, #3a4548);
+  stroke-width: 1.25;
+  transition: fill 0.12s ease, stroke 0.12s ease;
+}
+
+.dcRingBadge:hover .dcRingBadgeBg,
+.dcRing.hovering .dcRingBadgeBg {
+  fill: color-mix(in srgb, var(--pad) 24%, #181f21);
+  stroke: var(--pad);
+}
+
+.dcRingBadge.selected .dcRingBadgeBg {
+  fill: var(--pad);
+  stroke: #ffffff88;
+}
+
+.dcRingBadgeTxt {
+  fill: var(--pad);
+  font: 700 8.5px monospace;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.dcRingBadge.selected .dcRingBadgeTxt {
+  fill: #14191b;
+}
+
+.dcAccChord {
+  fill: none;
+  stroke: #ffe39b;
+  stroke-width: 1.8;
+  stroke-dasharray: 4 3;
+  stroke-opacity: 0.92;
+  pointer-events: none;
+}
+
+.dcEdgeHit.selectOnly {
+  cursor: pointer;
+}
+
+.dcRing.selected {
+  opacity: 1;
+}
+
+.dcRing.silent {
+  opacity: 0.24;
+}
+
+.dcRing.lit .dcRingTrack {
+  stroke: var(--pad);
+  stroke-opacity: 0.85;
+  stroke-width: 2.2;
+}
+
+.dcRing.lit .dcPolyFill {
+  fill-opacity: 0.24;
+}
+
+.dcRingTrack {
+  fill: none;
+  stroke: #313a3d;
+  stroke-width: 1.1;
+}
+
+.dcRing.selected .dcRingTrack {
+  stroke: color-mix(in srgb, var(--pad) 42%, #3a4447);
+  stroke-width: 1.5;
+}
+
+.dcTick {
+  fill: #455154;
+  pointer-events: none;
+}
+
+.dcTick.down {
+  fill: #728285;
+}
+
+.dcTick.filled {
+  fill: var(--pad);
+  opacity: 0.5;
+}
+
+.dcRing.selected .dcTick {
+  fill: #647477;
+}
+
+.dcRing.selected .dcTick.down {
+  fill: #9db0b2;
+}
+
+.dcTickHit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.dcTickHit:hover {
+  fill: color-mix(in srgb, var(--pad) 24%, transparent);
+}
+
+.dcPolyFill {
+  fill: var(--pad);
+  fill-opacity: 0.08;
+  pointer-events: none;
+  transition: fill-opacity 0.12s ease;
+}
+
+.dcPolyFill.silent {
+  fill-opacity: 0.03;
+}
+
+.dcPolyFill.interactive {
+  fill-opacity: 0.14;
+  pointer-events: auto;
+  cursor: move;
+}
+
+.dcPolyFill.interactive:hover {
+  fill-opacity: 0.22;
+}
+
+.dcEdge {
+  stroke: var(--pad);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-opacity: 0.82;
+  pointer-events: none;
+}
+
+.dcRing.selected .dcEdge {
+  stroke-width: 2.6;
+  stroke-opacity: 1;
+}
+
+.dcEdgeHit {
+  stroke: transparent;
+  stroke-width: 13;
+  cursor: grab;
+}
+
+.dcMid {
+  cursor: copy;
+  opacity: 0.35;
+  transition: opacity 0.12s ease;
+}
+
+.dcMid:hover {
+  opacity: 1;
+}
+
+.dcMidHit {
+  fill: transparent;
+}
+
+.dcMidDot {
+  fill: #1b2224;
+  stroke: var(--pad);
+  stroke-width: 1.4;
+}
+
+.dcMidPlus {
+  fill: var(--pad);
+  font: 700 9px monospace;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* Vertices & expression marks */
+.dcVert {
+  cursor: grab;
+}
+
+.dcVertHit {
+  fill: transparent;
+}
+
+.dcDot {
+  fill: var(--pad);
+  stroke: #14191b;
+  stroke-width: 1.8;
+}
+
+.dcVert.chosen .dcDot {
+  stroke: #ffffff;
+  stroke-width: 2.2;
+}
+
+.dcAccentRing {
+  fill: none;
+  stroke: #ffe19d;
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+.dcVelStem {
+  stroke: var(--pad);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.88;
+  pointer-events: none;
+}
+
+.dcVelPin {
+  fill: #171e20;
+  stroke: #ffe6a8;
+  stroke-width: 1.6;
+  cursor: ns-resize;
+}
+
+.dcVelPin:hover {
+  fill: #ffe6a8;
+}
+
+.dcFlamBead {
+  fill: #ffd186;
+  stroke: #14191b;
+  stroke-width: 1.2;
+  pointer-events: none;
+}
+
+.dcBurst {
+  stroke: #9beaff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.dcBurst.rise {
+  stroke: #fff1a8;
+}
+
+.dcNudgeGhost {
+  stroke: #ffffff55;
+  stroke-width: 1.2;
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+}
+
+.dcEveryLbl {
+  fill: #ffe5aa;
+  font: 700 9px monospace;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: #14191b;
+  stroke-width: 3;
+}
+
+/* Direct on-geometry halo sculpting grips */
+.dcHaloGrip {
+  cursor: pointer;
+}
+
+.dcHaloGrip.vel {
+  cursor: move;
+}
+
+.dcHaloGrip.vel .dcHaloTxt {
+  fill: #ffe299;
+}
+
+.dcHaloGrip.ratchet {
+  cursor: move;
+}
+
+.dcHaloGrip.flam,
+.dcHaloGrip.nudge {
+  cursor: ew-resize;
+}
+
+.dcHaloBg {
+  fill: #151c1ef2;
+  stroke: #49575a;
+  stroke-width: 1.2;
+}
+
+.dcHaloGrip:hover .dcHaloBg,
+.dcHaloGrip.active .dcHaloBg {
+  stroke: var(--pad);
+  fill: #202a2df8;
+}
+
+.dcHaloTxt {
+  fill: #c6d4d4;
+  font: 700 9.5px monospace;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.dcHaloGrip.ratchet .dcHaloTxt {
+  fill: #8ce8ff;
+}
+
+.dcHaloGrip.flam .dcHaloTxt {
+  fill: #ffd186;
+}
+
+.dcHaloGrip.every .dcHaloTxt {
+  fill: #ffe1a8;
+}
+
+.dcHaloGrip.nudge .dcHaloTxt {
+  fill: #d7fff0;
+}
+
+.dcHaloGrip.active .dcHaloTxt {
+  fill: #ffffff;
+}
+
+/* Center hub */
+.dcHubBg {
+  fill: #15191be8;
+  stroke: color-mix(in srgb, var(--pad) 50%, #374144);
+  stroke-width: 1.4;
+}
+
+.dcHubName {
+  fill: #eef5f5;
+  font: 600 11.5px Arial, sans-serif;
+  text-anchor: middle;
+}
+
+.dcHubStat {
+  fill: var(--pad);
+  font: 700 11px monospace;
+  text-anchor: middle;
+}
+
+.dcHubDiv {
+  fill: #839597;
+  font: 600 9.5px monospace;
+  text-anchor: middle;
+}
+
+/* Playhead */
+.dcPlayhead {
+  pointer-events: none;
+}
+
+.dcPlayhead[hidden] {
+  display: none;
+}
+
+.dcPlayLine {
+  stroke: #fff3c0;
+  stroke-width: 2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px #ffd57caa);
+}
+
+.dcPlayBead {
+  fill: #ffd859;
+  stroke: #171b1d;
+  stroke-width: 1.6;
+}
+
+.dcLegend {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  font-size: 10.5px;
+  color: #849697;
+  pointer-events: none;
+}
+
+.dcLegend b {
+  color: #c7d5d4;
+  font-weight: 600;
+}
+
+/* Radial pinch tethers, ghost vertices, live polygon tilt field */
+.dcPinchTether {
+  stroke: var(--pad);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 2.5;
+  stroke-opacity: 0.65;
+  pointer-events: none;
+}
+
+.dcPinchTether.ghost {
+  stroke-opacity: 0.5;
+}
+
+.dcVert.ghost .dcDot {
+  fill: color-mix(in srgb, var(--pad) 58%, #1f272a);
+  stroke: color-mix(in srgb, var(--pad) 85%, #14191b);
+  stroke-width: 1.4;
+}
+
+.dcMagGlow {
+  fill: var(--pad);
+  fill-opacity: 0.12;
+  pointer-events: none;
+}
+
+.dcMagRay {
+  stroke: #ffe299;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+  stroke-opacity: 0.65;
+  pointer-events: none;
+}
+
+.dcMagRay.primary {
+  stroke-width: 1.6;
+  stroke-dasharray: none;
+  stroke-opacity: 0.9;
+}
+
+.dcMagSymDot {
+  fill: #1b2224;
+  stroke: #ffe299;
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+@media (max-width: 820px) {
+  .dmCircleLayout {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(240px, 1fr) auto;
+  }
+
+  .dcPadRail {
+    order: 2;
+    border-right: 0;
+    border-top: 1px solid #30383a;
+    max-height: 210px;
+  }
+
+  .dcStageWrap {
+    order: 1;
+    padding: 6px 8px 22px;
+  }
+
+  .dcLegend {
+    font-size: 9.5px;
+    gap: 4px 10px;
+  }
+}

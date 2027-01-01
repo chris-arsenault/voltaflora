@@ -107,7 +107,7 @@ class DrumGestureController {
   }
 
   private updateStepDom(
-    btn: HTMLElement,
+    btn: HTMLElement | null,
     lvl: HTMLElement | null,
     lane: number,
     tick: number,
@@ -116,12 +116,14 @@ class DrumGestureController {
   ): void {
     const on = d.hits.includes(tick);
     const lock = d.steps?.[tick] || {};
-    btn.innerHTML = stepTileMarkup(on, lock);
-    btn.classList.toggle("flam", Boolean(on && Number(lock.flam ?? 0) > 0));
-    btn.style.setProperty("--v", String(lock.vel ?? 1));
-    const tip = stepTileHelpData(this.host.getPadName(lane), stepNum, on, lock);
-    if (tip) btn.dataset.help = JSON.stringify(tip);
-    else delete btn.dataset.help;
+    if (btn) {
+      btn.innerHTML = stepTileMarkup(on, lock);
+      btn.classList.toggle("flam", Boolean(on && Number(lock.flam ?? 0) > 0));
+      btn.style.setProperty("--v", String(lock.vel ?? 1));
+      const tip = stepTileHelpData(this.host.getPadName(lane), stepNum, on, lock);
+      if (tip) btn.dataset.help = JSON.stringify(tip);
+      else delete btn.dataset.help;
+    }
     if (lvl) {
       lvl.innerHTML = expressionStemMarkup(this.host.getAxis(), on, lock, tick);
       lvl.style.setProperty("--v", String(lock.vel ?? 1));

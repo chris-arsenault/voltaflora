@@ -1,6 +1,7 @@
 import "../styles/style.css";
 import "../styles/piano-roll.css";
 import "../styles/sketch-desk.css";
+import "../styles/drum-circle.css";
 import "../styles/files.css";
 import "../styles/workspace.css";
 import "../styles/automation.css";

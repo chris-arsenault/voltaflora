@@ -11,6 +11,7 @@ import { midi } from "../sequencing/midi";
 import { count } from "../sequencing/rhythm";
 import { safe } from "./studio";
 import { clamp } from "../modules/modules";
+import { saveUiViewState, type DeskPage } from "../storage/uiViewState";
 import { mountAutomation } from "./automationUi";
 import { instrumentAt } from "../library/multiInstrument";
 import { isValidVoiceCount } from "../library/polyphony";
@@ -272,6 +273,7 @@ export function desk(api: any) {
         refresh: () => desk(api),
         openTrack: (drums: any) => {
           page = drums ? "Drums" : notePage;
+          saveUiViewState({ deskPage: page as DeskPage });
         },
       },
       () =>

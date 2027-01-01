@@ -21,6 +21,10 @@ import { installOrientation } from "../help/orientation";
 import { preloadWasmKernel } from "../audio/wasmLoader";
 import { initCatalogAuth, onBeforeAuthRedirect } from "../catalog/auth";
 import { installShareHashRouter } from "./shareLink";
+import { loadUiViewState } from "../storage/uiViewState";
+import { folded } from "./selection";
+import { setDeskPage } from "../views/desk";
+import { setDrumViewMode } from "../views/drumEditor";
 
 installWheel();
 installInspector();
@@ -32,6 +36,15 @@ installKeys();
 installOrientation();
 
 setInterval(refreshUsage, 500);
+
+const restoredView = loadUiViewState();
+if (restoredView.tab) studioState.tab = restoredView.tab;
+if (restoredView.folded) {
+  folded.clear();
+  for (const key of restoredView.folded) folded.add(key);
+}
+if (restoredView.deskPage) setDeskPage(restoredView.deskPage);
+if (restoredView.drumView) setDrumViewMode(restoredView.drumView);
 
 const restored = scratchStore.read();
 

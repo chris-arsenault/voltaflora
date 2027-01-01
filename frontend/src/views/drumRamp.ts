@@ -13,7 +13,7 @@ export interface DrumRampHost {
   commitLane(lane: number, d: DrumLaneCopy, shouldAudition: boolean): void;
   syncStatus(d: DrumLaneCopy): void;
   updateStepDom(
-    btn: HTMLElement,
+    btn: HTMLElement | null,
     lvl: HTMLElement | null,
     lane: number,
     tick: number,
@@ -72,7 +72,9 @@ export class DrumRampController {
   }
 
   private apply(r: RampState, x1: number, y1: number): void {
-    const rowBtns = Array.from(this.host.rows[r.lane].querySelectorAll<HTMLElement>(".dmStep"));
+    const rowBtns = this.host.rows[r.lane]
+      ? Array.from(this.host.rows[r.lane].querySelectorAll<HTMLElement>(".dmStep"))
+      : [];
     const lvlBtns = Array.from(this.host.plot.querySelectorAll<HTMLElement>(".dmLevel"));
     r.d = structuredClone(r.orig);
     for (let j = 0; j < lvlBtns.length; j++) {
@@ -84,7 +86,7 @@ export class DrumRampController {
       const vel = rampVelocityAt(r.x0, r.y0, x1, y1, cx, r.rect.height);
       if (vel === null) continue;
       ensureDrumHit(r.d, tick).vel = vel;
-      this.host.updateStepDom(rowBtns[j], lb, r.lane, tick, j + 1, r.d);
+      this.host.updateStepDom(rowBtns[j] ?? null, lb, r.lane, tick, j + 1, r.d);
     }
     const layer = this.host.plot.querySelector(".dmRampLayer") as HTMLElement | null;
     if (layer) {
