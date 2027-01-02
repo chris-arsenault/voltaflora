@@ -1381,6 +1381,78 @@
       "canBypass": true,
       "hasSeq": false
     },
+    "corrupt": {
+      "name": "Data Corruptor",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Trigger": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 4,
+          "default": 4,
+          "unit": "corruptMode",
+          "integer": true
+        },
+        "Rate": {
+          "min": 0,
+          "max": 1,
+          "default": 0.28,
+          "unit": "%",
+          "integer": false
+        },
+        "Mask": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Burst": {
+          "min": 2,
+          "max": 250,
+          "default": 28,
+          "unit": "ms",
+          "integer": false
+        },
+        "Recovery": {
+          "min": 0,
+          "max": 250,
+          "default": 18,
+          "unit": "ms",
+          "integer": false
+        },
+        "Seed": {
+          "min": 1,
+          "max": 65535,
+          "default": 137,
+          "unit": "",
+          "integer": true
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
+      "hasSeq": false
+    },
     "crash": {
       "name": "Crash / Swell",
       "family": "Samples & drums",
@@ -2571,6 +2643,84 @@
       "canBypass": true,
       "hasSeq": false
     },
+    "fluid": {
+      "name": "Fluid Exciter",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Gate": [
+          "gate",
+          "trigger"
+        ],
+        "Trigger": [
+          "trigger",
+          "gate"
+        ],
+        "Pressure": [
+          "cv",
+          "velocity"
+        ],
+        "Flow": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Pressure": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Flow": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Viscosity": {
+          "min": 0,
+          "max": 1,
+          "default": 0.4,
+          "unit": "%",
+          "integer": false
+        },
+        "Aeration": {
+          "min": 0,
+          "max": 1,
+          "default": 0.52,
+          "unit": "%",
+          "integer": false
+        },
+        "Bubble": {
+          "min": 0,
+          "max": 1,
+          "default": 0.48,
+          "unit": "%",
+          "integer": false
+        },
+        "Obstruct": {
+          "min": 0,
+          "max": 1,
+          "default": 0.32,
+          "unit": "%",
+          "integer": false
+        },
+        "Seed": {
+          "min": 1,
+          "max": 65535,
+          "default": 137,
+          "unit": "",
+          "integer": true
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
     "fold": {
       "name": "Wavefolder",
       "family": "Tone & dynamics",
@@ -2582,11 +2732,13 @@
           "pitch",
           "gate",
           "trigger",
-          "velocity"
+          "velocity",
+          "stereo"
         ]
       },
       "outputs": {
-        "Out": "audio"
+        "Out": "audio",
+        "Pair": "stereo"
       },
       "params": {
         "Drive": {
@@ -2594,6 +2746,48 @@
           "max": 12,
           "default": 2.1,
           "unit": "×",
+          "integer": false
+        },
+        "Asym": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Disperse": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Freq": {
+          "min": 60,
+          "max": 4000,
+          "default": 450,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Tilt": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Feedback": {
+          "min": -0.9,
+          "max": 0.9,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Skew": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
           "integer": false
         },
         "Mix": {
@@ -2819,6 +3013,78 @@
         "Out": "gate"
       },
       "params": {},
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "glitch": {
+      "name": "Glitch Controller",
+      "family": "Timing & gates",
+      "builtin": false,
+      "inputs": {
+        "Clock": [
+          "trigger",
+          "gate"
+        ],
+        "Trigger": [
+          "trigger",
+          "gate"
+        ],
+        "Reset": [
+          "trigger",
+          "gate"
+        ]
+      },
+      "outputs": {
+        "Gate": "gate",
+        "Intensity": "cv",
+        "A": "cv",
+        "B": "cv",
+        "Recover": "cv"
+      },
+      "params": {
+        "Density": {
+          "min": 0,
+          "max": 1,
+          "default": 0.32,
+          "unit": "%",
+          "integer": false
+        },
+        "Severity": {
+          "min": 0,
+          "max": 1,
+          "default": 0.65,
+          "unit": "%",
+          "integer": false
+        },
+        "Duration": {
+          "min": 10,
+          "max": 1000,
+          "default": 140,
+          "unit": "ms",
+          "integer": false
+        },
+        "Correlation": {
+          "min": 0,
+          "max": 1,
+          "default": 0.6,
+          "unit": "%",
+          "integer": false
+        },
+        "Recovery": {
+          "min": 0,
+          "max": 300,
+          "default": 45,
+          "unit": "ms",
+          "integer": false
+        },
+        "Seed": {
+          "min": 1,
+          "max": 65535,
+          "default": 137,
+          "unit": "",
+          "integer": true
+        }
+      },
       "canBypass": false,
       "hasSeq": false
     },
@@ -4038,6 +4304,193 @@
         }
       },
       "canBypass": false,
+      "hasSeq": false
+    },
+    "reed": {
+      "name": "Nonlinear Reed",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "Gate": [
+          "gate",
+          "trigger"
+        ],
+        "Pressure": [
+          "cv",
+          "velocity"
+        ],
+        "Tension": [
+          "cv"
+        ],
+        "Feedback": [
+          "audio"
+        ]
+      },
+      "outputs": {
+        "Out": "audio",
+        "Lip": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -24,
+          "max": 24,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Mode": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "reedMode",
+          "integer": true
+        },
+        "Pressure": {
+          "min": 0,
+          "max": 1,
+          "default": 0.58,
+          "unit": "%",
+          "integer": false
+        },
+        "Tension": {
+          "min": 0,
+          "max": 1,
+          "default": 0.48,
+          "unit": "%",
+          "integer": false
+        },
+        "Aperture": {
+          "min": 0,
+          "max": 1,
+          "default": 0.42,
+          "unit": "%",
+          "integer": false
+        },
+        "Stiffness": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "Overblow": {
+          "min": 0,
+          "max": 1,
+          "default": 0.3,
+          "unit": "%",
+          "integer": false
+        },
+        "Turbulence": {
+          "min": 0,
+          "max": 1,
+          "default": 0.16,
+          "unit": "%",
+          "integer": false
+        },
+        "Coupling": {
+          "min": 0,
+          "max": 1,
+          "default": 0.68,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
+    "resbank": {
+      "name": "Morphing Resonator",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio",
+          "stereo"
+        ],
+        "Pitch": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "resbankMode",
+          "integer": true
+        },
+        "Freq": {
+          "min": 25,
+          "max": 4000,
+          "default": 320,
+          "unit": "Hz",
+          "integer": false
+        },
+        "Spacing": {
+          "min": 0,
+          "max": 1,
+          "default": 0.38,
+          "unit": "%",
+          "integer": false
+        },
+        "Dispersion": {
+          "min": -1,
+          "max": 1,
+          "default": 0.15,
+          "unit": "",
+          "integer": false
+        },
+        "Resonance": {
+          "min": 0,
+          "max": 1,
+          "default": 0.62,
+          "unit": "%",
+          "integer": false
+        },
+        "Coupling": {
+          "min": 0,
+          "max": 1,
+          "default": 0.4,
+          "unit": "%",
+          "integer": false
+        },
+        "Drive": {
+          "min": 0,
+          "max": 1,
+          "default": 0.28,
+          "unit": "%",
+          "integer": false
+        },
+        "Damp": {
+          "min": 0,
+          "max": 1,
+          "default": 0.3,
+          "unit": "%",
+          "integer": false
+        },
+        "Motion": {
+          "min": 0,
+          "max": 1,
+          "default": 0.18,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 0.8,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
       "hasSeq": false
     },
     "resonator": {
@@ -5311,7 +5764,7 @@
       "hasSeq": false
     },
     "stutter": {
-      "name": "Beat Repeat",
+      "name": "Buffer Mangler",
       "family": "Effects",
       "builtin": false,
       "inputs": {
@@ -5320,6 +5773,10 @@
           "stereo"
         ],
         "Freeze": [
+          "trigger",
+          "gate"
+        ],
+        "Retrig": [
           "trigger",
           "gate"
         ]
@@ -5336,12 +5793,40 @@
           "unit": "division",
           "integer": true
         },
+        "Time": {
+          "min": 5,
+          "max": 500,
+          "default": 80,
+          "unit": "ms",
+          "integer": false
+        },
         "Hold": {
           "min": 0,
           "max": 1,
           "default": 0,
           "unit": "switch",
           "integer": true
+        },
+        "Span": {
+          "min": 1,
+          "max": 8,
+          "default": 1,
+          "unit": "",
+          "integer": true
+        },
+        "Disorder": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Reverse": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
         },
         "Gate": {
           "min": 0.1,
@@ -5363,6 +5848,13 @@
           "default": 0.2,
           "unit": "%",
           "integer": false
+        },
+        "Seed": {
+          "min": 1,
+          "max": 65535,
+          "default": 137,
+          "unit": "",
+          "integer": true
         },
         "Mix": {
           "min": 0,
@@ -5568,6 +6060,81 @@
         }
       },
       "canBypass": false,
+      "hasSeq": false
+    },
+    "tract": {
+      "name": "Vocal Tract",
+      "family": "Resonators",
+      "builtin": false,
+      "inputs": {
+        "In": [
+          "audio"
+        ],
+        "Throat": [
+          "cv"
+        ],
+        "Tongue": [
+          "cv"
+        ],
+        "Mouth": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Throat": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Tongue": {
+          "min": 0,
+          "max": 1,
+          "default": 0.45,
+          "unit": "%",
+          "integer": false
+        },
+        "Constrict": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Mouth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.58,
+          "unit": "%",
+          "integer": false
+        },
+        "Length": {
+          "min": 0,
+          "max": 1,
+          "default": 0.45,
+          "unit": "%",
+          "integer": false
+        },
+        "Breath": {
+          "min": 0,
+          "max": 1,
+          "default": 0.18,
+          "unit": "%",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": true,
       "hasSeq": false
     },
     "trancegate": {
@@ -6085,6 +6652,90 @@
       },
       "canBypass": true,
       "hasSeq": false
+    },
+    "wavetable": {
+      "name": "Wavetable Warp",
+      "family": "Sound sources",
+      "builtin": false,
+      "inputs": {
+        "Pitch": [
+          "pitch"
+        ],
+        "FM": [
+          "audio",
+          "cv",
+          "pitch",
+          "gate",
+          "trigger",
+          "velocity"
+        ],
+        "Sync": [
+          "trigger",
+          "gate"
+        ],
+        "Frame": [
+          "cv"
+        ],
+        "Warp": [
+          "cv"
+        ]
+      },
+      "outputs": {
+        "Out": "audio"
+      },
+      "params": {
+        "Tune": {
+          "min": -36,
+          "max": 36,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Bank": {
+          "min": 0,
+          "max": 5,
+          "default": 0,
+          "unit": "wtBank",
+          "integer": true
+        },
+        "Frame": {
+          "min": 0,
+          "max": 1,
+          "default": 0.35,
+          "unit": "%",
+          "integer": false
+        },
+        "WarpMode": {
+          "min": 0,
+          "max": 4,
+          "default": 0,
+          "unit": "wtWarp",
+          "integer": true
+        },
+        "Warp": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "FM": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        },
+        "Fold": {
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
     }
   },
   "choices": {
@@ -6104,6 +6755,13 @@
       "Sus2",
       "Sus4",
       "Fifth"
+    ],
+    "corruptMode": [
+      "BitFlip",
+      "StuckBit",
+      "PacketLoss",
+      "Underrun",
+      "Mixed"
     ],
     "division": [
       "1/32T",
@@ -6176,6 +6834,16 @@
       "VCA",
       "LP",
       "Both"
+    ],
+    "reedMode": [
+      "Lip",
+      "Reed"
+    ],
+    "resbankMode": [
+      "Peak",
+      "Notch",
+      "Band",
+      "Feedback"
     ],
     "ringMode": [
       "Ring",
@@ -6251,6 +6919,21 @@
       "Saw",
       "Square",
       "Tri"
+    ],
+    "wtBank": [
+      "Analog",
+      "Vocal",
+      "Brass",
+      "Metallic",
+      "Acid",
+      "Digital"
+    ],
+    "wtWarp": [
+      "Bend",
+      "AsymSync",
+      "Fold",
+      "Stretch",
+      "Remap"
     ]
   },
   "typedUnits": [

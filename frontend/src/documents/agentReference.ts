@@ -62,12 +62,22 @@ const syncLength = "0..11, a sync length: " + indexed(syncNames);
 // Configure options are checked by hand-written rules in validation.ts and voices.ts, so
 // what each accepts is described here. A default is read from initial() where it has one.
 type Option = [name: string, accepts: string, fallback?: string];
+const compLaneDesc = (dir: string) =>
+  `array of 1..8 \`{"name":"...","inputs":1..8,"kind":"audio"|"cv"|"pitch"|"gate"|"trigger"|"velocity"}\` ${dir}`;
 const options: Record<string, Option[]> = {
   osc: [unison, analogOscOpt],
   osc3: [unison, analogOscOpt],
   terrain: [unison, analogOscOpt],
+  wavetable: [unison, analogOscOpt],
   vector: [analogOscOpt],
   distortion: [analogOscOpt],
+  stutter: [
+    ["sync", "true for note lengths (Division), false for milliseconds (Time)", code("true")],
+  ],
+  glitch: [
+    ["sync", "true or false"],
+    ["division", syncLength],
+  ],
   filter: [analogFilterOpt],
   envfilter: [analogFilterOpt],
   stereofilter: [analogFilterOpt],
@@ -81,17 +91,9 @@ const options: Record<string, Option[]> = {
       'array of 1..8 `{"name":"...","inputs":1..8}` independent summing lanes on the horizontal separator',
     ],
   ],
-  compin: [
-    [
-      "lanes",
-      'array of 1..8 `{"name":"...","inputs":1..8,"kind":"audio"|"cv"|"pitch"|"gate"|"trigger"|"velocity"}` external-to-internal input bus lanes for a 2D component',
-    ],
-  ],
+  compin: [["lanes", compLaneDesc("external-to-internal input bus lanes for a 2D component")]],
   compout: [
-    [
-      "lanes",
-      'array of 1..8 `{"name":"...","inputs":1..8,"kind":"audio"|"cv"|"pitch"|"gate"|"trigger"|"velocity"}` internal-to-external output bus lanes paired with a compin via comp',
-    ],
+    ["lanes", compLaneDesc("internal-to-external output bus lanes paired with a compin via comp")],
   ],
   complex: [
     ["carrier", waves, code('"Sine"')],

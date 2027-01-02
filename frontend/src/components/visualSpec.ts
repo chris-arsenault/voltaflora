@@ -13,7 +13,7 @@ const groups = [
   ["sweep", "chorus phaser ensemble flanger tremolo rotary"],
   [
     "diagram",
-    "reverb shimmer lpg tape drive amp wah convolver clouds compressor eq pitchshift freqshift ringmod vocoder bitcrush stutter scratch",
+    "reverb shimmer lpg tape drive amp wah convolver clouds compressor eq pitchshift freqshift ringmod vocoder bitcrush stutter scratch resbank reed wavetable corrupt fluid tract",
   ],
   ["scan", "terrain"],
   ["network", "mycelium"],
@@ -40,6 +40,7 @@ const groups = [
   ["pitch", "clip dejavu", "Pitch Gate Velocity"],
   ["edge", "edge", "Rise Fall"],
   ["edge", "burst", "Pulse End"],
+  ["edge", "glitch", "Gate Intensity A B"],
   ["edge", "cmp", "Gate"],
   ["event", "event eventmap", "Event"],
   ["event", "unpack", "On Pitch Vel"],

@@ -806,9 +806,6 @@
     }
   },
   "src/modules/synthesis.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "complexity": {
       "count": 3
     },

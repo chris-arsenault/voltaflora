@@ -17,6 +17,11 @@ export const fxLabels: Record<string, string[]> = {
   rotaryMode: ["Vibrato", "Slow", "Fast", "Twin"],
   irSpace: ["Spring", "Plate", "Room", "Hall", "Cathedral", "Gated"],
   ringMode: ["Ring", "Up", "Down", "Dual"],
+  resbankMode: ["Peak", "Notch", "Band", "Feedback"],
+  reedMode: ["Lip", "Reed"],
+  corruptMode: ["BitFlip", "StuckBit", "PacketLoss", "Underrun", "Mixed"],
+  wtBank: ["Analog", "Vocal", "Brass", "Metallic", "Acid", "Digital"],
+  wtWarp: ["Bend", "AsymSync", "Fold", "Stretch", "Remap"],
 };
 
 export interface BiquadState {

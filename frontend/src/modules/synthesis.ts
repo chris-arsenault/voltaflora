@@ -41,38 +41,40 @@ export function shape(points: number[][], x: number): number {
   return y + (z - y) * clamp((x - a) / (b - a)) ** c;
 }
 
-export function initial(t: string): Record<string, any> {
-  if (t === "notes") return { text: DEFAULT_NOTES_TEXT, wide: false };
+const INITIAL_CONFIGS: Readonly<Record<string, () => Record<string, unknown>>> = {
+  notes: () => ({ text: DEFAULT_NOTES_TEXT, wide: false }),
+  additive: () => ({ spectrum: Array.from({ length: 64 }, (_, i) => 1 / (i + 1)) }),
+  mseg: () => ({
+    points: [
+      [0, 0],
+      [0.1, 1, 0.5],
+      [0.33, 0.4, 2],
+      [0.54, 0.84],
+      [0.73, 0.53, 2],
+      [1, 0],
+    ],
+    sustain: 4,
+    loop: 2,
+    behavior: "Sustain",
+  }),
+  lfo: () => ({ sync: false, division: 4, phase: 0, mode: "Draw", bend: 0.5 }),
+  stutter: () => ({ sync: true }),
+  glitch: () => ({ sync: true, division: 7 }),
+  macro: () => ({ names: ["Bloom", "Motion", "Color", "Space"] }),
+  mycelium: () => ({
+    edges: Array.from({ length: 32 }, (_, i) => [i, (i + 1) % 32]).concat(
+      Array.from({ length: 12 }, (_, i) => [i * 2, (i * 2 + 7) % 32])
+    ),
+    pickup: 0,
+  }),
+};
+
+export function initial(t: string): Record<string, unknown> {
   if (isBusLikeType(t)) return { lanes: defaultLanesForType(t) };
-  if (t === "additive") return { spectrum: Array.from({ length: 64 }, (_, i) => 1 / (i + 1)) };
+  const factory = INITIAL_CONFIGS[t];
+  if (factory) return factory();
   const seq = sequenceDefaults(t);
-  if (seq) return { seq };
-  if (t === "mseg") {
-    return {
-      points: [
-        [0, 0],
-        [0.1, 1, 0.5],
-        [0.33, 0.4, 2],
-        [0.54, 0.84],
-        [0.73, 0.53, 2],
-        [1, 0],
-      ],
-      sustain: 4,
-      loop: 2,
-      behavior: "Sustain",
-    };
-  }
-  if (t === "lfo") return { sync: false, division: 4, phase: 0, mode: "Draw", bend: 0.5 };
-  if (t === "macro") return { names: ["Bloom", "Motion", "Color", "Space"] };
-  if (t === "mycelium") {
-    return {
-      edges: Array.from({ length: 32 }, (_, i) => [i, (i + 1) % 32]).concat(
-        Array.from({ length: 12 }, (_, i) => [i * 2, (i * 2 + 7) % 32])
-      ),
-      pickup: 0,
-    };
-  }
-  return {};
+  return seq ? { seq } : {};
 }
 
 export function lfoValue(n: ModuleNode, x: number): number {

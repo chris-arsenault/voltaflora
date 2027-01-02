@@ -325,7 +325,7 @@ options it takes. These apply to many modules:
 | -------- | --------------------------------- | ----------------------------------------------------------------------------------- |
 | `scope`  | `"auto"`, `"voice"` or `"shared"` | `"auto"`, the default, infers one copy per voice or one shared copy from the wiring |
 | `bypass` | `true` or `false`                 | passes the dry input while the processor keeps running                              |
-| `local`  | `{"count":1..8,"cents":0..100}`   | unison inside one `osc`, `complex` or `terrain`                                     |
+| `local`  | `{"count":1..8,"cents":0..100}`   | unison inside one `osc`, `osc3`, `complex`, `terrain` or `wavetable`                |
 | `seq`    | `{<settings>}`                    | sequencer settings, section 7                                                       |
 
 Exports carry further `Configure` lines such as `rackSlot`. Keep them unchanged.
@@ -476,7 +476,7 @@ Converters. Here a signal is audio, cv, pitch, gate, trigger or velocity.
 
 ## 6. Sound sources
 
-### Physical models: string, membrane, cavity
+### Physical models: string, membrane, cavity, reed, tract
 
 - `Strike` takes a trigger or gate for a struck or plucked note. `Gate` sustains friction,
   breath and bow excitation. `In` takes external audio.
@@ -486,6 +486,35 @@ Converters. Here a signal is audio, cv, pitch, gate, trigger or velocity.
 - `Out` is the main output. `Bridge` is a second pickup. `Energy` is a positive control signal.
 - One `exciter` can drive several `In` sockets. Its Friction, Breath and Bow types sustain while
   `Gate` is high.
+- `reed` models a pitched vibrating lip (`Lip` mode, brassy midrange) or single reed (`Reed`
+  mode) coupled to a bore waveguide. Connect `note.Pitch` and `note.Gate`, push `Pressure`,
+  `Tension` and `Overblow` for barks, growls and register jumps, or couple its `Lip` output and
+  `Feedback` input with `cavity` or `tract`.
+- `tract` is a six-section Kelly-Lochbaum vocal tract waveguide that accepts arbitrary audio on
+  `In` (for example `fluid`, `reed`, `wavetable` or `sampler`). Modulate `Throat`, `Tongue`,
+  `Constrict`, `Mouth` and `Length` for gulping, sucking, whispering and talking articulation.
+
+### Procedural liquid, wavetable warp and glitch synthesis
+
+- `fluid` generates seeded turbulent air, viscous flow, Minnaert rising-chirp bubbles and
+  obstructed suction sputtering. Gate it with `Gate`, pop bursts with `Trigger`, or patch
+  `fluid.Out` straight into `tract.In` or `resbank.In`.
+- `wavetable` scans six 8-frame banks (`Analog`, `Vocal`, `Brass`, `Metallic`, `Acid`,
+  `Digital`) with continuous `WarpMode` transforms (`Bend`, `AsymSync`, `Fold`, `Stretch`,
+  `Remap`), audio-rate `FM`, post-table `Fold`, `analog` drift and `local` unison.
+- `fold` is a stereo-capable dispersive wavefolder (`Out` mono, `Pair` stereo) with all-pass
+  `Disperse`/`Freq`, `Asym` bias, frequency `Tilt`, `Feedback` and `Skew`.
+- `resbank` morphs across four stereo resonant modes (`Peak`, `Notch`, `Band`, and a 4-line
+  sub-50 ms saturating `Feedback` delay matrix) with optional `Pitch` tracking, `Spacing`,
+  `Dispersion`, `Coupling`, `Drive` and `Damp`.
+- `glitch` coordinates deterministic (`Seed`), clock-synced or triggered glitch bursts across
+  multiple modules: wire `glitch.Gate` to `stutter.Freeze` or `corrupt.Trigger`, and `Map`
+  `glitch.Intensity`, `glitch.A`, `glitch.B` and `glitch.Recover` to targets—all outputs return
+  cleanly to `0` after `Recovery` ms so parameters snap back to their authored positions.
+- `stutter` (Buffer Mangler) adds seeded `Disorder` slice jumps/omissions, `Reverse`, `Span`
+  (1–8 slices), `Retrig`, and unsynced millisecond micro-slices (`Configure stutter.sync false`
+  with `Time` down to `5 ms`). `corrupt` adds seeded, triggerable `BitFlip`, `StuckBit`,
+  `PacketLoss`, `Underrun` and `Mixed` digital fault bursts.
 
 ### Additive
 

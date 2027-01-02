@@ -90,4 +90,11 @@ export const paths: Record<string, string> = {
   fadelfo: "M2 17h4l3-7 3 10 3-13 3 11 4-6",
   compin: "M3 4h18v16H3zM8 9h8M8 15h8M12 4v16",
   compout: "M3 4h18v16H3zM8 9h8M8 15h8M12 4v16",
+  resbank: "M2 16c2 0 3-10 5-10s3 10 5 10 3-7 5-7 3 7 5 7M2 19h20",
+  reed: "M3 12h6l6-6v12l-6-6M15 9l6-3M15 15l6 3",
+  wavetable: "M2 15c3-8 6 8 9 0s6-8 11 0M2 9c3-6 6 6 9 0s6-6 11 0",
+  corrupt: "M2 14h4v-7h3v11h3V5h4v9h6M7 4l3 3M16 17l3 3",
+  glitch: "M3 16h4v-9h3v9h3v-6h3v6h5M6 4l4 3-4 3",
+  fluid: "M12 3c4 5 7 9 7 12a7 7 0 1 1-14 0c0-3 3-7 7-12zM9 15a2 2 0 1 0 0 .1",
+  tract: "M3 7c5 0 6 3 9 3s4-4 9-4M3 17c5 0 6-3 9-3s4 4 9 4",
 };

@@ -201,7 +201,7 @@ test("rack insertion and removal, ambiguous paths, legacy send routing, local mi
     rack.nodes.push(fx);
     assert.deepEqual(bridgeEffect(rack, fx), original);
     assert(!insertEffect(rack, make("osc")));
-    assert(!insertEffect(rack, make("fold", "monoOnly")));
+    assert(!insertEffect(rack, make("lpg", "monoOnly")));
     addChannel(rack, null, "test.Out");
     assert(hasLocalMix(rack));
     assert(!bridgeEffect(rack, fx));

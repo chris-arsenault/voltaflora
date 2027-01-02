@@ -279,7 +279,9 @@ export function studioAction(a: string, k: string) {
       break;
     case "ring":
     case "reseed":
-      update(() => (n.edges = initial("mycelium").edges!.slice(0, a === "ring" ? 32 : 44)));
+      update(
+        () => (n.edges = (initial("mycelium").edges as number[][]).slice(0, a === "ring" ? 32 : 44))
+      );
       studioState.selected = -1;
       showDetail();
       break;

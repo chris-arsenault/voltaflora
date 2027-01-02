@@ -66,6 +66,12 @@ import { comboModules } from "./comboModules";
 import { creativeFxModules } from "./creativeFx";
 import { spectralFxModules } from "./spectralFx";
 import { creativeGenerators } from "./creativeGenerators";
+import { dispersiveFold } from "./dispersiveFold";
+import { resbankModule } from "./resbank";
+import { reedModule } from "./reed";
+import { glitchModules } from "./glitchModules";
+import { wavetableModule } from "./wavetable";
+import { slurpModules } from "./slurp";
 export const MIX_SLOTS = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;
 
 const definitions: Record<string, any> = {
@@ -83,6 +89,12 @@ const definitions: Record<string, any> = {
   ...creativeFxModules,
   ...spectralFxModules,
   ...creativeGenerators,
+  ...glitchModules,
+  ...slurpModules,
+  fold: dispersiveFold,
+  resbank: resbankModule,
+  reed: reedModule,
+  wavetable: wavetableModule,
   pitchselect: selector("Pitch", "pitch", note, 48),
   gateselect: selector("Gate", "gate", gate, 0),
   cvselect: selector("CV", "cv", ["cv", "velocity"], 1),
@@ -146,14 +158,6 @@ const definitions: Record<string, any> = {
       Gain: u(1),
     },
     "Gate-controlled ADSR. Gain is sampled at the rising edge. To control level with velocity, set Gain to zero and map Velocity at full depth."
-  ),
-  fold: define(
-    "Wavefolder",
-    2,
-    { In: sig },
-    { Out: "audio" },
-    { Drive: [1, 12, 2.1, "×"], Mix: u(0.39) },
-    "Fold the signal back on itself to introduce harmonics."
   ),
   filter: {
     ...define(

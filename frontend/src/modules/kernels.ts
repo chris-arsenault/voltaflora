@@ -194,12 +194,6 @@ export const kernelTraces: Readonly<Record<string, TracedModuleFn>> = {
   },
   osc: traceOsc,
   env: traceEnv,
-  fold(ctx) {
-    const { dsp, p, r } = ctx;
-    const x = portScalar(r.In);
-    const folded = dsp`1 - abs(((${x} * ${p.Drive} + 1) % 4) - 2)`;
-    ctx.setOutput("Out", dsp`lerp(${x}, ${folded}, ${p.Mix})`);
-  },
   filter: traceMonoFilter,
   mix(ctx) {
     const { dsp, p, r } = ctx;

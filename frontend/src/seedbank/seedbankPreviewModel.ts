@@ -117,6 +117,13 @@ const MODULE_NAMES: Record<string, string> = {
   vocoder: "Vocoder",
   slope: "Slope",
   fold: "Wavefolder",
+  resbank: "Morphing Resonator",
+  reed: "Nonlinear Reed",
+  wavetable: "Wavetable Warp",
+  corrupt: "Data Corruptor",
+  glitch: "Glitch Controller",
+  fluid: "Fluid Exciter",
+  tract: "Vocal Tract",
   eq: "EQ",
 };
 

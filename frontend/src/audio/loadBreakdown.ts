@@ -68,6 +68,8 @@ const HEAVY_NODES = new Set([
   "clouds",
   "shimmer",
   "vocoder",
+  "resbank",
+  "tract",
 ]);
 
 const MEDIUM_NODES = new Set([
@@ -93,6 +95,11 @@ const MEDIUM_NODES = new Set([
   "freqshift",
   "chordvoice",
   "subharm",
+  "fold",
+  "reed",
+  "wavetable",
+  "corrupt",
+  "fluid",
 ]);
 
 function nodeCostWeight(type: string): number {

@@ -1,16 +1,16 @@
 import type { Patch } from "../engine/model";
 export const categories = {
   "Sound sources":
-    "osc osc3 complex noise terrain mycelium excite distortion vector additive formant chordvoice subharm",
-  Resonators: "string cavity membrane exciter resonator",
+    "osc osc3 complex noise terrain mycelium excite distortion vector additive formant chordvoice subharm wavetable reed fluid",
+  Resonators: "string cavity membrane exciter resonator tract",
   "Samples & drums": "sampler kick snare metal crash",
   "Tone & dynamics": "filter envfilter stereofilter lpg fold drive amp eq compressor vca envvca",
   Effects:
-    "reverb shimmer convolver clouds chorus ensemble flanger phaser tremolo rotary wah pitchshift freqshift ringmod vocoder tape bitcrush trancegate stutter scratch delay",
+    "reverb shimmer convolver clouds chorus ensemble flanger phaser tremolo rotary wah pitchshift freqshift ringmod vocoder tape bitcrush corrupt resbank trancegate stutter scratch delay",
   Modulation: "env slope lfo fadelfo mseg macro chaos stochastic hold slew map",
   Sequencing: "stepseq cvseq cartesian arp seqswitch allocator",
   "Timing & gates":
-    "busclock divider eu turing dejavu bernoulli burst edge triggermerge cmp gateselect",
+    "busclock divider eu turing dejavu bernoulli burst glitch edge triggermerge cmp gateselect",
   "Notes & pitch": "clip quant pitchselect p2cv freq hzpitch event eventmap unpack chordread",
   Voices: "spread voicecount collect stereosum voicesum voiceselect voicereduce gatereduce",
   "Mix & routing": "bus compin compout mix stereo split out cvselect unitdelay notes",

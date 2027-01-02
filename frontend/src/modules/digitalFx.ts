@@ -1,6 +1,6 @@
 import { allocDelayRing, emitBiquad, emitDelayRead, emitDelayWrite } from "../engine/dsp/solvers";
 import type { Expr, ModuleTraceContext } from "../engine/dsp/types";
-import type { ModuleDefinition } from "../engine/model";
+import type { ModuleDefinition, ModuleNode } from "../engine/model";
 import { portScalar, portStereo } from "./dspHelpers";
 import {
   TAU,
@@ -10,6 +10,7 @@ import {
   traceTickBiquadCoeffs,
 } from "./fxShared";
 import { divisions, secondsFor } from "./divisions";
+import { traceSeededRng } from "./seededRng";
 
 const GATE = ["trigger", "gate"];
 const DIVISION_BEATS = divisions.map((d) => d.beats);
@@ -64,56 +65,121 @@ function bitcrushPlot({ p, c, h, line }: FxPlotContext): void {
   c.fillText(`${p.Bits.toFixed(1)} bit  ${Math.round(p.Rate)} Hz`, 9, h - 7);
 }
 
-function traceStutterWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
-  const { dsp, p, r, sr } = ctx;
-  const maxSec = secondsFor(divisions.length - 1, 35) + 0.05;
-  const ringL = allocDelayRing(ctx, "stutL", maxSec);
-  const ringR = allocDelayRing(ctx, "stutR", maxSec);
-  const beatsTbl = ctx.stateBuffer("stutDivs", DIVISION_BEATS.length, DIVISION_BEATS, true);
+interface StutterSlicePlan {
+  slice: Expr;
+  span: Expr;
+  spanLen: Expr;
+  nowFrozen: Expr;
+  startFreeze: Expr;
+  retrigEdge: Expr;
+}
 
+function traceStutterCapture(
+  ctx: ModuleTraceContext,
+  cap: number,
+  targetSlice: Expr
+): StutterSlicePlan {
+  const { dsp, p, r } = ctx;
   const frozenSt = ctx.state("stutFrz", 0, null);
   ctx.bindState("frozen", frozenSt, ["toggle"]);
   const recSt = ctx.state("stutRec", 0, null);
   const sliceSt = ctx.state("stutSlc", 64, null);
-  const ageSt = ctx.state("stutAge", 0, null);
-  const readOffSt = ctx.state("stutOff", 0, null);
-  const repSt = ctx.state("stutRep", 0, null);
+  const spanSt = ctx.state("stutSpn", 1, null);
+  const retrigZSt = ctx.state("stutRtZ", 0, null);
 
-  const dampCf = traceTickBiquadCoeffs(ctx, "stutLp", [p.Damp, repSt.read()], () => {
-    const cut = dsp`clamp(16000 * pow(1 - 0.72 * ${p.Damp}, min(8, ${repSt.read()})), 350, ${sr * 0.44})`;
-    return traceBiquadLowpassCoeffs(dsp, sr, cut, 0.72);
-  });
-
-  const beats = beatsTbl.readAt(p.Division, 0, DIVISION_BEATS.length);
-  const bpm = dsp`max(1, ${ctx.extShared("host.bpm")})`;
-  const targetSlice = dsp`clamp(round(${sr} * (${beats} * 60) / ${bpm}), 64, ${ringL.cap - 8})`;
+  const retrigHigh = dsp`${portScalar(r.Retrig)} > 0 ? 1 : 0`;
+  const retrigEdge = dsp`${retrigHigh} > 0.5 ? (${retrigZSt.read()} < 0.5 ? 1 : 0) : 0`;
+  retrigZSt.write(retrigHigh);
 
   const trig = dsp`(${p.Hold} > 0.5 ? 1 : 0) + (${portScalar(r.Freeze)} != 0 ? 1 : 0) > 0.5 ? 1 : 0`;
   const wasFrozen = frozenSt.read();
   const recorded0 = recSt.read();
+  const reqSpan = dsp`clamp(round(${p.Span}), 1, 8)`;
+  const fitSpan = dsp`max(1, min(${reqSpan}, floor(${cap - 8} / max(64, ${targetSlice}))))`;
   const canStart = dsp`${wasFrozen} < 0.5 ? (${recorded0} >= ${targetSlice} ? 1 : 0) : 0`;
   const startFreeze = dsp`${trig} > 0.5 ? ${canStart} : 0`;
   const nowFrozen = dsp`${trig} > 0.5 ? (${wasFrozen} > 0.5 ? 1 : ${startFreeze}) : 0`;
   frozenSt.write(nowFrozen);
 
   const slice = dsp`${startFreeze} > 0.5 ? ${targetSlice} : (${nowFrozen} > 0.5 ? ${sliceSt.read()} : ${targetSlice})`;
+  const span = dsp`${startFreeze} > 0.5 ? ${fitSpan} : (${nowFrozen} > 0.5 ? ${spanSt.read()} : ${fitSpan})`;
   sliceSt.write(slice);
-  const age = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${ageSt.read()} : 0)`;
-  const readOff = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${readOffSt.read()} : 0)`;
-  const repeats = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${repSt.read()} : 0)`;
+  spanSt.write(span);
+  recSt.write(dsp`${nowFrozen} > 0.5 ? ${recorded0} : min(${cap}, ${recorded0} + 1)`);
 
-  const recycL = emitDelayRead(ctx, ringL, slice, 2);
-  const recycR = emitDelayRead(ctx, ringR, slice, 2);
+  return {
+    slice,
+    span,
+    spanLen: dsp`clamp(${slice} * ${span}, 64, ${cap - 4})`,
+    nowFrozen,
+    startFreeze,
+    retrigEdge,
+  };
+}
+
+function traceStutterWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Expr; r: Expr } {
+  const { dsp, p, sr, n } = ctx;
+  const maxSec = secondsFor(divisions.length - 1, 35) + 0.05;
+  const ringL = allocDelayRing(ctx, "stutL", maxSec);
+  const ringR = allocDelayRing(ctx, "stutR", maxSec);
+  const beatsTbl = ctx.stateBuffer("stutDivs", DIVISION_BEATS.length, DIVISION_BEATS, true);
+
+  const ageSt = ctx.state("stutAge", 0, null);
+  const readOffSt = ctx.state("stutOff", 0, null);
+  const repSt = ctx.state("stutRep", 0, null);
+  const slotSt = ctx.state("stutSlot", 0, null);
+  const revSt = ctx.state("stutRev", 0, null);
+  const muteSt = ctx.state("stutMut", 0, null);
+
+  const beats = beatsTbl.readAt(p.Division, 0, DIVISION_BEATS.length);
+  const bpm = dsp`max(1, ${ctx.extShared("host.bpm")})`;
+  const syncedSlice = dsp`round(${sr} * (${beats} * 60) / ${bpm})`;
+  const freeSlice = dsp`round(${sr} * ${p.Time} * 0.001)`;
+  const targetSlice = dsp`clamp(${n.sync === false ? freeSlice : syncedSlice}, 64, ${ringL.cap - 8})`;
+
+  const plan = traceStutterCapture(ctx, ringL.cap, targetSlice);
+  const { slice, span, spanLen, nowFrozen, startFreeze, retrigEdge } = plan;
+
+  const recycL = emitDelayRead(ctx, ringL, spanLen, 2);
+  const recycR = emitDelayRead(ctx, ringR, spanLen, 2);
   emitDelayWrite(ctx, ringL, dsp`${nowFrozen} > 0.5 ? ${recycL} : ${inL}`);
   emitDelayWrite(ctx, ringR, dsp`${nowFrozen} > 0.5 ? ${recycR} : ${inR}`);
-  recSt.write(dsp`${nowFrozen} > 0.5 ? ${recorded0} : min(${ringL.cap}, ${recorded0} + 1)`);
+
+  const age = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${ageSt.read()} : 0)`;
+  const jumpNow = dsp`(${startFreeze} + (${nowFrozen} > 0.5 ? ${retrigEdge} : 0)) > 0.5 ? 1 : 0`;
+  const readOff = dsp`${jumpNow} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${readOffSt.read()} : 0)`;
+  const repeats = dsp`${startFreeze} > 0.5 ? 0 : (${nowFrozen} > 0.5 ? ${repSt.read()} : 0)`;
+
+  const nextOff = dsp`${readOff} + exp2(${p.Pitch} / 12)`;
+  const wrapped = dsp`${nextOff} >= ${slice} ? 1 : 0`;
+  const pickSlice = dsp`(${jumpNow} + (${nowFrozen} > 0.5 ? ${wrapped} : 0)) > 0.5 ? 1 : 0`;
+
+  const rng = traceSeededRng(ctx, "stutRng", p.Seed, pickSlice, startFreeze);
+  const defaultSlot = dsp`max(0, ${span} - 1)`;
+  const randSlot = dsp`min(${defaultSlot}, floor(${rng.u2} * ${span}))`;
+  const pickedSlot = dsp`${rng.u1} < ${p.Disorder} ? ${randSlot} : ${defaultSlot}`;
+  const curSlot = dsp`${pickSlice} > 0.5 ? ${pickedSlot} : ${slotSt.read()}`;
+  const curRev = dsp`${pickSlice} > 0.5 ? (${rng.u3} < ${p.Reverse} ? 1 : 0) : ${revSt.read()}`;
+  const dropProb = dsp`max(0, (${p.Disorder} - 0.25) * 0.45)`;
+  const curMute = dsp`${pickSlice} > 0.5 ? (${rng.u4} < ${dropProb} ? 1 : 0) : ${muteSt.read()}`;
+  slotSt.write(dsp`${nowFrozen} > 0.5 ? ${curSlot} : ${defaultSlot}`);
+  revSt.write(dsp`${nowFrozen} > 0.5 ? ${curRev} : 0`);
+  muteSt.write(dsp`${nowFrozen} > 0.5 ? ${curMute} : 0`);
+
+  const dampCf = traceTickBiquadCoeffs(ctx, "stutLp", [p.Damp, repSt.read()], () => {
+    const cut = dsp`clamp(16000 * pow(1 - 0.72 * ${p.Damp}, min(8, ${repSt.read()})), 350, ${sr * 0.44})`;
+    return traceBiquadLowpassCoeffs(dsp, sr, cut, 0.72);
+  });
 
   const gateLen = dsp`max(32, ${slice} * ${p.Gate})`;
   const fade = dsp`min(48, ${gateLen} * 0.2)`;
   const envIn = dsp`${readOff} < ${fade} ? ${readOff} / ${fade} : (${readOff} > ${gateLen} - ${fade} ? (${gateLen} - ${readOff}) / ${fade} : 1)`;
-  const env = dsp`${readOff} >= ${gateLen} ? 0 : ${envIn}`;
+  const env = dsp`${curMute} > 0.5 ? 0 : (${readOff} >= ${gateLen} ? 0 : ${envIn})`;
   const m = dsp`${readOff} % ${slice}`;
-  const lag = dsp`1 + ((${slice} + ${age} - ${m}) % ${slice})`;
+  const posInSlice = dsp`${curRev} > 0.5 ? max(0, ${slice} - 1 - ${m}) : ${m}`;
+  const blockPos = dsp`${curSlot} * ${slice} + ${posInSlice}`;
+  const lag = dsp`1 + ((${spanLen} + ${age} - ${blockPos}) % ${spanLen})`;
+
   const filtL = emitBiquad(
     ctx,
     "stutBqL",
@@ -127,13 +193,11 @@ function traceStutterWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Ex
     dampCf
   );
 
-  const nextOff = dsp`${readOff} + exp2(${p.Pitch} / 12)`;
-  const wrapped = dsp`${nextOff} >= ${slice} ? 1 : 0`;
   readOffSt.write(
     dsp`${nowFrozen} > 0.5 ? (${wrapped} > 0.5 ? ${nextOff} - ${slice} : ${nextOff}) : 0`
   );
   repSt.write(dsp`${nowFrozen} > 0.5 ? (${wrapped} > 0.5 ? ${repeats} + 1 : ${repeats}) : 0`);
-  ageSt.write(dsp`${nowFrozen} > 0.5 ? (${age} + 1) % ${slice} : 0`);
+  ageSt.write(dsp`${nowFrozen} > 0.5 ? (${age} + 1) % ${spanLen} : 0`);
 
   return {
     l: dsp`${nowFrozen} > 0.5 ? ${filtL} : ${inL}`,
@@ -141,21 +205,40 @@ function traceStutterWet(ctx: ModuleTraceContext, inL: Expr, inR: Expr): { l: Ex
   };
 }
 
-function stutterPlot({ p, c, w, h, live, bpm }: FxPlotContext): void {
-  const div = divisions[p.Division] ?? divisions[5];
-  const ms = Math.round(secondsFor(p.Division, bpm || 120) * 1000);
+function stutterBarColor(frozen: boolean, rev: boolean): string {
+  if (frozen) return "#ffd478";
+  return rev ? "#ff9ed2" : "#8ce8ff";
+}
+
+function stutterLabel(
+  p: Record<string, number>,
+  synced: boolean,
+  bpm: number,
+  frozen: boolean
+): string {
+  const div = divisions[Math.round(p.Division)] ?? divisions[4];
+  const ms = synced ? Math.round(secondsFor(p.Division, bpm) * 1000) : Math.round(p.Time);
+  const span = Math.max(1, Math.round(p.Span ?? 1));
+  const prefix = synced ? `${div.label}  ${ms} ms` : `${ms} ms`;
+  return `${prefix}  ×${span}${frozen ? "  FROZEN" : ""}`;
+}
+
+function stutterPlot({ p, c, w, h, live, bpm, n }: FxPlotContext & { n?: ModuleNode }): void {
+  const synced = n?.sync !== false;
   const frozen = Boolean(live?.frozen);
+  const revAmt = p.Reverse ?? 0;
+  const disorder = p.Disorder ?? 0;
   for (let i = 0; i < 8; i++) {
     const amp = (1 - p.Damp * 0.65) ** (i * 0.5);
-    c.fillStyle = frozen ? "#ffd478" : "#8ce8ff";
+    c.fillStyle = stutterBarColor(frozen, revAmt > (i % 4) * 0.28 + 0.1);
     const x = 10 + (i * (w - 20)) / 8;
     const barW = ((w - 20) / 8) * p.Gate - 2;
-    const barH = h * 0.52 * amp;
+    const barH = h * 0.5 * amp * (1 - disorder * 0.35 * ((i * 3) % 2));
     c.fillRect(x, h * 0.74 - barH, Math.max(2, barW), barH);
   }
   c.font = "11px monospace";
   c.fillStyle = frozen ? "#fff0c2" : "#d4f6ff";
-  c.fillText(`${div.label}  ${ms} ms${frozen ? "  FROZEN" : ""}`, 9, h - 7);
+  c.fillText(stutterLabel(p, synced, bpm || 120, frozen), 9, h - 7);
 }
 
 export function traceTranceGate(
@@ -204,17 +287,22 @@ export const digitalFxModules: Record<string, ModuleDefinition> = {
     traceWet: traceBitcrushWet,
   }),
   stutter: makeStereoFx({
-    name: "Beat Repeat",
+    name: "Buffer Mangler",
     color: "#8ce8ff",
     description:
-      "Tempo-synced buffer stutter and freeze looper. Enable Hold or gate Freeze to loop the latest beat slice with pitch shift and filter decay.",
-    extraInputs: { Freeze: GATE },
+      "Tempo-synced or millisecond buffer mangler and stutter looper. Rearrange slices with seeded Disorder jumps, omissions, Reverse, Span, Pitch and Retrig.",
+    extraInputs: { Freeze: GATE, Retrig: GATE },
     params: {
       Division: divisionParam("1/16"),
+      Time: [5, 500, 80, "ms", 0, "log"],
       Hold: [0, 1, 0, "switch", 1],
+      Span: [1, 8, 1, "", 1],
+      Disorder: [0, 1, 0, "%"],
+      Reverse: [0, 1, 0, "%"],
       Gate: [0.1, 1, 0.78, "%"],
       Pitch: [-12, 12, 0, "st", 1],
       Damp: [0, 1, 0.2, "%"],
+      Seed: [1, 65535, 137, "", 1],
       Mix: [0, 1, 1, "%"],
     },
     withMonoOut: true,

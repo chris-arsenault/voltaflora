@@ -174,6 +174,8 @@ const TONE_EXTRA_KEYS: Record<string, string[]> = {
   metal: ["Roll"],
   crash: ["Roll"],
   filter: ["Mode", "Bias", "Drive"],
+  fold: ["Asym", "Disperse", "Freq", "Tilt", "Feedback", "Skew"],
+  stutter: ["Time", "Span", "Disorder", "Reverse", "Seed"],
   mix: ["D", "E", "F", "G", "H"],
   delay: ["TimeR", "Division", "DivisionR", "Cross", "PingPong", "Tone", "Type", "Age"],
 };
@@ -286,6 +288,14 @@ function checkModule(n: ModuleNode) {
     );
   }
   if (n.t === "delay") assert(validDelayConfig(n));
+  if (n.t === "stutter") assert(typeof (n.sync ?? true) === "boolean");
+  if (n.t === "glitch")
+    assert(
+      typeof (n.sync ?? true) === "boolean" &&
+        Number.isInteger(n.division ?? 7) &&
+        (n.division ?? 7) >= 0 &&
+        (n.division ?? 7) < 12
+    );
   if (n.t === "macro")
     assert(
       Array.isArray(n.names) &&

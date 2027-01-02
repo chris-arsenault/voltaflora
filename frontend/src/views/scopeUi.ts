@@ -125,7 +125,7 @@ export function scopePanel(n: ModuleNode, g: any, poly: any, count: number, btn:
         ["voice", "Per voice"],
         ["shared", "Shared"],
       ]);
-    if (["osc", "osc3", "complex", "terrain"].includes(n.t)) {
+    if (["osc", "osc3", "complex", "terrain", "wavetable"].includes(n.t)) {
       inputs += select(
         "Oscillator unison",
         "scope.count",

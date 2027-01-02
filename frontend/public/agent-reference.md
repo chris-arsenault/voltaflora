@@ -29,14 +29,14 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
 
 | Purpose | Modules |
 | --- | --- |
-| Sound sources | osc, osc3, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant, chordvoice, subharm |
-| Resonators | string, cavity, membrane, exciter, resonator |
+| Sound sources | osc, osc3, complex, noise, terrain, mycelium, excite, distortion, vector, additive, formant, chordvoice, subharm, wavetable, reed, fluid |
+| Resonators | string, cavity, membrane, exciter, resonator, tract |
 | Samples & drums | sampler, kick, snare, metal, crash |
 | Tone & dynamics | filter, envfilter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca, envvca |
-| Effects | reverb, shimmer, convolver, clouds, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, freqshift, ringmod, vocoder, tape, bitcrush, trancegate, stutter, scratch, delay |
+| Effects | reverb, shimmer, convolver, clouds, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, freqshift, ringmod, vocoder, tape, bitcrush, corrupt, resbank, trancegate, stutter, scratch, delay |
 | Modulation | env, slope, lfo, fadelfo, mseg, macro, chaos, stochastic, hold, slew, map |
 | Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
-| Timing & gates | busclock, divider, eu, turing, dejavu, bernoulli, burst, edge, triggermerge, cmp, gateselect |
+| Timing & gates | busclock, divider, eu, turing, dejavu, bernoulli, burst, glitch, edge, triggermerge, cmp, gateselect |
 | Notes & pitch | clip, quant, pitchselect, p2cv, freq, hzpitch, event, eventmap, unpack, chordread |
 | Voices | spread, voicecount, collect, stereosum, voicesum, voiceselect, voicereduce, gatereduce |
 | Mix & routing | bus, compin, compout, mix, stereo, split, out, cvselect, unitdelay, notes |
@@ -294,6 +294,66 @@ Subharmonicon-style oscillator with two just-intonation subharmonic frequency di
 | Sub1 | 0..1 or 0%..100% | 0.55 |  |
 | Sub2 | 0..1 or 0%..100% | 0.45 |  |
 
+### wavetable (Wavetable Warp)
+
+Multi-frame wavetable oscillator with continuous phase bend, asymmetric sync, fold, spectral stretch, remap and audio-rate PM.
+
+- Inputs: Pitch (pitch), FM (audio|cv|pitch|gate|trigger|velocity), Sync (trigger|gate), Frame (cv), Warp (cv)
+- Outputs: Out (audio)
+- Unpatched: Pitch 48 (C3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -36..36 st | 0 |  |
+| Bank | 0..5 | 0 (Analog) | 0 Analog, 1 Vocal, 2 Brass, 3 Metallic, 4 Acid, 5 Digital |
+| Frame | 0..1 or 0%..100% | 0.35 |  |
+| WarpMode | 0..4 | 0 (Bend) | 0 Bend, 1 AsymSync, 2 Fold, 3 Stretch, 4 Remap |
+| Warp | 0..1 or 0%..100% | 0.25 |  |
+| FM | 0..1 or 0%..100% | 0 |  |
+| Fold | 0..1 or 0%..100% | 0 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| local | `{"count":1..8,"cents":0..100}`, unison inside the module | off |
+| analog | `{"on":true|false,"tol":0..1,"drift":0..1,"warmth":0..1}`, analog circuit emulation | off |
+
+### reed (Nonlinear Reed)
+
+Physically inspired vibrating lip/brass and single-reed oscillator coupled to an acoustic bore. Push Pressure, Tension and Overblow past stability for brassy barks, growls and split tones.
+
+- Inputs: Pitch (pitch), Gate (gate|trigger), Pressure (cv|velocity), Tension (cv), Feedback (audio)
+- Outputs: Out (audio), Lip (audio)
+- Unpatched: Pitch 53 (F3)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Tune | -24..24 st | 0 |  |
+| Mode | 0..1 | 0 (Lip) | 0 Lip, 1 Reed |
+| Pressure | 0..1 or 0%..100% | 0.58 |  |
+| Tension | 0..1 or 0%..100% | 0.48 |  |
+| Aperture | 0..1 or 0%..100% | 0.42 |  |
+| Stiffness | 0..1 or 0%..100% | 0.35 |  |
+| Overblow | 0..1 or 0%..100% | 0.3 |  |
+| Turbulence | 0..1 or 0%..100% | 0.16 |  |
+| Coupling | 0..1 or 0%..100% | 0.68 |  |
+
+### fluid (Fluid Exciter)
+
+Procedural liquid, bubble and turbulent airflow exciter. Models Minnaert rising-chirp bubbles, viscous flow and obstructed suction sputtering.
+
+- Inputs: Gate (gate|trigger), Trigger (trigger|gate), Pressure (cv|velocity), Flow (cv)
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Pressure | 0..1 or 0%..100% | 0.55 |  |
+| Flow | 0..1 or 0%..100% | 0.5 |  |
+| Viscosity | 0..1 or 0%..100% | 0.4 |  |
+| Aeration | 0..1 or 0%..100% | 0.52 |  |
+| Bubble | 0..1 or 0%..100% | 0.48 |  |
+| Obstruct | 0..1 or 0%..100% | 0.32 |  |
+| Seed | 1..65535 | 137 | whole numbers |
+
 ## Resonators
 
 ### string (String)
@@ -404,6 +464,27 @@ Drive four tuned modes with audio or a Strike pulse. Shape stretches harmonics t
 | Ring | 0.045..9 s | 1.45 |  |
 | Damp | 0..1 or 0%..100% | 0.32 |  |
 | Mix | 0..1 or 0%..100% | 0.72 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### tract (Vocal Tract)
+
+Six-section Kelly-Lochbaum acoustic waveguide vocal tract. Processes arbitrary audio for gulping, sucking, chewing, whispering and talking brass articulation.
+
+- Inputs: In (audio), Throat (cv), Tongue (cv), Mouth (cv)
+- Outputs: Out (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Throat | 0..1 or 0%..100% | 0.55 |  |
+| Tongue | 0..1 or 0%..100% | 0.45 |  |
+| Constrict | 0..1 or 0%..100% | 0.25 |  |
+| Mouth | 0..1 or 0%..100% | 0.58 |  |
+| Length | 0..1 or 0%..100% | 0.45 |  |
+| Breath | 0..1 or 0%..100% | 0.18 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
@@ -599,14 +680,20 @@ Buchla-style vactrol low-pass gate. Strike triggers an optical LED/LDR decay cou
 
 ### fold (Wavefolder)
 
-Fold the signal back on itself to introduce harmonics.
+Dispersive wavefolder and asymmetric waveshaper. Cascaded all-pass dispersion, frequency-tilted drive, feedback and harmonic skew for elastic midrange bite.
 
-- Inputs: In (audio|cv|pitch|gate|trigger|velocity)
-- Outputs: Out (audio)
+- Inputs: In (audio|cv|pitch|gate|trigger|velocity|stereo)
+- Outputs: Out (audio), Pair (stereo)
 
 | Control | Range | Default | Values |
 | --- | --- | --- | --- |
 | Drive | 1..12 | 2.1 |  |
+| Asym | -1..1 | 0 |  |
+| Disperse | 0..1 or 0%..100% | 0 |  |
+| Freq | 60..4000 Hz | 450 |  |
+| Tilt | -1..1 | 0 |  |
+| Feedback | -0.9..0.9 or -90%..90% | 0 |  |
+| Skew | 0..1 or 0%..100% | 0 |  |
 | Mix | 0..1 or 0%..100% | 0.39 |  |
 
 | Option | Accepts | Default |
@@ -1053,6 +1140,51 @@ Digital bit-depth quantization and sample-rate decimation with clock jitter and 
 | --- | --- | --- |
 | bypass | true or false | `false` |
 
+### corrupt (Data Corruptor)
+
+Seeded digital malfunction simulator: bit flips, stuck bits, packet loss and buffer underrun bursts with controllable recovery and external Trigger.
+
+- Inputs: In (audio|stereo), Trigger (trigger|gate)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..4 | 4 (Mixed) | 0 BitFlip, 1 StuckBit, 2 PacketLoss, 3 Underrun, 4 Mixed |
+| Rate | 0..1 or 0%..100% | 0.28 |  |
+| Mask | 0..1 or 0%..100% | 0.55 |  |
+| Burst | 2..250 ms | 28 |  |
+| Recovery | 0..250 ms | 18 |  |
+| Seed | 1..65535 | 137 | whole numbers |
+| Mix | 0..1 or 0%..100% | 1 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
+### resbank (Morphing Resonator)
+
+Multi-band morphing peak/notch/band filter bank and 4-line sub-50 ms saturating feedback network. Sweep Spacing, Dispersion, Coupling and Drive for wet midrange textures.
+
+- Inputs: In (audio|stereo), Pitch (pitch)
+- Outputs: Out (stereo), Mono (audio)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..3 | 0 (Peak) | 0 Peak, 1 Notch, 2 Band, 3 Feedback |
+| Freq | 25..4000 Hz | 320 |  |
+| Spacing | 0..1 or 0%..100% | 0.38 |  |
+| Dispersion | -1..1 | 0.15 |  |
+| Resonance | 0..1 or 0%..100% | 0.62 |  |
+| Coupling | 0..1 or 0%..100% | 0.4 |  |
+| Drive | 0..1 or 0%..100% | 0.28 |  |
+| Damp | 0..1 or 0%..100% | 0.3 |  |
+| Motion | 0..1 or 0%..100% | 0.18 |  |
+| Mix | 0..1 or 0%..100% | 0.8 |  |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| bypass | true or false | `false` |
+
 ### trancegate (Trance Gate)
 
 Tempo-synced 16-step rhythmic gate and stereo chopper. Draw step accents and cycle play, rest, tie, and skip.
@@ -1083,24 +1215,30 @@ Tempo-synced 16-step rhythmic gate and stereo chopper. Draw step accents and cyc
 | velocity | array of up to 32 values, each 0..1 | all 0.85 |
 | gate | array of up to 32 whole numbers, each 0..3 | `[1,0,1,1,0,1,1,0,1,0,1,1,0,1,0,1,1,0,1,1,0,1,1,0,1,0,1,1,0,1,0,1]` |
 
-### stutter (Beat Repeat)
+### stutter (Buffer Mangler)
 
-Tempo-synced buffer stutter and freeze looper. Enable Hold or gate Freeze to loop the latest beat slice with pitch shift and filter decay.
+Tempo-synced or millisecond buffer mangler and stutter looper. Rearrange slices with seeded Disorder jumps, omissions, Reverse, Span, Pitch and Retrig.
 
-- Inputs: In (audio|stereo), Freeze (trigger|gate)
+- Inputs: In (audio|stereo), Freeze (trigger|gate), Retrig (trigger|gate)
 - Outputs: Out (stereo), Mono (audio)
 
 | Control | Range | Default | Values |
 | --- | --- | --- | --- |
 | Division | 0..17 | 4 (1/16) | 0 1/32T, 1 1/32, 2 1/32., 3 1/16T, 4 1/16, 5 1/16., 6 1/8T, 7 1/8, 8 1/8., 9 1/4T, 10 1/4, 11 1/4., 12 1/2T, 13 1/2, 14 1/2., 15 1/1T, 16 1/1, 17 1/1. |
+| Time | 5..500 ms | 80 |  |
 | Hold | 0..1 | 0 | 0 off, 1 on |
+| Span | 1..8 | 1 | whole numbers |
+| Disorder | 0..1 or 0%..100% | 0 |  |
+| Reverse | 0..1 or 0%..100% | 0 |  |
 | Gate | 0.1..1 or 10%..100% | 0.78 |  |
 | Pitch | -12..12 st | 0 | whole numbers |
 | Damp | 0..1 or 0%..100% | 0.2 |  |
+| Seed | 1..65535 | 137 | whole numbers |
 | Mix | 0..1 or 0%..100% | 1 |  |
 
 | Option | Accepts | Default |
 | --- | --- | --- |
+| sync | true for note lengths (Division), false for milliseconds (Time) | `true` |
 | bypass | true or false | `false` |
 
 ### scratch (DJ Scratch)
@@ -1608,6 +1746,27 @@ Fire a roll of pulses from a single Trigger. Accel speeds up or slows down spaci
 | Time | 15..600 ms | 80 |  |
 | Accel | -1..1 or -100%..100% | 0 |  |
 | Slope | -1..1 or -100%..100% | 0.5 |  |
+
+### glitch (Glitch Controller)
+
+Seeded coordinator for temporary correlated modulation excursions. Fires Gate, Intensity, correlated A/B CV bursts and Recover, then returns cleanly to zero.
+
+- Inputs: Clock (trigger|gate), Trigger (trigger|gate), Reset (trigger|gate)
+- Outputs: Gate (gate), Intensity (cv), A (cv), B (cv), Recover (cv)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Density | 0..1 or 0%..100% | 0.32 |  |
+| Severity | 0..1 or 0%..100% | 0.65 |  |
+| Duration | 10..1000 ms | 140 |  |
+| Correlation | 0..1 or 0%..100% | 0.6 |  |
+| Recovery | 0..300 ms | 45 |  |
+| Seed | 1..65535 | 137 | whole numbers |
+
+| Option | Accepts | Default |
+| --- | --- | --- |
+| sync | true or false | `true` |
+| division | 0..11, a sync length: 0 4 bars, 1 2 bars, 2 1 bar, 3 1/2 bar, 4 1/3 bar, 5 1/4 bar, 6 1/6 bar, 7 1/8 bar, 8 1/12 bar, 9 1/16 bar, 10 1/24 bar, 11 1/32 bar | `7` |
 
 ### edge (Gate Edge)
 
