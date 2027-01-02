@@ -83,3 +83,5 @@ pub const OP_PIECEWISE_CURVE_V4: u32 = 0x0325;
 pub const OP_PIECEWISE_CURVE_S1: u32 = 0x0326;
 pub const OP_SHIFT_LFSR_V4: u32 = 0x0327;
 pub const OP_SHIFT_LFSR_S1: u32 = 0x0328;
+pub const OP_STFT_MORPH_V4: u32 = 0x0329;
+pub const OP_STFT_MORPH_S1: u32 = 0x032A;

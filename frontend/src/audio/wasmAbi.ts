@@ -76,6 +76,8 @@ export const OP_PIECEWISE_CURVE_V4 = 0x0325;
 export const OP_PIECEWISE_CURVE_S1 = 0x0326;
 export const OP_SHIFT_LFSR_V4 = 0x0327;
 export const OP_SHIFT_LFSR_S1 = 0x0328;
+export const OP_STFT_MORPH_V4 = 0x0329;
+export const OP_STFT_MORPH_S1 = 0x032a;
 
 export interface DspWasmExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;

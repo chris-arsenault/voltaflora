@@ -33,7 +33,7 @@ A heading gives the module code and, in parentheses, the name the app shows. Wri
 | Resonators | string, cavity, membrane, exciter, resonator, tract |
 | Samples & drums | sampler, kick, snare, metal, crash |
 | Tone & dynamics | filter, envfilter, stereofilter, lpg, fold, drive, amp, eq, compressor, vca, envvca |
-| Effects | reverb, shimmer, convolver, clouds, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, freqshift, ringmod, vocoder, tape, bitcrush, corrupt, resbank, trancegate, stutter, scratch, delay |
+| Effects | reverb, shimmer, convolver, clouds, chorus, ensemble, flanger, phaser, tremolo, rotary, wah, pitchshift, freqshift, ringmod, vocoder, specmorph, tape, bitcrush, corrupt, resbank, trancegate, stutter, scratch, delay |
 | Modulation | env, slope, lfo, fadelfo, mseg, macro, chaos, stochastic, hold, slew, map |
 | Sequencing | stepseq, cvseq, cartesian, arp, seqswitch, allocator |
 | Timing & gates | busclock, divider, eu, turing, dejavu, bernoulli, burst, glitch, edge, triggermerge, cmp, gateselect |
@@ -1100,6 +1100,23 @@ Carrier ring modulator and Hilbert single-sideband frequency shifter (Up, Down, 
 | Option | Accepts | Default |
 | --- | --- | --- |
 | bypass | true or false | `false` |
+
+### specmorph (Spectral Morph)
+
+Timbral A-to-B morpher: STFT geometric morph, formant/excitation cross-synthesis, spectral intersection, and classic resonant pitch-bridge sweep with auto peak tracking or Pitch lock.
+
+- Inputs: A (audio|stereo), B (audio|stereo), Morph (cv|audio|velocity), Pitch (pitch)
+- Outputs: Out (stereo), Mono (audio), Peak (hz)
+
+| Control | Range | Default | Values |
+| --- | --- | --- | --- |
+| Mode | 0..3 | 0 (Morph) | 0 Morph, 1 Formant, 2 Intersect, 3 Bridge |
+| Morph | 0..1 or 0%..100% | 0.5 |  |
+| Body | -1..1 | 0 |  |
+| Tight | 0..1 or 0%..100% | 0.55 |  |
+| Smooth | 0..1 or 0%..100% | 0.25 |  |
+| Shift | -12..12 st | 0 |  |
+| Mix | 0..1 or 0%..100% | 1 |  |
 
 ### tape (Tape & Console)
 

@@ -6,6 +6,7 @@ pub mod filters;
 pub mod modal;
 pub mod routing;
 pub mod sampler;
+pub mod spectral_morph;
 pub mod spectrum;
 
 use std::collections::BTreeMap;
@@ -172,11 +173,27 @@ pub struct ChordArpOp {
     pub dst_vel: usize,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct StftMorphOp {
+    pub slot: usize,
+    pub in_a: usize,
+    pub in_b: usize,
+    pub mode: usize,
+    pub morph: usize,
+    pub body: usize,
+    pub tight: usize,
+    pub smooth: usize,
+    pub shift_st: usize,
+    pub dst_out: usize,
+    pub dst_peak: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SolverArena {
     pub biquads: Vec<BiquadOp>,
     pub svf_zdfs: Vec<SvfZdfOp>,
     pub fdn8s: Vec<Fdn8Op>,
+    pub stft_morphs: Vec<StftMorphOp>,
     pub coupled_nets: Vec<CoupledNetOp>,
     pub sample_plays: Vec<SamplePlayOp>,
     pub shift_lfsrs: Vec<ShiftLfsrOp>,
@@ -246,6 +263,7 @@ pub enum SolverOp {
     },
     CoupledNet(usize),
     Fdn8(usize),
+    StftMorph(usize),
     FftConvolver {
         conv_idx: usize,
         slab_reg: usize,
@@ -722,8 +740,44 @@ fn decode_modal_acoustic_solver(
             b,
             arena,
         ),
+        OP_STFT_MORPH_V4 | OP_STFT_MORPH_S1 => decode_stft_morph_op(
+            require_domain(op == OP_STFT_MORPH_V4, seg_poly)?,
+            cur,
+            b,
+            arena,
+        ),
         _ => None,
     }
+}
+
+fn decode_stft_morph_op(
+    poly: bool,
+    cur: &mut WordCursor<'_>,
+    b: &Bounds,
+    arena: &mut SolverArena,
+) -> Option<SolverOp> {
+    let width = if poly {
+        spectral_morph::STFT_MORPH_STRIDE * 4
+    } else {
+        spectral_morph::STFT_MORPH_STRIDE
+    };
+    let (slot, _) = b.check_state(cur.next_usize()?, 0, width, poly)?;
+    let desc = StftMorphOp {
+        slot,
+        in_a: check_reg(b, poly, cur.next_usize()?)?,
+        in_b: check_reg(b, poly, cur.next_usize()?)?,
+        mode: check_reg(b, poly, cur.next_usize()?)?,
+        morph: check_reg(b, poly, cur.next_usize()?)?,
+        body: check_reg(b, poly, cur.next_usize()?)?,
+        tight: check_reg(b, poly, cur.next_usize()?)?,
+        smooth: check_reg(b, poly, cur.next_usize()?)?,
+        shift_st: check_reg(b, poly, cur.next_usize()?)?,
+        dst_out: check_reg(b, poly, cur.next_usize()?)?,
+        dst_peak: check_reg(b, poly, cur.next_usize()?)?,
+    };
+    let idx = arena.stft_morphs.len();
+    arena.stft_morphs.push(desc);
+    Some(SolverOp::StftMorph(idx))
 }
 
 fn decode_sample_play_op(
@@ -1290,6 +1344,38 @@ fn run_svf_zdf(d: SvfZdfOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot], s
     regs.write_all(d.dst_notch, o_nt);
 }
 
+fn run_stft_morph(d: StftMorphOp, regs: &mut LaneRegs<'_>, states: &mut [StateSlot], sr: f64) {
+    let stride = states[d.slot].group_stride;
+    let per_lane = if regs.is_poly() { stride / 4 } else { stride };
+    let base = regs.group() * stride;
+    let mut outs = [0.0; 4];
+    let mut peaks = [440.0; 4];
+    for sub in 0..regs.lane_count() {
+        if !regs.lane_active(sub) {
+            continue;
+        }
+        let off = base + sub * per_lane;
+        let (y, pk) = spectral_morph::step_stft_morph_lane(
+            &mut states[d.slot].data[off..off + per_lane],
+            sr,
+            spectral_morph::StftMorphInputs {
+                a: regs.read(d.in_a, sub),
+                b: regs.read(d.in_b, sub),
+                mode: regs.read(d.mode, sub),
+                morph: regs.read(d.morph, sub),
+                body: regs.read(d.body, sub),
+                tight: regs.read(d.tight, sub),
+                smooth: regs.read(d.smooth, sub),
+                shift_st: regs.read(d.shift_st, sub),
+            },
+        );
+        outs[sub] = y;
+        peaks[sub] = pk;
+    }
+    regs.write_all(d.dst_out, outs);
+    regs.write_all(d.dst_peak, peaks);
+}
+
 fn run_fdn8(
     d: Fdn8Op,
     regs: &mut LaneRegs<'_>,
@@ -1726,6 +1812,9 @@ fn run_dual_solver(
         }
         SolverOp::Fdn8(idx) => {
             run_fdn8(ctx.arena.fdn8s[idx], regs, states, ctx.sr, ctx.fdn8_layout)
+        }
+        SolverOp::StftMorph(idx) => {
+            run_stft_morph(ctx.arena.stft_morphs[idx], regs, states, ctx.sr)
         }
         SolverOp::FftConvolver {
             conv_idx,

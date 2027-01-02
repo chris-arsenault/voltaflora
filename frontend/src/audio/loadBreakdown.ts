@@ -68,6 +68,7 @@ const HEAVY_NODES = new Set([
   "clouds",
   "shimmer",
   "vocoder",
+  "specmorph",
   "resbank",
   "tract",
 ]);

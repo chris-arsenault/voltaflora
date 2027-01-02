@@ -22,6 +22,7 @@ export const fxLabels: Record<string, string[]> = {
   corruptMode: ["BitFlip", "StuckBit", "PacketLoss", "Underrun", "Mixed"],
   wtBank: ["Analog", "Vocal", "Brass", "Metallic", "Acid", "Digital"],
   wtWarp: ["Bend", "AsymSync", "Fold", "Stretch", "Remap"],
+  specmorphMode: ["Morph", "Formant", "Intersect", "Bridge"],
 };
 
 export interface BiquadState {

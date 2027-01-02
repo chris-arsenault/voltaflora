@@ -5279,6 +5279,87 @@
       "canBypass": false,
       "hasSeq": false
     },
+    "specmorph": {
+      "name": "Spectral Morph",
+      "family": "Effects",
+      "builtin": false,
+      "inputs": {
+        "A": [
+          "audio",
+          "stereo"
+        ],
+        "B": [
+          "audio",
+          "stereo"
+        ],
+        "Morph": [
+          "cv",
+          "audio",
+          "velocity"
+        ],
+        "Pitch": [
+          "pitch"
+        ]
+      },
+      "outputs": {
+        "Out": "stereo",
+        "Mono": "audio",
+        "Peak": "hz"
+      },
+      "params": {
+        "Mode": {
+          "min": 0,
+          "max": 3,
+          "default": 0,
+          "unit": "specmorphMode",
+          "integer": true
+        },
+        "Morph": {
+          "min": 0,
+          "max": 1,
+          "default": 0.5,
+          "unit": "%",
+          "integer": false
+        },
+        "Body": {
+          "min": -1,
+          "max": 1,
+          "default": 0,
+          "unit": "",
+          "integer": false
+        },
+        "Tight": {
+          "min": 0,
+          "max": 1,
+          "default": 0.55,
+          "unit": "%",
+          "integer": false
+        },
+        "Smooth": {
+          "min": 0,
+          "max": 1,
+          "default": 0.25,
+          "unit": "%",
+          "integer": false
+        },
+        "Shift": {
+          "min": -12,
+          "max": 12,
+          "default": 0,
+          "unit": "st",
+          "integer": false
+        },
+        "Mix": {
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": "%",
+          "integer": false
+        }
+      },
+      "canBypass": false,
+      "hasSeq": false
+    },
     "spectrum": {
       "name": "Spectrum",
       "family": "Analysis",
@@ -6888,6 +6969,12 @@
     "shape2": [
       "Round",
       "Rectangle"
+    ],
+    "specmorphMode": [
+      "Morph",
+      "Formant",
+      "Intersect",
+      "Bridge"
     ],
     "tapeSpeed": [
       "7.5 ips",

@@ -19,6 +19,8 @@ import {
   OP_PIECEWISE_CURVE_V4,
   OP_SAMPLE_PLAY_S1,
   OP_SAMPLE_PLAY_V4,
+  OP_STFT_MORPH_S1,
+  OP_STFT_MORPH_V4,
   OP_SVF_ZDF_S1,
   OP_SVF_ZDF_V4,
   OP_TABLE_LERP_S1,
@@ -33,6 +35,7 @@ export const SAMPLER_STATE_STRIDE = 72;
 export const SAMPLER_RR_STRIDE = 10;
 export const SAMPLER_CFG_HEADER = 17;
 export const SAMPLER_ZONE_STRIDE = 8;
+export const STFT_MORPH_STRIDE = 4 + 1024 * 3 + 513 * 2;
 
 export function computeFdn8TotalFloats(sr: number): number {
   const preLen = Math.ceil(sr * 0.15) + 2;
@@ -265,6 +268,42 @@ export function emitFdn8(
     outR
   );
   return { outL: b.makeExpr(poly, outL), outR: b.makeExpr(poly, outR) };
+}
+
+export function emitStftMorph(
+  ctx: ModuleTraceContext,
+  tag: string,
+  args: {
+    inA: DspArg;
+    inB: DspArg;
+    mode: DspArg;
+    morph: DspArg;
+    body: DspArg;
+    tight: DspArg;
+    smooth: DspArg;
+    shiftSt: DspArg;
+  }
+): { out: SignalExpr; peakHz: SignalExpr } {
+  const b = ctx.builder;
+  const poly = ctx.poly;
+  const st = ctx.stateBuffer(tag, STFT_MORPH_STRIDE);
+  const dstOut = b.allocReg(poly);
+  const dstPeak = b.allocReg(poly);
+  b.emitOp(
+    poly ? OP_STFT_MORPH_V4 : OP_STFT_MORPH_S1,
+    st.slot,
+    b.coerceArg(args.inA, poly).reg,
+    b.coerceArg(args.inB, poly).reg,
+    b.coerceArg(args.mode, poly).reg,
+    b.coerceArg(args.morph, poly).reg,
+    b.coerceArg(args.body, poly).reg,
+    b.coerceArg(args.tight, poly).reg,
+    b.coerceArg(args.smooth, poly).reg,
+    b.coerceArg(args.shiftSt, poly).reg,
+    dstOut,
+    dstPeak
+  );
+  return { out: b.makeExpr(poly, dstOut), peakHz: b.makeExpr(poly, dstPeak) };
 }
 
 export function emitFftConvolver(

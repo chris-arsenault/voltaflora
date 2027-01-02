@@ -507,12 +507,18 @@ Converters. Here a signal is audio, cv, pitch, gate, trigger or velocity.
 - `resbank` morphs across four stereo resonant modes (`Peak`, `Notch`, `Band`, and a 4-line
   sub-50 ms saturating `Feedback` delay matrix) with optional `Pitch` tracking, `Spacing`,
   `Dispersion`, `Coupling`, `Drive` and `Damp`.
+- `specmorph` transforms between two arbitrary audio or stereo sources (`A` and `B`) via
+  1024-point overlap-add STFT spectral morphing (`Morph` geometric interpolation, `Formant`
+  envelope/excitation split controlled by `Body`, and `Intersect` shared-harmonic core) or
+  `Bridge` mode (the classic resonant pitch-bridge sweep that ramps high-Q resonance onto the
+  auto-tracked or `Pitch`-locked note, hands off `A` to `B` inside the ringing core, and opens
+  back out). Its `Peak` output exposes the live tracked frequency in Hz.
 - `glitch` coordinates deterministic (`Seed`), clock-synced or triggered glitch bursts across
   multiple modules: wire `glitch.Gate` to `stutter.Freeze` or `corrupt.Trigger`, and `Map`
-  `glitch.Intensity`, `glitch.A`, `glitch.B` and `glitch.Recover` to targets—all outputs return
+  `glitch.Intensity`, `glitch.A`, `glitch.B` and `glitch.Recover` to targets; all outputs return
   cleanly to `0` after `Recovery` ms so parameters snap back to their authored positions.
 - `stutter` (Buffer Mangler) adds seeded `Disorder` slice jumps/omissions, `Reverse`, `Span`
-  (1–8 slices), `Retrig`, and unsynced millisecond micro-slices (`Configure stutter.sync false`
+  (1..8 slices), `Retrig`, and unsynced millisecond micro-slices (`Configure stutter.sync false`
   with `Time` down to `5 ms`). `corrupt` adds seeded, triggerable `BitFlip`, `StuckBit`,
   `PacketLoss`, `Underrun` and `Mixed` digital fault bursts.
 

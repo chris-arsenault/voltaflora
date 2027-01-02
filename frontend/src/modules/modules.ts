@@ -72,6 +72,7 @@ import { reedModule } from "./reed";
 import { glitchModules } from "./glitchModules";
 import { wavetableModule } from "./wavetable";
 import { slurpModules } from "./slurp";
+import { spectralMorphModule } from "./spectralMorph";
 export const MIX_SLOTS = ["A", "B", "C", "D", "E", "F", "G", "H"] as const;
 
 const definitions: Record<string, any> = {
@@ -95,6 +96,7 @@ const definitions: Record<string, any> = {
   resbank: resbankModule,
   reed: reedModule,
   wavetable: wavetableModule,
+  specmorph: spectralMorphModule,
   pitchselect: selector("Pitch", "pitch", note, 48),
   gateselect: selector("Gate", "gate", gate, 0),
   cvselect: selector("CV", "cv", ["cv", "velocity"], 1),

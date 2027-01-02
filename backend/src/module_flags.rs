@@ -120,6 +120,7 @@ pub const PROCESSOR_SLUGS: &[&str] = &[
     "rotary",
     "scratch",
     "shimmer",
+    "specmorph",
     "stutter",
     "tape",
     "trancegate",

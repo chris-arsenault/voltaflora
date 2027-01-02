@@ -115,6 +115,7 @@ const MODULE_NAMES: Record<string, string> = {
   shimmer: "Shimmer Reverb",
   freqshift: "Freq Shifter",
   vocoder: "Vocoder",
+  specmorph: "Spectral Morph",
   slope: "Slope",
   fold: "Wavefolder",
   resbank: "Morphing Resonator",

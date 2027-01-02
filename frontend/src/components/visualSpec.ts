@@ -13,7 +13,7 @@ const groups = [
   ["sweep", "chorus phaser ensemble flanger tremolo rotary"],
   [
     "diagram",
-    "reverb shimmer lpg tape drive amp wah convolver clouds compressor eq pitchshift freqshift ringmod vocoder bitcrush stutter scratch resbank reed wavetable corrupt fluid tract",
+    "reverb shimmer lpg tape drive amp wah convolver clouds compressor eq pitchshift freqshift ringmod vocoder specmorph bitcrush stutter scratch resbank reed wavetable corrupt fluid tract",
   ],
   ["scan", "terrain"],
   ["network", "mycelium"],

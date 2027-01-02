@@ -97,4 +97,5 @@ export const paths: Record<string, string> = {
   glitch: "M3 16h4v-9h3v9h3v-6h3v6h5M6 4l4 3-4 3",
   fluid: "M12 3c4 5 7 9 7 12a7 7 0 1 1-14 0c0-3 3-7 7-12zM9 15a2 2 0 1 0 0 .1",
   tract: "M3 7c5 0 6 3 9 3s4-4 9-4M3 17c5 0 6-3 9-3s4 4 9 4",
+  specmorph: "M2 16c3 0 4-9 7-9s3 9 6 9 4-9 7-9M4 12h16M12 5v14",
 };

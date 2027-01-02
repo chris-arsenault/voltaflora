@@ -8,6 +8,7 @@ import { RESBANK_MODES } from "../src/modules/resbank";
 import { REED_MODES } from "../src/modules/reed";
 import { CORRUPT_MODES } from "../src/modules/glitchModules";
 import { WT_BANKS, WT_WARPS } from "../src/modules/wavetable";
+import { SPECMORPH_MODES } from "../src/modules/spectralMorph";
 import { bloom } from "./fixtures/presets";
 import type { Mapping, ModuleNode, Session } from "../src/engine/model";
 
@@ -378,4 +379,42 @@ describeSuite("New modules: fluid and tract slurp chain", () => {
     ).toHaveLength(5);
     expect(rms(r2.left)).toBeGreaterThan(0.02);
   });
+});
+
+describeSuite("New module: specmorph (Spectral Morph & Resonant Bridge)", () => {
+  test.each(SPECMORPH_MODES.map((label, idx) => [label, idx] as const))(
+    "specmorph mode %s morphs vocal formant into brassy reed cleanly",
+    (_label, modeIdx) => {
+      const vocal = make("formant", "vocal");
+      const sax = make("reed", "sax");
+      const sm = make("specmorph", "sm");
+      setParam(sm, "Mode", modeIdx);
+      setParam(sm, "Morph", 0.5);
+      setParam(sm, "Body", 0.35);
+      setParam(sm, "Tight", 0.7);
+      setParam(sm, "Smooth", 0.2);
+
+      const patch = buildPatch(
+        [vocal, sax, sm],
+        [
+          ["note.Pitch", "vocal.Pitch"],
+          ["note.Pitch", "sax.Pitch"],
+          ["note.Gate", "sax.Gate"],
+          ["note.Pitch", "sm.Pitch"],
+          ["vocal.Out", "sm.A"],
+          ["sax.Out", "sm.B"],
+          ["sm.Out", "strips.Main"],
+        ]
+      );
+      const out = renderStereo(patch, 6400);
+      expect(rms(out.left)).toBeGreaterThan(0.02);
+      expect(rms(out.right)).toBeGreaterThan(0.02);
+
+      if (modeIdx === 3) {
+        const text = describe(patch, "patch", "Vocal to Sax Bridge");
+        const parsed = prepare(bloom(), readDocument(text)).g;
+        expect(parsed.nodes.some((n: ModuleNode) => n.t === "specmorph")).toBe(true);
+      }
+    }
+  );
 });
